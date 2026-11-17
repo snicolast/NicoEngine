@@ -7,7 +7,9 @@
 #include <cstring>
 #include <memory>
 
+#include <array>
 #include <string>
+#include <vector>
 
 #include "free_view.h"
 #include "mod.h"
@@ -863,6 +865,51 @@ static void test_mod() {
         CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 4);
     }
 
+    // Marked instead: the hidden model's triangles stay, and what is shown
+    // leaves them out, or draws a trace of them that a click picks
+    {
+        Mod hide;
+        hide.hide(MODEL, true);
+        Frame f = base, shown;
+        CHECK(apply(hide, f, Hidden::Marked) == 2 && f.models[MODEL_A].hidden && f.models[MODEL_B].hidden && !f.models[MODEL_GAUGE].hidden);
+        for (uint32_t i = 0; i < VERTICES; i++) CHECK(memcmp(f.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+        float x, y;
+        to_window(base, base.views[WORLD], lay, base.models[MODEL_A].origin, x, y);
+        to_show(f, opt, lay, shown);
+        CHECK(shown.vertices.size() == VERTICES && shown.views[WORLD].opaque.count == 18 && shown.views[WORLD].translucent.count == 3);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 0 && count_drawn(shown, shown.views[WORLD].translucent) == 0);
+        CHECK(count_drawn(shown, shown.views[HUD].opaque) == 1 && count_material(shown, Material::Mark) == 0);
+        CHECK(!pick_at(f, opt, lay, x, y).hit());
+        // The trace: the edges of all its triangles (two quads of 4, the pane and the two culled ones of 3)
+        opt.traces = true;
+        to_show(f, opt, lay, shown);
+        const size_t edges = 4 + 4 + 3 + 3 + 3;
+        CHECK(shown.vertices.size() == VERTICES + edges * 6 && count_material(shown, Material::Mark) == edges * 6);
+        CHECK(count_drawn(shown, shown.views[WORLD].translucent) == 0 && shown.views[WORLD].opaque.count == 18 + edges * 6);
+        Pick pick = pick_at(f, opt, lay, x, y);
+        CHECK(pick.hit() && pick.model == MODEL_A && pick.list == 0);
+        // (its culled face too, though the camera is behind it, and its pane)
+        const float under_a[3] = {0, -2.3f, -20}, pane[3] = {0, 2.3f, -20};
+        to_window(base, base.views[WORLD], lay, under_a, x, y);
+        CHECK(pick_at(f, opt, lay, x, y).model == MODEL_A && pick_at(f, opt, lay, x, y).list == 2 && !pick_at(base, opt, lay, x, y).hit());
+        to_window(base, base.views[WORLD], lay, pane, x, y);
+        CHECK(pick_at(f, opt, lay, x, y).model == MODEL_A && pick_at(f, opt, lay, x, y).list == 1);
+        // One copy alone hidden: the other is drawn as ever
+        f.models[MODEL_B].hidden = false;
+        to_show(f, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) - (4 + 3 + 3) * 2 == 2 && count_drawn(shown, shown.views[WORLD].translucent) == 0);
+        // In wire frame: the lines of what is not hidden, and the trace's (the same count: other colours)
+        opt.mode = Shading::Wire;
+        to_show(base, opt, lay, shown);
+        const size_t all_lines = shown.vertices.size();
+        to_show(f, opt, lay, shown);
+        CHECK(shown.vertices.size() == all_lines);
+        opt.traces = false;
+        to_show(f, opt, lay, shown);
+        CHECK(shown.vertices.size() == all_lines - (4 + 3 + 3) * 6);
+        opt.mode = Shading::Normal;
+    }
+
     // As text and back, to the last bit
     Mod wrote;
     wrote.game = "sr2";
@@ -927,6 +974,108 @@ static void test_mod() {
     CHECK(!history.undo(now) && !history.redo(now));
 }
 
+// A view whose models were moved after the game had culled their faces: how
+// far, told from the faces. A stretched ball of two thousand faces below and
+// ahead of the game's camera, as a car is, then set down by 25 cm
+static void test_moved_along() {
+    Frame f;
+    f.screen_w = 496, f.screen_h = 384;
+    f.materials = {{}};
+    const float centre[3] = {0.4f, -1.6f, -6}, radius[3] = {0.9f, 0.6f, 2.1f};
+    const int rings = 24, around = 40;
+    auto at = [&](int ring, int k, float* p, float* n) {
+        const float lat = -1.5707963f + 3.1415927f * float(ring) / rings, lon = 6.2831853f * float(k) / around;
+        const float unit[3] = {std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon)};
+        for (int i = 0; i < 3; i++) p[i] = centre[i] + radius[i] * unit[i], n[i] = unit[i] / radius[i];
+    };
+    // Its triangles, wound either way, with the smooth normals of a ball: the
+    // ones that face the camera at the origin drawn, the others culled
+    std::vector<Vertex> drawn, culled;
+    std::vector<std::array<float, 3>> faces_out;   // (which way each culled one faces)
+    for (int ring = 0; ring < rings; ring++)
+        for (int k = 0; k < around; k++)
+            for (int half = 0; half < 2; half++) {
+                const int corner[2][3][2] = {{{0, 0}, {1, 0}, {1, 1}}, {{0, 0}, {1, 1}, {0, 1}}};
+                Vertex tri[3];
+                for (int c = 0; c < 3; c++) at(ring + corner[half][c][0], k + corner[half][c][1], tri[c].pos, tri[c].normal);
+                float e1[3], e2[3], middle[3];
+                for (int i = 0; i < 3; i++) {
+                    e1[i] = tri[1].pos[i] - tri[0].pos[i], e2[i] = tri[2].pos[i] - tri[0].pos[i];
+                    middle[i] = (tri[0].pos[i] + tri[1].pos[i] + tri[2].pos[i]) / 3 - centre[i];
+                }
+                float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+                if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-12f) continue;   // (at a pole)
+                if (n[0] * middle[0] + n[1] * middle[1] + n[2] * middle[2] < 0)
+                    for (float& c : n) c = -c;
+                if ((ring + k) % 3 == 0) std::swap(tri[1], tri[2]);
+                const bool faces = n[0] * tri[0].pos[0] + n[1] * tri[0].pos[1] + n[2] * tri[0].pos[2] < 0;
+                for (const Vertex& x : tri) (faces ? drawn : culled).push_back(x);
+                if (!faces) faces_out.push_back({n[0], n[1], n[2]});
+            }
+    CHECK(drawn.size() > 1500 && culled.size() > 1500);
+    f.vertices = drawn;
+    f.vertices.insert(f.vertices.end(), culled.begin(), culled.end());
+    View car;
+    car.role = View::Role::WithWorld;
+    car.w = 496, car.h = 384;
+    car.lens[0] = 1, car.lens[1] = -496.0f / 384.0f;
+    car.opaque = {0, uint32_t(drawn.size())};
+    car.culled = {uint32_t(drawn.size()), uint32_t(culled.size())};
+    f.views = {car};
+    const float down[3] = {0, -1, 0};
+    // As the game culled it: not moved
+    CHECK(moved_along(f, f.views[0].culled, down, 0.5f) == 0);
+    // Set down: the game's camera, as far down, is behind every culled face
+    // again (from where it really is, it is in front of some of them)
+    const float by = 0.25f;
+    for (Vertex& x : f.vertices) x.pos[1] -= by;
+    const float found = moved_along(f, f.views[0].culled, down, 0.5f);
+    CHECK(found > 0.1f && found < 0.4f);
+    CHECK(moved_along(f, f.views[0].culled, down, 0.1f) <= 0.1f);   // (never farther than it is told they can be)
+    size_t wrong_before = 0, wrong_after = 0;
+    for (size_t t = 0; t < faces_out.size(); t++) {
+        const float* a = f.vertices[drawn.size() + t * 3].pos;
+        const float* n = faces_out[t].data();
+        wrong_before += n[0] * -a[0] + n[1] * -a[1] + n[2] * -a[2] > 0;
+        wrong_after += n[0] * (found * down[0] - a[0]) + n[1] * (found * down[1] - a[1]) + n[2] * (found * down[2] - a[2]) > 0;
+    }
+    CHECK(wrong_before > 0 && wrong_after == 0);
+    // (a few faces whose normals lie do not change it much)
+    {
+        Frame lies = f;
+        for (size_t t = 0; t < 5; t++)
+            for (int c = 0; c < 3; c++)
+                for (float& n : lies.vertices[drawn.size() + t * 21 + size_t(c)].normal) n = -n;
+        CHECK(close_to(moved_along(lies, lies.views[0].culled, down, 0.5f), found, 0.1f));
+    }
+    // Told the frame, each culled face is drawn from the cameras in front of it and from no other
+    for (int k = 0; k < 3; k++) f.views[0].game_eye[k] = found * down[k];
+    const float up[3] = {0, 1, 0};
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    for (int shot = 0; shot < 4; shot++) {
+        Camera cam;
+        if (shot == 1) cam.pos[1] = 3, cam.pos[2] = -11, cam.turn(up, 3.1415927f, -0.5f);   // from ahead and above
+        if (shot == 2) cam.pos[0] = 5, cam.pos[1] = -1, cam.pos[2] = -6, cam.turn(up, 1.5707963f, 0);
+        if (shot == 3) cam.pos[1] = -4, cam.pos[2] = -6, cam.turn(up, 0, 1.4f);   // from below
+        Frame seen, shown;
+        seen_from(f, cam, seen);
+        to_show(seen, opt, lay, shown);
+        size_t mistaken = 0, facing = 0;
+        for (size_t t = 0; t < faces_out.size(); t++) {
+            const float* a = f.vertices[drawn.size() + t * 3].pos;
+            const float* n = faces_out[t].data();
+            const bool in_front = n[0] * (cam.pos[0] - a[0]) + n[1] * (cam.pos[1] - a[1]) + n[2] * (cam.pos[2] - a[2]) > 0;
+            const Vertex* tri = &shown.vertices[drawn.size() + t * 3];
+            const bool is_drawn = memcmp(tri[0].pos, tri[1].pos, 12) != 0 || memcmp(tri[0].pos, tri[2].pos, 12) != 0;
+            mistaken += in_front != is_drawn;
+            facing += in_front;
+        }
+        // (from the game's own camera: the few that face it now that the ball is lower)
+        CHECK(mistaken == 0 && (shot == 0 ? facing == wrong_before : facing > 200));
+    }
+}
+
 int main() {
     test_empty();
     test_camera();
@@ -937,7 +1086,8 @@ int main() {
     test_pictures();
     test_materials();
     test_mod();
+    test_moved_along();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials and a Mod's edits all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits and models set down all as expected\n");
     return 0;
 }

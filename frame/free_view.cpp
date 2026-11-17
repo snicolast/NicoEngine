@@ -48,7 +48,7 @@ float pixel_slope(const View& v, const Layout& lay) {
 constexpr float WIRE_NEAR = 0.02f;
 // The tools' own colours, as they are to be seen (Material::Mark). RGBA, R in the low byte
 constexpr uint32_t WIRE_OPAQUE = 0xFFD8D8D8u, WIRE_TRANS = 0xFFE8C060u, WIRE_BACK = 0xFF707070u, WIRE_SELECTED = 0xFF30D8FFu,
-                   TINT_SELECTED = 0x0040B0FFu;
+                   WIRE_HIDDEN = 0xFF5048F0u, TINT_SELECTED = 0x0040B0FFu;
 
 // One edge as a thin quad turned to the eye, in the lines' material: `half`
 // its half width in window pixels
@@ -111,6 +111,35 @@ size_t append(std::vector<Vertex>& out, const std::vector<Vertex>& src, Range r)
 Range clip(Range r, Range within) {
     uint32_t first = std::max(r.first, within.first), end = std::min(r.end(), within.end());
     return end > first ? Range{first, end - first} : Range{};
+}
+
+// The models of a view that a tool has hidden and left in the lists
+// (Model::hidden): their parts of one of the view's lists, in order
+std::vector<Range> hidden_parts(const Frame& frame, size_t view, Range all, Range Model::* part) {
+    std::vector<Range> parts;
+    for (const Model& m : frame.models) {
+        if (!m.hidden || m.view != view) continue;
+        Range r = clip(m.*part, all);
+        if (r.count) parts.push_back(r);
+    }
+    std::sort(parts.begin(), parts.end(), [](const Range& a, const Range& b) { return a.first < b.first; });
+    return parts;
+}
+bool in_parts(const std::vector<Range>& parts, uint32_t vertex) {
+    if (parts.empty()) return false;
+    auto after = std::upper_bound(parts.begin(), parts.end(), vertex, [](uint32_t v, const Range& r) { return v < r.first; });
+    return after != parts.begin() && (after - 1)->has(vertex);
+}
+// What is left of `all` without them
+std::vector<Range> without(Range all, const std::vector<Range>& parts) {
+    std::vector<Range> rest;
+    uint32_t from = all.first;
+    for (const Range& r : parts) {
+        if (r.first > from) rest.push_back({from, r.first - from});
+        from = std::max(from, r.end());
+    }
+    if (all.end() > from) rest.push_back({from, all.end() - from});
+    return rest;
 }
 
 // The materials a frame that is shown adds to the ones it was given: each
@@ -366,10 +395,22 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             wire(clip(sel->translucent, src.translucent), WIRE_SELECTED, half);
             if (culled) wire(clip(sel->culled, src.culled), WIRE_SELECTED, half);
         };
+        // What a tool has hidden: left out, but for a trace of it where one is wanted
+        const std::vector<Range> gone[3] = {hidden_parts(seen, i, src.opaque, &Model::opaque),
+                                            hidden_parts(seen, i, src.translucent, &Model::translucent),
+                                            hidden_parts(seen, i, src.culled, &Model::culled)};
+        auto traces = [&] {
+            if (!opt.traces) return;
+            for (int which = 0; which < 3; which++)
+                if (which != 2 || culled)
+                    for (Range r : gone[which]) wire(r, WIRE_HIDDEN, 0.6f);
+        };
         if (opt.mode == Shading::Wire) {
-            wire(src.opaque, WIRE_OPAQUE, 0.6f);
-            if (culled) wire(src.culled, WIRE_BACK, 0.6f);
-            wire(src.translucent, WIRE_TRANS, 0.6f);
+            for (Range r : without(src.opaque, gone[0])) wire(r, WIRE_OPAQUE, 0.6f);
+            if (culled)
+                for (Range r : without(src.culled, gone[2])) wire(r, WIRE_BACK, 0.6f);
+            for (Range r : without(src.translucent, gone[1])) wire(r, WIRE_TRANS, 0.6f);
+            traces();
             outline(1.4f);
             v.opaque.count = uint32_t(out.vertices.size()) - v.opaque.first;
             v.translucent.first = uint32_t(out.vertices.size());
@@ -377,8 +418,12 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             continue;
         }
         // A list of the view as it is, the selected model's part of it in its own colour
-        auto list = [&](Range all, Range Model::* part) {
+        // (what is hidden stays in the list, shrunk to points: nothing of it is drawn)
+        auto list = [&](Range all, Range Model::* part, const std::vector<Range>& hidden) {
             size_t at = append(out.vertices, seen.vertices, all);
+            for (Range r : hidden)
+                for (size_t k = at + (r.first - all.first), from = k, end = std::min(out.vertices.size(), k + r.count); k < end; k++)
+                    memcpy(out.vertices[k].pos, out.vertices[from].pos, sizeof(out.vertices[k].pos));
             if (!sel) return;
             Range r = clip(sel->*part, all);
             for (size_t k = at + (r.first - all.first), end = std::min(out.vertices.size(), k + r.count); r.count && k < end; k++) {
@@ -387,13 +432,13 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
                 x.material = derived.tinted(x.material);
             }
         };
-        list(src.opaque, &Model::opaque);
+        list(src.opaque, &Model::opaque, gone[0]);
         if (culled) {
             // The ones the camera is in front of. The others stay in the
             // list, each shrunk to a point: nothing of them is drawn, and
             // a model's part of the list is where it was
             const size_t at = out.vertices.size();
-            list(src.culled, &Model::culled);
+            list(src.culled, &Model::culled, gone[2]);
             const GameEyes eyes(seen, i);
             for (size_t k = at; k + 2 < out.vertices.size(); k += 3) {
                 Vertex* tri = &out.vertices[k];
@@ -402,10 +447,11 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
                 memcpy(tri[2].pos, tri[0].pos, sizeof(tri[0].pos));
             }
         }
+        traces();
         outline(1.0f);
         v.opaque.count = uint32_t(out.vertices.size()) - v.opaque.first;
         v.translucent.first = uint32_t(out.vertices.size());
-        list(src.translucent, &Model::translucent);
+        list(src.translucent, &Model::translucent, gone[1]);
         v.translucent.count = uint32_t(out.vertices.size()) - v.translucent.first;
         if (opt.mode == Shading::Flat)
             for (size_t k = v.opaque.first; k < out.vertices.size(); k++) out.vertices[k].material = derived.flat(out.vertices[k].material);
@@ -450,13 +496,17 @@ Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win
             float dir[3];
             if (!opt.shows(seen, k) || !view_ray(seen, v, lay, win_x, win_y, dir)) continue;
             const GameEyes eyes(seen, k);
-            auto test = [&](Range r, int which) {
+            auto test = [&](Range r, int which, Range Model::* part) {
+                const std::vector<Range> gone = hidden_parts(seen, k, r, part);
                 size_t end = std::min<size_t>(seen.vertices.size(), size_t(r.first) + r.count);
                 for (size_t t = r.first; t + 2 < end; t += 3) {
                     const Vertex* tri = &seen.vertices[t];
-                    if (which == 1 && (tri[0].color >> 24) < 16) continue;   // all but invisible (fades)
+                    // What a tool has hidden: all of it where it leaves a trace, or else nothing
+                    const bool trace = in_parts(gone, uint32_t(t));
+                    if (trace && !opt.traces) continue;
+                    if (!trace && which == 1 && (tri[0].color >> 24) < 16) continue;   // all but invisible (fades)
                     // (a culled face is there once the camera is in front of it; in wire frame, all are)
-                    if (which == 2 && opt.mode != Shading::Wire && !faces_camera(eyes.of(uint32_t(t)), tri)) continue;
+                    if (!trace && which == 2 && opt.mode != Shading::Wire && !faces_camera(eyes.of(uint32_t(t)), tri)) continue;
                     float d = ray_triangle(dir, tri[0].pos, tri[1].pos, tri[2].pos);
                     if (d <= 0 || (best.hit() && d >= best.distance)) continue;
                     best.view = int(k);
@@ -466,9 +516,9 @@ Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win
                     for (int c = 0; c < 3; c++) best.point[c] = dir[c] * d;
                 }
             };
-            test(v.opaque, 0);
-            test(v.translucent, 1);
-            if (opt.culled && v.follows()) test(v.culled, 2);
+            test(v.opaque, 0, &Model::opaque);
+            test(v.translucent, 1, &Model::translucent);
+            if (opt.culled && v.follows()) test(v.culled, 2, &Model::culled);
         }
         j = i;
     }
@@ -482,6 +532,53 @@ Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win
             best.model = int(n);
             break;
         }
+    }
+    return best;
+}
+
+float moved_along(const Frame& frame, Range culled, const float axis[3], float limit) {
+    // What each face asks of the distance: no less than, no more than
+    std::vector<float> least, most;
+    const size_t end = std::min<size_t>(frame.vertices.size(), size_t(culled.first) + culled.count);
+    for (size_t t = culled.first; t + 2 < end; t += 3) {
+        const Vertex* tri = &frame.vertices[t];
+        const float* a = tri[0].pos;
+        double e1[3], e2[3], sum[3];
+        for (int i = 0; i < 3; i++) {
+            e1[i] = double(tri[1].pos[i]) - a[i], e2[i] = double(tri[2].pos[i]) - a[i];
+            sum[i] = double(tri[0].normal[i]) + tri[1].normal[i] + tri[2].normal[i];
+        }
+        double n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        const double size = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), long_sum = std::sqrt(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]);
+        // Which way it faces: its plane's normal, on the side its vertices' normals are
+        const double side = n[0] * sum[0] + n[1] * sum[1] + n[2] * sum[2];
+        if (!(size > 0) || !(std::fabs(side) > 0.05 * size * long_sum)) continue;   // (no area, or normals that do not say)
+        if (side < 0)
+            for (double& c : n) c = -c;
+        // The game's camera, `s` along the axis, is behind it: (s axis - a) . n <= 0
+        double along = 0, at = 0;
+        for (int i = 0; i < 3; i++) along += n[i] * axis[i], at += n[i] * a[i];
+        if (std::fabs(along) <= 1e-6 * size) continue;   // (the axis runs in its plane: any distance does)
+        (along > 0 ? most : least).push_back(float(at / along));
+    }
+    std::sort(least.begin(), least.end());
+    std::sort(most.begin(), most.end());
+    auto fits = [&](float s) {
+        return (std::upper_bound(least.begin(), least.end(), s) - least.begin()) + (most.end() - std::lower_bound(most.begin(), most.end(), s));
+    };
+    // The distances where a face begins or stops to fit cut 0..limit into
+    // stretches: the middle of the first one that fits the most
+    std::vector<float> marks = {0.0f, limit};
+    for (const auto* bounds : {&least, &most})
+        for (float b : *bounds)
+            if (b > 0 && b < limit) marks.push_back(b);
+    std::sort(marks.begin(), marks.end());
+    float best = 0;
+    auto most_fit = fits(0.0f);
+    for (size_t i = 0; i + 1 < marks.size(); i++) {
+        if (marks[i + 1] <= marks[i]) continue;
+        const float middle = 0.5f * (marks[i] + marks[i + 1]);
+        if (fits(middle) > most_fit) most_fit = fits(middle), best = middle;
     }
     return best;
 }

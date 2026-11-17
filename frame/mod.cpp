@@ -116,7 +116,7 @@ void Mod::restore(uint32_t id) {
     if (const Edit* e = find(id)) edits_.erase(edits_.begin() + (e - edits_.data()));
 }
 
-size_t apply(const Mod& mod, Frame& frame) {
+size_t apply(const Mod& mod, Frame& frame, Hidden hidden) {
     if (mod.empty()) return 0;
     size_t changed = 0;
     for (Model& m : frame.models) {
@@ -128,10 +128,12 @@ size_t apply(const Mod& mod, Frame& frame) {
             Axes(m).out(e->move, step);
             for (int i = 0; i < 3; i++) m.origin[i] += step[i], m.moved[i] += step[i];
         }
+        const bool gone = e->hidden && hidden == Hidden::Gone;
+        m.hidden = e->hidden && !gone;
         for (Range r : {m.opaque, m.translucent, m.culled}) {
             if (r.first >= frame.vertices.size()) continue;
             const size_t end = std::min<size_t>(frame.vertices.size(), size_t(r.first) + r.count);
-            if (e->hidden) {
+            if (gone) {
                 float at[3];
                 memcpy(at, frame.vertices[r.first].pos, sizeof(at));
                 for (size_t i = r.first; i < end; i++) memcpy(frame.vertices[i].pos, at, sizeof(at));

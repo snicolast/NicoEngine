@@ -70,6 +70,10 @@ struct Options {
     bool behind = true;      // also the picture behind the views (Frame::behind)
     int solo = -1;           // only this view, -1: all
     int selected = -1;       // the selected model (index in Frame::models), -1: none
+    // The models a tool has hidden (Model::hidden) leave a trace: their
+    // edges, in a colour of their own, and a click picks them. Off: nothing
+    // of them is drawn or picked
+    bool traces = false;
 
     bool shows(const Frame& frame, size_t view) const {
         if (view >= frame.views.size() || (solo >= 0 && size_t(solo) != view)) return false;
@@ -108,6 +112,17 @@ float pixel_size(const View& v, const Layout& lay);
 // The nearest triangle under a point of the window, as the picture shows it:
 // a later layer covers the earlier ones
 Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win_x, float win_y);
+
+// The culled faces `culled` of a view whose models were all moved along
+// `axis` (of unit length) after the game left those faces out: by how much,
+// between 0 and `limit`, told from the faces themselves. Each of them faced
+// away from the game's camera where it was, and the normals of its vertices
+// say which way it faces: the distance that fits the most faces (0 when it
+// fits as many as any other). The game's camera for that view is then that
+// far along the axis (View::game_eye), as if it had been moved with them.
+// For an adapter whose game moves models once it has culled their faces (a
+// car set down on the road) without saying by how much
+float moved_along(const Frame& frame, Range culled, const float axis[3], float limit);
 
 // A model's vertices, its culled faces too: their middle and how far the
 // farthest is from it

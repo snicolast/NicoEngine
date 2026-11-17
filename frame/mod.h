@@ -56,11 +56,17 @@ private:
     std::vector<Edit> edits_;
 };
 
+// What `apply` does with a hidden model
+enum class Hidden {
+    Gone,     // its triangles shrunk to points: nothing of it is drawn, whoever draws the frame
+    Marked,   // left as they are and the model marked (Model::hidden), for to_show to leave out or draw a trace of
+};
+
 // The Mod laid over a frame, whatever camera the frame is seen from (each
 // model is moved along its own axes as they are in that frame). A hidden
-// model keeps its place in the lists, its triangles shrunk to points: nothing
-// of it is drawn or picked. Returns how many models of the frame it changed
-size_t apply(const Mod& mod, Frame& frame);
+// model keeps its place in the lists. Returns how many models of the frame
+// it changed
+size_t apply(const Mod& mod, Frame& frame, Hidden hidden = Hidden::Gone);
 
 // A step in the frame's space as a move along a model's own axes (what
 // Mod::move takes), and such a move back as a step in the frame's space

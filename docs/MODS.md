@@ -30,8 +30,9 @@ nearer or farther with PgUp and PgDn.
 **F5** and the game goes on with the change. **M** works while the game runs
 too.
 
-A hidden model cannot be clicked: there is nothing of it. To get it back,
-undo, or turn the Mod off (**M**), click it where it was and press **Del**.
+While the frame is looked at (a snapshot, a game that is held), a hidden
+model leaves a trace: its edges, in thin red lines. Click them to select it,
+and **Del** shows it again. In the game as it runs there is nothing of it.
 
 The side panel says how many models the Mod changes and, for the selected
 one, what it does to it.
@@ -80,8 +81,10 @@ edited until it is put right or deleted: the viewer says which line.
 itself (`tests/frame_test.cpp`). The viewer lays it over each frame after the
 free camera has taken it and before the frame is drawn or picked from.
 
-A hidden model keeps its place in the frame, its triangles shrunk to points.
-A moved one has its vertices moved, and remembers by how much
+A hidden model keeps its place in the frame. For a renderer its triangles
+are shrunk to points; for the viewer it is only marked (`Model::hidden`), and
+what the viewer shows leaves it out or draws its trace (`to_show`,
+`Options::traces`). A moved one has its vertices moved, and remembers by how much
 (`Model::moved`): the faces the game's camera could not see (**B**) were left
 out by the game as seen from where the model was, and are shown from where it
 is now.

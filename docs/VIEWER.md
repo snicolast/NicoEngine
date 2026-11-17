@@ -186,6 +186,10 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
   itself. Star Wars Trilogy's and The Lost World's do not, so the viewer builds the frame a
   second time with every polygon two-sided and takes what the first build
   left out; a model the two builds do not agree on stays open at the back.
+  Sega Rally 2's builder sets the cars down on the road after it has left
+  their faces out, so those were left out with the car up to 25 cm higher
+  than it is drawn: the adapter works out by how much from the faces
+  themselves (`moved_along`, `frame/free_view.h`).
   Translucent faces that were left out are not kept in any of the games.
 - **The HUD's 3D parts stay put.** The viewports the game draws over the
   picture (the gauges, the countdown) do not follow the free camera; H hides

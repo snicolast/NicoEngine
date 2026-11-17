@@ -8,7 +8,8 @@ it is, and the frame it was held on is one you can fly around, pick models in
 and look at exactly as a snapshot.
 
 So far this is Sega Rally 2 alone, and it is a first version: the cabinet's
-game with a keyboard. See [What it does not do yet](#what-it-does-not-do-yet).
+game, played with the keyboard, a gamepad or a steering wheel. See
+[What it does not do yet](#what-it-does-not-do-yet).
 
 ## What is run
 
@@ -26,9 +27,18 @@ both as they are in the checkout of the game:
 
 The engine stands where the game's window does (its `src\runtime\app.cpp`,
 which is not compiled): `model3/games/sr2/live_game.cpp` starts the boards
-and gives the game its keys, and `model3/live_source.cpp` takes each frame
+and gives the game its controls, and `model3/live_source.cpp` takes each frame
 the game sends to the Real3D board and makes it into a Nico Frame. The viewer
 sees none of this: it asks for a `nico::Live` (`frame/source.h`).
+
+The gamepads are the engine's to read, once for every game (`input/`, with
+SDL3, the same library the games use): a game is given them as they are, the
+sticks, the triggers and the buttons by their place on the pad
+(`frame/controls.h`), and its adapter says what each does in that game
+(`model3/games/sr2/live_drive.h`). The steering wheel is not the engine's
+yet: it is read by the game's own code (its `src\runtime\wheel.cpp`,
+compiled as it is, like the emulator), which the engine tells of the
+joysticks that are plugged in.
 
 Nothing of the game is copied into this repository, and the game's
 repository is not changed. **The recompiled program is made from the ROM: it
@@ -73,6 +83,11 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | V | VIEW CHANGE |
 | Space | hand brake |
 | F2, F3 | the cabinet's TEST and SERVICE buttons |
+| Pad: left stick | steer |
+| Pad: RT, LT (or A, B) | accelerate, brake |
+| Pad: RB, LB | shift up, down |
+| Pad: Y, X | VIEW CHANGE, hand brake |
+| Pad: BACK, START | a coin, START |
 | F5 or Esc | hold the game |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
@@ -84,6 +99,27 @@ on when it goes on: the game can be played in wire frame, or with its HUD
 off. So does what was changed: a model hidden or moved while the game was
 held is hidden or moved as the game goes on ([MODS.md](MODS.md)). A snapshot can be opened meanwhile (**O**, of the same game); **F5** goes
 back to the game.
+
+### Gamepads and steering wheels
+
+A pad can be plugged in at any moment. The first one drives; BACK and START
+work on any of them. The buttons are named as on an Xbox pad and go by their
+place, so they are the same on a PlayStation or a Nintendo one. The pad that
+drives vibrates with what the cabinet's wheel would feel (the game's force
+feedback), and so do the triggers of a pad that has motors in them. The
+keyboard goes on working beside the pad: the stronger steering of the two
+counts, and the pedal pressed the most.
+
+A steering wheel works as it does in the game, because the game's own code
+reads it, with the settings the game keeps for it: `save\wheel.ini` in the
+game's folder (which axis steers, the pedals, the buttons, the shifter, the
+rotation, the force feedback and its strength). A wheel set up in the game
+(its OPTIONS, WHEEL SETUP) is set up here; the engine has no screen for that
+yet, so a wheel that needs setting up is set up in the game, or by hand in
+that file. As in the game, the file is written with its defaults the first
+time a wheel is plugged in.
+
+At SELECT CAR each press of an arrow goes one car on, as in the game.
 
 The game keeps the cabinet's memory (the operator's settings and the records)
 in `save\nico_engine\eeprom.bin` inside the game's folder, a file of the
@@ -124,8 +160,12 @@ or pictures. `frame/model_log.h`.
 ## What it does not do yet
 
 - **One game.** Star Wars Trilogy and The Lost World are not run yet.
-- **Keyboard only.** No pad, no wheel, no force feedback, and the keys are
-  fixed.
+- **The controls are fixed.** What each key and each button of a pad does
+  cannot be changed, a pad's vibration has one strength (the game's own
+  default), and there is no screen to set a wheel up. START on a pad is the
+  cabinet's START: the game is held with **F5**.
+- **Not tried with a wheel.** The pads' side is tried with a pad SDL makes
+  up; the wheel's is the game's code, compiled as it is and not run here.
 - **None of what the game's own program adds for the PC**: its menus and
   saved settings, widescreen, the smooth 60 Hz and faster picture (the
   cabinet's game makes 57.5 frames a second, and each is shown as it comes),
@@ -137,6 +177,11 @@ or pictures. `frame/model_log.h`.
   whenever the game writes to it.
 
 ## Tests
+
+`input_test` plugs in a gamepad that SDL makes up and reads it back through
+the engine's devices, button by button, and checks what a game's own code is
+told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
+wheel do to Sega Rally 2's cabinet, with no device and no game.
 
 `live_test_<game>` (CTest's `live_<game>`) checks the step from the
 emulator's shared state to Nico Frames without running a game: it puts a

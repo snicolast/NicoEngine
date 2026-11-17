@@ -27,6 +27,7 @@ endif()
 #   render/   the engine's renderer: it draws a Nico Frame
 #   model3/   the Model 3 adapter: a game's frames made into Nico Frames, from
 #             a snapshot or from the game itself, running
+#   input/    the gamepads a game is played with, read once for every game
 #   viewer/   NicoViewer, the capture viewer: one program for every game
 #
 # The adapter does not read a game's frames by itself yet: it is compiled with
@@ -243,7 +244,51 @@ if(NOT NICO_GAMES)
                         "or put them next to this one.")
 endif()
 
+# SDL3, for the gamepads and the wheels only (no window, sound or drawing of
+# its own), linked statically. The same one the games use, as the first
+# game's third_party/deps.txt names it (file, URL, SHA256): downloaded once
+# at configure time, or taken from that game's third_party/downloads when its
+# own build left it there
+include(FetchContent)
+file(STRINGS ${NICO_THIRD_PARTY}/deps.txt sdl REGEX "^SDL3 ")
+string(STRIP "${sdl}" sdl)
+string(REGEX REPLACE "[ \t]+" ";" sdl "${sdl}")
+list(LENGTH sdl sdl_words)
+if(NOT sdl_words EQUAL 4)
+    message(FATAL_ERROR "No SDL3 in ${NICO_THIRD_PARTY}/deps.txt: the game in that folder is older than the engine needs. "
+                        "Update it (git pull) and build again.")
+endif()
+list(GET sdl 1 sdl_file)
+list(GET sdl 2 sdl_url)
+list(GET sdl 3 sdl_hash)
+if(EXISTS ${NICO_THIRD_PARTY}/downloads/${sdl_file})
+    set(sdl_url ${NICO_THIRD_PARTY}/downloads/${sdl_file})
+endif()
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+foreach(sub AUDIO VIDEO GPU RENDER CAMERA POWER DIALOG TRAY)
+    set(SDL_${sub} OFF CACHE BOOL "" FORCE)
+endforeach()
+# SDL looks for DirectInput only with its audio or video on (both off above).
+# MSVC gets it anyway; clang or GCC for Windows do not, and without it the
+# wheels that only speak DirectInput are not seen and no wheel has force
+# feedback (as the games' own CMakeLists.txt say)
+if(WIN32 AND NOT MSVC)
+    set(HAVE_DINPUT_H 1 CACHE INTERNAL "Have include dinput.h")
+endif()
+FetchContent_Declare(SDL3
+    URL ${sdl_url}
+    URL_HASH SHA256=${sdl_hash}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(SDL3)
+
 # nico_model3_live(<id> <folder> SOURCES <the game's own files, from its src>...
+#                  [ENGINE_SOURCES <the engine's own for that game, besides its live_host.cpp>...]
 #                  [C_SOURCES <the game's C files, from its folder>...]
 #                  [INCLUDE <folders of the game's>...] [MUSASHI <its folder of the 68000 core>])
 # The game itself, running inside the engine: the object libraries live_<id>
@@ -263,7 +308,7 @@ option(NICO_LIVE "Build the games that can run inside the engine (each needs tha
 option(NICO_LIVE_STANDIN "Build them with an empty program in the place of the recompiled one: it runs no game" OFF)
 set(NICO_LIVE_GAMES)   # the ones built, by id
 function(nico_model3_live id dir)
-    cmake_parse_arguments(L "" "MUSASHI" "SOURCES;C_SOURCES;INCLUDE" ${ARGN})
+    cmake_parse_arguments(L "" "MUSASHI" "SOURCES;ENGINE_SOURCES;C_SOURCES;INCLUDE" ${ARGN})
     if(NOT TARGET model3_${id})   # (no adapter: no game in that folder)
         return()
     endif()
@@ -355,6 +400,7 @@ const int g_fn_count = 1;
         SOURCES
             model3/live_source.cpp
             model3/games/${id}/live_host.cpp
+            ${L_ENGINE_SOURCES}
             ${own})
     nico_wrap(game_source nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
@@ -369,6 +415,8 @@ const int g_fn_count = 1;
     endif()
     foreach(lib live_${id} live_game_${id})
         target_include_directories(${lib} PRIVATE ${include})
+        # (a game's own code for its wheel reads it with SDL)
+        target_link_libraries(${lib} PRIVATE SDL3::SDL3-static)
         if(MSVC)
             # /bigobj: the recompiled files hold many functions. As the game builds them
             target_compile_options(${lib} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/bigobj /W4 /wd4146 /wd4102 /fp:strict /utf-8>)
@@ -397,7 +445,7 @@ const int g_fn_count = 1;
             MAIN live_test_main)
         add_executable(${test} ${test_source} frame/free_view.cpp)
         target_include_directories(${test} PRIVATE ${include})
-        target_link_libraries(${test} PRIVATE live_${id} model3_${id} winmm ole32 windowscodecs)
+        target_link_libraries(${test} PRIVATE live_${id} model3_${id} SDL3::SDL3-static winmm ole32 windowscodecs)
         if(MSVC)
             target_compile_options(${test} PRIVATE /W4 /utf-8)
             target_compile_definitions(${test} PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -409,6 +457,7 @@ const int g_fn_count = 1;
 endfunction()
 
 nico_model3_live(sr2 "${SR2_DIR}"
+    ENGINE_SOURCES model3/games/sr2/live_drive.cpp
     SOURCES
         runtime/runtime.cpp
         runtime/eeprom.cpp
@@ -416,6 +465,7 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/jtag.cpp
         runtime/drive_board.cpp
         runtime/inputs.cpp
+        runtime/wheel.cpp
         runtime/scsi53c810.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
@@ -507,6 +557,7 @@ add_executable(NicoViewer
     render/ui_overlay.cpp
     render/r3d_renderer.cpp
     render/r3d_raytrace.cpp
+    input/sdl_devices.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )
 add_dependencies(NicoViewer shaders)
@@ -516,6 +567,7 @@ target_include_directories(NicoViewer PRIVATE
     viewer
     frame
     render
+    input
     ${NICO_THIRD_PARTY}/vulkan-headers/include
     ${NICO_THIRD_PARTY}/volk
 )
@@ -527,7 +579,7 @@ foreach(id ${NICO_LIVE_GAMES})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoViewer PRIVATE winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+target_link_libraries(NicoViewer PRIVATE SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
 if(MSVC)
     target_compile_options(NicoViewer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
     target_compile_definitions(NicoViewer PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -541,6 +593,15 @@ if(NICO_TESTS)
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp)
     target_include_directories(frame_test PRIVATE frame)
     add_test(NAME frame COMMAND frame_test)
+    # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
+    add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
+    target_include_directories(input_test PRIVATE frame input)
+    target_link_libraries(input_test PRIVATE SDL3::SDL3-static)
+    add_test(NAME input COMMAND input_test)
+    # What the keyboard, a pad and a wheel do to Sega Rally 2's cabinet: no game, no device
+    add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp)
+    target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
+    add_test(NAME sr2_drive COMMAND sr2_drive_test)
     # A frame as the renderer takes it, and its textures: no game, no window
     add_executable(render_test tests/render_test.cpp render/frame_scene.cpp render/real3d_textures.cpp)
     target_include_directories(render_test PRIVATE frame render)
@@ -549,5 +610,7 @@ if(NICO_TESTS)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
         target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_options(render_test PRIVATE /W4 /utf-8)
+        target_compile_options(input_test PRIVATE /W4 /utf-8)
+        target_compile_options(sr2_drive_test PRIVATE /W4 /utf-8)
     endif()
 endif()

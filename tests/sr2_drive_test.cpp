@@ -1,0 +1,375 @@
+// What the keyboard, a gamepad and a steering wheel do to Sega Rally 2's
+// cabinet inside the engine (model3/games/sr2/live_drive.h), with no game
+// and no device: the keys, the pads and the wheel are made up here.
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <set>
+
+#include "controls.h"
+#include "live_drive.h"
+
+using game::Drive;
+using game::Driver;
+using game::WheelNow;
+using nico::Pad;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
+
+namespace {
+
+constexpr int KEY_SPACE = 0x20, KEY_LEFT = 0x25, KEY_UP = 0x26, KEY_RIGHT = 0x27, KEY_DOWN = 0x28, KEY_F2 = 0x71, KEY_F3 = 0x72;
+
+// Pads made up by hand, and what was asked of their motors
+class Pads final : public nico::Devices {
+public:
+    Pad pads[PADS];
+    const Pad& pad(int i) const override { return pads[i]; }
+    void rumble(int, float, float, int) override {}
+    void rumble_triggers(int, float, float, int) override {}
+    bool joysticks(nico::Joysticks*) override { return false; }
+};
+
+struct Keys {
+    std::set<int> down;
+    std::function<bool(int)> held = [this](int vk) { return down.count(vk) != 0; };
+};
+
+void test_keyboard() {
+    Driver driver;
+    Keys keys;
+    const WheelNow no_wheel;
+    double t = 10;
+    auto step = [&](double dt = 1.0 / 60) { return driver.step(&keys.held, nullptr, no_wheel, -1, t += dt); };
+
+    // Nothing held: the cabinet at rest, in first gear
+    Drive d = step();
+    CHECK(d.steer == 128 && d.accel == 0 && d.brake == 0 && d.gear == 1 && !d.view && !d.handbrake);
+    CHECK(!d.coin[0] && !d.coin[1] && !d.start[0] && !d.start[1] && !d.test && !d.service && !d.press_coin && !d.press_start && d.pad == -1);
+
+    // The buttons are held as the keys are
+    keys.down = {'5', '2', KEY_F2, 'V', KEY_SPACE, KEY_UP};
+    d = step();
+    CHECK(d.coin[0] && !d.coin[1] && !d.start[0] && d.start[1] && d.test && !d.service && d.view && d.handbrake && d.accel == 255 && d.brake == 0);
+    keys.down = {'6', '1', KEY_F3, KEY_DOWN};
+    d = step();
+    CHECK(!d.coin[0] && d.coin[1] && d.start[0] && !d.start[1] && !d.test && d.service && !d.view && !d.handbrake && d.accel == 0 && d.brake == 255);
+
+    // The wheel turns over about a third of a second, and comes back faster
+    keys.down = {KEY_RIGHT};
+    d = step();
+    CHECK(d.steer > 128 && d.steer < 150);
+    int before = d.steer;
+    for (int i = 0; i < 10; i++) {
+        d = step();
+        CHECK(d.steer > before);
+        before = d.steer;
+    }
+    for (int i = 0; i < 20; i++) d = step();
+    CHECK(d.steer == 255);
+    keys.down.clear();
+    int frames = 0;
+    while (driver.step(&keys.held, nullptr, no_wheel, -1, t += 1.0 / 60).steer != 128 && frames < 100) frames++;
+    CHECK(frames >= 8 && frames <= 11);   // (6 a second: a sixth of a second)
+    keys.down = {KEY_LEFT};
+    for (int i = 0; i < 30; i++) d = step();
+    CHECK(d.steer == 1);
+    // (a long stop between two pictures moves it no more than a twentieth of a second does)
+    keys.down.clear();
+    d = step();
+    for (int i = 0; i < 30; i++) d = step();
+    keys.down = {KEY_RIGHT};
+    d = step(5.0);
+    CHECK(d.steer > 128 && d.steer <= 128 + int(127 * 6.0f * 0.05f) + 1);
+    keys.down.clear();
+
+    // The shifter: one gear a press, first to fourth
+    for (int want : {2, 3, 4, 4}) {
+        keys.down = {'A'};
+        d = step();
+        CHECK(d.gear == want);
+        d = step();   // (held: no more)
+        CHECK(d.gear == want);
+        keys.down.clear();
+        step();
+    }
+    for (int want : {3, 2, 1, 1}) {
+        keys.down = {'Z'};
+        d = step();
+        CHECK(d.gear == want);
+        keys.down.clear();
+        step();
+    }
+
+    // The window behind another: nothing held, the wheel straight, the shifter where it was
+    keys.down = {'A'};
+    step();
+    keys.down = {KEY_RIGHT, KEY_UP, '5', 'V'};
+    for (int i = 0; i < 5; i++) step();
+    d = driver.step(nullptr, nullptr, no_wheel, -1, t += 1.0 / 60);
+    CHECK(d.steer == 128 && d.accel == 0 && !d.coin[0] && !d.view && d.gear == 2);
+    // ... and back: the wheel starts from the centre again
+    d = step();
+    CHECK(d.steer > 128 && d.steer < 150 && d.accel == 255);
+}
+
+void test_select_car() {
+    // SELECT CAR: a car a press, the wheel put in the next car's band for a
+    // moment and then back at the centre
+    static constexpr int BAND[6] = {0x20, 0x50, 0x65, 0x9A, 0xAF, 0xE0};
+    Driver driver;
+    Keys keys;
+    const WheelNow no_wheel;
+    double t = 3;
+    int car = 2;
+    auto step = [&](double dt = 1.0 / 60) { return driver.step(&keys.held, nullptr, no_wheel, car, t += dt); };
+    CHECK(step().steer == 128);
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == BAND[3]);
+    CHECK(step(0.05).steer == BAND[3]);
+    CHECK(step(0.1).steer == 128);   // (0.1 s later: let go, still held)
+    car = 3;                          // (the game took it)
+    CHECK(step(0.1).steer == 128);   // (held: it repeats after 0.45 s, not before)
+    CHECK(step(0.25).steer == BAND[4]);
+    car = 4;
+    CHECK(step(0.15).steer == 128);
+    CHECK(step(0.15).steer == BAND[5]);   // (and every 0.25 s from then on)
+    car = 5;
+    keys.down.clear();
+    CHECK(step(0.2).steer == 128);
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == BAND[5]);   // (the last car: it stays)
+    keys.down.clear();
+    step(0.2);
+    // Pressed again before the game has taken the last one: one car more all the same
+    car = 2;
+    keys.down = {KEY_LEFT};
+    CHECK(step().steer == BAND[1]);
+    keys.down.clear();
+    step(0.02);
+    keys.down = {KEY_LEFT};
+    CHECK(step(0.02).steer == BAND[0]);
+    keys.down.clear();
+    step(0.3);
+    // The hidden pair: one to each side
+    car = 6;
+    keys.down = {KEY_LEFT};
+    CHECK(step().steer == 0x40);
+    keys.down.clear();
+    step(0.3);
+    car = 7;
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == 0xC0);
+    // Out of SELECT CAR the arrows turn the wheel again
+    keys.down.clear();
+    step(0.3);
+    car = -1;
+    keys.down = {KEY_LEFT};
+    Drive d = step();
+    CHECK(d.steer < 128 && d.steer > 110);
+}
+
+void test_pad() {
+    CHECK(game::stick_steer(0) == 0 && game::stick_steer(0.14f) == 0 && game::stick_steer(-0.14f) == 0);
+    CHECK(game::stick_steer(0.95f) == 1 && game::stick_steer(1) == 1 && game::stick_steer(-1) == -1);
+    CHECK(game::stick_steer(0.3f) > 0 && game::stick_steer(0.3f) < 0.1f);   // (gentle near the centre)
+    CHECK(std::fabs(game::stick_steer(0.55f) - 0.5f * (0.35f + 0.65f * 0.5f)) < 1e-5f);
+    for (float x = -1; x < 1; x += 0.01f) CHECK(game::stick_steer(x) <= game::stick_steer(x + 0.01f) && game::stick_steer(-x) == -game::stick_steer(x));
+    CHECK(game::pedal(0, false) == 0 && game::pedal(0.03f, false) == 0 && game::pedal(0.5f, false) == 0.5f && game::pedal(1.5f, false) == 1);
+    CHECK(game::pedal(0, true) == 1 && game::pedal(0.2f, true) == 1);
+
+    Driver driver;
+    Keys keys;
+    Pads pads;
+    const WheelNow no_wheel;
+    double t = 0;
+    auto step = [&] { return driver.step(&keys.held, &pads, no_wheel, -1, t += 1.0 / 60); };
+
+    // No pad plugged in: nothing of them
+    pads.pads[1].stick[0][0] = 1, pads.pads[1].down[Pad::South] = true, pads.pads[1].pressed[Pad::Start] = true;
+    Drive d = step();
+    CHECK(d.pad == -1 && d.steer == 128 && d.accel == 0 && !d.press_start);
+
+    // The first one plugged in drives
+    pads.pads[1].connected = true;
+    pads.pads[1].pressed[Pad::Start] = false;
+    d = step();
+    CHECK(d.pad == 1 && d.steer == 255 && d.accel == 255 && d.brake == 0);
+    Pad& pad = pads.pads[1];
+    pad = Pad{};
+    pad.connected = true;
+    pad.stick[0][0] = -0.55f;
+    pad.trigger[0] = 0.25f, pad.trigger[1] = 0.5f;
+    d = step();
+    CHECK(d.steer == int(std::lround(128 - 127 * 0.5f * (0.35f + 0.65f * 0.5f))) && d.brake == 64 && d.accel == 128);
+    pad.trigger[0] = 0, pad.trigger[1] = 0.02f;   // (a trigger that does not come back all the way)
+    pad.down[Pad::East] = true;
+    d = step();
+    CHECK(d.accel == 0 && d.brake == 255);
+    pad.down[Pad::East] = false;
+    pad.stick[0][0] = 0.1f, pad.stick[0][1] = 1, pad.stick[1][0] = 1;   // (only the left stick, across)
+    d = step();
+    CHECK(d.steer == 128 && d.brake == 0);
+    pad.stick[0][1] = pad.stick[1][0] = 0;
+
+    // Shifting: once for each press, whatever is held
+    pad.pressed[Pad::RightShoulder] = pad.down[Pad::RightShoulder] = true;
+    CHECK(step().gear == 2);
+    pad.pressed[Pad::RightShoulder] = false;
+    CHECK(step().gear == 2);
+    pad.down[Pad::RightShoulder] = false;
+    pad.pressed[Pad::LeftShoulder] = true;
+    CHECK(step().gear == 1);
+    CHECK(step().gear == 1);   // (no lower than first)
+    pad.pressed[Pad::LeftShoulder] = false;
+    // The view and the hand brake, held
+    pad.down[Pad::North] = true;
+    d = step();
+    CHECK(d.view && !d.handbrake);
+    pad.down[Pad::North] = false, pad.down[Pad::West] = true;
+    d = step();
+    CHECK(!d.view && d.handbrake);
+    pad.down[Pad::West] = false;
+    // A coin and START, when they are pressed and not while they are held
+    pad.pressed[Pad::Back] = pad.down[Pad::Back] = true;
+    d = step();
+    CHECK(d.press_coin && !d.press_start && !d.coin[0]);
+    pad.pressed[Pad::Back] = false;
+    CHECK(!step().press_coin);
+    pad.down[Pad::Back] = false;
+    pad.pressed[Pad::Start] = true;
+    d = step();
+    CHECK(d.press_start && !d.press_coin && !d.start[0]);
+    pad.pressed[Pad::Start] = false;
+    CHECK(!step().press_start);
+
+    // A second pad does not drive, but its BACK and START count
+    Pad& other = pads.pads[3];
+    other.connected = true;
+    other.stick[0][0] = 1, other.trigger[1] = 1, other.down[Pad::West] = true, other.pressed[Pad::RightShoulder] = true;
+    other.pressed[Pad::Back] = true;
+    d = step();
+    CHECK(d.pad == 1 && d.steer == 128 && d.accel == 0 && !d.handbrake && d.gear == 1 && d.press_coin && !d.press_start);
+    other.pressed[Pad::Back] = false, other.pressed[Pad::Start] = true;
+    CHECK(step().press_start);
+    // The driver's pad unplugged: the next one drives
+    pad.connected = false;
+    other.pressed[Pad::Start] = other.pressed[Pad::RightShoulder] = false;
+    d = step();
+    CHECK(d.pad == 3 && d.steer == 255 && d.accel == 255 && d.handbrake);
+    other = Pad{};
+    other.connected = true;
+
+    // With the keyboard: the stronger steering of the two, the pedal pressed the most
+    keys.down = {KEY_LEFT, KEY_UP};
+    for (int i = 0; i < 40; i++) d = step();
+    CHECK(d.steer == 1 && d.accel == 255);
+    other.stick[0][0] = 0.5f;
+    other.trigger[0] = 0.5f;
+    d = step();
+    CHECK(d.steer == 1 && d.accel == 255 && d.brake == 128);   // (the keyboard's full lock is the stronger)
+    keys.down.clear();
+    for (int i = 0; i < 20; i++) d = step();
+    CHECK(d.steer > 128);   // (the keyboard's wheel back at the centre: the stick's)
+    keys.down = {'V'};
+    CHECK(step().view);
+
+    // The window behind another, or the game held: the pads give nothing
+    other.stick[0][0] = 1, other.trigger[1] = 1, other.pressed[Pad::Back] = true;
+    d = driver.step(nullptr, &pads, no_wheel, -1, t += 1.0 / 60);
+    CHECK(d.pad == -1 && d.steer == 128 && d.accel == 0 && !d.press_coin && !d.view);
+}
+
+void test_wheel() {
+    Driver driver;
+    Keys keys;
+    Pads pads;
+    WheelNow wheel;
+    double t = 0;
+    auto step = [&] { return driver.step(&keys.held, &pads, wheel, -1, t += 1.0 / 60); };
+
+    // A wheel that is not there gives nothing
+    wheel.steer = 1, wheel.gas = 1, wheel.coin = true, wheel.gear = 3;
+    Drive d = step();
+    CHECK(d.steer == 128 && d.accel == 0 && !d.press_coin && d.gear == 1);
+
+    wheel = WheelNow{};
+    wheel.connected = true;
+    wheel.steer = -0.5f, wheel.gas = 0.25f, wheel.brake = 1;
+    d = step();
+    CHECK(d.steer == int(std::lround(128 - 63.5f)) && d.accel == 64 && d.brake == 255 && d.gear == 1 && d.pad == -1);
+    wheel.steer = 1, wheel.gas = wheel.brake = 0;
+    CHECK(step().steer == 255);
+    wheel.steer = 0;
+
+    // The paddles: a gear a press
+    wheel.shift_up = true;
+    CHECK(step().gear == 2);
+    CHECK(step().gear == 3);   // (the game's wheel code says "pressed" for one reading only: another press)
+    wheel.shift_up = false;
+    wheel.shift_down = true;
+    CHECK(step().gear == 2);
+    wheel.shift_down = false;
+    // An H shifter: where the stick is, neutral too; a paddle from neutral goes to second as in the game
+    wheel.gear = 4;
+    CHECK(step().gear == 4);
+    wheel.gear = 0;
+    CHECK(step().gear == 0);
+    wheel.gear = -1, wheel.shift_up = true;
+    CHECK(step().gear == 2);
+    wheel.shift_up = false;
+    wheel.gear = 7;   // (nothing the cabinet has)
+    CHECK(step().gear == 4);
+    wheel.gear = -1;
+    CHECK(step().gear == 4);   // (no H shifter: the gear it was in)
+
+    // Its buttons
+    wheel.view = true, wheel.handbrake = true, wheel.coin = true;
+    d = step();
+    CHECK(d.view && d.handbrake && d.press_coin && !d.press_start);
+    wheel.view = wheel.handbrake = wheel.coin = false;
+    wheel.start = true;
+    d = step();
+    CHECK(!d.view && !d.handbrake && !d.press_coin && d.press_start);
+    wheel.start = false;
+
+    // With the keyboard: the stronger steering of the two
+    wheel.steer = -0.25f;
+    keys.down = {KEY_RIGHT};
+    for (int i = 0; i < 40; i++) d = step();
+    CHECK(d.steer == 255);
+    keys.down.clear();
+    for (int i = 0; i < 20; i++) d = step();
+    CHECK(d.steer == int(std::lround(128 - 127 * 0.25f)));
+
+    // With a pad as well: the wheel's steering unless the pad's is the stronger, each pedal the most of the two
+    pads.pads[0].connected = true;
+    pads.pads[0].stick[0][0] = 1;
+    pads.pads[0].trigger[1] = 0.5f;
+    wheel.steer = -0.25f, wheel.gas = 0.75f;
+    d = step();
+    CHECK(d.pad == 0 && d.steer == 255 && d.accel == int(std::lround(255 * 0.75f)));
+    pads.pads[0].stick[0][0] = 0;
+    CHECK(step().steer == int(std::lround(128 - 127 * 0.25f)));
+
+    // Held or behind another window: nothing of it, the shifter where it was
+    wheel.steer = 1, wheel.gas = 1, wheel.coin = true;
+    d = driver.step(nullptr, &pads, wheel, -1, t += 1.0 / 60);
+    CHECK(d.steer == 128 && d.accel == 0 && !d.press_coin && d.gear == 4);
+}
+
+}   // namespace
+
+int main() {
+    test_keyboard();
+    test_select_car();
+    test_pad();
+    test_wheel();
+    if (g_failed) {
+        printf("%d checks failed\n", g_failed);
+        return 1;
+    }
+    printf("sr2 drive: the keyboard, SELECT CAR, a pad and a wheel all as expected\n");
+    return 0;
+}

@@ -5,8 +5,9 @@
 // the emulator asks of whoever hosts it are in live_host.cpp.
 //
 // What the game's window adds for the PC is left out: the menus, the saved
-// settings, the records and achievements, the pads and the wheels. The game
-// is the cabinet's: a coin and START.
+// settings, the records and achievements. The game is the cabinet's: a coin
+// and START. It is played with the keyboard, a gamepad or a steering wheel
+// (live_drive.h).
 #include "live_game.h"
 
 #include <windows.h>
@@ -24,9 +25,11 @@
 #include "disk_writer.h"
 #include "eeprom.h"
 #include "inputs.h"
+#include "live_drive.h"
 #include "options.h"
 #include "ppc_rt.h"
 #include "runtime.h"   // (and with it the game's sound: src/audio)
+#include "wheel.h"
 
 extern Options g_opt;   // live_host.cpp: the cabinet as its EEPROM says
 
@@ -46,7 +49,19 @@ constexpr bool STANDIN = true;
 constexpr bool STANDIN = false;
 #endif
 
-int adc(float v) { return std::clamp(int(std::lround(v)), 0, 255); }
+// The engine's devices, and the game's own wheel code as the one they tell of the joysticks
+nico::Devices* g_devices = nullptr;
+bool g_wheels_on = false;
+class Wheels final : public nico::Joysticks {
+public:
+    void added(uint32_t id) override { wheels_added(id); }
+    void removed(uint32_t id) override { wheels_removed(id); }
+    bool owns(uint32_t id) const override { return wheel_is_ours(id); }
+} g_wheels;
+
+Driver g_driver;
+// A pad's vibration at the game's own default strength (its OPTIONS, VIBRATION: MEDIUM)
+constexpr float VIBRATION = 0.75f;
 
 }   // namespace
 
@@ -125,58 +140,72 @@ void live_hold(bool on) { g_hold = on; }
 
 bool live_shown() { return !g_boot_skip; }
 
-// The keys of the game's own window (its src/runtime/app_input.cpp): 5 a
-// coin and 1 START (6 and 2 the second pair), F2 TEST, F3 SERVICE; the
-// arrows steer, accelerate and brake, A and Z shift up and down, V is VIEW
-// CHANGE and Space the hand brake. The wheel turns over a third of a second
-// and comes back by itself, faster
-void live_controls(const std::function<bool(int)>* held) {
-    Inputs& in = g_inputs;
-    static double last = qpc_seconds();
-    static float steer = 0;
-    static bool up_was = false, down_was = false;
-    double now = qpc_seconds();
-    float dt = std::clamp(float(now - last), 0.0f, 0.05f);
-    last = now;
-    if (!held) {
-        in.coin[0] = in.coin[1] = in.start[0] = in.start[1] = false;
-        in.test = in.service = false;
-        in.release_car();
-        steer = 0;
-        up_was = down_was = false;
-        return;
+// The devices: the pads are the engine's to read, for every game; the wheel
+// is read by the game's own code (its src/runtime/wheel.cpp, compiled as it
+// is), which is told of the joysticks by the engine's devices
+void live_devices(nico::Devices* all) {
+    if (g_devices == all) return;
+    if (g_devices && g_wheels_on) {
+        g_devices->joysticks(nullptr);
+        wheels_shutdown();
+        g_wheels_on = false;
     }
-    auto down = [&](int vk) { return (*held)(vk); };
-    in.coin[0] = down('5');
-    in.start[0] = down('1');
-    in.coin[1] = down('6');
-    in.start[1] = down('2');
-    in.test = down(VK_F2);
-    in.service = down(VK_F3);
-    int dir = int(down(VK_RIGHT)) - int(down(VK_LEFT));
-    float target = float(dir);
-    float rate = dir == 0 || (target > 0) != (steer > 0) ? 6.0f : 3.5f;
-    steer += std::clamp(target - steer, -rate * dt, rate * dt);
-    in.steer = adc(128.0f + 127.0f * steer);
-    in.accel = down(VK_UP) ? 0xFF : 0;
-    in.brake = down(VK_DOWN) ? 0xFF : 0;
-    bool up = down('A'), dn = down('Z');
-    if (up && !up_was) in.gear = std::min(int(in.gear) + 1, 4);
-    if (dn && !down_was) in.gear = std::max(int(in.gear) - 1, 1);
-    up_was = up, down_was = dn;
-    in.view = down('V');
-    in.handbrake = down(VK_SPACE);
+    g_devices = all;
+    if (all && all->joysticks(&g_wheels)) {
+        wheels_init();
+        g_wheels_on = true;
+    }
+}
+
+// The cabinet's controls (live_drive.h has what does what), and what the
+// car feels back: the game's force feedback goes to the wheel by itself
+// (the emulator's runtime.cpp to wheel.cpp) and to the pad that drives as
+// vibration, as in the game's own window
+void live_controls(const std::function<bool(int)>* held) {
+    const bool driving = held != nullptr;
+    WheelNow wheel;
+    if (g_wheels_on) {
+        std::vector<PadKey> menu;   // (what the wheel's buttons say to a menu: there is none here)
+        wheels_poll(driving, false, menu);
+        const WheelState& w = wheel_state();
+        wheel.connected = w.connected;
+        wheel.steer = w.steer, wheel.gas = w.gas, wheel.brake = w.brake;
+        wheel.view = w.view, wheel.handbrake = w.handbrake;
+        wheel.shift_up = w.shift_up, wheel.shift_down = w.shift_down, wheel.coin = w.coin, wheel.start = w.start;
+        wheel.gear = w.gear;
+    }
+    const Drive& d = g_driver.step(held, driving ? g_devices : nullptr, wheel, g_car_select, qpc_seconds());
+    Inputs& in = g_inputs;
+    in.coin[0] = d.coin[0], in.coin[1] = d.coin[1];
+    in.start[0] = d.start[0], in.start[1] = d.start[1];
+    in.test = d.test, in.service = d.service;
+    in.steer = d.steer, in.accel = d.accel, in.brake = d.brake;
+    in.gear = d.gear;
+    in.view = d.view, in.handbrake = d.handbrake;
+    if (d.press_coin) press_coin();
+    if (d.press_start) press_start();
+    if (driving) press_update();   // (a pad's coin and START stay down for a moment)
+    // The shakes of the force feedback and what the triggers feel, since they were last taken
+    const float shake = std::min(1.0f, g_ffb_shake.exchange(0.0f) * 2.5f);
+    const float left = g_trigger_rumble[0].exchange(0.0f), right = g_trigger_rumble[1].exchange(0.0f);
+    if (d.pad >= 0 && g_devices) {
+        if (shake > 0.08f) g_devices->rumble(d.pad, VIBRATION * shake, VIBRATION * 0.6f * shake, 60);
+        if (left > 0.05f || right > 0.05f) g_devices->rumble_triggers(d.pad, VIBRATION * left, VIBRATION * right, 60);
+    }
 }
 
 std::vector<std::string> live_keys() {
     return {"5: coin   1: START   F2: TEST   F3: SERVICE", "Arrows: steer, accelerate, brake",
-            "A Z: shift up, down   V: view   Space: hand brake"};
+            "A Z: shift up, down   V: view   Space: hand brake",
+            "Pad: left stick, RT LT (or A B), RB LB shift,", "  Y view, X hand brake, BACK coin, START",
+            "Wheel: as set up in the game (save\\wheel.ini)"};
 }
 
 void live_stop() {
     // (the game's thread cannot be unwound: it parks itself at its next frame)
     g_quit = true;
     for (int i = 0; i < 100 && !g_parked; i++) Sleep(10);
+    live_devices(nullptr);   // (the wheel let go, its motor with it)
     g_audio.stop();
     disk_flush();   // the cabinet's memory, if the game wrote to it
     if (g_timer_set) timeEndPeriod(1);

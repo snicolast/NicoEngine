@@ -73,7 +73,10 @@ By hand:
     cmake --build build
 
 The libraries the renderer needs (glslang, volk, the Vulkan headers) are
-still the first game's copies (`third_party`).
+still the first game's copies (`third_party`). SDL3, which reads the
+gamepads, is the one that game names in its `third_party\deps.txt`: taken
+from its `third_party\downloads` if the game's own build left it there,
+downloaded once otherwise.
 
 ## Using it
 

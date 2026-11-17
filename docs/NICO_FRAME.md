@@ -22,7 +22,7 @@ A frame is a list of triangles, grouped twice over.
 | | |
 |---|---|
 | **View** | One of the pictures the board drew one over the other, each with its own lens and place on the screen: the world, the player's car, each gauge of the HUD. Its **role** says what a camera that leaves the game's does with it: `World`, `WithWorld` (moves with the world), `Backdrop` (infinitely far away: it turns, never nearer or farther) or `Overlay` (stays where the game drew it). A view has its own light (direction, strength, ambient), its fog and its lamp (a spotlight: headlights). |
-| **Model** | A thing placed in a view: a run of that view's triangles, what it is (`id`), which copy (`key`), where it is and how it is turned. |
+| **Model** | A thing placed in a view: a run of that view's triangles, what it is (`id`), which copy (`key`), where it is and how it is turned, and how far a tool has moved it (`moved`). |
 | **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny (and how much), how much fog it takes, and what it is part of where the adapter knows (the world, a car's bodywork, an actor). Every vertex names one. |
 | **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material and its `source`. |
 | **Pictures** | What the board drew that is not triangles: one picture **behind** the views and one **over** them (the Model 3's tile layers: backdrops, text, the 2D of a HUD). |
@@ -45,6 +45,10 @@ game: the free camera (`seen_from` moves a copy of the frame the other way),
 what is drawn and how (`to_show`: the culled faces, the wire frame, the
 selected model in its own colour, as materials of the tools' own), and what a
 click picks (`pick_at`).
+
+`frame/mod.h` is a Mod: the edits someone made to a game's models (one
+hidden, one moved), laid over each frame (`apply`) so that they are there in
+every frame of the game. [MODS.md](MODS.md).
 
 A tool that changes how a frame looks does it in the frame: the wire frame is
 triangles of a material of the tools' own (`Material::Mark`: drawn in the

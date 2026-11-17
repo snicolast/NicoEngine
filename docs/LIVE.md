@@ -74,13 +74,15 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | Space | hand brake |
 | F2, F3 | the cabinet's TEST and SERVICE buttons |
 | F5 or Esc | hold the game |
+| M | the Mod off, and on ([MODS.md](MODS.md)) |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
 
 Held, the frame is the viewer's: every key and the mouse work as they do on a
 snapshot (the camera, 1 2 3, B, H, V, a click to select, X), and **F5** goes
 on with the game from where it was. What was chosen while it was held stays
 on when it goes on: the game can be played in wire frame, or with its HUD
-off. A snapshot can be opened meanwhile (**O**, of the same game); **F5** goes
+off. So does what was changed: a model hidden or moved while the game was
+held is hidden or moved as the game goes on ([MODS.md](MODS.md)). A snapshot can be opened meanwhile (**O**, of the same game); **F5** goes
 back to the game.
 
 The game keeps the cabinet's memory (the operator's settings and the records)

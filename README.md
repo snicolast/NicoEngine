@@ -13,11 +13,15 @@ The viewer can also **run a game**, drawn by the engine: F5 starts Sega
 Rally 2 in its window, and F5 again holds it on a frame to fly around. A
 first version, with a keyboard: see [docs/LIVE.md](docs/LIVE.md).
 
+And what is seen can be **changed**: a model hidden or moved in a frame stays
+so in every frame, and the game goes on with it. The change is a Mod, a small
+file of your own: see [docs/MODS.md](docs/MODS.md).
+
 What is here:
 
 | | |
 |---|---|
-| `frame/` | **Nico Frame**: one frame of a game as the engine holds it, whatever board the game ran on, and the tools that work on it (the free camera, picking, the view modes). No game is compiled into it. See [docs/NICO_FRAME.md](docs/NICO_FRAME.md). |
+| `frame/` | **Nico Frame**: one frame of a game as the engine holds it, whatever board the game ran on, and the tools that work on it (the free camera, picking, the view modes, a Mod's edits). No game is compiled into it. See [docs/NICO_FRAME.md](docs/NICO_FRAME.md). |
 | `render/` | The engine's **renderer**: it draws a Nico Frame. It began as Sega Rally 2 Native's renderer; [render/README.md](render/README.md) says what came from where and what it cannot do yet. |
 | `model3/` | The **Model 3 adapter**: a game's snapshot, or the frames of a game that is running, made into Nico Frames. |
 | `viewer/` | The capture viewer. It knows no game: it asks an adapter for frames and gives them to the renderer. |

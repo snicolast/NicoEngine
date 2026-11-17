@@ -1,7 +1,8 @@
 // Nico Frame: one frame of a game as the engine holds it, whatever board the
 // game ran on. An adapter fills it from what its board drew (the Model 3's
 // Real3D today: model3/real3d_frame.h); the tools read and change it (the
-// free camera, picking, the wire frame: free_view.h), the renderer draws it
+// free camera, picking, the wire frame: free_view.h; the edits of a Mod:
+// mod.h), the renderer draws it
 // (render/frame_renderer.h), and none of them knows the game. This directory
 // compiles without any game.
 //
@@ -165,6 +166,9 @@ struct Model {
     float origin[3] = {0, 0, 0};                   // where it is...
     float axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // ...and how it is turned: its x, y and z axes
     Range opaque, translucent, culled;             // its part of its view's lists
+    // How far a tool has moved it from where the game drew it (a Mod: mod.h).
+    // Its culled faces were left out by the game as seen from where it was
+    float moved[3] = {0, 0, 0};
 };
 
 // A picture: rows from the top, a pixel 0xAARRGGBB (alpha 0: nothing there)

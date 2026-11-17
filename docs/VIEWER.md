@@ -116,6 +116,7 @@ belong in this repository.
 | Shift, Ctrl | fly faster (x4), slower (x0.25) |
 | Mouse wheel with the right button held | flying speed |
 | Left click | select the model under the pointer |
+| Ctrl + left click | let go of the selected model |
 | F | go to the selected model |
 | -, + | a narrower or a wider field of view than the game's |
 | R | back to the game's camera and its field of view |

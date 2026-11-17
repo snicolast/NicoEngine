@@ -20,7 +20,9 @@ click a model. Then:
 | Arrows, held | move it: left and right, away and nearer, as the camera looks at it, over the ground |
 | PgUp, PgDn, held | up and down |
 | Shift, Ctrl | faster (x4), slower (x0.25) |
+| C | what an edit is to: the selected copy alone, or every copy of the model |
 | Backspace | the selected model as the game has it again |
+| Ctrl+Backspace | the Mod emptied: everything as the game has it (Ctrl+Z brings it back) |
 | Ctrl+Z, Ctrl+Y | undo, and do again |
 | M | the Mod off, and on: the frame as the game made it, to compare |
 
@@ -34,21 +36,38 @@ While the frame is looked at (a snapshot, a game that is held), a hidden
 model leaves a trace: its edges, in thin red lines. Click them to select it,
 and **Del** shows it again. In the game as it runs there is nothing of it.
 
-The side panel says how many models the Mod changes and, for the selected
-one, what it does to it.
+The side panel says how many edits the Mod has and, for the selected model,
+what it does to it.
 
-## Every copy of the model
+## One copy, or every copy of the model
 
-A change is to the model, not to one copy of it: hide a roadside sign and
-every sign of that kind is hidden, here and at every other place the game
-puts one, as a change to a mesh shows in every instance of it. Each copy is
-moved along its own axes, so two copies turned different ways move different
-ways.
+A game places the same model many times: a roadside sign, a pair of
+spectators. An edit is to **the copy you selected alone**, or, after **C**,
+to **every copy of the model**: hide a sign that way and every sign of that
+kind is hidden, here and at every other place the game puts one, as a change
+to a mesh shows in every instance of it. Each copy is moved along its own
+axes, so two copies turned different ways move different ways. A copy can
+have both: it is hidden if either hides it, and moved by the two. The panel
+says how many copies the frame in hand has and which of the two **C** is at.
 
-That is because a frame names a model by what it is (on the Model 3, the
-address of its polygons), which is the same in every frame, and has no name
-that lasts for one copy of it: the game sends each frame anew. The panel says
-how many copies the frame in hand has.
+**How one copy is told.** A frame names a model by what it is (on the Model
+3, the address of its polygons), which is the same in every frame. It has no
+name that lasts for one copy: the game sends each frame anew, and where its
+camera is in the world is not known well enough to go by where a copy is. So
+the Mod keeps, for the copy, where up to a dozen of the models around it are
+from it, along the world's axes. In each frame, the copy of the model that
+has models at most of those places (three in five, and more than any other
+copy) is the one. It is found from any camera, and with some of what was
+around it not in the frame.
+
+**When it cannot be.** Where the copies of a model stand all alike, a row of
+posts with nothing else near, one cannot be told from another, and neither
+can a copy with next to nothing around it. The viewer says so and changes
+nothing: press **C** and edit every copy. What is not in the world (a gauge,
+the car in a view of its own) has no copies to tell apart, and its edit is
+to the model. And a copy told by things that move (the cars on the grid
+beside it) is lost when they leave: the edit then does nothing until they
+are back, which they are not.
 
 ## Where it is kept
 
@@ -68,6 +87,19 @@ It is a few lines of text, and can be written by hand:
 when a model is clicked). `move` is along the model's own x, y and z axes, in
 the game's unit (a metre). `#` starts a comment.
 
+An edit to one copy alone is a block: `one` and the model's id, a line `by`
+for each place a model is from the copy (along the world's x, up and z), and
+then what is done to it. A Mod with such a block says `nico mod 2`:
+
+    nico mod 2
+    game sr2
+    one 0x1A2B3C
+    by 1.5 0 -2.25
+    by -3 0.125 4
+    by 6 0 0.5
+    hide
+    move 0.5 0 -2
+
 There is nothing of a game in it, so unlike a snapshot it can be shared. It
 is yours, not the repository's: `mods/` is not committed.
 
@@ -81,6 +113,12 @@ edited until it is put right or deleted: the viewer says which line.
 itself (`tests/frame_test.cpp`). The viewer lays it over each frame after the
 free camera has taken it and before the frame is drawn or picked from.
 
+`around` picks what names a copy: among the nearest places other models are
+at, the ones the fewest other copies of the model have too, and as many of
+them as leave no other copy near to being taken for it. `apply` finds each
+such copy in a frame before it moves anything, from where the frame's models
+are along `View::world_axes`.
+
 A hidden model keeps its place in the frame. For a renderer its triangles
 are shrunk to points; for the viewer it is only marked (`Model::hidden`), and
 what the viewer shows leaves it out or draws its trace (`to_show`,
@@ -91,10 +129,13 @@ is now.
 
 ## What it does not do yet
 
-- **One copy alone.** See above.
 - **The model at another level of detail.** The Model 3 draws some models
   from other polygons when they are far away. Those are another model to a
-  frame: hidden near, such a model would be back in the distance.
+  frame: hidden near, such a model would be back in the distance. (What
+  tells a copy does not mind: it goes by where models are, not which.)
+- **A stretch of scenery the game uses twice**, each thing in it placed the
+  same: a copy edited in one is edited in the other, and in neither while
+  both are in the frame.
 - **Models the game keeps in polygon RAM** (the panel says so) are at an
   address the game can use for something else later: a change to one may
   land on another model in another stage.

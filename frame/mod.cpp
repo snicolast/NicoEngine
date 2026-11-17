@@ -10,8 +10,23 @@ namespace nico {
 
 namespace {
 
-constexpr int VERSION = 1;
+constexpr int VERSION = 1, VERSION_COPIES = 2;   // (the second: with edits to one copy alone)
 constexpr size_t HISTORY = 256;
+
+// What names a copy: so many of the places around it at most, chosen among
+// the nearest ones, and no fewer; a place is another model's at least so far
+// from the copy
+constexpr size_t AROUND = 12, CONSIDERED = 48, FEWEST = 3;
+constexpr double APART = 0.1;
+
+// How near a place a model has to be to be the one that was there: the
+// game places a model the same from frame to frame but for its arithmetic
+double within(const float at[3]) {
+    const double far = std::sqrt(double(at[0]) * at[0] + double(at[1]) * at[1] + double(at[2]) * at[2]);
+    return std::min(0.03 + 0.01 * far, 0.45);
+}
+// The copy is the one with models at this many of its `spots` places, and no other with as many
+size_t enough(size_t spots) { return std::max<size_t>(2, (spots * 3 + 4) / 5); }
 
 // A model's axes as the columns of a matrix, and its inverse. Axes that span
 // no space (a model whose adapter knows none) count as the frame's own
@@ -44,6 +59,109 @@ private:
         for (int i = 0; i < 3; i++) inv[i] = yz[i] / det, inv[3 + i] = zx[i] / det, inv[6 + i] = xy[i] / det;
         return true;
     }
+};
+
+// Where the models of a frame are along the world's axes, each view of the
+// world by itself: from where the game's camera is, so only how far one is
+// from another means anything
+class Places {
+public:
+    explicit Places(const Frame& frame) : frame_(frame), at_(frame.models.size()) {
+        for (size_t i = 0; i < frame.models.size(); i++) {
+            if (!known(i)) continue;
+            const Model& m = frame.models[i];
+            const View& v = frame.views[m.view];
+            for (int k = 0; k < 3; k++) at_[i].p[k] = double(v.world_axes[3 * k]) * m.origin[0] + double(v.world_axes[3 * k + 1]) * m.origin[1] + double(v.world_axes[3 * k + 2]) * m.origin[2];
+            int64_t c[3];
+            for (int k = 0; k < 3; k++) c[k] = cell(at_[i].p[k]);
+            cells_.push_back({key(m.view, c), uint32_t(i)});
+            ids_.push_back({m.id, uint32_t(i)});
+        }
+        std::sort(cells_.begin(), cells_.end());
+        std::sort(ids_.begin(), ids_.end());
+    }
+
+    // In a view of the world whose axes are known
+    bool known(size_t model) const {
+        if (model >= frame_.models.size()) return false;
+        const Model& m = frame_.models[model];
+        if (m.view >= frame_.views.size()) return false;
+        const View& v = frame_.views[m.view];
+        if (v.role != View::Role::World) return false;
+        for (int k = 0; k < 3; k++) {
+            const float* a = v.world_axes + 3 * k;
+            const float length = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+            if (!(length > 0.25f && length < 4.0f) || !std::isfinite(m.origin[k]) || !(std::fabs(m.origin[k]) < 1e9f)) return false;
+        }
+        return true;
+    }
+    const double* at(size_t model) const { return at_[model].p; }
+
+    // Some model of the view is at `p`, give or take `reach` (under 1)
+    bool any(uint32_t view, const double p[3], double reach) const {
+        int64_t lo[3], hi[3], c[3];
+        for (int k = 0; k < 3; k++) lo[k] = cell(p[k] - reach), hi[k] = cell(p[k] + reach);
+        for (c[0] = lo[0]; c[0] <= hi[0]; c[0]++)
+            for (c[1] = lo[1]; c[1] <= hi[1]; c[1]++)
+                for (c[2] = lo[2]; c[2] <= hi[2]; c[2]++) {
+                    const uint64_t k = key(view, c);
+                    for (auto it = std::lower_bound(cells_.begin(), cells_.end(), std::pair<uint64_t, uint32_t>{k, 0}); it != cells_.end() && it->first == k; ++it) {
+                        if (frame_.models[it->second].view != view) continue;
+                        const double* q = at_[it->second].p;
+                        const double d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+                        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= reach * reach) return true;
+                    }
+                }
+        return false;
+    }
+    // A copy with a model at `spot` from it (`slack`: how many times the usual give)
+    bool has(size_t copy, const Spot& spot, double slack = 1) const {
+        const double* from = at_[copy].p;
+        const double p[3] = {from[0] + spot.at[0], from[1] + spot.at[1], from[2] + spot.at[2]};
+        return any(frame_.models[copy].view, p, slack * within(spot.at));
+    }
+    size_t count(size_t copy, const std::vector<Spot>& spots, double slack = 1) const {
+        size_t n = 0;
+        for (const Spot& s : spots) n += has(copy, s, slack);
+        return n;
+    }
+
+    // The known copies of a model, each given to `fn`
+    template <typename Fn>
+    void copies(uint32_t id, Fn&& fn) const {
+        for (auto it = std::lower_bound(ids_.begin(), ids_.end(), std::pair<uint32_t, uint32_t>{id, 0}); it != ids_.end() && it->first == id; ++it) fn(size_t(it->second));
+    }
+
+    // The copy `which` names: the one with models at the most of its places,
+    // enough of them and more than any other copy has. -1: none is
+    int named(const Which& which) const {
+        int best = -1;
+        size_t most = 0, next = 0;
+        copies(which.id, [&](size_t copy) {
+            const size_t n = count(copy, which.around);
+            if (n > most) next = most, most = n, best = int(copy);
+            else if (n > next) next = n;
+        });
+        return best >= 0 && most >= enough(which.around.size()) && next < most ? best : -1;
+    }
+
+private:
+    struct At {
+        double p[3] = {0, 0, 0};
+    };
+    static int64_t cell(double x) { return int64_t(std::floor(std::max(-4e9, std::min(4e9, x)))); }
+    static uint64_t key(uint32_t view, const int64_t c[3]) {
+        return (uint64_t(view) << 60) ^ ((uint64_t(c[0]) & 0xFFFFF) << 40) ^ ((uint64_t(c[1]) & 0xFFFFF) << 20) ^ (uint64_t(c[2]) & 0xFFFFF);
+    }
+    const Frame& frame_;
+    std::vector<At> at_;
+    std::vector<std::pair<uint64_t, uint32_t>> cells_;   // the models by the cell (a unit a side) they are in
+    std::vector<std::pair<uint32_t, uint32_t>> ids_;     // and by what they are
+};
+
+struct ById {
+    bool operator()(const Edit& e, uint32_t id) const { return e.id < id; }
+    bool operator()(uint32_t id, const Edit& e) const { return id < e.id; }
 };
 
 std::string trimmed(const std::string& s) {
@@ -81,55 +199,81 @@ bool to_number(const std::string& word, float& value) {
 
 }   // namespace
 
-const Edit* Mod::find(uint32_t id) const {
-    auto it = std::lower_bound(edits_.begin(), edits_.end(), id, [](const Edit& e, uint32_t i) { return e.id < i; });
-    return it != edits_.end() && it->id == id ? &*it : nullptr;
+bool Mod::copies() const {
+    for (const Edit& e : edits_)
+        if (e.one()) return true;
+    return false;
 }
 
-Edit& Mod::at(uint32_t id) {
-    auto it = std::lower_bound(edits_.begin(), edits_.end(), id, [](const Edit& e, uint32_t i) { return e.id < i; });
-    if (it == edits_.end() || it->id != id) {
-        it = edits_.insert(it, Edit{});
-        it->id = id;
-    }
-    return *it;
+const Edit* Mod::find(const Which& which) const {
+    const auto range = std::equal_range(edits_.begin(), edits_.end(), which.id, ById{});
+    for (auto it = range.first; it != range.second; ++it)
+        if (it->around == which.around) return &*it;
+    return nullptr;
 }
 
-void Mod::tidy(uint32_t id) {
-    const Edit* e = find(id);
+Edit& Mod::at(const Which& which) {
+    if (const Edit* e = find(which)) return edits_[size_t(e - edits_.data())];
+    const auto range = std::equal_range(edits_.begin(), edits_.end(), which.id, ById{});
+    Edit made;
+    static_cast<Which&>(made) = which;
+    return *edits_.insert(which.one() ? range.second : range.first, std::move(made));
+}
+
+void Mod::tidy(const Which& which) {
+    const Edit* e = find(which);
     if (e && e->none()) edits_.erase(edits_.begin() + (e - edits_.data()));
 }
 
-void Mod::hide(uint32_t id, bool hidden) {
-    at(id).hidden = hidden;
-    tidy(id);
+void Mod::hide(const Which& which, bool hidden) {
+    const Which it = which;   // (it may be one of the edits themselves)
+    at(it).hidden = hidden;
+    tidy(it);
 }
 
-void Mod::move(uint32_t id, const float by[3]) {
-    Edit& e = at(id);
+void Mod::move(const Which& which, const float by[3]) {
+    const Which it = which;
+    Edit& e = at(it);
     for (int i = 0; i < 3; i++)
         if (std::isfinite(by[i])) e.move[i] += by[i];
-    tidy(id);
+    tidy(it);
 }
 
-void Mod::restore(uint32_t id) {
-    if (const Edit* e = find(id)) edits_.erase(edits_.begin() + (e - edits_.data()));
+void Mod::restore(const Which& which) {
+    if (const Edit* e = find(which)) edits_.erase(edits_.begin() + (e - edits_.data()));
 }
 
-size_t apply(const Mod& mod, Frame& frame, Hidden hidden) {
+size_t apply(const Mod& mod, Frame& frame, Hidden hidden, std::vector<int>* own) {
+    if (own) own->assign(frame.models.size(), -1);
     if (mod.empty()) return 0;
+    // Which copy each edit to one copy is to, told from the frame as the game made it
+    std::vector<int> mine(frame.models.size(), -1);
+    if (mod.copies()) {
+        const Places places(frame);
+        for (size_t i = 0; i < mod.edits().size(); i++) {
+            if (!mod.edits()[i].one()) continue;
+            const int copy = places.named(mod.edits()[i]);
+            if (copy >= 0 && mine[size_t(copy)] < 0) mine[size_t(copy)] = int(i);
+        }
+    }
+    if (own) *own = mine;
     size_t changed = 0;
-    for (Model& m : frame.models) {
-        const Edit* e = mod.find(m.id);
-        if (!e) continue;
+    for (size_t n = 0; n < frame.models.size(); n++) {
+        Model& m = frame.models[n];
+        const Edit* all = mod.find(m.id);
+        const Edit* one = mine[n] >= 0 ? &mod.edits()[size_t(mine[n])] : nullptr;
+        if (!all && !one) continue;
         changed++;
+        const bool hide = (all && all->hidden) || (one && one->hidden);
         float step[3] = {0, 0, 0};
-        if (e->moved()) {
-            Axes(m).out(e->move, step);
+        if ((all && all->moved()) || (one && one->moved())) {
+            float move[3] = {0, 0, 0};
+            for (int i = 0; i < 3; i++) move[i] = (all ? all->move[i] : 0.0f) + (one ? one->move[i] : 0.0f);
+            Axes(m).out(move, step);
             for (int i = 0; i < 3; i++) m.origin[i] += step[i], m.moved[i] += step[i];
         }
-        const bool gone = e->hidden && hidden == Hidden::Gone;
-        m.hidden = e->hidden && !gone;
+        const bool gone = hide && hidden == Hidden::Gone;
+        m.hidden = hide && !gone;
         for (Range r : {m.opaque, m.translucent, m.culled}) {
             if (r.first >= frame.vertices.size()) continue;
             const size_t end = std::min<size_t>(frame.vertices.size(), size_t(r.first) + r.count);
@@ -146,16 +290,79 @@ size_t apply(const Mod& mod, Frame& frame, Hidden hidden) {
     return changed;
 }
 
+bool placed(const Frame& frame, size_t model) { return Places(frame).known(model); }
+
+std::vector<Spot> around(const Frame& frame, size_t model) {
+    const Places places(frame);
+    if (!places.known(model)) return {};
+    const Model& it = frame.models[model];
+    const View& view = frame.views[it.view];
+    const double* here = places.at(model);
+    // The other models of its view by how far they are, the nearest first
+    struct Other {
+        double far = 0;
+        Spot spot;
+        bool still = false;   // turned as the world is: scenery, most likely, and not something that moves
+        size_t shared = 0;    // how many other copies of the model have one there too
+    };
+    std::vector<Other> others;
+    for (size_t i = 0; i < frame.models.size(); i++) {
+        if (i == model || frame.models[i].view != it.view || !places.known(i)) continue;
+        const double* p = places.at(i);
+        Other o;
+        for (int k = 0; k < 3; k++) o.spot.at[k] = float(p[k] - here[k]);
+        o.far = std::sqrt(double(o.spot.at[0]) * o.spot.at[0] + double(o.spot.at[1]) * o.spot.at[1] + double(o.spot.at[2]) * o.spot.at[2]);
+        if (!(o.far >= APART)) continue;
+        o.still = true;
+        for (int k = 0; k < 9; k++) o.still = o.still && std::fabs(frame.models[i].axes[k] - view.world_axes[k]) < 1e-3f;
+        others.push_back(o);
+    }
+    std::sort(others.begin(), others.end(), [](const Other& a, const Other& b) { return a.far < b.far; });
+    // The nearest places, each once (several models can be at one)
+    std::vector<Other> nearest;
+    for (const Other& o : others) {
+        bool again = false;
+        for (const Other& kept : nearest) {
+            const double d[3] = {double(kept.spot.at[0]) - o.spot.at[0], double(kept.spot.at[1]) - o.spot.at[1], double(kept.spot.at[2]) - o.spot.at[2]};
+            again = again || d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= 4 * within(o.spot.at) * within(o.spot.at);
+        }
+        if (again) continue;
+        nearest.push_back(o);
+        if (nearest.size() >= CONSIDERED) break;
+    }
+    // The ones that tell it from the other copies first: those the fewest of them have too
+    std::vector<size_t> rivals;
+    places.copies(it.id, [&](size_t copy) {
+        if (copy != model && frame.models[copy].view == it.view) rivals.push_back(copy);
+    });
+    for (Other& o : nearest)
+        for (size_t rival : rivals) o.shared += places.has(rival, o.spot, 2);
+    std::stable_sort(nearest.begin(), nearest.end(), [](const Other& a, const Other& b) {
+        return a.shared != b.shared ? a.shared < b.shared : a.still != b.still ? a.still : a.far < b.far;
+    });
+    std::vector<Spot> spots;
+    for (size_t i = 0; i < nearest.size() && i < AROUND; i++) spots.push_back(nearest[i].spot);
+    // No other copy may come near to being taken for it: as many of them as
+    // leave it so (the more, the fewer of them a frame has to have)
+    for (; spots.size() >= FEWEST; spots.pop_back()) {
+        bool alone = true;
+        for (size_t rival : rivals) alone = alone && places.count(rival, spots, 2) * 5 <= spots.size() * 2;
+        if (alone) return spots;
+    }
+    return {};
+}
+
 void along_axes(const Model& model, const float step[3], float move[3]) { Axes(model).in(step, move); }
 void in_frame(const Model& model, const float move[3], float step[3]) { Axes(model).out(move, step); }
 
 std::string mod_text(const Mod& mod) {
     char line[160];
-    snprintf(line, sizeof(line), "nico mod %d\n", VERSION);
+    snprintf(line, sizeof(line), "nico mod %d\n", mod.copies() ? VERSION_COPIES : VERSION);
     std::string text = "# Nico Engine: what this Mod changes of the game. A line a model, named by its id\n";
     text += line;
     if (!mod.game.empty()) text += "game " + mod.game + "\n";
     for (const Edit& e : mod.edits()) {
+        if (e.one()) continue;
         if (e.hidden) {
             snprintf(line, sizeof(line), "hide 0x%06X\n", e.id);
             text += line;
@@ -165,12 +372,28 @@ std::string mod_text(const Mod& mod) {
             text += line;
         }
     }
+    // One copy of a model alone: the one with a model at each of these places from it
+    for (const Edit& e : mod.edits()) {
+        if (!e.one()) continue;
+        snprintf(line, sizeof(line), "one 0x%06X\n", e.id);
+        text += line;
+        for (const Spot& s : e.around) {
+            snprintf(line, sizeof(line), "by %.9g %.9g %.9g\n", double(s.at[0]), double(s.at[1]), double(s.at[2]));
+            text += line;
+        }
+        if (e.hidden) text += "hide\n";
+        if (e.moved()) {
+            snprintf(line, sizeof(line), "move %.9g %.9g %.9g\n", double(e.move[0]), double(e.move[1]), double(e.move[2]));
+            text += line;
+        }
+    }
     return text;
 }
 
 bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
     Mod read;
-    bool headed = false;
+    bool headed = false, copy = false;   // (copy: in the block of one)
+    Which one;
     int number = 0;
     auto bad = [&](const std::string& why) {
         error = "line " + std::to_string(number) + ": " + why;
@@ -186,7 +409,8 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
         if (w.empty()) continue;
         if (!headed) {
             if (w.size() != 3 || w[0] != "nico" || w[1] != "mod") return bad("not a Mod of Nico Engine (it starts with \"nico mod 1\")");
-            if (atoi(w[2].c_str()) != VERSION) return bad("a Mod of version " + w[2] + ": this engine reads version " + std::to_string(VERSION));
+            if (atoi(w[2].c_str()) != VERSION && atoi(w[2].c_str()) != VERSION_COPIES)
+                return bad("a Mod of version " + w[2] + ": this engine reads up to version " + std::to_string(VERSION_COPIES));
             headed = true;
         } else if (w[0] == "game" && w.size() == 2) {
             read.game = w[1];
@@ -201,6 +425,26 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
             for (int i = 0; i < 3; i++)
                 if (!to_number(w[size_t(2 + i)], by[i])) return bad("\"" + w[size_t(2 + i)] + "\" is not a number");
             read.move(id, by);
+        } else if (w[0] == "one" && w.size() == 2) {
+            uint32_t id;
+            if (!to_id(w[1], id)) return bad("\"" + w[1] + "\" is not a model's id");
+            one = Which(id);
+            copy = true;
+        } else if (w[0] == "by" && w.size() == 4) {
+            Spot spot;
+            if (!copy) return bad("\"by\" says where a model is from a copy: it comes after a line \"one\"");
+            for (int i = 0; i < 3; i++)
+                if (!to_number(w[size_t(1 + i)], spot.at[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
+            if (read.find(one)) return bad("\"by\" comes before what is done to the copy");
+            one.around.push_back(spot);
+        } else if ((w[0] == "hide" && w.size() == 1) || (w[0] == "move" && w.size() == 4)) {
+            if (!copy) return bad("\"" + trimmed(line) + "\" does not say which model");
+            if (!one.one()) return bad("a copy is told by the models around it: lines \"by\" come first");
+            float by[3] = {0, 0, 0};
+            for (int i = 0; i < 3 && w.size() == 4; i++)
+                if (!to_number(w[size_t(1 + i)], by[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
+            if (w.size() == 1) read.hide(one, true);
+            else read.move(one, by);
         } else {
             return bad("\"" + trimmed(line) + "\" is not understood");
         }

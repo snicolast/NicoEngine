@@ -139,7 +139,9 @@ belong in this repository.
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
 | Arrows, PgUp, PgDn | move the selected model |
+| C | an edit is to the selected copy alone, or to every copy of the model |
 | Backspace | the selected model as the game has it |
+| Ctrl+Backspace | the Mod emptied |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | M | the Mod (what was hidden and moved) off, and on |
 | O | open another snapshot |

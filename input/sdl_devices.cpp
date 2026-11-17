@@ -1,0 +1,161 @@
+#include "sdl_devices.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include <SDL3/SDL.h>
+
+namespace nico {
+
+namespace {
+
+// Pad::Button's, in its order
+constexpr SDL_GamepadButton BUTTON[Pad::BUTTONS] = {
+    SDL_GAMEPAD_BUTTON_SOUTH,         SDL_GAMEPAD_BUTTON_EAST,           SDL_GAMEPAD_BUTTON_WEST,       SDL_GAMEPAD_BUTTON_NORTH,
+    SDL_GAMEPAD_BUTTON_BACK,          SDL_GAMEPAD_BUTTON_START,          SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_STICK,    SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+    SDL_GAMEPAD_BUTTON_DPAD_UP,       SDL_GAMEPAD_BUTTON_DPAD_DOWN,      SDL_GAMEPAD_BUTTON_DPAD_LEFT,  SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
+
+float axis(SDL_Gamepad* p, SDL_GamepadAxis a) { return std::clamp(float(SDL_GetGamepadAxis(p, a)) / 32767.0f, -1.0f, 1.0f); }
+
+Uint16 motor(float v) { return Uint16(std::clamp(v, 0.0f, 1.0f) * 65535.0f); }
+
+}   // namespace
+
+bool SdlDevices::init() {
+    if (ok_) return true;
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    // The focus is the window's business (poll's `focused`): SDL has no
+    // window of its own to judge it by
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    // XInput has no way to the motors in an Xbox One or Series pad's
+    // triggers; SDL's raw input driver reaches them (as the games do)
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "1");
+    if (!SDL_Init(SDL_INIT_GAMEPAD)) {
+        printf("[pads] SDL could not start the gamepads: %s\n", SDL_GetError());
+        return false;
+    }
+    ok_ = true;   // (the pads already plugged in arrive as SDL_EVENT_GAMEPAD_ADDED)
+    return true;
+}
+
+void SdlDevices::shutdown() {
+    if (!ok_) return;
+    for (int i = 0; i < PADS; i++) close(i);
+    client_ = nullptr;
+    SDL_Quit();
+    ok_ = false;
+}
+
+int SdlDevices::slot_of(uint32_t id) const {
+    for (int i = 0; i < PADS; i++)
+        if (slot_[i].pad && slot_[i].id == id) return i;
+    return -1;
+}
+
+void SdlDevices::open(uint32_t id) {
+    if (slot_of(id) >= 0) return;
+    // A wheel that SDL also maps as a gamepad is not a pad
+    if (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL || (client_ && client_->owns(id))) return;
+    int i = 0;
+    while (i < PADS && slot_[i].pad) i++;
+    if (i == PADS) return;
+    SDL_Gamepad* p = SDL_OpenGamepad(id);
+    if (!p) return;
+    slot_[i] = Slot{};
+    slot_[i].pad = p;
+    slot_[i].id = id;
+    slot_[i].trigger_motors = SDL_GetBooleanProperty(SDL_GetGamepadProperties(p), SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
+    pad_[i] = Pad{};
+    pad_[i].connected = true;
+    const char* name = SDL_GetGamepadName(p);
+    pad_[i].name = name ? name : "Gamepad";
+    printf("[pads] %d: %s%s\n", i + 1, pad_[i].name.c_str(), slot_[i].trigger_motors ? " (trigger rumble)" : "");
+}
+
+void SdlDevices::close(int i) {
+    if (!slot_[i].pad) return;
+    SDL_CloseGamepad(slot_[i].pad);
+    slot_[i] = Slot{};
+    pad_[i] = Pad{};
+    printf("[pads] %d disconnected\n", i + 1);
+}
+
+bool SdlDevices::joysticks(Joysticks* client) {
+    if (!ok_) return false;
+    client_ = client;
+    tell_all_ = client != nullptr;
+    return true;
+}
+
+void SdlDevices::poll(bool focused) {
+    if (!ok_) return;
+    // (told first of what is there: the events of those came before it asked)
+    if (tell_all_) {
+        tell_all_ = false;
+        int count = 0;
+        if (SDL_JoystickID* ids = SDL_GetJoysticks(&count)) {
+            for (int k = 0; k < count; k++) client_->added(ids[k]);
+            SDL_free(ids);
+        }
+    }
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+        case SDL_EVENT_GAMEPAD_ADDED: open(e.gdevice.which); break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (int i = slot_of(e.gdevice.which); i >= 0) close(i);
+            break;
+        case SDL_EVENT_JOYSTICK_ADDED:
+            if (client_) client_->added(e.jdevice.which);
+            break;
+        case SDL_EVENT_JOYSTICK_REMOVED:
+            if (client_) client_->removed(e.jdevice.which);
+            break;
+        default: break;
+        }
+    }
+    for (int i = 0; i < PADS; i++) {
+        Slot& s = slot_[i];
+        if (!s.pad) continue;
+        // (one taken as a pad before the client asked for it)
+        if (client_ && client_->owns(s.id)) {
+            close(i);
+            continue;
+        }
+        Pad& now = pad_[i];
+        if (!focused) {
+            now.let_go();
+            continue;
+        }
+        now.stick[0][0] = axis(s.pad, SDL_GAMEPAD_AXIS_LEFTX), now.stick[0][1] = axis(s.pad, SDL_GAMEPAD_AXIS_LEFTY);
+        now.stick[1][0] = axis(s.pad, SDL_GAMEPAD_AXIS_RIGHTX), now.stick[1][1] = axis(s.pad, SDL_GAMEPAD_AXIS_RIGHTY);
+        now.trigger[0] = std::max(0.0f, axis(s.pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+        now.trigger[1] = std::max(0.0f, axis(s.pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+        for (int b = 0; b < Pad::BUTTONS; b++) {
+            const bool down = SDL_GetGamepadButton(s.pad, BUTTON[b]);
+            now.pressed[b] = down && !now.down[b];
+            now.down[b] = down;
+        }
+    }
+}
+
+void SdlDevices::rumble(int i, float low, float high, int ms) {
+    if (i < 0 || i >= PADS || !slot_[i].pad) return;
+    SDL_RumbleGamepad(slot_[i].pad, motor(low), motor(high), Uint32(std::max(ms, 0)));
+}
+
+void SdlDevices::rumble_triggers(int i, float left, float right, int ms) {
+    if (i < 0 || i >= PADS || !slot_[i].pad) return;
+    Slot& s = slot_[i];
+    // (raw input knows a pad's trigger motors only once it has matched the
+    // pad with Windows.Gaming.Input, after its first input: asked again then)
+    if (!s.trigger_motors) {
+        s.trigger_motors = SDL_GetBooleanProperty(SDL_GetGamepadProperties(s.pad), SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false);
+        if (!s.trigger_motors) return;
+        printf("[pads] %d: trigger rumble\n", i + 1);
+    }
+    SDL_RumbleGamepadTriggers(s.pad, motor(left), motor(right), Uint32(std::max(ms, 0)));
+}
+
+}   // namespace nico

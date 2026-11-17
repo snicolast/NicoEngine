@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "controls.h"
+
 namespace game {
 
 // Loads the ROM files of `data_dir`, sets the boards up as the game's own
@@ -20,7 +22,9 @@ void live_hold(bool on);
 // false while there is nothing to show yet: the game goes through its
 // power-on screens unseen, at full speed, up to the SEGA logo
 bool live_shown();
-// The cabinet's controls from the keyboard (nico::Live::controls)
+// The pads and the other devices the game is played with (nico::Live::devices)
+void live_devices(nico::Devices* all);
+// The cabinet's controls from the keyboard and the devices (nico::Live::controls)
 void live_controls(const std::function<bool(int)>* held);
 std::vector<std::string> live_keys();
 // The game's thread parked, the sound stopped, the cabinet's memory written

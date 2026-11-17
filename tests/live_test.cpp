@@ -36,6 +36,8 @@ static int g_failed = 0;
 
 // ---- The game in the test's hands: it starts no thread ----
 static int g_starts = 0, g_stops = 0, g_holds = 0, g_lets_go = 0, g_keys_given = 0, g_keys_taken = 0;
+static nico::Devices* g_devices_given = nullptr;
+static int g_devices_calls = 0;
 static bool g_shown = true;
 
 namespace game {
@@ -49,10 +51,26 @@ bool live_start(const std::string& data_dir, const std::string&, std::string& er
 }
 void live_hold(bool on) { (on ? g_holds : g_lets_go)++; }
 bool live_shown() { return g_shown; }
+void live_devices(nico::Devices* all) {
+    g_devices_given = all;
+    g_devices_calls++;
+}
 void live_controls(const std::function<bool(int)>* held) { (held && (*held)('5') ? g_keys_given : g_keys_taken)++; }
 std::vector<std::string> live_keys() { return {"5: coin"}; }
 void live_stop() { g_stops++; }
 }   // namespace game
+
+// Devices with nothing plugged in
+class NoDevices final : public nico::Devices {
+public:
+    const nico::Pad& pad(int) const override { return none_; }
+    void rumble(int, float, float, int) override {}
+    void rumble_triggers(int, float, float, int) override {}
+    bool joysticks(nico::Joysticks*) override { return false; }
+
+private:
+    nico::Pad none_;
+};
 
 // What the game's thread does as it closes a frame, and at each vblank
 static void publish(std::shared_ptr<const R3DFrameState> state) {
@@ -79,8 +97,10 @@ int live_test_main() {
     CHECK(!live->frame(false, f) && f.number == 42);
     live->hold(true);
     live->controls(&held);
+    NoDevices devices;
+    live->devices(&devices);
     live->stop();
-    CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0);
+    CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 0);
     publish(nullptr);
 
     // A game that cannot start says why, and is still not started
@@ -151,15 +171,19 @@ int live_test_main() {
     g_shown = true;
     CHECK(live->frame(false, f) && f.number == 4250 && f.behind != second.behind);
 
-    // Holding, the controls and the end reach the game; it ends once
+    // Holding, the devices, the controls and the end reach the game; it ends once
     live->hold(true);
     live->hold(false);
+    live->devices(&devices);
+    CHECK(g_devices_calls == 1 && g_devices_given == &devices);
     live->controls(&held);
     live->controls(nullptr);
     CHECK(g_holds == 1 && g_lets_go == 1 && g_keys_given == 1 && g_keys_taken == 1);
     live->stop();
     live->stop();
     CHECK(g_stops == 1);
+    live->devices(nullptr);   // (stopped: the game is not told any more)
+    CHECK(g_devices_calls == 1);
     publish(nullptr);
     if (g_failed) return 1;
     printf("live: a game's frames as it publishes them, its 2D layers and its texture memory all as expected\n");

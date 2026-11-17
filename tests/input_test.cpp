@@ -1,0 +1,188 @@
+// The devices as SDL gives them (input/sdl_devices.h), with no pad plugged
+// in: SDL itself makes one up (its virtual joysticks), which is set by hand
+// here and read back through nico::Devices. And the way a game's own code
+// for its wheel is told of the joysticks (nico::Joysticks).
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include <SDL3/SDL.h>
+
+#include "sdl_devices.h"
+
+using nico::Pad;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
+
+namespace {
+
+bool close_to(float a, float b) { return a > b - 0.01f && a < b + 0.01f; }
+
+// What the made-up pad was asked of its motors
+int g_rumbles = 0, g_low = 0, g_high = 0;
+bool SDLCALL on_rumble(void*, Uint16 low, Uint16 high) {
+    g_rumbles++;
+    g_low = low, g_high = high;
+    return true;
+}
+
+SDL_JoystickID attach(SDL_JoystickType type, const char* name) {
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = Uint16(type);
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.name = name;
+    desc.Rumble = on_rumble;
+    return SDL_AttachVirtualJoystick(&desc);
+}
+
+// A game's own code for its wheel: what it was told
+class Client final : public nico::Joysticks {
+public:
+    std::vector<uint32_t> came, went, mine;
+    void added(uint32_t id) override { came.push_back(id); }
+    void removed(uint32_t id) override { went.push_back(id); }
+    bool owns(uint32_t id) const override {
+        for (uint32_t m : mine)
+            if (m == id) return true;
+        return false;
+    }
+    size_t count(const std::vector<uint32_t>& list, uint32_t id) const {
+        size_t n = 0;
+        for (uint32_t x : list) n += x == id;
+        return n;
+    }
+};
+
+}   // namespace
+
+int main() {
+    nico::SdlDevices devices;
+    // Before it starts: nothing, and nothing breaks
+    devices.poll(true);
+    devices.rumble(0, 1, 1, 10);
+    CHECK(!devices.pad(0).connected && !devices.pad(-1).connected && !devices.pad(99).connected);
+    Client early;
+    CHECK(!devices.joysticks(&early));
+
+    if (!devices.init()) {
+        printf("FAILED: SDL could not start (%s)\n", SDL_GetError());
+        return 1;
+    }
+    CHECK(devices.init());   // (again: as it is)
+    devices.poll(true);
+    for (int i = 0; i < nico::Devices::PADS; i++) CHECK(!devices.pad(i).connected);
+
+    // A pad is plugged in
+    const SDL_JoystickID id = attach(SDL_JOYSTICK_TYPE_GAMEPAD, "Made-up pad");
+    CHECK(id != 0);
+    SDL_Joystick* joy = SDL_OpenJoystick(id);
+    CHECK(joy != nullptr);
+    if (!id || !joy) return 1;
+    devices.poll(true);
+    devices.poll(true);
+    const Pad& pad = devices.pad(0);
+    CHECK(pad.connected && pad.name == "Made-up pad" && !devices.pad(1).connected);
+    CHECK(pad.stick[0][0] == 0 && pad.trigger[0] == 0 && pad.trigger[1] == 0 && !pad.down[Pad::South]);
+
+    auto set_axis = [&](SDL_GamepadAxis a, int v) { SDL_SetJoystickVirtualAxis(joy, a, Sint16(v)); };
+    auto set_button = [&](SDL_GamepadButton b, bool down) { SDL_SetJoystickVirtualButton(joy, b, down); };
+    // Its sticks and triggers
+    set_axis(SDL_GAMEPAD_AXIS_LEFTX, 16384), set_axis(SDL_GAMEPAD_AXIS_LEFTY, -32768);
+    set_axis(SDL_GAMEPAD_AXIS_RIGHTX, -8192), set_axis(SDL_GAMEPAD_AXIS_RIGHTY, 32767);
+    // (a made-up pad's triggers go the whole way of an axis: its middle is half pressed)
+    set_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767), set_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0);
+    devices.poll(true);
+    CHECK(close_to(pad.stick[0][0], 0.5f) && pad.stick[0][1] == -1 && close_to(pad.stick[1][0], -0.25f) && pad.stick[1][1] == 1);
+    CHECK(pad.trigger[0] == 1 && close_to(pad.trigger[1], 0.5f));
+    // Each button, in its place: pressed once, then held, then let go
+    const SDL_GamepadButton sdl[Pad::BUTTONS] = {
+        SDL_GAMEPAD_BUTTON_SOUTH,         SDL_GAMEPAD_BUTTON_EAST,           SDL_GAMEPAD_BUTTON_WEST,       SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_BACK,          SDL_GAMEPAD_BUTTON_START,          SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_STICK,    SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+        SDL_GAMEPAD_BUTTON_DPAD_UP,       SDL_GAMEPAD_BUTTON_DPAD_DOWN,      SDL_GAMEPAD_BUTTON_DPAD_LEFT,  SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
+    for (int b = 0; b < Pad::BUTTONS; b++) {
+        set_button(sdl[b], true);
+        devices.poll(true);
+        for (int o = 0; o < Pad::BUTTONS; o++) CHECK(pad.down[o] == (o == b) && pad.pressed[o] == (o == b));
+        devices.poll(true);
+        CHECK(pad.down[b] && !pad.pressed[b]);
+        set_button(sdl[b], false);
+        devices.poll(true);
+        CHECK(!pad.down[b] && !pad.pressed[b]);
+    }
+
+    // The window behind another: nothing is held, the pad is still there
+    set_button(SDL_GAMEPAD_BUTTON_SOUTH, true);
+    devices.poll(false);
+    CHECK(pad.connected && !pad.down[Pad::South] && !pad.pressed[Pad::South] && pad.stick[0][0] == 0 && pad.trigger[0] == 0);
+    devices.poll(true);
+    CHECK(pad.down[Pad::South] && close_to(pad.stick[0][0], 0.5f));
+    set_button(SDL_GAMEPAD_BUTTON_SOUTH, false);
+
+    // Its motors: 0..1 each, nothing for a pad that is not there
+    devices.rumble(0, 0.5f, 2.0f, 60);
+    CHECK(g_rumbles == 1 && g_low >= 32700 && g_low <= 32800 && g_high == 65535);
+    devices.rumble(1, 1, 1, 60);
+    devices.rumble(-1, 1, 1, 60);
+    devices.rumble_triggers(1, 1, 1, 60);
+    devices.rumble_triggers(0, 1, 1, 60);   // (it has no motors in its triggers: nothing happens)
+    CHECK(g_rumbles == 1);
+
+    // A game's code for its wheel asks to be told: first of what is plugged in already, the next time the devices are read
+    Client client;
+    CHECK(devices.joysticks(&client) && client.came.empty());
+    devices.poll(true);
+    CHECK(client.count(client.came, id) == 1 && client.went.empty());
+    devices.poll(true);
+    CHECK(client.count(client.came, id) == 1 && pad.connected);
+    // A wheel is plugged in: the client is told, and it is no pad
+    const SDL_JoystickID wheel = attach(SDL_JOYSTICK_TYPE_WHEEL, "Made-up wheel");
+    CHECK(wheel != 0);
+    devices.poll(true);
+    devices.poll(true);
+    CHECK(client.count(client.came, wheel) == 1 && !devices.pad(1).connected && pad.connected);
+    // ... and unplugged
+    CHECK(SDL_DetachVirtualJoystick(wheel));
+    devices.poll(true);
+    devices.poll(true);
+    CHECK(client.count(client.went, wheel) == 1 && pad.connected);
+    // The client takes the pad for its own (a device its settings name): it is a pad no more
+    client.mine.push_back(id);
+    devices.poll(true);
+    CHECK(!pad.connected && !pad.down[Pad::South]);
+    // Another pad plugged in takes the free place; one the client owns is not opened
+    const SDL_JoystickID second = attach(SDL_JOYSTICK_TYPE_GAMEPAD, "Second pad");
+    const SDL_JoystickID third = attach(SDL_JOYSTICK_TYPE_GAMEPAD, "The client's");
+    client.mine.push_back(third);
+    devices.poll(true);
+    devices.poll(true);
+    CHECK(devices.pad(0).connected && devices.pad(0).name == "Second pad" && !devices.pad(1).connected);
+    CHECK(client.count(client.came, second) == 1 && client.count(client.came, third) == 1);
+    // Nobody is told any more
+    CHECK(devices.joysticks(nullptr));
+    CHECK(SDL_DetachVirtualJoystick(third));
+    devices.poll(true);
+    devices.poll(true);
+    CHECK(client.count(client.went, third) == 0);
+    // The pad unplugged
+    CHECK(SDL_DetachVirtualJoystick(second));
+    devices.poll(true);
+    devices.poll(true);
+    CHECK(!devices.pad(0).connected);
+
+    SDL_CloseJoystick(joy);
+    SDL_DetachVirtualJoystick(id);
+    devices.shutdown();
+    devices.shutdown();
+    devices.poll(true);
+    CHECK(!devices.pad(0).connected);
+    if (g_failed) {
+        printf("%d checks failed\n", g_failed);
+        return 1;
+    }
+    printf("input: a pad's sticks, triggers, buttons and motors, and the joysticks a game is told of, all as expected\n");
+    return 0;
+}

@@ -21,7 +21,8 @@
 //
 // F5 runs the game itself (nico::Live, frame/source.h), in a build that has
 // that game's program: the same window shows the frames as the game makes
-// them, and the keyboard is the cabinet's. F5 again holds the game: the
+// them, and the keyboard, a gamepad or a steering wheel is the cabinet's
+// (input/sdl_devices.h reads the pads). F5 again holds the game: the
 // frame it stopped on is then a frame like a snapshot's, for all the tools
 // above. docs/LIVE.md.
 //
@@ -60,6 +61,7 @@
 #include "nico_games.h"
 #include "panel.h"
 #include "real3d_textures.h"
+#include "sdl_devices.h"
 #include "source.h"
 #include "ui_overlay.h"
 #include "vk_presenter.h"
@@ -427,6 +429,8 @@ private:
     // ends): going, with the keyboard the cabinet's, or held. live_frame_:
     // the frame in hand is the game's (not a snapshot opened while it is held)
     std::unique_ptr<nico::Live> live_;
+    nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
+    int pads_ = 0;               // the ones plugged in, a bit each
     std::string live_dir_;   // its folder, the current one for as long as it runs
     bool playing_ = false, live_frame_ = false;
     bool live_seen_ = false;   // it has shown a frame (it goes through its power-on tests unseen first)
@@ -748,6 +752,7 @@ void Viewer::play() {
             return;
         }
         live_ = std::move(live);
+        live_->devices(&devices_);
         live_dir_ = game_dir_;
         printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
         // (nothing of the snapshot stays on screen while the game gets to its first picture)
@@ -1192,6 +1197,8 @@ void Viewer::draw_panel() {
         y += lh / 2;
         line("THE CABINET'S CONTROLS", TITLE);
         for (const std::string& keys : live_->keys()) line(keys, DIM);
+        for (int i = 0; i < nico::Devices::PADS; i++)
+            if (const nico::Pad& pad = devices_.pad(i); pad.connected) line(strf("Pad %d: %s", i + 1, pad.name.c_str()), GOOD);
         y += lh / 2;
         if (!mod_.empty()) line(mod_on_ ? strf("Mod on: %zu edits (M: off)", mod_.edits().size()) : "Mod off: the game as it is (M: on)", mod_on_ ? GOOD : WARN);
         line("F5, Esc: hold the game", INK);
@@ -1321,6 +1328,7 @@ int Viewer::run(const Args& args) {
         return 1;
     }
     ui_ok_ = ui_.init(presenter_);
+    devices_.init();   // (no gamepads this run if it cannot: it says why)
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
     presenter_.set_cursor_visible(true);
 
@@ -1369,12 +1377,19 @@ int Viewer::run(const Args& args) {
             client_w_ = rc.right, client_h_ = rc.bottom;
             scene_dirty_ = panel_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
         }
-        // The game going: the keyboard is its controls while the window is in
-        // front, and each frame it makes takes the place of the one before.
+        // The game going: the keyboard, the pads and the wheel are its controls
+        // while the window is in front (the devices are read all the time: one
+        // may be plugged in at any moment), and each frame it makes takes the
+        // place of the one before.
         // Held, the frame it stopped on comes once more (the last it made)
+        const bool in_front = GetForegroundWindow() == presenter_.hwnd();
+        devices_.poll(in_front);
+        int pads = 0;
+        for (int i = 0; i < nico::Devices::PADS; i++) pads |= int(devices_.pad(i).connected) << i;
+        if (pads != pads_) pads_ = pads, panel_dirty_ = true;   // (the panel names the pads plugged in)
         if (playing_) {
             const std::function<bool(int)> held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-            live_->controls(GetForegroundWindow() == presenter_.hwnd() ? &held : nullptr);
+            live_->controls(in_front ? &held : nullptr);
         }
         if (live_frame_) take_live_frame();
         const bool was_free = cam_.moved();
@@ -1393,6 +1408,7 @@ int Viewer::run(const Args& args) {
     const bool ran = live_ != nullptr;
     if (log_) fclose(log_), log_ = nullptr;
     if (ran) live_->stop();
+    devices_.shutdown();
     if (ui_ok_) ui_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();

@@ -1,0 +1,70 @@
+// What a game is played with, as the engine gives it to a game that runs
+// inside it (source.h, nico::Live): the gamepads, read once for every game,
+// and the way to the devices that are not gamepads.
+//
+// Nothing of a game is here, and nothing of the library that reads the
+// devices: input/ has the one that does (SDL3), a test has one of its own.
+// What a pad's sticks and buttons do in a game is that game's adapter's to
+// say (model3/games/<game>/).
+#pragma once
+#include <cstdint>
+#include <string>
+
+namespace nico {
+
+// A gamepad as it is now. The buttons are positions, so the same on every
+// pad: South is A on an Xbox pad, the cross on a PlayStation one, B on a
+// Nintendo one
+struct Pad {
+    enum Button {
+        South, East, West, North, Back, Start, LeftShoulder, RightShoulder, LeftStick, RightStick,
+        Up, Down, Left, Right, BUTTONS
+    };
+    bool connected = false;
+    std::string name;
+    // The sticks, left and right: across (to the right is +) and down (+),
+    // -1..1, as the pad gives them: a dead zone is the game's to take
+    float stick[2][2] = {};
+    float trigger[2] = {};          // left, right: 0..1
+    bool down[BUTTONS] = {};        // held
+    bool pressed[BUTTONS] = {};     // went down since the devices were last read
+
+    // Nothing held: the window is behind another
+    void let_go() {
+        for (auto& s : stick) s[0] = s[1] = 0;
+        trigger[0] = trigger[1] = 0;
+        for (bool& b : down) b = false;
+        for (bool& b : pressed) b = false;
+    }
+};
+
+// A game's own code for the devices that are not gamepads: a steering wheel,
+// its pedals, a shifter. It is told of every joystick that comes and goes,
+// by the id the library that reads the devices gives it (SDL3's), and reads
+// the ones it takes with that library itself
+class Joysticks {
+public:
+    virtual ~Joysticks() = default;
+    virtual void added(uint32_t id) = 0;
+    virtual void removed(uint32_t id) = 0;
+    // One it has taken: it is not also read as a gamepad
+    virtual bool owns(uint32_t id) const = 0;
+};
+
+class Devices {
+public:
+    static constexpr int PADS = 4;
+    virtual ~Devices() = default;
+    // The pads, each in the place it took when it was plugged in
+    virtual const Pad& pad(int i) const = 0;
+    // A pad's two motors, 0..1 each, for `ms` milliseconds
+    virtual void rumble(int pad, float low, float high, int ms) = 0;
+    // The motors in its triggers, on a pad that has them
+    virtual void rumble_triggers(int pad, float left, float right, int ms) = 0;
+    // Who is told of the joysticks from now on (nullptr: nobody), the ones
+    // already plugged in first, the next time the devices are read. false:
+    // these devices know of no joysticks
+    virtual bool joysticks(Joysticks* client) = 0;
+};
+
+}   // namespace nico

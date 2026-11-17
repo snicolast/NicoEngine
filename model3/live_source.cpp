@@ -58,6 +58,10 @@ public:
         if (started_) game::live_hold(on);
     }
 
+    void devices(nico::Devices* all) override {
+        if (started_ && !stopped_) game::live_devices(all);
+    }
+
     void controls(const std::function<bool(int)>* held) override {
         if (started_) game::live_controls(held);
     }

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "controls.h"
 #include "nico_frame.h"
 
 namespace nico {
@@ -54,11 +55,16 @@ public:
     virtual bool start(const std::string& data_dir, const std::string& save_dir, std::string& error) = 0;
     // The game stands still, its sound too, until it is let go
     virtual void hold(bool on) = 0;
-    // The game's controls from the keyboard, as often as a picture is drawn:
-    // `held` tells whether a key (a Windows virtual-key code) is down.
-    // nullptr: nothing is (the window is behind another, the game is held)
+    // The gamepads and the other devices the game is played with besides the
+    // keyboard (controls.h), from now until the game stops; nullptr: none.
+    // Whoever shows the game reads them, as often as it gives the controls
+    virtual void devices(Devices* all) = 0;
+    // The game's controls, as often as a picture is drawn: `held` tells
+    // whether a key (a Windows virtual-key code) is down, and the devices
+    // are taken as they are. nullptr: nothing is held on the keyboard or on
+    // a device (the window is behind another, the game is held)
     virtual void controls(const std::function<bool(int)>* held) = 0;
-    // What the keys do, a line each, for whoever shows them
+    // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // The newest frame, if there is one the last call did not give (or the
     // same one again when with_pack changed). false: `out` is left as it was

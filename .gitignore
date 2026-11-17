@@ -1,0 +1,8 @@
+build/
+*.exe
+# Where the game is, written by build_viewer.bat for the viewer
+viewer_game.txt
+# Anything taken from a game's ROM stays in that game's own folder (data/,
+# out/): never here, never committed
+out/
+data/

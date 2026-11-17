@@ -60,11 +60,10 @@ std::string texture_file_name(uint64_t hash) {
 }
 
 std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in,
-                                       R3DTextureRam& ram) {
+                                       R3DTextureRam& ram, ViewSpan culled) {
     std::vector<TextureUse> uses;
-    auto count = [&](const std::vector<R3DVertex>& list, size_t first, size_t size, const uint32_t r[2]) {
-        size_t from = std::min<size_t>(r[0], size), to = std::min<size_t>(r[1], size);
-        for (size_t i = first + from; i + 2 < first + to && i + 2 < list.size(); i += 3) {
+    auto triangles = [&](const R3DVertex* list, size_t n) {
+        for (size_t i = 0; i + 2 < n; i += 3) {
             const R3DVertex& x = list[i];
             if (!(x.flags & R3D_TEXTURED)) continue;
             auto it = std::find_if(uses.begin(), uses.end(), [&](const TextureUse& u) { return u.tex == x.tex; });
@@ -76,9 +75,14 @@ std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport&
             it->triangles++;
         }
     };
+    auto count = [&](const std::vector<R3DVertex>& list, size_t first, size_t size, const uint32_t r[2]) {
+        size_t from = std::min({size_t(r[0]), size, list.size() - std::min(list.size(), first)});
+        size_t to = std::min({size_t(r[1]), size, list.size() - std::min(list.size(), first)});
+        if (to > from) triangles(list.data() + first + from, to - from);
+    };
     count(scene.vertices, v.opaque_first, v.opaque_count, in.opaque);
     count(scene.vertices, v.trans_first, v.trans_count, in.trans);
-    count(game::backs(scene), game::back_first(v), game::back_count(v), game::instance_backs(in));
+    triangles(culled.first, culled.count);
     for (TextureUse& u : uses) {
         u.word = texture_word(u.tex);
         u.hash = decode_texture(u.tex, ram, u.rgba);

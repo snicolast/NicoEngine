@@ -1,8 +1,9 @@
 # The capture viewer
 
 The viewer opens a snapshot of a game, one frame exactly as the game sent it
-to the Real3D board, and lets you fly around it: a free camera, wire frame, a
-click to pick a model and a list of the textures that model uses.
+to the Real3D board, and lets you fly around it: a free camera, wire frame,
+the faces the game's camera could not see, a click to pick a model and a list
+of the textures that model uses.
 
 | Game | Viewer | Built with a checkout of |
 |---|---|---|
@@ -17,9 +18,10 @@ code and cannot be in one program. Nothing of a game is copied into this
 repository, and none of its recompiled code is linked.
 
 The viewer's own sources are in `viewer/` and are the same for every game.
-What differs from one game to another (what its scene builder keeps, how its
-renderer is told to draw the original picture, which viewports are part of
-the world) is in two small headers per game, `viewer/games/<game>/`.
+What differs from one game to another (whether its scene builder keeps the
+culled faces, how its renderer is told to draw the original picture, which
+viewports are part of the world) is in two small headers per game,
+`viewer/games/<game>/`.
 
 ## Building
 
@@ -88,7 +90,7 @@ belong in this repository.
 | -, + | a narrower or a wider field of view than the game's |
 | R | back to the game's camera and its field of view |
 | 1, 2, 3 | textured, without textures, wire frame |
-| B | the faces the game's camera could not see, on or off (Sega Rally 2) |
+| B | the faces the game's camera could not see, on or off |
 | H | the HUD (the 2D layer in front and the 3D gauges), on or off |
 | K | the 2D backdrop, on or off |
 | V | one viewport at a time, then all of them again |
@@ -128,10 +130,12 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
   edge of the world, and the horizon is a backdrop that does not move. A sky
   the game draws as a dome around its own camera stays where that camera was.
 - **The faces behind.** The game's back-face test leaves out about half of
-  every closed model. Sega Rally 2's scene builder keeps the opaque ones and
-  the viewer shows them (B), so models are whole from any side; translucent
-  faces that were left out are not kept. Star Wars Trilogy's builder keeps
-  none yet: its models are open on the side its camera did not see.
+  every closed model. The viewer has the opaque ones and shows them (B), so
+  models are whole from any side. Sega Rally 2's scene builder keeps them
+  itself. Star Wars Trilogy's does not, so the viewer builds the frame a
+  second time with every polygon two-sided and takes what the first build
+  left out; a model the two builds do not agree on stays open at the back.
+  Translucent faces that were left out are not kept in either game.
 - **The HUD's 3D parts stay put.** The viewports the game draws over the
   picture (the gauges, the countdown) do not follow the free camera; H hides
   them. The world and the player's car do. In Star Wars Trilogy the

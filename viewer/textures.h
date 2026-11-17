@@ -33,6 +33,7 @@ struct TextureUse {
     bool in_pack = false;        // the texture pack has a picture for it (set by the caller)
     std::vector<uint8_t> rgba;
 };
-// The textures of one model drawn in a viewport, most used first
+// The textures of one model drawn in a viewport (`culled`: its culled faces,
+// ViewBacks::of_model), most used first
 std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in,
-                                       R3DTextureRam& ram);
+                                       R3DTextureRam& ram, ViewSpan culled = {});

@@ -263,6 +263,7 @@ private:
     // The frame as the game's camera saw it, as the free camera sees it, and
     // what the renderer draws of that (the view mode, the selection)
     R3DScene base_, moved_, shown_;
+    ViewBacks base_backs_, moved_backs_;   // the culled faces of base_ and moved_
     std::vector<uint8_t> follows_;
     float up_[3] = {0, 1, 0};
     size_t models_ = 0;
@@ -321,6 +322,7 @@ void Viewer::build_scene() {
     builder_->set_vrom(vrom_.data(), vrom_.size());
     builder_->set_texture_pack(use_pack_ ? &pack_ : nullptr, &ram_);
     builder_->build(*capture_.state, base_);
+    view_find_backs(*capture_.state, vrom_, use_pack_ ? &pack_ : nullptr, ram_, base_, builder_->instances(), base_backs_);
     std::vector<RgbaImage> images = pack_.take_new_images();
     if (!images.empty()) renderer_.add_replacements(images);
     follows_ = view_follows(base_);
@@ -366,7 +368,7 @@ bool Viewer::open(const std::string& path) {
     compose_layers();
     apply_layers();
     SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game::NAME + " - " + base_name(path)).c_str());
-    size_t culled = game::backs(base_).size() / 3;
+    size_t culled = base_backs_.vertices.size() / 3;
     say(strf("%s: frame %llu, %zu viewports, %zu models, %zu polygons (%zu triangles drawn, %zu culled)",
                base_name(path).c_str(), (unsigned long long)capture_.state->frame, base_.viewports.size(), models_,
                base_.polygons, base_.vertices.size() / 3, culled));
@@ -381,8 +383,8 @@ bool Viewer::open(const std::string& path) {
 }
 
 void Viewer::refresh() {
-    view_move(base_, cam_, follows_, moved_);
-    view_display(moved_, builder_->instances(), follows_, opt_, layout(), shown_);
+    view_move(base_, base_backs_, cam_, follows_, moved_, moved_backs_);
+    view_display(moved_, moved_backs_, builder_->instances(), follows_, opt_, layout(), shown_);
     renderer_.set_scene(&shown_);
     scene_dirty_ = false;
 }
@@ -401,8 +403,9 @@ void Viewer::select(const ViewPick& pick) {
     const R3DViewport& v = base_.viewports[size_t(pick.viewport)];
     const R3DInstance* in = selected();
     if (!in) return;
-    bounds_ = view_bounds(base_, v, *in);
-    textures_ = model_textures(base_, v, *in, ram_);
+    ViewSpan culled = base_backs_.of_model(size_t(pick.viewport), v.build_index, size_t(pick.instance));
+    bounds_ = view_bounds(base_, v, *in, culled);
+    textures_ = model_textures(base_, v, *in, ram_, culled);
     for (TextureUse& t : textures_) t.in_pack = file_exists(textures_dir_ + "/" + texture_file_name(t.hash));
     say(strf("Model 0x%06X in viewport %d: %u polygons, %zu textures", in->start, pick.viewport, in->polygons,
                textures_.size()));
@@ -499,7 +502,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
 
 void Viewer::click(int x, int y) {
     if (show_panel_ && x < panel_w_) return;
-    select(view_pick(moved_, builder_->instances(), follows_, opt_, layout(), float(x), float(y)));
+    select(view_pick(moved_, moved_backs_, builder_->instances(), follows_, opt_, layout(), float(x), float(y)));
 }
 
 // How far ahead the camera's centre of interest is (interest_): the selected
@@ -519,7 +522,7 @@ bool Viewer::find_interest() {
     world.overlays = false;   // (the HUD's viewports do not move with the camera)
     ViewLayout lay = layout();
     float x = lay.ox + lay.view_w * lay.scale * lay.px_aspect / 2, y = lay.oy + SCREEN_H * lay.scale / 2;
-    ViewPick pick = view_pick(moved_, builder_->instances(), follows_, world, lay, x, y);
+    ViewPick pick = view_pick(moved_, moved_backs_, builder_->instances(), follows_, world, lay, x, y);
     if (pick.hit()) interest_ = std::clamp(pick.distance, NEAREST, FARTHEST);
     return pick.hit();
 }
@@ -700,7 +703,7 @@ void Viewer::draw_panel() {
     y += lh / 2;
     setting("View", opt_.mode == ViewMode::Normal ? "as the game draws it" : opt_.mode == ViewMode::Flat ? "no textures" : "wire frame",
             "1 2 3");
-    setting("Culled faces", !game::HAS_BACKS ? "not kept by this game" : opt_.backs ? "shown" : "hidden", game::HAS_BACKS ? "B" : "");
+    setting("Culled faces", opt_.backs ? "shown" : "hidden", "B");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", show_backdrop_ ? "shown" : "hidden", "K");
     setting("Texture pack", !pack_.active() ? "none" : use_pack_ ? "on" : "off", "T");

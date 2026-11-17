@@ -12,6 +12,8 @@
 #include "r3d_dust.h"
 #include "r3d_scene.h"
 
+#include "view_backs.h"
+
 namespace game {
 
 constexpr const char* NAME = "Sega Rally 2";
@@ -19,15 +21,21 @@ constexpr const char* ID = "sr2";                  // in file names
 constexpr const char* EXE = "NicoViewer-SR2";
 constexpr const char* REPO = "SegaRally2Native";   // its folder, where nothing says otherwise
 
-// The one-sided polygons the builder's back-face test left out are kept
-// (R3DScene::backs), so a model can be shown whole from any side
-constexpr bool HAS_BACKS = true;
-inline std::vector<R3DVertex>& backs(R3DScene& s) { return s.backs; }
-inline const std::vector<R3DVertex>& backs(const R3DScene& s) { return s.backs; }
-inline uint32_t back_first(const R3DViewport& v) { return v.back_first; }
-inline uint32_t back_count(const R3DViewport& v) { return v.back_count; }
-inline void clear_backs(R3DViewport& v) { v.back_first = v.back_count = 0; }
-inline const uint32_t* instance_backs(const R3DInstance& in) { return in.back; }   // first, end in the viewport's list
+// The one-sided polygons the builder's back-face test left out are kept by
+// the builder itself (R3DScene::backs): the viewer takes them from there
+// (view_backs.h; `out` comes with its lists already as long as the scene's)
+constexpr bool KEEPS_BACKS = true;
+inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInstance>>& instances, ViewBacks& out) {
+    out.vertices = s.backs;
+    for (size_t i = 0; i < s.viewports.size(); i++) out.viewports[i] = {s.viewports[i].back_first, s.viewports[i].back_count};
+    for (size_t k = 0; k < instances.size(); k++)
+        for (size_t n = 0; n < instances[k].size(); n++) out.models[k][n] = {instances[k][n].back[0], instances[k][n].back[1]};
+}
+// A scene handed to the renderer has none of its own
+inline void clear_backs(R3DScene& s) {
+    s.backs.clear();
+    for (R3DViewport& v : s.viewports) v.back_first = v.back_count = 0;
+}
 
 // How much brighter than its colour the renderer draws a self-lit polygon
 // (R3D_LUMINOUS without R3D_FIXED_SHADE): as it is, here

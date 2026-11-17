@@ -117,6 +117,7 @@ function(nico_game id dir)
     set(scene_sources
         viewer/capture.cpp
         viewer/textures.cpp
+        viewer/view_backs.cpp
         viewer/view_math.cpp
         ${video}/r3d_state.cpp
         ${video}/r3d_scene.cpp

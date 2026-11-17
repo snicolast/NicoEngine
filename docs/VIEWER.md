@@ -156,7 +156,7 @@ belong in this repository.
 | F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
 | Tab | the side panel, on or off |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
-| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 |
+| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | F11 | full screen |
 | Esc | let go of the selection; with nothing selected, close |
 

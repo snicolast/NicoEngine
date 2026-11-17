@@ -362,6 +362,7 @@ private:
     float pixel_size() const;
     void widen(float by);
     void next_width();
+    std::string width_line() const;
     void tell_wide();
     void poll(float dt);
     void draw_panel();
@@ -1096,6 +1097,14 @@ void Viewer::next_width() {
                            : strf("The picture up to %s wide, in a window that is", next->name));
 }
 
+// The panel's line for it: how wide the picture may get now
+std::string Viewer::width_line() const {
+    if (aspect_ < WIDTHS[0].aspect + 0.01f) return "F7: picture 4:3, the game's own";
+    for (const auto& w : WIDTHS)
+        if (std::fabs(w.aspect - aspect_) < 0.01f) return strf("F7: picture up to %s wide", w.name);
+    return strf("F7: picture up to %.2f:1 wide", aspect_);   // (one --aspect gave)
+}
+
 // How much wider than the game's screen the picture is in the window as it
 // is now: the game's adapter is told, which makes what the game draws over
 // its whole screen that wide (a fade), and the frame in hand is made again
@@ -1251,7 +1260,8 @@ void Viewer::draw_panel() {
         line("Held, the frame it stopped on is the viewer's:", DIM);
         line("fly around it, click its models, see its textures", DIM);
         y += lh / 2;
-        line("Tab: panel   F7: width   F11: full screen   F12: shot", DIM);
+        line(width_line(), INK);
+        line("Tab: panel   F11: full screen   F12: shot", DIM);
         if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
         return;
     }
@@ -1328,7 +1338,7 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
-    line("F7: width of the picture   F11: full screen", DIM);
+    line(width_line() + "   F11: full screen", DIM);
     line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
     line("C: this copy alone, or every copy of the model", DIM);
     line("Backspace: as it was (Ctrl: all)   Ctrl+Z, Y: undo", DIM);

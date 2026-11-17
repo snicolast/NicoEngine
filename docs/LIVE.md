@@ -90,7 +90,7 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | Pad: BACK, START | a coin, START |
 | F5 or Esc | hold the game |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
-| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 |
+| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
 
 Held, the frame is the viewer's: every key and the mouse work as they do on a

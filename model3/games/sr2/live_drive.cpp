@@ -2,19 +2,97 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 
 namespace game {
 
 namespace {
 
 // Windows' virtual-key codes (nico::Live::controls gives the keys by them)
-constexpr int KEY_SPACE = 0x20, KEY_LEFT = 0x25, KEY_UP = 0x26, KEY_RIGHT = 0x27, KEY_DOWN = 0x28, KEY_F2 = 0x71, KEY_F3 = 0x72;
+constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72;
 
 constexpr float STICK_DEAD = 0.15f;
 
 int adc(float v) { return std::clamp(int(std::lround(v)), 0, 255); }
 
+// The controls by name: in a setting's id ("key_brake", "pad_brake") and in a menu
+constexpr const char* ACTION_ID[Controls::ACTIONS] = {"left", "right", "accelerate", "brake", "shift_up", "shift_down", "view", "hand_brake", "coin", "start"};
+constexpr const char* ACTION_NAME[Controls::ACTIONS] = {"Steer left", "Steer right", "Accelerate", "Brake",  "Shift up",
+                                                        "Shift down", "View change", "Hand brake", "Coin",   "START"};
+// The keys that are always the same
+constexpr struct {
+    const char* id;
+    const char* name;
+    int key;
+} FIXED_KEYS[] = {{"key_coin_2", "Coin, second slot", '6'}, {"key_start_2", "START, second player", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
+constexpr const char* STEERING[] = {"Left stick", "Right stick", "D-pad"};
+
+// Every setting of the controls with where its value is kept (nullptr: one that is always the same)
+template <class C, class F>
+void each_setting(C& c, const Controls& first, F&& f) {
+    using nico::Setting;
+    auto setting = [](std::string id, const char* group, const char* label, Setting::Kind kind, int value, int initial) {
+        Setting s;
+        s.id = std::move(id), s.group = group, s.label = label, s.kind = kind, s.value = value, s.initial = initial;
+        return s;
+    };
+    for (int a = 0; a < Controls::ACTIONS; a++)
+        f(setting(std::string("key_") + ACTION_ID[a], "Keyboard", ACTION_NAME[a], Setting::Kind::Key, c.key[a], first.key[a]), &c.key[a]);
+    for (const auto& k : FIXED_KEYS) {
+        Setting s = setting(k.id, "Keyboard", k.name, Setting::Kind::Key, k.key, k.key);
+        s.fixed = true;
+        f(std::move(s), static_cast<decltype(&c.key[0])>(nullptr));
+    }
+    Setting steering = setting("pad_steering", "Pad", "Steering", Setting::Kind::Choice, c.steering, first.steering);
+    steering.choices.assign(std::begin(STEERING), std::end(STEERING));
+    f(std::move(steering), &c.steering);
+    for (int a = Controls::Accelerate; a < Controls::ACTIONS; a++) {
+        f(setting(std::string("pad_") + ACTION_ID[a], "Pad", ACTION_NAME[a], Setting::Kind::PadInput, c.pad[a], first.pad[a]), &c.pad[a]);
+        if (a > Controls::Brake) continue;
+        const int i = a - Controls::Accelerate;
+        f(setting(std::string("pad_") + ACTION_ID[a] + "_2", "Pad", a == Controls::Accelerate ? "Accelerate, also" : "Brake, also", Setting::Kind::PadInput,
+                  c.pad_also[i], first.pad_also[i]),
+          &c.pad_also[i]);
+    }
+}
+
 }   // namespace
+
+std::vector<nico::Setting> Driver::settings() const {
+    std::vector<nico::Setting> out;
+    each_setting(controls, Controls{}, [&](nico::Setting s, const int*) { out.push_back(std::move(s)); });
+    return out;
+}
+
+bool Driver::set(const std::string& id, int value) {
+    bool done = false;
+    each_setting(controls, Controls{}, [&](const nico::Setting& s, int* where) {
+        if (s.id != id || !where || !s.takes(value)) return;
+        *where = value;
+        done = true;
+    });
+    return done;
+}
+
+std::vector<std::string> Driver::lines() const {
+    const Controls& c = controls;
+    auto key = [&](int a) { return c.key[a] ? nico::key_name(c.key[a]) : std::string("none"); };
+    auto pad = [&](int input) { return input >= 0 ? nico::pad_input_name(input) : std::string("none"); };
+    auto pedal_on = [&](int a) {
+        const int also = c.pad_also[a - Controls::Accelerate];
+        return c.pad[a] < 0 ? pad(also) : pad(c.pad[a]) + (also >= 0 ? " or " + pad(also) : "");
+    };
+    static constexpr const char* STEERS[] = {"left stick", "right stick", "D-pad"};
+    return {key(Controls::Coin) + ": coin   " + key(Controls::Start) + ": START   F2: TEST   F3: SERVICE",
+            key(Controls::Left) + " " + key(Controls::Right) + ": steer   " + key(Controls::Accelerate) + ": accelerate   " + key(Controls::Brake) + ": brake",
+            key(Controls::ShiftUp) + " " + key(Controls::ShiftDown) + ": shift up, down   " + key(Controls::View) + ": view   " + key(Controls::HandBrake) +
+                ": hand brake",
+            std::string("Pad: ") + STEERS[std::clamp(c.steering, 0, 2)] + ", " + pedal_on(Controls::Accelerate) + " accelerate, " + pedal_on(Controls::Brake) + " brake,",
+            "  " + pad(c.pad[Controls::ShiftUp]) + " " + pad(c.pad[Controls::ShiftDown]) + " shift, " + pad(c.pad[Controls::View]) + " view, " +
+                pad(c.pad[Controls::HandBrake]) + " hand brake,",
+            "  " + pad(c.pad[Controls::Coin]) + " coin, " + pad(c.pad[Controls::Start]) + " START"};
+}
 
 float stick_steer(float across) {
     const float m = std::fabs(across);
@@ -63,15 +141,17 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
         steer_ = 0;
         up_was_ = down_was_ = false;
         last_dir_ = 0;
+        for (auto& pad : pulled_was_) pad[0] = pad[1] = true;   // (a trigger held as the game goes on again is not a pull)
         return d;
     }
 
     // The keyboard: the wheel turns over a third of a second and comes back by itself, faster
-    auto down = [&](int vk) { return (*keys)(vk); };
-    d.coin[0] = down('5'), d.start[0] = down('1');
+    const Controls& c = controls;
+    auto down = [&](int vk) { return vk > 0 && (*keys)(vk); };
+    d.coin[0] = down(c.key[Controls::Coin]), d.start[0] = down(c.key[Controls::Start]);
     d.coin[1] = down('6'), d.start[1] = down('2');
     d.test = down(KEY_F2), d.service = down(KEY_F3);
-    const int dir = int(down(KEY_RIGHT)) - int(down(KEY_LEFT));
+    const int dir = int(down(c.key[Controls::Right])) - int(down(c.key[Controls::Left]));
     if (car >= 0) {
         d.steer = select_car(car, dir, now);
         steer_ = 0;
@@ -82,14 +162,14 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
         d.steer = adc(128.0f + 127.0f * steer_);
         last_dir_ = dir;
     }
-    d.accel = down(KEY_UP) ? 0xFF : 0;
-    d.brake = down(KEY_DOWN) ? 0xFF : 0;
-    const bool up = down('A'), dn = down('Z');
+    d.accel = down(c.key[Controls::Accelerate]) ? 0xFF : 0;
+    d.brake = down(c.key[Controls::Brake]) ? 0xFF : 0;
+    const bool up = down(c.key[Controls::ShiftUp]), dn = down(c.key[Controls::ShiftDown]);
     if (up && !up_was_) d.gear = std::min(d.gear + 1, 4);
     if (dn && !down_was_) d.gear = std::max(d.gear - 1, 1);
     up_was_ = up, down_was_ = dn;
-    d.view = down('V');
-    d.handbrake = down(KEY_SPACE);
+    d.view = down(c.key[Controls::View]);
+    d.handbrake = down(c.key[Controls::HandBrake]);
 
     // The wheel and the pads add theirs: the stronger steering of them, the pedal pressed the most
     auto keyboard_steer = [&] { return (float(d.steer) - 128.0f) / 127.0f; };
@@ -107,20 +187,30 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
     }
     for (int i = 0; devices && i < nico::Devices::PADS; i++) {
         const nico::Pad& pad = devices->pad(i);
-        if (!pad.connected) continue;
-        if (d.pad < 0) {   // the first one drives
-            d.pad = i;
-            const float steer = stick_steer(pad.stick[0][0]);
-            if (std::fabs(steer) > std::fabs(keyboard_steer())) d.steer = adc(128.0f + 127.0f * steer);
-            d.accel = std::max(d.accel, adc(255.0f * pedal(pad.trigger[1], pad.down[nico::Pad::South])));
-            d.brake = std::max(d.brake, adc(255.0f * pedal(pad.trigger[0], pad.down[nico::Pad::East])));
-            if (pad.pressed[nico::Pad::RightShoulder]) d.gear = std::min(d.gear + 1, 4);
-            if (pad.pressed[nico::Pad::LeftShoulder]) d.gear = std::max(d.gear - 1, 1);
-            d.view = d.view || pad.down[nico::Pad::North];
-            d.handbrake = d.handbrake || pad.down[nico::Pad::West];
+        // A button went down since the pads were last read; a trigger, since the last step
+        const bool pulled[2] = {pad.connected && pad.trigger[0] > 0.5f, pad.connected && pad.trigger[1] > 0.5f};
+        auto went = [&](int input) {
+            if (input >= nico::Pad::LeftTrigger && input < nico::Pad::INPUTS) return pulled[input - nico::Pad::LeftTrigger] && !pulled_was_[i][input - nico::Pad::LeftTrigger];
+            return input >= 0 && input < nico::Pad::BUTTONS && pad.pressed[input];
+        };
+        auto held = [&](int input) { return pad.amount(input) > 0.5f; };
+        if (pad.connected) {
+            if (d.pad < 0) {   // the first one drives
+                d.pad = i;
+                // (the cross is a stick pushed all the way)
+                const float steer = stick_steer(c.steering == 2 ? float(pad.down[nico::Pad::Right]) - float(pad.down[nico::Pad::Left]) : pad.stick[c.steering == 1][0]);
+                if (std::fabs(steer) > std::fabs(keyboard_steer())) d.steer = adc(128.0f + 127.0f * steer);
+                d.accel = std::max(d.accel, adc(255.0f * pedal(pad.amount(c.pad[Controls::Accelerate]), held(c.pad_also[0]))));
+                d.brake = std::max(d.brake, adc(255.0f * pedal(pad.amount(c.pad[Controls::Brake]), held(c.pad_also[1]))));
+                if (went(c.pad[Controls::ShiftUp])) d.gear = std::min(d.gear + 1, 4);
+                if (went(c.pad[Controls::ShiftDown])) d.gear = std::max(d.gear - 1, 1);
+                d.view = d.view || held(c.pad[Controls::View]);
+                d.handbrake = d.handbrake || held(c.pad[Controls::HandBrake]);
+            }
+            d.press_coin = d.press_coin || went(c.pad[Controls::Coin]);
+            d.press_start = d.press_start || went(c.pad[Controls::Start]);
         }
-        d.press_coin = d.press_coin || pad.pressed[nico::Pad::Back];
-        d.press_start = d.press_start || pad.pressed[nico::Pad::Start];
+        pulled_was_[i][0] = pulled[0], pulled_was_[i][1] = pulled[1];
     }
     return d;
 }

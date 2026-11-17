@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "controls.h"
+#include "settings.h"
 
 namespace game {
 
@@ -27,6 +28,10 @@ void live_devices(nico::Devices* all);
 // The cabinet's controls from the keyboard and the devices (nico::Live::controls)
 void live_controls(const std::function<bool(int)>* held);
 std::vector<std::string> live_keys();
+// What a player may set of the game (nico::Live::settings, set): the sound,
+// the keys, a pad's buttons and its vibration
+std::vector<nico::Setting> live_settings();
+bool live_set(const std::string& id, int value);
 // The game's thread parked, the sound stopped, the cabinet's memory written
 void live_stop();
 

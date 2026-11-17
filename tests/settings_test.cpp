@@ -1,0 +1,458 @@
+// The settings a player may change (frame/settings.h): what a value may be
+// and how it is written, the file they are kept in, and the menu that lists
+// them and changes them, with no game and no window: the keys and the pads
+// are made up here.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "controls.h"
+#include "settings.h"
+
+using nico::Menu;
+using nico::Pad;
+using nico::Setting;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
+
+namespace {
+
+Setting make(const char* id, const char* group, const char* label, Setting::Kind kind, int value) {
+    Setting s;
+    s.id = id, s.group = group, s.label = label, s.kind = kind, s.value = s.initial = value;
+    return s;
+}
+
+// A menu's worth: two pages of plain settings, a page of keys (one always the same) and a page of a pad's inputs
+std::vector<Setting> some() {
+    std::vector<Setting> all;
+    all.push_back(make("sharp", "Picture", "Sharp letters", Setting::Kind::Switch, 1));
+    Setting width = make("width", "Picture", "Widest picture", Setting::Kind::Choice, 1);
+    width.choices = {"4:3", "16:9", "21:9"};
+    all.push_back(width);
+    Setting volume = make("volume", "Sound", "Sound", Setting::Kind::Level, 5);
+    volume.most = 10;
+    all.push_back(volume);
+    Setting share = make("share", "Sound", "Share", Setting::Kind::Level, 100);
+    share.most = 100, share.step = 10, share.unit = "%";
+    all.push_back(share);
+    all.push_back(make("key_gas", "Keyboard", "Accelerate", Setting::Kind::Key, 0x26));
+    all.push_back(make("key_brake", "Keyboard", "Brake", Setting::Kind::Key, 0x28));
+    Setting test = make("key_test", "Keyboard", "TEST", Setting::Kind::Key, 0x71);
+    test.fixed = true;
+    all.push_back(test);
+    all.push_back(make("pad_gas", "Pad", "Accelerate", Setting::Kind::PadInput, Pad::RightTrigger));
+    all.push_back(make("pad_view", "Pad", "View", Setting::Kind::PadInput, Pad::North));
+    return all;
+}
+
+const Setting& of(const Menu& m, const char* id) {
+    for (const Setting& s : m.settings())
+        if (s.id == id) return s;
+    static const Setting none;
+    return none;
+}
+
+void test_values() {
+    std::vector<Setting> all = some();
+    // What each kind may be
+    CHECK(all[0].takes(0) && all[0].takes(1) && !all[0].takes(2) && !all[0].takes(-1));
+    CHECK(all[1].takes(0) && all[1].takes(2) && !all[1].takes(3) && !all[1].takes(-1));
+    CHECK(all[2].takes(0) && all[2].takes(10) && !all[2].takes(11) && !all[2].takes(-1));
+    CHECK(all[3].takes(0) && all[3].takes(70) && all[3].takes(100) && !all[3].takes(75) && !all[3].takes(110));
+    CHECK(all[4].takes(0) && all[4].takes(255) && !all[4].takes(256) && !all[4].takes(-1));
+    CHECK(all[7].takes(-1) && all[7].takes(Pad::RightTrigger) && !all[7].takes(Pad::INPUTS) && !all[7].takes(-2));
+    Setting broken = all[3];
+    broken.step = 0;
+    CHECK(!broken.takes(50));
+    // ...and how a menu writes it
+    CHECK(all[0].text() == "on" && all[1].text() == "16:9" && all[2].text() == "5" && all[3].text() == "100%");
+    CHECK(all[4].text() == "Up" && all[7].text() == "RT" && all[8].text() == "Y");
+    all[0].value = 0, all[1].value = 7, all[4].value = 0, all[7].value = -1;
+    CHECK(all[0].text() == "off" && all[1].text() == "?" && all[4].text() == "none" && all[7].text() == "none");
+    CHECK(all[4].none() == 0 && all[7].none() == -1);
+
+    CHECK(nico::key_name('A') == "A" && nico::key_name('5') == "5" && nico::key_name(0x20) == "Space" && nico::key_name(0x25) == "Left");
+    CHECK(nico::key_name(0x70) == "F1" && nico::key_name(0x7B) == "F12" && nico::key_name(0x87) == "F24" && nico::key_name(0x88) == "key 136");
+    CHECK(nico::key_name(0x60) == "Num 0" && nico::key_name(0x69) == "Num 9" && nico::key_name(0x6A) == "Num *" && nico::key_name(0xDE) == "'");
+    CHECK(nico::key_name(0x5F) == "key 95" && nico::key_name(0x2F) == "key 47" && nico::key_name(0x3A) == "key 58" && nico::key_name(0x5B) == "key 91");
+    CHECK(nico::pad_input_name(Pad::South) == "A" && nico::pad_input_name(Pad::Right) == "D-pad right" && nico::pad_input_name(Pad::LeftTrigger) == "LT");
+    CHECK(nico::pad_input_name(Pad::RightTrigger) == "RT" && nico::pad_input_name(Pad::INPUTS) == "input 16" && nico::pad_input_name(-1) == "input -1");
+
+    // A pad's inputs: how far each is pressed
+    Pad pad;
+    pad.down[Pad::West] = true;
+    pad.trigger[0] = 0.25f, pad.trigger[1] = 1.5f;
+    CHECK(pad.amount(Pad::West) == 1 && pad.amount(Pad::South) == 0 && pad.amount(Pad::LeftTrigger) == 0.25f && pad.amount(Pad::RightTrigger) == 1);
+    pad.trigger[0] = -1;
+    CHECK(pad.amount(Pad::LeftTrigger) == 0 && pad.amount(-1) == 0 && pad.amount(Pad::INPUTS) == 0);
+}
+
+void test_file() {
+    const std::string text = "# a note\nvolume = 7\n  width=2   # Picture, Widest picture: 21:9\nkey_gas = 87\nBad = 1\nno number =\nhalf = 3x\n"
+                             "pad_view = -1\r\nnothing here\n= 4\nbig = 99999999\nlast = 12";
+    const nico::SettingValues values = nico::read_settings(text);
+    CHECK(values.size() == 5 && values.at("volume") == 7 && values.at("width") == 2 && values.at("key_gas") == 87 && values.at("pad_view") == -1 &&
+          values.at("last") == 12);
+    CHECK(nico::read_settings("").empty() && nico::read_settings("\n\n").empty());
+
+    // Written: the known ones in their order with what they are, the rest after them; and read again the same
+    const std::string out = nico::write_settings(values, some());
+    CHECK(out.find("width = 2") != std::string::npos && out.find("# Picture, Widest picture: 21:9\n") != std::string::npos);
+    CHECK(out.find("volume = 7") != std::string::npos && out.find("# Sound, Sound: 7\n") != std::string::npos);
+    CHECK(out.find("# Keyboard, Accelerate: W\n") != std::string::npos && out.find("# Pad, View: none\n") != std::string::npos);
+    CHECK(out.find("width") < out.find("volume") && out.find("volume") < out.find("key_gas") && out.find("pad_view") < out.find("last = 12\n"));
+    CHECK(out.find("sharp") == std::string::npos);   // (never set: not written)
+    CHECK(out.find("volume = 7") == out.rfind("volume = 7") && out.find("width = 2") == out.rfind("width = 2"));   // (each once)
+    CHECK(nico::read_settings(out) == values);
+    // A value its setting cannot have is kept as it is, with no word about it
+    nico::SettingValues odd = values;
+    odd["width"] = 9;
+    const std::string odd_out = nico::write_settings(odd, some());
+    CHECK(odd_out.find("# Picture, Widest picture\n") != std::string::npos && nico::read_settings(odd_out) == odd);
+
+    const char* path = "settings_test.ini";
+    remove(path);
+    nico::SettingValues read = {{"kept", 1}};
+    CHECK(!nico::load_settings(path, read) && read.size() == 1);
+    CHECK(nico::save_settings(path, values, some()) && nico::load_settings(path, read) && read == values);
+    remove(path);
+    CHECK(!nico::save_settings("no_such_folder/settings.ini", values, some()));
+}
+
+void test_menu() {
+    using Key = Menu::Key;
+    Menu m;
+    CHECK(!m.is_open());
+    m.key(Key::Down);   // (closed: nothing)
+    m.open(some(), {{0x74, "holds the game"}, {Pad::West, "is a key only"}});
+    CHECK(m.is_open() && m.pages() == std::vector<std::string>({"Picture", "Sound", "Keyboard", "Pad"}) && m.page() == 0);
+    CHECK(m.listed() == std::vector<int>({0, 1}) && m.chosen() == 0 && !m.listening() && m.take_changed().empty());
+
+    // A switch: Left off, Right on, Accept the other; a choice: by one, never past its ends, Accept round and round
+    m.key(Key::Left);
+    CHECK(of(m, "sharp").value == 0 && m.take_changed() == std::vector<std::string>({"sharp"}) && m.take_changed().empty());
+    m.key(Key::Left);
+    CHECK(of(m, "sharp").value == 0 && m.take_changed().empty());
+    m.key(Key::Right);
+    m.key(Key::Accept);
+    m.key(Key::Accept);
+    CHECK(of(m, "sharp").value == 1 && m.take_changed() == std::vector<std::string>({"sharp"}));
+    m.key(Key::Down);
+    CHECK(m.chosen() == 1);
+    m.key(Key::Right);
+    m.key(Key::Right);
+    CHECK(of(m, "width").value == 2);
+    m.key(Key::Accept);
+    CHECK(of(m, "width").value == 0);
+    m.key(Key::Left);
+    CHECK(of(m, "width").value == 0);
+    m.key(Key::Reset);
+    CHECK(of(m, "width").value == 1 && m.take_changed() == std::vector<std::string>({"width"}));
+    // Up and Down go round the page
+    m.key(Key::Down);
+    CHECK(m.chosen() == 0);
+    m.key(Key::Up);
+    CHECK(m.chosen() == 1);
+
+    // The pages, round and round; a level by its step, between its ends
+    m.key(Key::NextPage);
+    CHECK(m.page() == 1 && m.listed() == std::vector<int>({2, 3}) && m.chosen() == 2);
+    m.key(Key::Accept);   // (nothing for a level)
+    CHECK(of(m, "volume").value == 5 && !m.listening());
+    for (int i = 0; i < 7; i++) m.key(Key::Right);
+    CHECK(of(m, "volume").value == 10);
+    m.key(Key::Down);
+    m.key(Key::Right);
+    CHECK(of(m, "share").value == 100);
+    m.key(Key::Left);
+    m.key(Key::Left);
+    CHECK(of(m, "share").value == 80 && m.take_changed() == std::vector<std::string>({"volume", "share"}));
+    m.key(Key::PrevPage);
+    m.key(Key::PrevPage);
+    CHECK(m.page() == 3 && m.chosen() == 7);
+    m.key(Key::NextPage);
+    CHECK(m.page() == 0 && m.chosen() == 0);
+
+    // A key: Accept listens, the next key is it. One that is always something else's is not taken
+    m.key(Key::PrevPage);
+    m.key(Key::PrevPage);
+    CHECK(m.page() == 2 && m.chosen() == 4 && m.listed() == std::vector<int>({4, 5, 6}));
+    m.key(Key::Left);
+    CHECK(of(m, "key_gas").value == 0x26 && !m.listening());
+    m.heard('W');   // (not listening: not heard)
+    CHECK(of(m, "key_gas").value == 0x26);
+    m.key(Key::Accept);
+    CHECK(m.listening());
+    m.key(Key::Down);   // (its keys are not the menu's while it listens)
+    m.key(Key::NextPage);
+    CHECK(m.listening() && m.chosen() == 4 && m.page() == 2);
+    m.heard(300);   // (no key: it listens on)
+    CHECK(m.listening());
+    m.heard('W');
+    CHECK(!m.listening() && of(m, "key_gas").value == 'W' && m.note().empty() && m.take_changed() == std::vector<std::string>({"key_gas"}));
+    m.key(Key::Accept);
+    m.heard(0x71);
+    CHECK(!m.listening() && of(m, "key_gas").value == 'W' && m.note() == "F2 is always TEST" && m.take_changed().empty());
+    m.key(Key::Accept);
+    CHECK(m.note().empty());
+    m.heard(0x74);
+    CHECK(!m.listening() && of(m, "key_gas").value == 'W' && m.note() == "F5 holds the game: no control can have it");
+    // One that another control had: that one is left with none
+    m.key(Key::Accept);
+    m.heard(0x28);
+    CHECK(of(m, "key_gas").value == 0x28 && of(m, "key_brake").value == 0 && m.note() == "Brake had Down: it has none now");
+    CHECK(m.take_changed() == std::vector<std::string>({"key_brake", "key_gas"}));
+    // Back stops a listening and leaves the menu open; the one always the same is never chosen
+    m.key(Key::Down);
+    CHECK(m.chosen() == 5 && m.note().empty());
+    m.key(Key::Accept);
+    m.key(Key::Back);
+    CHECK(!m.listening() && m.is_open() && of(m, "key_brake").value == 0);
+    m.key(Key::Down);
+    CHECK(m.chosen() == 4);
+    // Reset: its first key again, taken from whoever has it now
+    m.key(Key::Down);
+    m.key(Key::Reset);
+    CHECK(of(m, "key_brake").value == 0x28 && of(m, "key_gas").value == 0 && !m.listening() && m.note() == "Accelerate had Down: it has none now");
+    // The same key again is no change, and nobody loses it
+    m.key(Key::Accept);
+    m.heard(0x28);
+    CHECK(of(m, "key_brake").value == 0x28 && m.note().empty());
+    m.take_changed();
+    // A listening nobody answers ends by itself
+    m.key(Key::Accept);
+    m.wait(Menu::LISTENS - 0.5f);
+    CHECK(m.listening());
+    m.wait(1);
+    CHECK(!m.listening() && m.is_open() && !m.note().empty() && of(m, "key_brake").value == 0x28);
+    m.wait(100);   // (not listening: nothing)
+    CHECK(m.is_open());
+    // (the wait starts again with each listening)
+    m.key(Key::Accept);
+    m.wait(Menu::LISTENS - 0.5f);
+    CHECK(m.listening());
+    m.key(Key::Back);
+
+    // A key is not a pad's input: Y on the pad and the key of the same number do not clash,
+    // and a key no control can have is nothing to a pad
+    m.key(Key::Up);
+    m.key(Key::Accept);
+    m.heard(Pad::North);
+    CHECK(m.chosen() == 4 && of(m, "key_gas").value == Pad::North);
+    m.key(Key::Accept);
+    m.heard(Pad::West);
+    CHECK(of(m, "key_gas").value == Pad::North && !m.note().empty());
+    m.key(Key::NextPage);
+    CHECK(m.page() == 3 && m.chosen() == 7);
+    m.key(Key::Accept);
+    m.heard(Pad::North);
+    CHECK(of(m, "pad_gas").value == Pad::North && of(m, "pad_view").value == -1 && m.note() == "View had Y: it has none now");
+    CHECK(of(m, "key_gas").value == Pad::North);
+    m.key(Key::Down);
+    m.key(Key::Accept);
+    m.heard(Pad::West);
+    CHECK(of(m, "pad_view").value == Pad::West && m.note().empty());
+    m.key(Key::Reset);
+    CHECK(of(m, "pad_view").value == Pad::North && of(m, "pad_gas").value == -1);
+    m.key(Key::Up);
+    m.key(Key::Accept);
+    m.heard(Pad::INPUTS);   // (no input)
+    CHECK(m.listening());
+    m.heard(-1);   // (none: it is left with none, and nobody else loses anything)
+    CHECK(!m.listening() && of(m, "pad_gas").value == -1 && of(m, "pad_view").value == Pad::North && m.note().empty());
+    m.key(Key::Down);
+    m.key(Key::Accept);
+    m.heard(-1);   // (a second one with none: none is nobody's to lose)
+    CHECK(of(m, "pad_view").value == -1 && of(m, "pad_gas").value == -1 && m.note().empty());
+    m.take_changed();
+
+    // Back closes; closed, nothing is heard, and opened again it starts afresh
+    m.key(Key::Back);
+    CHECK(!m.is_open());
+    m.key(Key::NextPage);
+    m.heard('Q');
+    CHECK(m.page() == 3 && m.take_changed().empty());
+    m.open(some());
+    CHECK(m.is_open() && m.page() == 0 && m.chosen() == 0 && of(m, "pad_gas").value == Pad::RightTrigger && m.note().empty());
+    m.key(Key::NextPage);
+    m.key(Key::NextPage);
+    m.key(Key::Accept);
+    m.heard(0x74);   // (nobody's this time)
+    CHECK(of(m, "key_gas").value == 0x74);
+    m.close();
+    CHECK(!m.is_open() && !m.listening());
+
+    // A page with nothing to change, and a menu of nothing
+    Setting fixed = make("key_test", "Keyboard", "TEST", Setting::Kind::Key, 0x71);
+    fixed.fixed = true;
+    m.open({fixed});
+    CHECK(m.chosen() == -1 && m.listed() == std::vector<int>({0}));
+    for (Key k : {Key::Up, Key::Down, Key::Left, Key::Right, Key::Accept, Key::Reset, Key::NextPage}) m.key(k);
+    CHECK(m.chosen() == -1 && !m.listening() && m.take_changed().empty() && m.is_open());
+    m.open({});
+    CHECK(m.is_open() && m.pages().empty() && m.listed().empty() && m.chosen() == -1);
+    for (Key k : {Key::Up, Key::Left, Key::Accept, Key::Reset, Key::NextPage, Key::PrevPage}) m.key(k);
+    m.key(Key::Back);
+    CHECK(!m.is_open());
+}
+
+// Pads made up by hand
+class Pads final : public nico::Devices {
+public:
+    Pad pads[PADS];
+    const Pad& pad(int i) const override { return pads[i]; }
+    void rumble(int, float, float, int) override {}
+    void rumble_triggers(int, float, float, int) override {}
+    bool joysticks(nico::Joysticks*) override { return false; }
+};
+
+void test_pad() {
+    // Every pad as one
+    Pads pads;
+    CHECK(!nico::any_pad(pads).connected);
+    pads.pads[1].connected = true;
+    pads.pads[1].stick[0][0] = -0.5f, pads.pads[1].trigger[1] = 0.75f, pads.pads[1].down[Pad::South] = true;
+    pads.pads[3].connected = true;
+    pads.pads[3].stick[0][0] = 0.25f, pads.pads[3].stick[1][1] = 0.75f, pads.pads[3].trigger[1] = 0.5f, pads.pads[3].pressed[Pad::East] = true;
+    pads.pads[2].down[Pad::North] = true;   // (not plugged in)
+    Pad any = nico::any_pad(pads);
+    CHECK(any.connected && any.stick[0][0] == -0.5f && any.stick[1][1] == 0.75f && any.trigger[0] == 0 && any.trigger[1] == 0.75f);
+    CHECK(any.down[Pad::South] && any.pressed[Pad::East] && !any.down[Pad::North] && !any.pressed[Pad::South]);
+
+    // The cross and the left stick choose and change, the shoulders turn the pages
+    Menu m;
+    Pad p;
+    p.connected = true;
+    auto press = [&](int button) {
+        p.pressed[button] = p.down[button] = true;
+        m.pad(p);
+        p.pressed[button] = p.down[button] = false;
+        m.pad(p);
+    };
+    p.stick[0][1] = 1;   // (held as the menu opens: not a push)
+    m.pad(p);
+    m.open(some());
+    m.pad(p);
+    CHECK(m.chosen() == 0);
+    p.stick[0][1] = 0;
+    m.pad(p);
+    p.stick[0][1] = 1;
+    m.pad(p);
+    m.pad(p);   // (held: once)
+    CHECK(m.chosen() == 1);
+    p.stick[0][1] = 0;
+    m.pad(p);
+    p.stick[0][0] = 0.5f;   // (not far enough)
+    m.pad(p);
+    CHECK(of(m, "width").value == 1);
+    p.stick[0][0] = 1;
+    m.pad(p);
+    CHECK(of(m, "width").value == 2);
+    p.stick[0][0] = -1;
+    m.pad(p);
+    CHECK(of(m, "width").value == 1);
+    p.stick[0][0] = 0, p.stick[0][1] = -1;
+    m.pad(p);
+    CHECK(m.chosen() == 0);
+    p.stick[0][1] = 0;
+    press(Pad::Down);
+    press(Pad::Right);
+    CHECK(m.chosen() == 1 && of(m, "width").value == 2);
+    press(Pad::Up);
+    press(Pad::Left);
+    CHECK(m.chosen() == 0 && of(m, "sharp").value == 0);
+    press(Pad::South);
+    CHECK(of(m, "sharp").value == 1);
+    press(Pad::Left);
+    press(Pad::West);
+    CHECK(of(m, "sharp").value == 1);   // (as at first)
+    press(Pad::LeftShoulder);
+    CHECK(m.page() == 3 && m.chosen() == 7);
+    press(Pad::RightShoulder);
+    press(Pad::LeftShoulder);
+
+    // A pad's input: A listens, and is not itself what is heard; then the first button or trigger that goes down
+    p.pressed[Pad::South] = p.down[Pad::South] = true;
+    m.pad(p);
+    CHECK(m.listening() && of(m, "pad_gas").value == Pad::RightTrigger);
+    p.pressed[Pad::South] = false;
+    m.pad(p);   // (still down: not pressed again)
+    CHECK(m.listening());
+    p.down[Pad::South] = false;
+    p.trigger[0] = 0.4f;   // (not far enough)
+    m.pad(p);
+    CHECK(m.listening());
+    p.trigger[0] = 0.9f;
+    m.pad(p);
+    CHECK(!m.listening() && of(m, "pad_gas").value == Pad::LeftTrigger);
+    // (the trigger still held is not heard a second time)
+    press(Pad::South);
+    CHECK(m.listening());
+    m.pad(p);
+    CHECK(m.listening());
+    p.trigger[0] = 0;
+    m.pad(p);
+    p.trigger[1] = 1;
+    m.pad(p);
+    CHECK(!m.listening() && of(m, "pad_gas").value == Pad::RightTrigger);
+    p.trigger[1] = 0;
+    m.pad(p);
+    // B is a button like any other while it listens: it does not go back
+    press(Pad::South);
+    press(Pad::East);
+    CHECK(m.is_open() && !m.listening() && of(m, "pad_gas").value == Pad::East);
+    // The stick is not an input, nor the pad a key
+    press(Pad::South);
+    p.stick[0][0] = 1;
+    m.pad(p);
+    p.stick[0][0] = 0;
+    CHECK(m.listening());
+    m.key(Menu::Key::Back);
+    press(Pad::LeftShoulder);
+    CHECK(m.page() == 2);
+    press(Pad::South);
+    press(Pad::North);
+    CHECK(m.listening() && of(m, "key_gas").value == 0x26);
+    m.key(Menu::Key::Back);
+    // B goes back: the menu closes, and a closed menu takes nothing of a pad
+    press(Pad::East);
+    CHECK(!m.is_open());
+    press(Pad::South);
+    CHECK(!m.is_open() && !m.listening());
+    // What is held as it opens is not a pull, though the menu was told nothing of the pad meanwhile
+    p.trigger[0] = 1;
+    m.open(some());
+    m.key(Menu::Key::PrevPage);
+    m.key(Menu::Key::Accept);
+    m.pad(p);
+    CHECK(m.listening() && of(m, "pad_gas").value == Pad::RightTrigger);
+    m.close();
+    p.trigger[0] = 0;
+    // A trigger held while it was closed is not a pull when it listens
+    p.trigger[1] = 1;
+    m.pad(p);
+    m.open(some());
+    press(Pad::LeftShoulder);
+    press(Pad::Down);
+    press(Pad::South);
+    CHECK(m.listening() && m.chosen() == 8);
+    m.pad(p);
+    CHECK(m.listening());
+}
+
+}   // namespace
+
+int main() {
+    test_values();
+    test_file();
+    test_menu();
+    test_pad();
+    if (g_failed) {
+        printf("%d checks failed\n", g_failed);
+        return 1;
+    }
+    printf("settings: their values, their file, the menu by its keys and by a pad all as expected\n");
+    return 0;
+}

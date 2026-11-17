@@ -29,6 +29,18 @@ struct Pad {
     bool down[BUTTONS] = {};        // held
     bool pressed[BUTTONS] = {};     // went down since the devices were last read
 
+    // Anything of a pad that can be pressed, for a control a player gives to
+    // whichever he likes (settings.h): the buttons by their numbers, then
+    // the two triggers
+    enum Input { LeftTrigger = BUTTONS, RightTrigger, INPUTS };
+    // How far one is pressed, 0..1 (a button: all or nothing; none of them: 0)
+    float amount(int input) const {
+        if (input >= 0 && input < BUTTONS) return down[input] ? 1.0f : 0.0f;
+        if (input != LeftTrigger && input != RightTrigger) return 0.0f;
+        const float t = trigger[input - LeftTrigger];
+        return t < 0 ? 0.0f : t > 1 ? 1.0f : t;
+    }
+
     // Nothing held: the window is behind another
     void let_go() {
         for (auto& s : stick) s[0] = s[1] = 0;

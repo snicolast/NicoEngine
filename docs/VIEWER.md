@@ -143,7 +143,8 @@ belong in this repository.
 | H | the HUD (the 2D layer in front and the 3D gauges), on or off |
 | K | the 2D backdrop, on or off |
 | V | one viewport at a time, then all of them again |
-| T | the game's pack, on or off: its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
+| T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
+| F1 | the options: a switch for each half of the pack, how wide the picture may get, and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini` |
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
 | Arrows, PgUp, PgDn | move the selected model |

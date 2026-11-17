@@ -62,6 +62,7 @@
 #include "panel.h"
 #include "real3d_textures.h"
 #include "sdl_devices.h"
+#include "settings.h"
 #include "source.h"
 #include "ui_overlay.h"
 #include "vk_presenter.h"
@@ -70,6 +71,9 @@ namespace {
 
 const char* const APP_NAME = "Nico Engine capture viewer";
 const char* const EXPORT_DIR = "out/viewer_textures";
+// What the menu's settings are kept in, in the game's folder: beside what the
+// game run by the engine keeps, apart from the game's own program's
+const char* const SETTINGS_FILE = "save/nico_engine/settings.ini";
 // How wide the picture may get in a wide window: F7 goes round them (--aspect: any)
 constexpr struct {
     float aspect;
@@ -85,6 +89,7 @@ struct Args {
     std::vector<uint32_t> log_ids;        // only these models (none: all)
     int msaa = 4;
     float aspect = 16.0f / 9.0f;          // how wide the picture may get in a wide window
+    bool aspect_given = false;            // --aspect said so: what the menu last set does not win
     bool play = false;                    // run the game at once
     bool help = false;
 };
@@ -363,8 +368,20 @@ private:
     void widen(float by);
     void next_width();
     void toggle_pack();
+    void set_width(float aspect, bool rebuild = true);
+    // The menu (F1): what the program lets a player set and what the game does
+    nico::Live* game_live();
+    std::vector<nico::Setting> own_settings() const;
+    std::vector<nico::Setting> all_settings();
+    bool set_own(const std::string& id, int value);
+    void load_settings();
+    void keep(const std::string& id, int value);
+    void toggle_menu();
+    bool menu_key(WPARAM vk, bool repeat);
+    void menu_done();
+    void draw_menu();
     std::string width_line() const;
-    void tell_wide();
+    void tell_wide(bool rebuild = true);
     void poll(float dt);
     void draw_panel();
     void say(const std::string& message, bool warning = false) {
@@ -388,7 +405,10 @@ private:
     std::string game_dir_;
     bool data_ok_ = true;
     std::string textures_dir_;
-    bool has_pack_ = false, use_pack_ = false;
+    // The game's pack: whether there is one, and what of it is in use (the
+    // menu's two switches; T is both at once)
+    bool has_pack_ = false;
+    nico::PackUse pack_ = nico::PackUse::all();
     std::string capture_path_;
 
     // The snapshot's frame: as the game's camera saw it, as the free camera
@@ -442,6 +462,10 @@ private:
     // ends): going, with the keyboard the cabinet's, or held. live_frame_:
     // the frame in hand is the game's (not a snapshot opened while it is held)
     std::unique_ptr<nico::Live> live_;
+    // The game before it is started, for what a player may set of it: F5 starts this one
+    std::unique_ptr<nico::Live> spare_live_;
+    nico::Menu menu_;
+    nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
     nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
     int pads_ = 0;               // the ones plugged in, a bit each
     std::string live_dir_;   // its folder, the current one for as long as it runs
@@ -461,22 +485,175 @@ const nico::Model* Viewer::selected() const {
 // texture pack it names
 void Viewer::build_scene() {
     if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
-    source_->frame(use_pack_, base_);
+    source_->frame(pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = panel_dirty_ = true;
 }
 
-// T: the game's pack, on or off: its textures in the place of the game's,
-// and the letters and the pictures it has for the 2D drawn sharp
+// T: the game's pack, all of it on or off: its textures in the place of the
+// game's, and the letters and the pictures it has for the 2D drawn sharp.
+// (The menu has a switch for each)
 void Viewer::toggle_pack() {
     if (!has_pack_) return say("No pack in " + textures_dir_, true);
-    use_pack_ = !use_pack_;
+    const bool on = !(pack_.textures || pack_.screen);
+    keep("hd_textures", on);
+    keep("hd_screen", on);
+    pack_.textures = on;
+    set_own("hd_screen", on);   // (and the frame in hand made again, once)
+}
+
+// The game in hand as one that can run, started or not: nullptr when this
+// build has no program of it
+nico::Live* Viewer::game_live() {
+    if (live_) return live_.get();
+    if (!spare_live_ && game_) spare_live_ = nico_live(game_);
+    return spare_live_.get();
+}
+
+// What the program itself lets a player set
+std::vector<nico::Setting> Viewer::own_settings() const {
+    using nico::Setting;
+    std::vector<Setting> out;
+    auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int initial, const char* hint) -> Setting& {
+        Setting& s = out.emplace_back();
+        s.id = id, s.group = "Picture", s.label = label, s.kind = kind, s.value = value, s.initial = initial, s.hint = hint;
+        return s;
+    };
+    if (has_pack_) {
+        add("hd_textures", "HD textures", Setting::Kind::Switch, pack_.textures, 1,
+            "The pack's textures in the place of the game's (in Sega Rally 2, the cars' liveries)");
+        add("hd_screen", "HD HUD and texts", Setting::Kind::Switch, pack_.screen, 1, "The pack's sharp letters, and its pictures for the dials, the signs and the titles");
+    }
+    int width = 0;
+    for (int i = 0; i < int(std::size(WIDTHS)); i++)
+        if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
+    Setting& widest = add("widest_picture", "Widest picture", Setting::Kind::Choice, width, 1, "How wide the picture may get in a wide window. 4:3 is the game's own screen");
+    for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
+    return out;
+}
+
+std::vector<nico::Setting> Viewer::all_settings() {
+    std::vector<nico::Setting> all = own_settings();
+    if (nico::Live* live = game_live())
+        for (nico::Setting& s : live->settings()) all.push_back(std::move(s));
+    return all;
+}
+
+// One of the program's own set. false: it is not one of them
+bool Viewer::set_own(const std::string& id, int value) {
+    if (id == "hd_textures" || id == "hd_screen") {
+        (id == "hd_textures" ? pack_.textures : pack_.screen) = value != 0;
+        panel_dirty_ = true;
+        // (the same models in the same order: the selection stays. A game that
+        // goes, or is held under the menu, takes it with its next frame)
+        if (!playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+        return true;
+    }
+    if (id == "widest_picture") {
+        if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
+        return true;
+    }
+    return false;
+}
+
+// The settings file of the game in hand: what it has is given to the program
+// and to the game, each its own. (--aspect wins over the width it has)
+void Viewer::load_settings() {
+    saved_.clear();
     panel_dirty_ = true;
-    // (the same models in the same order: the selection stays. A game that
-    // goes takes it with its next frame)
-    if (!playing_) build_scene();
+    if (!nico::load_settings(SETTINGS_FILE, saved_)) return;
+    printf("Settings: %s\n", SETTINGS_FILE);
+    nico::Live* live = game_live();
+    for (const nico::Setting& s : all_settings()) {
+        const auto it = saved_.find(s.id);
+        if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
+        // (set as they are: the game's frame is made after this, by whoever asked for the game)
+        if (s.id == "hd_textures") pack_.textures = it->second != 0;
+        else if (s.id == "hd_screen") pack_.screen = it->second != 0;
+        else if (s.id == "widest_picture") {
+            if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
+        } else if (live) live->set(s.id, it->second);
+    }
+}
+
+// A setting's value kept in the file from now on
+void Viewer::keep(const std::string& id, int value) {
+    if (const auto it = saved_.find(id); it != saved_.end() && it->second == value) return;
+    saved_[id] = value;
+    CreateDirectoryA("save", nullptr);
+    CreateDirectoryA("save/nico_engine", nullptr);
+    if (!nico::save_settings(SETTINGS_FILE, saved_, all_settings())) printf("The settings could not be written to %s\n", SETTINGS_FILE);
+}
+
+// F1: the menu, over the game (which stands still under it) or over a frame
+// that is held or a snapshot's
+void Viewer::toggle_menu() {
+    if (menu_.is_open()) {
+        menu_.close();
+        return menu_done();
+    }
+    if (!game_) return;
+    end_move();
+    menu_.open(all_settings(), {{VK_F1, "opens this menu"},
+                                {VK_F5, "holds the game"},
+                                {VK_ESCAPE, "holds the game"},
+                                {VK_TAB, "hides the panel"},
+                                {VK_F7, "sets the picture's width"},
+                                {VK_F11, "is full screen"},
+                                {VK_F12, "takes a shot"},
+                                {'M', "turns the Mod on and off"},
+                                {'T', "turns the pack on and off"}});
+    if (playing_) {
+        live_->hold(true);
+        live_->controls(nullptr);
+    }
+    panel_dirty_ = true;
+}
+
+// The keyboard while the menu is open. Listening for a key, the next one is
+// it (Esc: none after all)
+bool Viewer::menu_key(WPARAM vk, bool repeat) {
+    using Key = nico::Menu::Key;
+    if (vk == VK_F11) return false;
+    const bool for_key = menu_.listening() && menu_.chosen() >= 0 && menu_.settings()[size_t(menu_.chosen())].kind == nico::Setting::Kind::Key;
+    if (menu_.listening()) {
+        if (repeat) return true;
+        if (vk == VK_ESCAPE) menu_.key(Key::Back);
+        else if (for_key) menu_.heard(int(vk));
+        menu_done();
+        return true;
+    }
+    switch (vk) {
+    case VK_UP: menu_.key(Key::Up); break;
+    case VK_DOWN: menu_.key(Key::Down); break;
+    case VK_LEFT: menu_.key(Key::Left); break;
+    case VK_RIGHT: menu_.key(Key::Right); break;
+    default:
+        if (repeat) return true;
+        if (vk == VK_RETURN || vk == VK_SPACE) menu_.key(Key::Accept);
+        else if (vk == VK_ESCAPE || vk == VK_F1) menu_.key(Key::Back);
+        else if (vk == VK_BACK || vk == VK_DELETE) menu_.key(Key::Reset);
+        else if (vk == VK_PRIOR || vk == 'Q') menu_.key(Key::PrevPage);
+        else if (vk == VK_NEXT || vk == 'E' || vk == VK_TAB) menu_.key(Key::NextPage);
+        else return true;
+    }
+    menu_done();
+    return true;
+}
+
+// After the menu was given a key or the pad: what it changed is set and kept
+// in the file, and once it is closed the game goes on
+void Viewer::menu_done() {
+    for (const std::string& id : menu_.take_changed())
+        for (const nico::Setting& s : menu_.settings()) {
+            if (s.id != id) continue;
+            if (!set_own(id, s.value) && game_live()) game_live()->set(id, s.value);
+            keep(id, s.value);
+        }
+    if (!menu_.is_open() && playing_) live_->hold(false);
+    panel_dirty_ = true;
 }
 
 // The game whose folder this is becomes the one the viewer works with: its
@@ -500,8 +677,11 @@ bool Viewer::use_game(const std::string& folder) {
     else report(note, true);
     textures_dir_ = args_.textures_dir.empty() ? "textures" : args_.textures_dir;
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
-    use_pack_ = false;
+    pack_ = nico::PackUse::all();
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
+    spare_live_.reset();
+    if (menu_.is_open()) menu_.close();
+    load_settings();
     load_mod();
     fflush(stdout);
     return true;
@@ -746,7 +926,7 @@ void Viewer::log_models() {
 
 // The newest frame of the running game, if it made one, in the place of the one in hand
 void Viewer::take_live_frame() {
-    if (!live_ || !live_->frame(use_pack_, base_)) return;
+    if (!live_ || !live_->frame(pack_, base_)) return;
     log_models();
     if (!live_seen_) panel_dirty_ = true;
     live_seen_ = true;
@@ -762,7 +942,7 @@ void Viewer::take_live_frame() {
 // frame it stopped on is the viewer's
 void Viewer::play() {
     if (!live_) {
-        std::unique_ptr<nico::Live> live = nico_live(game_);
+        std::unique_ptr<nico::Live> live = spare_live_ ? std::move(spare_live_) : nico_live(game_);
         if (!live) {
             say(strf("This build cannot run %s: it has no program of that game (docs/LIVE.md)", game_->name), true);
             return;
@@ -936,8 +1116,10 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps F5 and Esc, which hold the game, the panel, the shot,
     // F7's width and F11's full screen
+    if (menu_.is_open()) return menu_key(vk, repeat);
     if (playing_) {
         if (repeat) return vk != VK_F11;
+        if (vk == VK_F1) toggle_menu();
         if (vk == VK_F5 || vk == VK_ESCAPE) play();
         if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
         if (vk == VK_F7) next_width();
@@ -989,6 +1171,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         if (GetKeyState(VK_CONTROL) >= 0) return false;
         undo(vk == 'Y' || GetKeyState(VK_SHIFT) < 0);
         break;
+    case VK_F1: toggle_menu(); break;
     case VK_F5: play(); break;
     case VK_F7: next_width(); break;
     case VK_TAB: show_panel_ = !show_panel_; break;
@@ -1012,7 +1195,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
 // A click in the picture selects the model under it; with Ctrl it lets go of
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
-    if (playing_ || (show_panel_ && x < panel_w_)) return;
+    if (playing_ || menu_.is_open() || (show_panel_ && x < panel_w_)) return;
     select(let_go ? nico::Pick{} : nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
@@ -1095,12 +1278,18 @@ void Viewer::next_width() {
             next = &w;
             break;
         }
-    aspect_ = next->aspect;
-    renderer_.set_max_aspect(aspect_);
-    tell_wide();
-    scene_dirty_ = panel_dirty_ = true;
+    set_width(next->aspect);
+    keep("widest_picture", int(next - &WIDTHS[0]));
     say(next == &WIDTHS[0] ? std::string("The picture as wide as the game's own screen (4:3)")
                            : strf("The picture up to %s wide, in a window that is", next->name));
+}
+
+void Viewer::set_width(float aspect, bool rebuild) {
+    if (aspect == aspect_) return;
+    aspect_ = aspect;
+    renderer_.set_max_aspect(aspect_);
+    tell_wide(rebuild);
+    scene_dirty_ = panel_dirty_ = true;
 }
 
 // The panel's line for it: how wide the picture may get now
@@ -1114,7 +1303,7 @@ std::string Viewer::width_line() const {
 // How much wider than the game's screen the picture is in the window as it
 // is now: the game's adapter is told, which makes what the game draws over
 // its whole screen that wide (a fade), and the frame in hand is made again
-void Viewer::tell_wide() {
+void Viewer::tell_wide(bool rebuild) {
     const nico::Layout lay = layout();
     const float screen = lay.view_w - 2 * lay.game_x0;
     const float wide = screen > 0 ? std::max(1.0f, lay.view_w / screen) : 1.0f;
@@ -1122,7 +1311,7 @@ void Viewer::tell_wide() {
     wide_ = wide;
     if (source_) source_->wide(wide_);
     if (live_) live_->wide(wide_);
-    if (source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+    if (rebuild && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
 }
 
 // The camera. The right button held turns it with the mouse, W A S D move it
@@ -1223,10 +1412,64 @@ void Viewer::poll(float dt) {
     move_keys_ = keys;
 }
 
+// The menu, in the place of the side panel: the pages along the top, the
+// page in hand's settings with their values, a line about the chosen one
+// and what the keys are
+void Viewer::draw_menu() {
+    if (client_w_ <= 0 || client_h_ <= 0) return;
+    const int font = std::clamp(client_h_ / 44, 13, 22);
+    if (!panel_.begin(client_w_, client_h_, font)) return;
+    const uint32_t TITLE = 0xFFB040, INK = 0xD8DCE0, DIM = 0x8A9099, WARN = 0xFF7060, GOOD = 0x78D890;
+    const int lh = panel_.line_height() + font / 4, pad = font;
+    const std::vector<int> rows = menu_.listed();
+    const int w = std::min(client_w_, 50 * font), h = std::min(client_h_, (int(rows.size()) + 9) * lh + 2 * pad);
+    const int x0 = (client_w_ - w) / 2, y0 = (client_h_ - h) / 2;
+    panel_.box(x0, y0, w, h);   // (the picture stays in sight around it: what a switch does to it shows)
+    int y = y0 + pad;
+    panel_.text(x0 + pad, y, std::string("OPTIONS  ") + game_->name, TITLE);
+    y += lh + lh / 2;
+    int x = x0 + pad;
+    for (size_t i = 0; i < menu_.pages().size(); i++) {
+        const std::string name = (int(i) == menu_.page() ? "[ " : "  ") + menu_.pages()[i] + (int(i) == menu_.page() ? " ]" : "  ");
+        panel_.text(x, y, name, int(i) == menu_.page() ? TITLE : DIM);
+        x += panel_.text_width(name) + font / 2;
+    }
+    y += lh + lh / 2;
+    // (a page taller than the window: the rows about the chosen one)
+    const int fit = std::max(1, (y0 + h - pad - 5 * lh - y) / lh);
+    int first = 0;
+    for (size_t i = 0; i < rows.size(); i++)
+        if (rows[i] == menu_.chosen()) first = std::clamp(int(i) - fit / 2, 0, std::max(0, int(rows.size()) - fit));
+    const nico::Setting* chosen = nullptr;
+    for (int i = first; i < int(rows.size()) && i < first + fit; i++) {
+        const nico::Setting& s = menu_.settings()[size_t(rows[size_t(i)])];
+        const bool is = rows[size_t(i)] == menu_.chosen();
+        if (is) chosen = &s;
+        const bool listens = is && menu_.listening();
+        if (is) panel_.text(x0 + pad, y, ">", TITLE);
+        panel_.text(x0 + pad + font, y, s.label, s.fixed ? DIM : is ? TITLE : INK);
+        std::string value = listens ? (s.kind == nico::Setting::Kind::Key ? "press a key..." : "press a button or a trigger...") : s.text();
+        if (is && !listens && (s.kind == nico::Setting::Kind::Switch || s.kind == nico::Setting::Kind::Choice || s.kind == nico::Setting::Kind::Level))
+            value = "<  " + value + "  >";
+        panel_.text(x0 + w / 2, y, value, s.fixed ? DIM : listens ? GOOD : is ? TITLE : INK);
+        y += lh;
+    }
+    y = y0 + h - pad - 4 * lh;
+    if (!menu_.note().empty()) panel_.text(x0 + pad, y, menu_.note(), WARN);
+    else if (chosen && !chosen->hint.empty()) panel_.text(x0 + pad, y, chosen->hint, INK);
+    y += lh + lh / 2;
+    const bool binds = chosen && (chosen->kind == nico::Setting::Kind::Key || chosen->kind == nico::Setting::Kind::PadInput);
+    panel_.text(x0 + pad, y, std::string("Up Down: choose   ") + (binds ? "Enter: give it another" : "Left Right: change") + "   Backspace: as it was at first", DIM);
+    y += lh;
+    panel_.text(x0 + pad, y, "Q E: page   Esc: close   Pad: cross, A, B back, X as at first, LB RB page", DIM);
+    if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
+}
+
 void Viewer::draw_panel() {
     panel_dirty_ = false;
     panel_drawn_ = std::chrono::steady_clock::now();
     if (!ui_ok_) return;
+    if (menu_.is_open()) return draw_menu();
     if (!show_panel_ || client_w_ <= 0 || client_h_ <= 0) {
         panel_w_ = 0;
         ui_.hide();
@@ -1267,7 +1510,13 @@ void Viewer::draw_panel() {
         line("fly around it, click its models, see its textures", DIM);
         y += lh / 2;
         line(width_line(), INK);
-        if (has_pack_) line(use_pack_ ? "T: pack on: its textures, sharp letters and HUD" : "T: pack off: the picture as the arcade's", INK);
+        if (has_pack_)
+            line(pack_ == nico::PackUse::all() ? "T: pack on: its textures, sharp letters and HUD"
+                 : pack_ == nico::PackUse{}    ? "T: pack off: the picture as the arcade's"
+                 : pack_.textures              ? "T: pack: its textures only (F1 has both)"
+                                               : "T: pack: its letters and HUD only (F1 has both)",
+                 INK);
+        line("F1: options (pad: both sticks pressed)", INK);
         line("Tab: panel   F11: full screen   F12: shot", DIM);
         if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
         return;
@@ -1283,7 +1532,13 @@ void Viewer::draw_panel() {
     setting("Culled faces", opt_.culled ? "shown" : "hidden", "B");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", opt_.behind ? "shown" : "hidden", "K");
-    setting("Pack", !has_pack_ ? "none" : use_pack_ ? "on: textures, sharp letters and HUD" : "off", "T");
+    setting("Pack", !has_pack_ ? "none"
+                    : pack_ == nico::PackUse::all() ? "on: textures, sharp letters and HUD"
+                    : pack_ == nico::PackUse{}      ? "off"
+                    : pack_.textures                ? "its textures only"
+                                                    : "its letters and HUD only",
+            "T");
+    setting("Options", "the picture, the sound, the controls", "F1");
     setting("Mod", mod_bad_ ? "its file cannot be read" : mod_.empty() ? "nothing changed" : strf("%zu edits%s", mod_.edits().size(), mod_on_ ? "" : " (off)"),
             "M");
     if (opt_.solo < 0) {
@@ -1410,7 +1665,7 @@ int Viewer::run(const Args& args) {
             if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
-            if (!playing_) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
+            if (!playing_ && !menu_.is_open()) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
             return true;
         }
         return false;
@@ -1453,17 +1708,30 @@ int Viewer::run(const Args& args) {
         int pads = 0;
         for (int i = 0; i < nico::Devices::PADS; i++) pads |= int(devices_.pad(i).connected) << i;
         if (pads != pads_) pads_ = pads, panel_dirty_ = true;   // (the panel names the pads plugged in)
+        // The menu: any pad drives it, and both sticks pressed open it
+        if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open()) {
+            const int chosen = menu_.chosen(), page = menu_.page();
+            const bool listening = menu_.listening();
+            const std::string note = menu_.note();
+            menu_.pad(pad);
+            menu_.wait(dt);
+            if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || listening != menu_.listening() || note != menu_.note()) menu_done();
+        } else if (pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
+                   (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
+            toggle_menu();
+        }
         if (playing_) {
             const std::function<bool(int)> held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-            live_->controls(in_front ? &held : nullptr);
+            live_->controls(in_front && !menu_.is_open() ? &held : nullptr);
         }
         if (live_frame_) take_live_frame();
         const bool was_free = cam_.moved();
-        if (!playing_) poll(dt);
+        if (!playing_ && !menu_.is_open()) poll(dt);
         if (cam_.moved() != was_free) panel_dirty_ = true;
         if (scene_dirty_) refresh();
         // (redrawn a few times a second at most: it is a picture of the whole window)
-        if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(120)) draw_panel();
+        // (the menu at once: it answers a key)
+        if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(menu_.is_open() ? 15 : 120)) draw_panel();
 
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
@@ -1532,6 +1800,7 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
                 return false;
             }
             args.aspect = float(aspect);
+            args.aspect_given = true;
         } else if (a.rfind("--", 0) == 0) {
             error = "unknown option " + a;
             return false;

@@ -445,7 +445,7 @@ const int g_fn_count = 1;
             INCLUDE ${include}
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp)
+        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp)
         target_include_directories(${test} PRIVATE ${include})
         target_link_libraries(${test} PRIVATE live_${id} model3_${id} SDL3::SDL3-static winmm ole32 windowscodecs)
         if(MSVC)
@@ -550,6 +550,7 @@ add_executable(NicoViewer
     frame/free_view.cpp
     frame/mod.cpp
     frame/model_log.cpp
+    frame/settings.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
     render/real3d_textures.cpp
@@ -595,13 +596,17 @@ if(NICO_TESTS)
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp)
     target_include_directories(frame_test PRIVATE frame)
     add_test(NAME frame COMMAND frame_test)
+    # The settings a player may change, their file and the menu that lists them: no game, no window
+    add_executable(settings_test tests/settings_test.cpp frame/settings.cpp)
+    target_include_directories(settings_test PRIVATE frame)
+    add_test(NAME settings COMMAND settings_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
     target_include_directories(input_test PRIVATE frame input)
     target_link_libraries(input_test PRIVATE SDL3::SDL3-static)
     add_test(NAME input COMMAND input_test)
     # What the keyboard, a pad and a wheel do to Sega Rally 2's cabinet: no game, no device
-    add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp)
+    add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp frame/settings.cpp)
     target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_drive COMMAND sr2_drive_test)
     # What of Sega Rally 2's race HUD goes out to the corners of a wider picture: no game
@@ -618,5 +623,8 @@ if(NICO_TESTS)
         target_compile_options(render_test PRIVATE /W4 /utf-8)
         target_compile_options(input_test PRIVATE /W4 /utf-8)
         target_compile_options(sr2_drive_test PRIVATE /W4 /utf-8)
+        target_compile_options(settings_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
+        target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endif()

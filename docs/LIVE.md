@@ -89,10 +89,14 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | Pad: Y, X | VIEW CHANGE, hand brake |
 | Pad: BACK, START | a coin, START |
 | F5 or Esc | hold the game |
+| F1 (pad: both sticks pressed) | the options: the pack, the sound, the keys, a pad's buttons and its vibration |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
-| T | the game's pack on, and off: HD textures, sharp texts and HUD (the side panel says which) |
+| T | all of the game's pack on, and off: HD textures, sharp texts and HUD (the side panel says which; the options have a switch for each) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
+
+Those are the keys and the buttons as they start: the options give each
+control another (below).
 
 Held, the frame is the viewer's: every key and the mouse work as they do on a
 snapshot (the camera, 1 2 3, B, H, V, a click to select, X), and **F5** goes
@@ -129,9 +133,11 @@ appear a moment late.
 
 ### Texts and HUD in high resolution
 
-**T** turns the game's pack on (it is off when the viewer starts: the picture
-is the arcade's), while the game runs or held. With it, besides the pack's
-textures:
+The game's pack is on when the viewer starts, as in the game's own program.
+**T** turns all of it off (the picture is the arcade's then) and on again,
+while the game runs or held; the options (**F1**) have a switch for its
+textures and one for its texts and HUD. What was chosen is kept for the next
+run. With the pack on, besides its textures:
 
 - **The texts are drawn sharp.** The letters and digits the pack has drawings
   of (the game's `textures\text`: menus, captions, the times, the speed) are
@@ -177,6 +183,41 @@ time a wheel is plugged in.
 
 At SELECT CAR each press of an arrow goes one car on, as in the game.
 
+### The options
+
+**F1**, or both sticks of a pad pressed, opens the options over the game,
+which stands still under them, its sound too; **Esc** or **F1** closes them
+and the game goes on. They also open over a held frame and over a snapshot.
+The arrows choose and change, **Q** and **E** turn the pages, **Backspace**
+gives the chosen one the value it starts with. A pad does the same: its
+cross or left stick, A to change, B to go back, X for the first value, LB
+and RB for the pages.
+
+| Page | What it has |
+| --- | --- |
+| Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
+| Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
+| Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
+| Pad | its vibration (off, low, medium, high) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
+
+A key or a button is given by choosing the control, **Enter** (A on a pad),
+and then pressing the one wanted: a key for the keyboard's page, a button or
+a trigger for the pad's. One that another control had leaves that control
+with none, and the menu says so. The keys that are always the same (6 and 2,
+F2, F3) and the viewer's own (F1, F5, Esc, Tab, F7, F11, F12, M, T) can be
+given to nothing. **Esc** stops the waiting, which also ends by itself after
+five seconds.
+
+Everything set there is written at once to `save\nico_engine\settings.ini`
+in the game's folder, a line for each setting, and read when the viewer
+starts with that game: the game's own program and its `settings.ini` know
+nothing of it. `--aspect` wins over the width the file has.
+
+For the engine a game's options are a list its adapter gives
+(`nico::Live::settings`, `frame/settings.h`): the menu, its file and the
+listening for a key are written once for every game, with no window in them
+(`nico::Menu`), and the viewer only draws it.
+
 The game keeps the cabinet's memory (the operator's settings and the records)
 in `save\nico_engine\eeprom.bin` inside the game's folder, a file of the
 engine's own: the saves of the game's own program are not read or written.
@@ -216,10 +257,10 @@ or pictures. `frame/model_log.h`.
 ## What it does not do yet
 
 - **One game.** Star Wars Trilogy and The Lost World are not run yet.
-- **The controls are fixed.** What each key and each button of a pad does
-  cannot be changed, a pad's vibration has one strength (the game's own
-  default), and there is no screen to set a wheel up. START on a pad is the
-  cabinet's START: the game is held with **F5**.
+- **No screen to set a wheel up.** The options have the keyboard and the
+  pads; a wheel is still set up in the game (above).
+- **The cabinet's own settings** (difficulty, the speed's unit, free play)
+  are not in the options: they are in the cabinet's TEST menu (**F2**).
 - **Not tried with a wheel.** The pads' side is tried with a pad SDL makes
   up; the wheel's is the game's code, compiled as it is and not run here.
 - **None of the rest of what the game's own program adds for the PC**: its
@@ -229,8 +270,6 @@ or pictures. `frame/model_log.h`.
   the records and achievements.
 - **The picture is a snapshot's**: the arcade board's rules and none of the
   renderer's extras (shadows, reflections, bloom).
-- **The pack is all or nothing**: its textures, the cars' liveries among
-  them, and its texts and HUD go on and off together with **T**.
 - **It is not tuned.** All of texture memory is sent to the renderer again
   whenever the game writes to it.
 
@@ -239,7 +278,10 @@ or pictures. `frame/model_log.h`.
 `input_test` plugs in a gamepad that SDL makes up and reads it back through
 the engine's devices, button by button, and checks what a game's own code is
 told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
-wheel do to Sega Rally 2's cabinet, with no device and no game.
+wheel do to Sega Rally 2's cabinet, with no device and no game, and the same
+once the controls were given other keys and buttons. `settings_test` checks
+the options by themselves: what a value may be, the file, and the menu key by
+key and with a pad made up by hand.
 `sr2_hud_test` checks which parts of its race HUD go out to the corners of a
 wider picture, on pictures made up by hand. The pack's letters and pictures
 are tried in `adapter_test_<game>` (a tile memory made up by hand, with a

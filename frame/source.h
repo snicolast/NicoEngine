@@ -15,8 +15,17 @@
 
 #include "controls.h"
 #include "nico_frame.h"
+#include "settings.h"
 
 namespace nico {
+
+// What of a game's pack a frame is made with
+struct PackUse {
+    bool textures = false;   // its pictures in the place of the game's textures (Material::replacement)
+    bool screen = false;     // its letters and placed pictures in the 2D (Frame::letters, placed)
+    static constexpr PackUse all() { return {true, true}; }
+    bool operator==(const PackUse&) const = default;
+};
 
 class Source {
 public:
@@ -35,11 +44,9 @@ public:
     // wide), for the frames made from now on: what a game draws over its
     // whole screen (a fade) is made that wide
     virtual void wide(float by) = 0;
-    // The frame of the open snapshot; with_pack: its materials name the
-    // pack's pictures (Material::replacement) and its 2D has the pack's
-    // letters and placed pictures (Frame::letters, placed), all handed over
-    // by take_images
-    virtual void frame(bool with_pack, Frame& out) = 0;
+    // The frame of the open snapshot, with what is asked of the pack: the
+    // pictures it then names are handed over by take_images
+    virtual void frame(PackUse pack, Frame& out) = 0;
     // The pack's pictures the frames made since the last call need
     virtual std::vector<Image> take_images() = 0;
 };
@@ -75,9 +82,15 @@ public:
     virtual void wide(float by) = 0;
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
+    // What a player may set of the game (settings.h), with the values they
+    // have now: before the game starts too. And one of them set, by its id.
+    // false: no such setting, or not a value it may have
+    virtual std::vector<Setting> settings() const = 0;
+    virtual bool set(const std::string& id, int value) = 0;
     // The newest frame, if there is one the last call did not give (or the
-    // same one again when with_pack changed). false: `out` is left as it was
-    virtual bool frame(bool with_pack, Frame& out) = 0;
+    // same one again when what is asked of the pack changed). false: `out`
+    // is left as it was
+    virtual bool frame(PackUse pack, Frame& out) = 0;
     // As Source's
     virtual std::vector<Image> take_images() = 0;
     // Before the program ends: the game stops and what it keeps is written

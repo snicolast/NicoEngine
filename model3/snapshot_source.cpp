@@ -76,10 +76,10 @@ public:
 
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
-    void frame(bool with_pack, nico::Frame& out) override {
+    void frame(nico::PackUse use, nico::Frame& out) override {
         out.clear();
         if (!capture_.state) return;
-        TexturePack* pack = with_pack && pack_.active() ? &pack_ : nullptr;
+        TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
         R3DSceneBuilder builder;
         game::setup_builder(builder);
         builder.set_vrom(vrom_.data(), vrom_.size());
@@ -90,7 +90,7 @@ public:
         real3d_to_frame(scene_, backs_, builder.instances(), out);
         // The 2D layers: the tile generator's picture below the 3D image,
         // wider than the screen for a wide window, and the one above it
-        const bool sharp = with_pack && screen_.active();
+        const bool sharp = use.screen && screen_.active();
         if (!composed_ || sharp != sharp_) {
             screen_.compose(capture_.vram.data(), sharp, layers_);
             composed_ = true;

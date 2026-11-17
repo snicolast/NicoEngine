@@ -7,8 +7,8 @@ game ran on. It is the line between the two halves of the engine:
 
 An **adapter** knows one board and fills a frame from what that board drew.
 Everything after it reads the frame and knows nothing of the board. There is
-one adapter today, the Model 3's (`model3/`), used by Sega Rally 2 and Star
-Wars Trilogy; a Model 2 game needs another adapter.
+one adapter today, the Model 3's (`model3/`), used by Sega Rally 2, Star Wars
+Trilogy and The Lost World; a Model 2 game needs another adapter.
 
 The types are in `frame/nico_frame.h`, and `frame/` compiles with no game at
 all (`tests/frame_test.cpp` runs it by itself). The renderer that draws a

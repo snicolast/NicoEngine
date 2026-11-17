@@ -26,9 +26,10 @@ constexpr const char* EXE = "StarWarsTrilogy.exe";
 constexpr bool KEEPS_BACKS = false;
 inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
 
-// What the builder marks that only this game has is its own renderer's to
-// draw (the Death Star's surface, the sand, Vader): the engine's has no such thing yet
-inline uint32_t traits(uint32_t) { return 0; }
+// What the builder marks that not every game has: what no shadow falls on.
+// What only this game has is its own renderer's to draw (the Death Star's
+// surface, the sand, Vader): the engine's has no such thing yet
+inline uint32_t traits(uint32_t flags) { return (flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u; }
 
 // The builder as the adapter wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder& b) {

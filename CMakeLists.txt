@@ -39,6 +39,7 @@ endif()
 # first game's copies too.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
 set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
+set(LW_DIR "${CMAKE_SOURCE_DIR}/../LostWorldNative" CACHE PATH "A checkout of LostWorldNative")
 option(NICO_TESTS "Build the unit tests" ON)
 if(NICO_TESTS)
     enable_testing()
@@ -158,6 +159,12 @@ function(nico_model3_game id dir)
         message(STATUS "Adapter for ${id}: not built (no game in ${dir})")
         return()
     endif()
+    # (the adapter reads the models the builder drew: a checkout from before a game's builder gave them is too old)
+    file(STRINGS ${dir}/src/video/r3d_scene.h gives_models REGEX "instances\\(\\) const")
+    if(NOT gives_models)
+        message(FATAL_ERROR "The game in ${dir} is older than the adapter needs (its scene builder does not give "
+                            "the models it drew). Update that folder (git pull) and build again.")
+    endif()
     message(STATUS "Adapter for ${id}: with the scene builder of ${dir}")
     set(video ${dir}/src/video)
     set(own)
@@ -219,10 +226,12 @@ endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
 nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp)
+nico_model3_game(lw "${LW_DIR}" SOURCES sky_procedural.cpp)
 
 if(NOT NICO_GAMES)
     message(FATAL_ERROR "No game found. The adapters are built with a game's scene builder: give the folder of "
-                        "SegaRally2Native (-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), or put them next to this one.")
+                        "SegaRally2Native (-DSR2_DIR=...), StarWarsTrilogyNative (-DSWT_DIR=...) or LostWorldNative (-DLW_DIR=...), "
+                        "or put them next to this one.")
 endif()
 
 # The games the viewer is built with: nico_games() in nico_games.h

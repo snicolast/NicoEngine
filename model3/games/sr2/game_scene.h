@@ -35,9 +35,12 @@ inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInsta
         for (size_t n = 0; n < instances[k].size(); n++) out.models[k][n] = {instances[k][n].back[0], instances[k][n].back[1]};
 }
 
-// What the builder marks that only this game has: the cars drawn in a
-// viewport of their own
-inline uint32_t traits(uint32_t flags) { return (flags & R3D_CAR) ? uint32_t(nico::Material::Bodywork) : 0u; }
+// What the builder marks that not every game has: the cars drawn in a
+// viewport of their own, and what no shadow falls on
+inline uint32_t traits(uint32_t flags) {
+    return ((flags & R3D_CAR) ? uint32_t(nico::Material::Bodywork) : 0u) |
+           ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u);
+}
 
 // The builder as the adapter wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder&) {

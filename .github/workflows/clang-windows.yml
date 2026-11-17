@@ -38,6 +38,10 @@ jobs:
         with:
           repository: snicolast/StarWarsTrilogyNative
           path: StarWarsTrilogyNative
+      - uses: actions/checkout@v4
+        with:
+          repository: snicolast/LostWorldNative
+          path: LostWorldNative
       - name: llvm-mingw
         shell: pwsh
         run: |
@@ -51,14 +55,14 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native -DSWT_DIR=StarWarsTrilogyNative `
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native -DSWT_DIR=StarWarsTrilogyNative -DLW_DIR=LostWorldNative `
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++
       - name: Build
         run: cmake --build build
-      - name: Both games were built
+      - name: Every game was built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "frame_test.exe", "render_test.exe") {
+          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "frame_test.exe", "render_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test

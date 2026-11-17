@@ -298,7 +298,7 @@ private:
     void next_viewport();
     void export_textures();
     bool key(WPARAM vk, bool repeat);
-    void click(int x, int y);
+    void click(int x, int y, bool let_go);
     bool find_interest();
     bool take_camera();
     // A model the camera can go to: in the world's space, not far away or over the picture
@@ -565,9 +565,11 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     return true;
 }
 
-void Viewer::click(int x, int y) {
+// A click in the picture selects the model under it; with Ctrl it lets go of
+// the selected one, wherever it lands
+void Viewer::click(int x, int y, bool let_go) {
     if (show_panel_ && x < panel_w_) return;
-    select(nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
+    select(let_go ? nico::Pick{} : nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
 // How far ahead the camera's centre of interest is (interest_): the selected
@@ -818,7 +820,7 @@ void Viewer::draw_panel() {
     y = bottom;
     line("Right button: look (wheel: speed)   W A S D Q E: fly", DIM);
     line("Alt + left, middle, right button: orbit, pan, zoom", DIM);
-    line("Wheel: zoom   F: go to the model   Esc: let go", DIM);
+    line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
     if (!status_.empty()) {
@@ -867,7 +869,8 @@ int Viewer::run(const Args& args) {
         switch (msg) {
         case WM_KEYDOWN: return key(wp, (lp & (1 << 30)) != 0);
         case WM_LBUTTONDOWN:
-            if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));   // (with Alt it is an orbit)
+            // (with Alt it is an orbit)
+            if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
             wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)

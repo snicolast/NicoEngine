@@ -4,9 +4,9 @@ A 3D Engine
 ## Where it is
 
 Early days. What there is to run is the **capture viewer**, `NicoViewer.exe`:
-it opens a frame saved by a game (F9 in Sega Rally 2 Native or Star Wars
-Trilogy Native) and lets you fly around it, pick a model and see its textures.
-One program opens the snapshots of both games. See
+it opens a frame saved by a game (F9 in Sega Rally 2 Native, Star Wars
+Trilogy Native or Lost World Native) and lets you fly around it, pick a model
+and see its textures. One program opens the snapshots of the three games. See
 [docs/VIEWER.md](docs/VIEWER.md) for how to build and use it.
 
 What is here:

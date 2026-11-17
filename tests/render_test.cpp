@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "frame_scene.h"
 #include "nico_frame.h"
@@ -340,13 +343,137 @@ static void test_bands() {
     CHECK(!bands_to_splits(f, s));
 }
 
+// A frame's letters and placed pictures as the cells the shader reads, and
+// the slots the graphics card keeps the pictures in
+static void test_sharp() {
+    const size_t SIZE = size_t(TEXT_ROW_TEXELS) * TEXT_ROWS;
+    auto same = [](uint32_t image) { return image; };
+    Frame f;
+    f.screen_w = SCREEN_W, f.screen_h = SCREEN_H;
+    std::vector<uint32_t> cells(3, 7u);
+    sharp_to_cells(f, same, cells);
+    CHECK(cells == std::vector<uint32_t>(SIZE, 0u));
+    auto cell = [&](int cx, int cy) { return &cells[(size_t(cy) * TEXT_CELLS_X + size_t(cx)) * TEXT_CELL_TEXELS]; };
+    const uint32_t* list = nullptr;
+    auto make = [&](const std::function<uint32_t(uint32_t)>& slot_of) {
+        sharp_to_cells(f, slot_of, cells);
+        list = &cells[size_t(TEXT_CELLS_Y) * TEXT_ROW_TEXELS];
+    };
+
+    // A letter: its cell's four texels
+    Letter l;
+    l.x = 80, l.y = 40, l.glyph = 0x1A5, l.top = 0xFF112233u, l.bottom = 0xFF445566u, l.edge = 0x00000000u;
+    f.letters = {l};
+    make(same);
+    CHECK(cells.size() == SIZE && cell(10, 5)[0] == (0xFF000000u | 0xA5u << 16 | 0x01u << 8) && cell(10, 5)[1] == l.top && cell(10, 5)[2] == l.bottom &&
+          cell(10, 5)[3] == 0);
+    size_t set = 0;
+    for (uint32_t c : cells) set += c != 0;
+    CHECK(set == 3 && list[0] == 0);
+    // (the last cell of the screen; one that is off the grid or off the screen is left out, a second one in a cell too)
+    Letter last = l, off = l, out = l, twice = l;
+    last.x = 488, last.y = 376;
+    Letter low = l;
+    off.x = 163;                // (in cells no other letter is in)
+    low.x = 240, low.y = 45;
+    out.x = 496;
+    twice.glyph = 9;
+    f.letters = {l, last, off, low, out, twice};
+    make(same);
+    CHECK(cell(61, 47)[0] == cell(10, 5)[0] && cell(10, 5)[0] == (0xFF000000u | 0xA5u << 16 | 0x01u << 8));
+    set = 0;
+    for (size_t i = 0; i < SIZE; i += TEXT_CELL_TEXELS) set += cells[i] != 0;
+    CHECK(set == 2 && cell(20, 5)[0] == 0 && cell(30, 5)[0] == 0);
+
+    // Placed pictures: listed in the row after the cells, in their order
+    Placed dial, lit, sky;
+    dial.x = 16, dial.y = 272, dial.w = dial.h = 96, dial.image = 40;
+    lit = dial, lit.image = 41;
+    lit.only.assign(144, 0);
+    lit.only[0] = lit.only[13] = lit.only[143] = 1;
+    sky.w = 496, sky.h = 384, sky.image = 42, sky.behind = true;
+    f.letters = {l};
+    f.letters[0].x = 24, f.letters[0].y = 280;   // (in the second cell of the dial's second row: only[13])
+    f.placed = {dial, lit, sky};
+    auto slots = [](uint32_t image) { return image == 40 ? 3u : image == 41 ? 200u : image == 42 ? 1u : 0u; };
+    make(slots);
+    CHECK(list[0] == 3u << 16);
+    CHECK(list[1] == (46u << 24 | 2u << 16 | 34u << 8 | 14u) && list[2] == 3u << 16);
+    CHECK(list[3] == list[1] && list[4] == (200u << 16 | 1u));
+    CHECK(list[5] == (48u << 24 | 0u << 16 | 0u << 8 | 62u) && list[6] == (1u << 16 | 1u << 8));
+    // (the lit state's cells name its slot, but a letter's cell is the letter's)
+    CHECK(cell(2, 34)[0] == 0 && cell(2, 34)[1] == (0xFF000000u | 200u << 16) && cell(13, 45)[1] == (0xFF000000u | 200u << 16));
+    CHECK(cell(3, 35)[0] >> 24 == 0xFF && cell(3, 35)[1] == l.top && cell(3, 34)[1] == 0);
+    // What is left out: a picture the card has not (slot 0), one in a slot
+    // the list cannot name, one off the grid or off the screen, an empty
+    // one, a lit state behind the views or with other than a cell each
+    Placed none = dial, far = dial, off_grid = dial, off_screen = dial, empty = dial, behind_lit = lit, short_lit = lit;
+    none.image = 77, far.image = 78;
+    off_grid.x = 20;
+    off_screen.x = 440;
+    empty.w = 0;
+    behind_lit.behind = true;
+    short_lit.only.resize(100);
+    f.letters.clear();
+    f.placed = {none, far, off_grid, off_screen, empty, behind_lit, short_lit, sky};
+    make([](uint32_t image) { return image == 77 ? 0u : image == 78 ? 256u : 5u; });
+    CHECK(list[0] == 1u << 16 && list[2] == (5u << 16 | 1u << 8));
+    for (size_t i = 0; i < size_t(TEXT_CELLS_Y) * TEXT_ROW_TEXELS; i++) CHECK(cells[i] == 0);
+    // More than the row has room for: the first 123
+    f.placed.assign(200, dial);
+    make(same);
+    CHECK(list[0] == 123u << 16 && list[1 + 2 * 122] == list[1] && list[2 + 2 * 122] == 40u << 16);
+    // A screen that is not the renderer's: nothing
+    f.screen_w = 640;
+    make(same);
+    CHECK(cells == std::vector<uint32_t>(SIZE, 0u));
+
+    // The slots: a picture keeps its slot while it is placed, a new one
+    // takes a free slot, then the slot of the one unplaced the longest
+    ScreenSlots three(3);
+    std::vector<std::pair<uint32_t, uint32_t>> fresh;
+    three.place({10, 11, 10, 0}, fresh);
+    CHECK(fresh.size() == 2 && fresh[0] == std::make_pair(10u, 1u) && fresh[1] == std::make_pair(11u, 2u));
+    CHECK(three.slot_of(10) == 1 && three.slot_of(11) == 2 && three.slot_of(12) == 0 && three.slot_of(0) == 0);
+    three.place({11}, fresh);
+    CHECK(fresh.empty());
+    three.place({12, 11}, fresh);
+    CHECK(fresh.size() == 1 && fresh[0] == std::make_pair(12u, 3u));
+    three.place({13, 11}, fresh);   // (10 was placed longest ago: its slot)
+    CHECK(fresh.size() == 1 && fresh[0] == std::make_pair(13u, 1u) && three.slot_of(10) == 0 && three.slot_of(12) == 3);
+    three.place({10, 11, 13}, fresh);   // (12's)
+    CHECK(fresh.size() == 1 && fresh[0] == std::make_pair(10u, 3u) && three.slot_of(12) == 0);
+    // A frame with more pictures than slots: none of its own is put out for another
+    three.place({20, 10, 21, 22, 23}, fresh);
+    CHECK(fresh.size() == 2 && three.slot_of(10) == 3 && three.slot_of(20) && three.slot_of(21) && !three.slot_of(22) && !three.slot_of(23));
+    // A picture that is another from now on is sent again
+    three.forget(10);
+    CHECK(three.slot_of(10) == 0);
+    three.place({10}, fresh);
+    CHECK(fresh.size() == 1 && fresh[0] == std::make_pair(10u, 3u));
+    three.forget(99);   // (not in a slot)
+    // (a slot whose picture was forgotten is free: taken before any other's)
+    three.place({10, 20, 21}, fresh);
+    three.forget(20);
+    const uint32_t freed = three.slot_of(20) ? 0 : 1;
+    three.place({10, 21}, fresh);
+    three.place({30}, fresh);
+    CHECK(freed && fresh.size() == 1 && three.slot_of(10) && three.slot_of(21) && three.slot_of(30));
+    ScreenSlots all;
+    std::vector<uint32_t> many;
+    for (uint32_t i = 1; i <= 60; i++) many.push_back(i);
+    all.place(many, fresh);
+    CHECK(fresh.size() == PLACED_SLOTS && all.slot_of(PLACED_SLOTS) == PLACED_SLOTS && all.slot_of(PLACED_SLOTS + 1) == 0);
+}
+
 int main() {
+    test_sharp();
     test_empty();
     test_scene();
     test_bands();
     test_layers();
     test_textures();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, its bands of the screen, its pictures as the 2D layers and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
     return 0;
 }

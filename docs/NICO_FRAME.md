@@ -26,6 +26,7 @@ A frame is a list of triangles, grouped twice over.
 | **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny (and how much), how much fog it takes, and what it is part of where the adapter knows (the world, a car's bodywork, an actor). Every vertex names one. |
 | **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material and its `source`. |
 | **Pictures** | What the board drew that is not triangles: one picture **behind** the views and one **over** them (the Model 3's tile layers: backdrops, text, the 2D of a HUD). |
+| **Letters, placed pictures** | What a game's pack draws sharp in the place of parts of those two pictures, where the frame was asked for with the pack. A **letter** is a cell of the screen where the picture over the views had a letter the pack has a drawing of: the cell is left empty in the picture, and the frame names the drawing (its place in the pack's sheet of letters) and the colours the game gives it, for the renderer to draw as sharp as the window is. A **placed picture** is a picture of the pack over a rectangle of the screen (a dial, a sign, a title), behind the views or over them; what the game changes on top of it stays in the board's picture. `fade` is what the board adds to the colours of its 2D at that moment, which the placed pictures take too. |
 | **Bands** | What of the screen belongs to its sides: a band of rows whose left end and right end go out with the sides in a picture wider than the game's, what is between them staying in the middle (a race's times at the top left, its position at the top right). What the picture over the views has in an end goes out, and so do the views that are in it. Which bands, if any, is the game's rule, told by its adapter. |
 | **Texels** | The board's texture memory as it was in that frame. |
 
@@ -66,7 +67,7 @@ same materials without their textures. The renderer needs no modes.
 
 | | |
 |---|---|
-| `nico::Source` | Something that gives frames: it loads a game's data, opens a snapshot and fills a `Frame` from it, as often as asked (with or without the texture pack). |
+| `nico::Source` | Something that gives frames: it loads a game's data, opens a snapshot and fills a `Frame` from it, as often as asked (with or without the game's pack: its textures, and its letters and pictures for the 2D). |
 | `nico::Game` | A game an adapter was built for: its name, the program that tells its folder, and how to make its `Source`. |
 
 The Model 3 adapter's source is `model3/snapshot_source.cpp`. It is compiled
@@ -77,9 +78,13 @@ the list of games (`nico_games()`), which is all the viewer sees of them.
 
 A frame holds all that is drawn of it: nothing has to be asked of the game
 again, and the renderer is given a frame and draws it (`Renderer::show`). A
-texture pack's pictures, which a material names by number
-(`Material::replacement`), are handed over once, apart from the frames
-(`Renderer::add_images`).
+pack's pictures are handed over once, apart from the frames
+(`Renderer::add_images`), each with what it is for (`Image::Use`): a texture,
+which a material names by number (`Material::replacement`); a picture for
+the screen, which a placed picture names (`Placed::image`); the sheet the
+letters are drawn from. The screen's pictures can be any number: the
+renderer keeps all it is given and has on the graphics card the ones the
+frames are using.
 
 Two things in it are still the board's own, as the Model 3 keeps them,
 because the renderer reads them that way for now: the texture memory

@@ -13,7 +13,8 @@
 //   models   the things placed in a view, each a run of that view's triangles
 // and every vertex names its material: the texture and how the surface is lit.
 // Around them, what the board drew that is not triangles: a picture behind
-// the views and one over them.
+// the views and one over them, and what a pack draws sharp in the place of
+// parts of those (letters, placed pictures).
 //
 // Space: every position is in the view space of the game's camera for that
 // frame: the eye at the origin, looking down -Z, +X to the right, +Y up. The
@@ -189,12 +190,47 @@ struct Texels {
     std::vector<uint16_t> data;
 };
 
-// A picture of a texture pack, for the renderer to keep: a material names it
-// by its slot (Material::replacement)
+// A picture of a pack, for the renderer to keep, and what it is for
 struct Image {
+    enum class Use : uint8_t {
+        Texture,   // a material's texture: Material::replacement is its `slot`
+        Screen,    // a part of the screen: Placed::image is its `slot` (any number: the renderer keeps what it can)
+        Letters,   // the sheet the screen's sharp letters are drawn from (Letter::glyph); one at a time, the last given
+    };
     uint32_t slot = 0;
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;   // rows from the top, 4 bytes a pixel
+    Use use = Use::Texture;
+};
+
+// A letter of the screen drawn sharp. Where the board's picture over the
+// views has a letter the game's pack has a drawing of, the adapter leaves
+// that cell of the picture empty and names the letter here: the renderer
+// draws it from the pack's sheet (Image::Letters) as sharp as the window is,
+// in the colours the game gives it
+struct Letter {
+    static constexpr int SIDE = 8;   // of a letter's cell, in the screen's pixels
+    uint16_t x = 0, y = 0;           // its cell's top left corner on the screen
+    uint16_t glyph = 0;              // which drawing of the sheet
+    // 0xAARRGGBB: the letter's colour at the top of its cell and at the
+    // bottom, and its outline's or shadow's (alpha 0: it has none)
+    uint32_t top = 0, bottom = 0, edge = 0;
+    bool operator==(const Letter&) const = default;
+};
+
+// A picture of a pack in the place of a part of the screen: a dial, a sign,
+// a title. The adapter leaves out of the board's picture what the new one
+// stands for; what the game changes on top of it (a needle's digits, a route
+// drawn so far) stays in the board's picture, over it
+struct Placed {
+    float x = 0, y = 0, w = 0, h = 0;   // its rectangle on the screen
+    uint32_t image = 0;                 // the Image::Screen of that `slot`
+    bool behind = false;                // under the views, over the picture `behind`; else over the views, under `over`
+    // Not empty: drawn in some cells of its rectangle only (squares of
+    // Letter::SIDE pixels, row by row, 1 where it is drawn): the lit part of
+    // a bar graph, over the picture of it unlit
+    std::vector<uint8_t> only;
+    bool operator==(const Placed&) const = default;
 };
 
 // A band of the screen whose ends belong to the screen's sides: a race's
@@ -225,6 +261,17 @@ struct Frame {
     std::shared_ptr<const Picture> behind, over;
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
     std::vector<Band> bands;                // no row is in two of them
+    // What a pack draws sharp in the place of parts of those pictures, where
+    // the adapter was asked for it. From the back: `behind`, the placed
+    // pictures that are behind, the views, the other placed pictures in
+    // their order, `over`, the letters
+    std::vector<Letter> letters;   // no two in a cell
+    std::vector<Placed> placed;
+    // What the board adds now to the colours of what it draws over the views
+    // (below 0 towards black, above towards white, 1 all the way: a fade).
+    // `over` and the letters' colours come with it; the placed pictures that
+    // are not behind take it when they are drawn
+    float fade = 0;
 
     const Material& material(const Vertex& v) const {
         static const Material none;

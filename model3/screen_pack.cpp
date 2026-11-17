@@ -1,0 +1,171 @@
+#include "screen_pack.h"
+
+#include <cstring>
+#include <mutex>
+#include <unordered_map>
+#include <utility>
+
+#include "../common/fnv1a.h"
+#include "image_io.h"
+#include "tilegen.h"
+
+namespace {
+
+constexpr int CX = TextHD::CELLS_X, CY = TextHD::CELLS_Y, TEXELS = TextHD::CELL_TEXELS;
+// A Pack2D's slots, as many as its list can name (a byte each). The game's
+// own program gives it the 27 its renderer has room for, and a picture that
+// comes after those is never shown; here the renderer keeps on the graphics
+// card the ones in use, whatever their number
+constexpr uint32_t LAST_SLOT = 255;
+
+// The frame's number for a picture of the pack: the same for the same
+// picture in every pack of this game in the program
+uint32_t picture_id(const RgbaImage& image) {
+    static std::mutex mutex;
+    static std::unordered_map<uint64_t, uint32_t> ids;
+    uint64_t hash = fnv1a_mix(fnv1a_mix(FNV1A_BASIS, uint64_t(image.w)), uint64_t(image.h));
+    hash = fnv1a_bytes(image.rgba.data(), image.rgba.size(), hash);
+    std::lock_guard<std::mutex> lock(mutex);
+    return ids.try_emplace(hash, uint32_t(ids.size()) + 1).first->second;
+}
+
+}   // namespace
+
+bool ScreenPack::init(const std::string& dir) {
+    text_ = TextHD{};
+    front_ = Pack2D{};
+    back_ = Pack2D{};
+    front_ids_.clear();
+    back_ids_.clear();
+    pending_.clear();
+    sheet_given_ = false;
+    has_text_ = text_.init(dir + "/text") && !text_.empty() && !text_.atlas_rgba.empty();
+    front_.init(dir + "/2d", 1, LAST_SLOT);
+    back_.init(dir + "/2d_back", 1, LAST_SLOT);
+    return active();
+}
+
+// The pictures `pack` has just loaded (it loads each once): their numbers,
+// and the pictures themselves for whoever draws the frames
+void ScreenPack::learn(Pack2D& pack, std::vector<uint32_t>& ids) {
+    for (RgbaImage& src : pack.take_new_images()) {
+        const uint32_t id = picture_id(src);
+        if (ids.size() <= src.slot) ids.resize(size_t(src.slot) + 1, 0u);
+        ids[src.slot] = id;
+        nico::Image& image = pending_.emplace_back();
+        image.use = nico::Image::Use::Screen;
+        image.slot = id;
+        image.w = src.w, image.h = src.h;
+        image.rgba = std::move(src.rgba);
+    }
+}
+
+void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out) {
+    auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
+    behind->w = BACK_W, over->w = SCREEN_W;
+    behind->h = over->h = SCREEN_H;
+    behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
+    over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
+    const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
+    const size_t screen = size_t(SCREEN_W) * SCREEN_H;
+    cells_.assign(size_t(TextHD::ROW_TEXELS) * TextHD::ROWS, 0u);
+    if (front) front_raw_.resize(screen), front_raw_top_.resize(screen), front_under_.resize(screen);
+    if (back) back_raw_.resize(screen), back_raw_top_.resize(screen), back_under_.resize(screen);
+    // (as the game's own program composes them: its app.cpp, compose_2d)
+    TileGen::compose(vram,
+                     {.back = behind->pixels.data(),
+                      .front = over->pixels.data(),
+                      .front_raw = front ? front_raw_.data() : nullptr,
+                      .front_raw_top = front ? front_raw_top_.data() : nullptr,
+                      .front_under = front ? front_under_.data() : nullptr,
+                      .back_raw = back ? back_raw_.data() : nullptr,
+                      .back_raw_top = back ? back_raw_top_.data() : nullptr,
+                      .back_under = back ? back_under_.data() : nullptr,
+                      .text_cells = cells_.data()},
+                     text ? &text_ : nullptr);
+    out.whole = nullptr;
+    if (text || front) {
+        // What shows over the 3D image before anything leaves the picture: a
+        // letter's cell was left out of it already, and shows all of it
+        auto whole = std::make_shared<nico::Picture>(*over);
+        for (int cy = 0; cy < CY; cy++)
+            for (int cx = 0; cx < CX; cx++) {
+                if (!(cells_[size_t(cy * CX + cx) * TEXELS] >> 24)) continue;
+                for (int y = 0; y < 8; y++)
+                    for (int x = 0; x < 8; x++) whole->pixels[size_t(cy * 8 + y) * SCREEN_W + size_t(cx * 8 + x)] = 0xFF000000u;
+            }
+        out.whole = std::move(whole);
+    }
+    if (front)
+        front_.apply(over->pixels.data(), SCREEN_W, front_raw_.data(), front_raw_top_.data(), cells_.data(), false, front_under_.data(),
+                     behind->pixels.data() + BACK_MARGIN, BACK_W);
+    if (back)
+        back_.apply(behind->pixels.data() + BACK_MARGIN, BACK_W, back_raw_.data(), back_raw_top_.data(), cells_.data(), true,
+                    back_under_.data());
+    learn(front_, front_ids_);
+    learn(back_, back_ids_);
+    cells_to_sharp(cells_.data(), front_ids_, back_ids_, out.letters, out.placed);
+    if (text && !sheet_given_ && !out.letters.empty()) {
+        // (the game's code only reads the sheet to hand it over: it goes as it is)
+        sheet_given_ = true;
+        nico::Image& sheet = pending_.emplace_back();
+        sheet.use = nico::Image::Use::Letters;
+        sheet.w = text_.atlas_w, sheet.h = text_.atlas_h;
+        sheet.rgba = std::move(text_.atlas_rgba);
+    }
+    int offset[3];
+    TileGen::front_offset(vram, offset);
+    out.fade = float(offset[0] + offset[1] + offset[2]) / (3 * 255.0f);
+    out.behind = std::move(behind);
+    out.over = std::move(over);
+}
+
+std::vector<nico::Image> ScreenPack::take_images() {
+    std::vector<nico::Image> out;
+    out.swap(pending_);
+    return out;
+}
+
+void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_ids, const std::vector<uint32_t>& back_ids,
+                    std::vector<nico::Letter>& letters, std::vector<nico::Placed>& placed) {
+    letters.clear();
+    placed.clear();
+    // A cell: its drawing's place in the sheet (low byte in R, high in G, A
+    // set where the cell is a letter) and its three colours
+    for (int cy = 0; cy < CY; cy++)
+        for (int cx = 0; cx < CX; cx++) {
+            const uint32_t* c = cells + size_t(cy * CX + cx) * TEXELS;
+            if (!(c[0] >> 24)) continue;
+            nico::Letter& l = letters.emplace_back();
+            l.x = uint16_t(cx * nico::Letter::SIDE), l.y = uint16_t(cy * nico::Letter::SIDE);
+            l.glyph = uint16_t(((c[0] >> 16) & 0xFF) | ((c[0] >> 8) & 0xFF) << 8);
+            l.top = c[1], l.bottom = c[2], l.edge = c[3];
+        }
+    // The row after the cells: how many pictures (R of its first texel), then
+    // two texels for each: its rectangle in cells (R x0, G y0, B x1, A y1),
+    // and its slot (R), whether it is behind the 3D image (G) and whether it
+    // is a lit state (B), drawn only in the cells that name its slot (their
+    // second texel: A set, the slot in R)
+    const uint32_t* list = cells + size_t(CY) * TextHD::ROW_TEXELS;
+    const int count = std::min(int((list[0] >> 16) & 0xFF), (TextHD::ROW_TEXELS - 1) / 2);
+    for (int i = 0; i < count; i++) {
+        const uint32_t rect = list[1 + 2 * i], info = list[2 + 2 * i];
+        const int x0 = int((rect >> 16) & 0xFF), y0 = int((rect >> 8) & 0xFF), x1 = int(rect & 0xFF), y1 = int(rect >> 24);
+        const uint32_t slot = (info >> 16) & 0xFF;
+        const bool behind = ((info >> 8) & 0xFF) != 0, lit = (info & 0xFF) != 0;
+        const std::vector<uint32_t>& ids = behind ? back_ids : front_ids;
+        if (slot >= ids.size() || !ids[slot] || x1 <= x0 || y1 <= y0 || x1 > CX || y1 > CY) continue;
+        nico::Placed& p = placed.emplace_back();
+        p.x = float(x0 * 8), p.y = float(y0 * 8);
+        p.w = float((x1 - x0) * 8), p.h = float((y1 - y0) * 8);
+        p.image = ids[slot];
+        p.behind = behind;
+        if (!lit) continue;
+        p.only.assign(size_t(x1 - x0) * size_t(y1 - y0), 0);
+        for (int cy = y0; cy < y1; cy++)
+            for (int cx = x0; cx < x1; cx++) {
+                const uint32_t* c = cells + size_t(cy * CX + cx) * TEXELS;
+                p.only[size_t(cy - y0) * size_t(x1 - x0) + size_t(cx - x0)] = !(c[0] >> 24) && c[1] == (0xFF000000u | slot << 16);
+            }
+    }
+}

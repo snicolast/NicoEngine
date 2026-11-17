@@ -188,6 +188,7 @@ function(nico_model3_game id dir)
         SOURCES
             model3/capture.cpp
             model3/real3d_frame.cpp
+            model3/screen_pack.cpp
             model3/snapshot_source.cpp
             model3/view_backs.cpp
             ${video}/r3d_state.cpp
@@ -199,6 +200,7 @@ function(nico_model3_game id dir)
             ${video}/tilegen.cpp
             ${video}/sky_pack.cpp
             ${video}/text_hd.cpp
+            ${video}/pack2d.cpp
             ${own})
     add_library(model3_${id} OBJECT ${sources})
     target_include_directories(model3_${id} PRIVATE ${include})

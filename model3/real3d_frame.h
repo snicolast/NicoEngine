@@ -13,6 +13,7 @@
 
 #include "game_scene.h"
 #include "nico_frame.h"
+#include "screen_pack.h"
 #include "view_backs.h"
 
 // `scene` with its culled faces `backs` (view_find_backs) and the builder's
@@ -28,7 +29,10 @@
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
                      nico::Frame& out);
 
-// What of the screen goes out to its sides in a picture wider than the
-// game's (Frame::bands), the game's rule (game::bands): once the frame has
-// its pictures
-void screen_bands(const R3DScene& scene, nico::Frame& out);
+// The frame's 2D, once it has its triangles: the pictures behind and over
+// them and what the pack draws sharp in their place (screen_pack.h), and
+// what of the screen goes out to its sides in a picture wider than the
+// game's (Frame::bands), the game's rule (game::bands). A frame the game
+// draws that is better not shown (game::nothing_to_show) is left black, with
+// nothing in it. scene: nullptr while the game has drawn no 3D yet
+void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& out);

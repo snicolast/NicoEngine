@@ -161,4 +161,74 @@ void fit_over(const Picture* p, std::vector<uint32_t>& out) {
         memcpy(&out[size_t(y) * SCREEN_W], &p->pixels[size_t(y) * p->w + margin], size_t(SCREEN_W) * 4);
 }
 
+void ScreenSlots::place(const std::vector<uint32_t>& images, std::vector<std::pair<uint32_t, uint32_t>>& fresh) {
+    fresh.clear();
+    now_++;
+    // (first the ones that have a slot: none of them is taken for another of this frame)
+    for (uint32_t image : images)
+        if (const uint32_t slot = slot_of(image)) used_[slot] = now_;
+    for (uint32_t image : images) {
+        if (!image || slot_of(image)) continue;
+        uint32_t pick = 0;
+        for (uint32_t slot = 1; slot < owner_.size(); slot++) {
+            if (used_[slot] == now_) continue;
+            // (a free slot was never used, or not since its picture was forgotten: the first of them)
+            if (!pick || used_[slot] < used_[pick]) pick = slot;
+        }
+        if (!pick) break;   // (every slot is this frame's)
+        owner_[pick] = image;
+        used_[pick] = now_;
+        fresh.emplace_back(image, pick);
+    }
+}
+
+uint32_t ScreenSlots::slot_of(uint32_t image) const {
+    if (!image) return 0;
+    for (uint32_t slot = 1; slot < owner_.size(); slot++)
+        if (owner_[slot] == image) return slot;
+    return 0;
+}
+
+void ScreenSlots::forget(uint32_t image) {
+    if (const uint32_t slot = slot_of(image)) owner_[slot] = 0, used_[slot] = 0;
+}
+
+void sharp_to_cells(const Frame& frame, const std::function<uint32_t(uint32_t)>& slot_of, std::vector<uint32_t>& cells) {
+    constexpr int SIDE = Letter::SIDE;
+    static_assert(SIDE * TEXT_CELLS_X == SCREEN_W && SIDE * TEXT_CELLS_Y == SCREEN_H, "the shader's cells are the letters'");
+    cells.assign(size_t(TEXT_ROW_TEXELS) * TEXT_ROWS, 0u);
+    if (frame.screen_w != float(SCREEN_W) || frame.screen_h != float(SCREEN_H)) return;
+    auto cell = [&](int cx, int cy) { return &cells[(size_t(cy) * TEXT_CELLS_X + size_t(cx)) * TEXT_CELL_TEXELS]; };
+    // The row after the cells: how many pictures, then for each its
+    // rectangle in cells and its slot, with whether it is behind the views
+    // and whether only some cells have it: those name its slot themselves
+    uint32_t* list = &cells[size_t(TEXT_CELLS_Y) * TEXT_ROW_TEXELS];
+    uint32_t listed = 0;
+    for (const Placed& p : frame.placed) {
+        if (1 + 2 * (listed + 1) >= uint32_t(TEXT_ROW_TEXELS)) break;
+        const uint32_t slot = slot_of(p.image);
+        const int x0 = int(p.x) / SIDE, y0 = int(p.y) / SIDE, x1 = int(p.x + p.w) / SIDE, y1 = int(p.y + p.h) / SIDE;
+        const bool on_grid = p.x == float(x0 * SIDE) && p.y == float(y0 * SIDE) && p.w == float((x1 - x0) * SIDE) &&
+                             p.h == float((y1 - y0) * SIDE);
+        if (!slot || slot > 255 || !on_grid || x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0 || x1 > TEXT_CELLS_X || y1 > TEXT_CELLS_Y) continue;
+        const bool some = !p.only.empty();
+        if (some && (p.behind || p.only.size() != size_t(x1 - x0) * size_t(y1 - y0))) continue;
+        for (size_t i = 0; i < p.only.size(); i++)
+            if (p.only[i]) cell(x0 + int(i % size_t(x1 - x0)), y0 + int(i / size_t(x1 - x0)))[1] = 0xFF000000u | slot << 16;
+        list[1 + 2 * listed] = uint32_t(y1) << 24 | uint32_t(x0) << 16 | uint32_t(y0) << 8 | uint32_t(x1);
+        list[2 + 2 * listed] = slot << 16 | uint32_t(p.behind) << 8 | uint32_t(some);
+        listed++;
+    }
+    list[0] = listed << 16;
+    // A letter's cell: its drawing's number (low byte in R, high in G, A
+    // set), then its colours
+    for (const Letter& l : frame.letters) {
+        if (l.x % SIDE || l.y % SIDE || l.x >= SCREEN_W || l.y >= SCREEN_H) continue;
+        uint32_t* c = cell(l.x / SIDE, l.y / SIDE);
+        if (c[0]) continue;
+        c[0] = 0xFF000000u | uint32_t(l.glyph & 0xFF) << 16 | uint32_t(l.glyph >> 8) << 8;
+        c[1] = l.top, c[2] = l.bottom, c[3] = l.edge;
+    }
+}
+
 }   // namespace nico

@@ -25,8 +25,9 @@ public:
     // (Model 3: vrom.bin, the models kept in ROM). false: something is
     // missing, told in `note`; frames are made all the same, without it
     virtual bool load_data(const std::string& dir, std::string& note) = 0;
-    // The folder of a texture pack to take replacement pictures from, for a
-    // renderer that keeps `slots` of them at most. false: no pack there
+    // The folder of a pack to take replacement pictures from: textures, for
+    // a renderer that keeps `slots` of them at most, and what the pack has
+    // for the screen's 2D (letters, placed pictures). false: no pack there
     virtual bool set_texture_pack(const std::string& dir, uint32_t slots) = 0;
     // A snapshot file. false with the reason in `error`, and the one that was open stays
     virtual bool open(const std::string& path, std::string& error) = 0;
@@ -35,7 +36,9 @@ public:
     // whole screen (a fade) is made that wide
     virtual void wide(float by) = 0;
     // The frame of the open snapshot; with_pack: its materials name the
-    // pack's pictures (Material::replacement), handed over by take_images
+    // pack's pictures (Material::replacement) and its 2D has the pack's
+    // letters and placed pictures (Frame::letters, placed), all handed over
+    // by take_images
     virtual void frame(bool with_pack, Frame& out) = 0;
     // The pack's pictures the frames made since the last call need
     virtual std::vector<Image> take_images() = 0;

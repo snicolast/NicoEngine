@@ -102,7 +102,7 @@ NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
   --game DIR      the folder of the game the snapshot is from, for one kept
                   outside that game's own folder
   --data DIR      the folder with vrom.bin (default: the game's data)
-  --textures DIR  the texture pack to look replacements up in (default: the game's textures)
+  --textures DIR  the pack to look replacements up in (default: the game's textures)
   --mod FILE      the Mod laid over the frames and changed by the edits
                   (default: mods\<game>.txt beside the program; MODS.md)
   --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)
@@ -143,7 +143,7 @@ belong in this repository.
 | H | the HUD (the 2D layer in front and the 3D gauges), on or off |
 | K | the 2D backdrop, on or off |
 | V | one viewport at a time, then all of them again |
-| T | the texture pack, on or off |
+| T | the game's pack, on or off: its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
 | Arrows, PgUp, PgDn | move the selected model |

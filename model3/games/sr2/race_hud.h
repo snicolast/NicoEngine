@@ -2,10 +2,12 @@
 // belongs to the screen's corners and goes out with them (nico::Band). The
 // rule is the game's own window's (its src/runtime/app.cpp, the splits of
 // the race HUD; its renderer's sr2_hud_on), read off the picture the board
-// draws over the 3D image.
+// draws over the 3D image, whole: before any of it is left out for a pack's
+// letters and pictures.
 //
 // Nothing of the game's code is in it: tests/sr2_hud_test.cpp tries it by itself.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -57,6 +59,25 @@ inline std::vector<nico::Band> race_hud_bands(const nico::Picture& over, bool re
     if (top_left) out.push_back({float(TOP), float(LEFT), float(top_left), float(W)});
     if (bottom) out.push_back({float(BOTTOM), float(H), float(bottom), float(bottom)});
     return out;
+}
+
+// The race HUD's TOTAL TIME and POSITION labels are up as sharp letters (the
+// same two places the bands' rule looks at, most of each in letters' cells).
+// A stage's START!! card has none: with them up and no game world drawn yet,
+// the game is between the card and the race (game::nothing_to_show)
+inline bool race_hud_labels_sharp(const std::vector<nico::Letter>& letters) {
+    constexpr int SIDE = nico::Letter::SIDE;
+    // How much of the rows 18 to 29 the letters' cells cover, from x0 to x1
+    auto covered = [&](int x0, int x1) {
+        int n = 0;
+        for (const nico::Letter& l : letters) {
+            const int across = std::min(x1, int(l.x) + SIDE) - std::max(x0, int(l.x));
+            const int down = std::min(30, int(l.y) + SIDE) - std::max(18, int(l.y));
+            if (across > 0 && down > 0) n += across * down;
+        }
+        return n;
+    };
+    return covered(16, 120) > 150 && covered(370, 480) > 150;
 }
 
 }   // namespace game

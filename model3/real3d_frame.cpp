@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
@@ -176,4 +177,32 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     }
 }
 
-void screen_bands(const R3DScene& scene, nico::Frame& out) { game::bands(scene, out.over.get(), out.bands); }
+void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& out) {
+    out.behind = layers.behind;
+    out.over = layers.over;
+    out.letters = layers.letters;
+    out.placed = layers.placed;
+    out.fade = layers.fade;
+    out.bands.clear();
+    if (!scene) return;
+    if (game::nothing_to_show(*scene, out.letters)) {
+        static const std::shared_ptr<const nico::Picture> black = [] {
+            auto p = std::make_shared<nico::Picture>();
+            p->w = SCREEN_W, p->h = SCREEN_H;
+            p->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0xFF000000u);
+            return p;
+        }();
+        out.vertices.clear();
+        out.materials.clear();
+        out.views.clear();
+        out.models.clear();
+        out.letters.clear();
+        out.placed.clear();
+        out.polygons = 0;
+        out.behind = black;
+        out.over = nullptr;
+        out.fade = 0;
+        return;
+    }
+    game::bands(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out.bands);
+}

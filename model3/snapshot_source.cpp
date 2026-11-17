@@ -1,8 +1,8 @@
 // A Model 3 game's snapshots as a source of frames (frame/source.h): the
 // snapshot is read (capture.h), its 3D is built by the game's own scene
 // builder and turned into a Nico Frame (real3d_frame.h), its 2D layers are
-// drawn by the game's own tile generator, and its texture memory goes into
-// the frame as it is.
+// drawn by the game's own tile generator (screen_pack.h), and its texture
+// memory goes into the frame as it is.
 //
 // Compiled once for each game, inside that game's namespace: game_entry() is
 // what the rest of the program knows of it.
@@ -53,7 +53,9 @@ public:
 
     bool set_texture_pack(const std::string& dir, uint32_t slots) override {
         game::setup_pack(pack_, dir, slots);
-        return pack_.active();
+        const bool screen = screen_.init(dir);
+        composed_ = false;
+        return pack_.active() || screen;
     }
 
     bool open(const std::string& path, std::string& error) override {
@@ -66,16 +68,7 @@ public:
         ram_.load_all(texels->data);
         texels_ = std::move(texels);
 
-        // The 2D layers: the tile generator's picture below the 3D image,
-        // wider than the screen for a wide window, and the one above it
-        auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
-        behind->w = BACK_W, over->w = SCREEN_W;
-        behind->h = over->h = SCREEN_H;
-        behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
-        over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
-        TileGen::compose(capture_.vram.data(), {.back = behind->pixels.data(), .front = over->pixels.data()});
-        behind_ = std::move(behind);
-        over_ = std::move(over);
+        composed_ = false;   // (its 2D layers are drawn when a frame is asked for: with the pack or without)
         return true;
     }
 
@@ -95,10 +88,16 @@ public:
         builder.build(*capture_.state, scene_);
         view_find_backs(*capture_.state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
         real3d_to_frame(scene_, backs_, builder.instances(), out);
-        out.behind = behind_;
-        out.over = over_;
+        // The 2D layers: the tile generator's picture below the 3D image,
+        // wider than the screen for a wide window, and the one above it
+        const bool sharp = with_pack && screen_.active();
+        if (!composed_ || sharp != sharp_) {
+            screen_.compose(capture_.vram.data(), sharp, layers_);
+            composed_ = true;
+            sharp_ = sharp;
+        }
         out.texels = texels_;
-        screen_bands(scene_, out);
+        screen_to_frame(&scene_, layers_, out);
     }
 
     std::vector<nico::Image> take_images() override {
@@ -109,6 +108,7 @@ public:
             image.w = src.w, image.h = src.h;
             image.rgba = std::move(src.rgba);
         }
+        for (nico::Image& image : screen_.take_images()) out.push_back(std::move(image));
         return out;
     }
 
@@ -121,7 +121,9 @@ private:
     R3DScene scene_;
     ViewBacks backs_;
     std::shared_ptr<const nico::Texels> texels_;
-    std::shared_ptr<const nico::Picture> behind_, over_;
+    ScreenPack screen_;
+    Layers layers_;                          // the open snapshot's 2D...
+    bool composed_ = false, sharp_ = false;   // ...once drawn, and whether with the pack
 };
 
 std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSource>(); }

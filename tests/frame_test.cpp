@@ -689,6 +689,16 @@ static void test_pictures() {
         return f.bands.size() == 2 && f.bands[0].y1 == 128 && f.bands[0].left == 140 && f.bands[0].right == 300 && f.bands[1].y0 == 264 &&
                f.bands[1].left == 250;
     };
+    // What a pack draws sharp in the place of parts of them: as the pictures
+    Letter letter;
+    letter.x = 80, letter.y = 40, letter.glyph = 300, letter.top = 0xFFFF0000u, letter.bottom = 0xFF00FF00u, letter.edge = 0xFF0000FFu;
+    base.letters = {letter, letter};
+    base.letters[1].x = 88;
+    Placed dial, sky;
+    dial.x = 16, dial.y = 272, dial.w = dial.h = 96, dial.image = 7, dial.only = {1, 0, 1};
+    sky.w = 496, sky.h = 384, sky.image = 9, sky.behind = true;
+    base.placed = {dial, sky};
+    base.fade = -0.25f;
     Camera cam;
     const float up[3] = {0, 1, 0};
     cam.turn(up, 0.4f, 0.1f);
@@ -696,18 +706,24 @@ static void test_pictures() {
     Frame seen, shown;
     seen_from(base, cam, seen);
     CHECK(seen.behind == behind && seen.over == over && seen.texels == texels && same_bands(seen));
+    CHECK(seen.letters == base.letters && seen.placed == base.placed && seen.fade == -0.25f);
     Layout lay{496, 2, 1, 0, 0, 0};
     Options opt;
     to_show(seen, opt, lay, shown);
     CHECK(shown.behind == behind && shown.over == over && shown.texels == texels && same_bands(shown));
+    CHECK(shown.letters == base.letters && shown.placed == base.placed && shown.fade == -0.25f);
     // The picture behind is an option of its own: the views stay
     opt.behind = false;
     to_show(seen, opt, lay, shown);
     CHECK(!shown.behind && shown.over == over && shown.texels == texels && shown.vertices.size() == VERTICES);
+    CHECK(shown.letters.size() == 2 && shown.placed.size() == 1 && shown.placed[0] == dial);   // (what is placed behind goes with it)
     // The picture over the views goes with the views that do not follow the camera
     opt.behind = true, opt.overlays = false;
     to_show(seen, opt, lay, shown);
     CHECK(shown.behind == behind && !shown.over && shown.texels == texels && shown.views[HUD].opaque.count == 0);
+    CHECK(shown.letters.empty() && shown.placed.size() == 1 && shown.placed[0] == sky);   // (the letters and what is placed over them too)
+    to_show(seen, opt, lay, shown);   // (again, into a frame that had them)
+    CHECK(shown.letters.empty() && shown.placed.size() == 1);
     // (the wire frame and a view by itself leave the pictures to those two options)
     opt.overlays = true, opt.mode = Shading::Wire, opt.solo = WORLD;
     to_show(seen, opt, lay, shown);
@@ -715,8 +731,9 @@ static void test_pictures() {
     // A frame with none of them: none
     to_show(test_frame(), Options{}, lay, shown);
     CHECK(!shown.behind && !shown.over && !shown.texels && shown.bands.empty());
+    CHECK(shown.letters.empty() && shown.placed.empty() && shown.fade == 0);
     seen_from(test_frame(), cam, seen);
-    CHECK(seen.bands.empty());
+    CHECK(seen.bands.empty() && seen.letters.empty() && seen.placed.empty() && seen.fade == 0);
 
     // What a view is lit and fogged with is the view's own: it stays, only
     // the light's direction turns with the camera

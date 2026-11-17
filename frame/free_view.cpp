@@ -332,6 +332,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.models = base.models;
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
     out.bands = base.bands;
+    out.letters = base.letters, out.placed = base.placed, out.fade = base.fade;
     for (View& v : out.views) {
         if (!v.follows()) continue;
         // (around: what only turns with the camera stays around it, wherever it goes)
@@ -378,6 +379,13 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
     out.bands = seen.bands;
+    // (what a pack draws sharp goes with the picture it stands in for)
+    out.letters.clear();
+    out.placed.clear();
+    if (opt.overlays) out.letters = seen.letters;
+    for (const Placed& p : seen.placed)
+        if (p.behind ? opt.behind : opt.overlays) out.placed.push_back(p);
+    out.fade = seen.fade;
     Derived derived(out.materials);
     const Model* picked = opt.selected >= 0 && size_t(opt.selected) < seen.models.size() ? &seen.models[size_t(opt.selected)] : nullptr;
     for (size_t i = 0; i < seen.views.size(); i++) {

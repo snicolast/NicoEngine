@@ -95,7 +95,7 @@ inline float set_down(const R3DScene& s, const R3DViewport& v, float axis[3]) {
 inline void set_wide(R3DSceneBuilder& b, float by) { b.set_view_wide(by); }
 
 // What of the screen goes out to its sides then: the race's HUD
-// (race_hud.h). `over` is the picture the board draws over the 3D image
+// (race_hud.h). `over` is the picture the board draws over the 3D image, whole
 inline void bands(const R3DScene& s, const nico::Picture* over, std::vector<nico::Band>& out) {
     out.clear();
     if (!over) return;
@@ -104,6 +104,18 @@ inline void bands(const R3DScene& s, const nico::Picture* over, std::vector<nico
         return v.x < 40.0f && v.y >= 240.0f && v.w <= 128.0f && v.h <= 128.0f && v.opaque_count + v.trans_count > 0;
     });
     out = race_hud_bands(*over, needle);
+}
+
+// Between a stage's START!! card and the race the game shows, for a few
+// frames, the race's HUD over leftovers (a black band and brown streaks
+// across the whole screen) with no game world behind yet. Its own renderer
+// shows nothing then (sr2_between_screens), and so does the frame: known, as
+// there, by the HUD's labels up as sharp letters, so only with the pack's
+// letters on. SR2_SHOW_BETWEEN: as the game draws it, to compare
+inline bool nothing_to_show(const R3DScene& s, const std::vector<nico::Letter>& letters) {
+    static const bool show = getenv("SR2_SHOW_BETWEEN") != nullptr;
+    if (show || !race_hud_labels_sharp(letters)) return false;
+    return std::none_of(s.viewports.begin(), s.viewports.end(), [](const R3DViewport& v) { return v.world; });
 }
 
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures

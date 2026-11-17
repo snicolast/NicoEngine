@@ -1279,6 +1279,40 @@ static void test_one_copy() {
     CHECK(mod_from_text("nico mod 2\none 7\nby 1 0 0\nby 0 0 2\nhide\none 7\nby 3 0 0\nmove 1 0 0\none 0x7\nby 1 0 0\nby 0 0 2\nmove 0 1 0\nhide 9\n", read, error));
     CHECK(read.edits().size() == 3 && read.edits()[0].one() && read.edits()[0].hidden && read.edits()[0].move[1] == 1 && read.edits()[1].move[0] == 1 && read.find(9));
     const Mod kept = read;
+    // A model with an edit to every copy and one to a copy alone: written, and read as it was written
+    {
+        Mod both, back;
+        both.game = "sr2";
+        both.hide(0x30, true);
+        Which copy(0x30);
+        copy.around = {Spot{{1.5f, 0, -2.25f}}, Spot{{-3, 0.125f, 4}}, Spot{{6, 0, 0.5f}}};
+        const float step[3] = {0.5f, 0, -2};
+        both.move(copy, step);
+        both.hide(copy, true);
+        CHECK(both.edits().size() == 2);
+        CHECK(mod_from_text(mod_text(both), back, error) && back == both);
+        CHECK(mod_from_text("nico mod 2\nmove 7 1 0 0\none 7\nby 1 0 0\nby 0 0 2\nhide\n", back, error) && back.edits().size() == 2);
+        // Any Mod the tools can make is read as it was written: a few models, each with either kind of edit or both
+        uint32_t seed = 12345;
+        auto next = [&](uint32_t below) {
+            seed = seed * 1664525u + 1013904223u;
+            return (seed >> 8) % below;
+        };
+        for (int round = 0; round < 200; round++) {
+            Mod made;
+            made.game = "sr2";
+            for (int n = int(next(8)); n > 0; n--) {
+                Which which(0x30 + next(3));
+                for (uint32_t k = next(4); k > 0; k--) which.around.push_back(Spot{{float(next(5)), 0.25f * float(next(3)), -float(next(5))}});
+                const float step_by[3] = {float(next(3)), 0, 0.5f * float(next(3))};
+                if (next(2)) made.hide(which, true);
+                if (next(2)) made.move(which, step_by);
+            }
+            CHECK(mod_from_text(mod_text(made), back, error) && back == made);
+        }
+        // (and a copy told by the first places of another's)
+        CHECK(mod_from_text("nico mod 2\none 7\nby 1 0 0\nhide\none 7\nby 1 0 0\nby 0 0 2\nhide\n", back, error) && back.edits().size() == 2);
+    }
     CHECK(!mod_from_text("nico mod 2\nby 1 0 0\n", read, error) && error.find("line 2") != std::string::npos);
     CHECK(!mod_from_text("nico mod 2\nhide\n", read, error) && !mod_from_text("nico mod 2\none 7\nhide\n", read, error));
     CHECK(!mod_from_text("nico mod 2\none 7\nby 1 0 0\nhide\nby 2 0 0\n", read, error) && error.find("line 5") != std::string::npos);

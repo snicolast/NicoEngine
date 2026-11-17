@@ -392,7 +392,7 @@ std::string mod_text(const Mod& mod) {
 
 bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
     Mod read;
-    bool headed = false, copy = false;   // (copy: in the block of one)
+    bool headed = false, copy = false, done = false;   // (copy: in the block of one; done: past its lines "by")
     Which one;
     int number = 0;
     auto bad = [&](const std::string& why) {
@@ -430,12 +430,13 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
             if (!to_id(w[1], id)) return bad("\"" + w[1] + "\" is not a model's id");
             one = Which(id);
             copy = true;
+            done = false;
         } else if (w[0] == "by" && w.size() == 4) {
             Spot spot;
             if (!copy) return bad("\"by\" says where a model is from a copy: it comes after a line \"one\"");
             for (int i = 0; i < 3; i++)
                 if (!to_number(w[size_t(1 + i)], spot.at[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
-            if (read.find(one)) return bad("\"by\" comes before what is done to the copy");
+            if (done) return bad("\"by\" comes before what is done to the copy");
             one.around.push_back(spot);
         } else if ((w[0] == "hide" && w.size() == 1) || (w[0] == "move" && w.size() == 4)) {
             if (!copy) return bad("\"" + trimmed(line) + "\" does not say which model");
@@ -445,6 +446,7 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
                 if (!to_number(w[size_t(1 + i)], by[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
             if (w.size() == 1) read.hide(one, true);
             else read.move(one, by);
+            done = true;
         } else {
             return bad("\"" + trimmed(line) + "\" is not understood");
         }

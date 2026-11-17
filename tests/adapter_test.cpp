@@ -315,14 +315,18 @@ static void test_scene() {
     to_window(v, lay, b.origin, x, y);
     pick = nico::pick_at(seen, opt, lay, x, y);
     CHECK(pick.hit() && pick.model == 0 && pick.list == 0);
-    // The triangle facing away, below A: there only with the culled faces shown
+    // The triangle facing away, below A: not there from the game's camera,
+    // which is behind it, but in the wire frame, with the culled faces shown
     const float under_a[3] = {0, -2.3f, -20};
     to_window(v, lay, under_a, x, y);
+    CHECK(!nico::pick_at(seen, opt, lay, x, y).hit());
+    opt.mode = nico::Shading::Wire;
     pick = nico::pick_at(seen, opt, lay, x, y);
     CHECK(pick.hit() && pick.model == 1 && pick.list == 2);
     opt.culled = false;
     CHECK(!nico::pick_at(seen, opt, lay, x, y).hit());
     opt.culled = true;
+    opt.mode = nico::Shading::Normal;
     // The camera moved and turned: A is where the renderer will draw it, in
     // a 4:3 window and in a 16:9 one, where it widens the full-screen viewports
     float up[3];
@@ -344,13 +348,15 @@ static void test_scene() {
     pick = nico::pick_at(seen, opt, wide, x, y);
     CHECK(pick.hit() && pick.model == 1);
     // What the renderer is given of that: the vertices where the camera sees
-    // them and still (no previous place), the rest of each as the game made it
+    // them and still (no previous place), the rest of each as the game made
+    // it. The camera is still behind the culled faces: each is a point (its
+    // first vertex), of which nothing is drawn
     CHECK(drawn.vertices.size() == 18 && dv.opaque_count == 18 && dv.trans_count == 0);
     for (size_t i = 0; i < drawn.vertices.size(); i++) {
         const ::R3DVertex& d = drawn.vertices[i];
         const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
         float p[3];
-        cam.to_view(from.pos, p);
+        cam.to_view(i < 12 ? from.pos : backs.vertices[(i - 12) / 3 * 3].pos, p);
         CHECK(close_to(d.pos[0], p[0]) && close_to(d.pos[1], p[1]) && close_to(d.pos[2], p[2]) && memcmp(d.prev, d.pos, 12) == 0);
         CHECK(same_surface(d, from));
     }

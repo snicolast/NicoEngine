@@ -164,6 +164,24 @@ static void to_window(const Frame& f, const View& v, const Layout& lay, const fl
     y = lay.oy + (v.y + (ny + 1) / 2 * v.h) * lay.scale;
 }
 
+// The triangles of a list that have an area (one shrunk to a point is not drawn)
+static size_t count_drawn(const Frame& f, Range r) {
+    size_t n = 0;
+    for (size_t i = r.first; i + 2 < size_t(r.first) + r.count && i + 2 < f.vertices.size(); i += 3)
+        n += memcmp(f.vertices[i].pos, f.vertices[i + 1].pos, 12) != 0 || memcmp(f.vertices[i].pos, f.vertices[i + 2].pos, 12) != 0;
+    return n;
+}
+
+// The camera on the far side of the two models, looking back at them: A is
+// 20 units ahead again, and the triangles that faced away now face it
+static Camera camera_behind() {
+    const float up[3] = {0, 1, 0};
+    Camera cam;
+    cam.turn(up, 3.1415927f, 0);
+    cam.pos[2] = -40;
+    return cam;
+}
+
 static size_t count_material(const Frame& f, uint32_t flag) {
     size_t n = 0;
     for (const Vertex& x : f.vertices) n += f.material(x).is(flag);
@@ -208,6 +226,7 @@ static void test_seen_from() {
     Camera cam;
     seen_from(base, cam, seen);
     CHECK(seen.vertices.size() == VERTICES && seen.views.size() == 3 && seen.models.size() == 3 && seen.materials.size() == 4);
+    for (const View& v : seen.views) CHECK(v.game_eye[0] == 0 && v.game_eye[1] == 0 && v.game_eye[2] == 0);
     CHECK(seen.number == 42 && seen.polygons == 7 && seen.screen_w == 496);
     for (size_t i = 0; i < VERTICES; i++) CHECK(memcmp(seen.vertices[i].pos, base.vertices[i].pos, 12) == 0);
 
@@ -222,6 +241,10 @@ static void test_seen_from() {
     CHECK(memcmp(seen.vertices[STAR_AT].pos, base.vertices[STAR_AT].pos, 12) == 0);
     CHECK(memcmp(seen.vertices[GAUGE].pos, base.vertices[GAUGE].pos, 12) == 0);
     CHECK(seen.models[MODEL_GAUGE].origin[2] == -5 && seen.views[BACKDROP].eye[0] == 0);
+    // Where the game's camera was, as the camera of now sees it: 6 to the left
+    // in the world; what only turns and what stays put are seen from where they were
+    CHECK(close_to(seen.views[WORLD].game_eye[0], -6) && seen.views[WORLD].game_eye[1] == 0 && seen.views[WORLD].game_eye[2] == 0);
+    for (int k = 0; k < 3; k++) CHECK(seen.views[BACKDROP].game_eye[k] == 0 && seen.views[HUD].game_eye[k] == 0);
 
     // Turned right round: the world and the star are behind, the light comes
     // from the other side, the gauge has not moved
@@ -234,6 +257,11 @@ static void test_seen_from() {
     CHECK(close_to(seen.models[MODEL_A].axes[0], -1) && close_to(seen.models[MODEL_A].axes[8], -1));
     CHECK(close_to(seen.vertices[A_QUAD].normal[2], -1));
     CHECK(seen.vertices[GAUGE].pos[2] == -5 && seen.models[MODEL_GAUGE].axes[0] == 1);
+    // (a camera that only turned is where the game's was)
+    for (int k = 0; k < 3; k++) CHECK(close_to(seen.views[WORLD].game_eye[k], 0, 1e-5f));
+    seen_from(base, camera_behind(), seen);
+    CHECK(close_to(seen.views[WORLD].game_eye[0], 0) && close_to(seen.views[WORLD].game_eye[2], -40));
+    CHECK(close_to(seen.vertices[A_QUAD].pos[2], -20) && close_to(seen.vertices[A_BACK].pos[2], -20));
 
     // What only turns with the camera stays around it wherever the camera goes
     Camera away;
@@ -295,14 +323,39 @@ static void test_pick() {
     to_window(base, world, lay, base.models[MODEL_B].origin, x, y);
     pick = pick_at(base, opt, lay, x, y);
     CHECK(pick.hit() && pick.model == MODEL_B && pick.list == 0);
-    // The triangle facing away, below A: there only with the culled faces shown
+    // The triangle facing away, below A: not there from the game's camera,
+    // which is behind it (the picture is the game's), but for the wire frame
     const float under_a[3] = {0, -2.3f, -20};
     to_window(base, world, lay, under_a, x, y);
+    CHECK(!pick_at(base, opt, lay, x, y).hit());
+    opt.mode = Shading::Wire;
     pick = pick_at(base, opt, lay, x, y);
     CHECK(pick.hit() && pick.model == MODEL_A && pick.list == 2 && pick.vertex == A_BACK);
     opt.culled = false;
     CHECK(!pick_at(base, opt, lay, x, y).hit());
     opt.culled = true;
+    opt.mode = Shading::Normal;
+    {
+        // From the far side it faces the camera: there, with the culled faces shown
+        Frame behind;
+        seen_from(base, camera_behind(), behind);
+        to_window(behind, behind.views[WORLD], lay, under_a, x, y);
+        pick = pick_at(behind, opt, lay, x, y);
+        CHECK(pick.hit() && pick.model == MODEL_A && pick.list == 2 && pick.vertex == A_BACK && close_to(pick.distance, 20));
+        opt.culled = false;
+        CHECK(!pick_at(behind, opt, lay, x, y).hit());
+        opt.culled = true;
+        // A step to the side of the game's camera crosses no triangle's plane: still not there
+        const float up[3] = {0, 1, 0};
+        Camera aside;
+        aside.move(up, 3, 1, 5);
+        seen_from(base, aside, behind);
+        float moved[3];
+        aside.to_view(under_a, moved);
+        to_window(behind, behind.views[WORLD], lay, moved, x, y);
+        CHECK(!pick_at(behind, opt, lay, x, y).hit());
+        to_window(base, world, lay, under_a, x, y);
+    }
     // The glass above A, unless it has all but faded away
     const float over_a[3] = {0, 2.3f, -20};
     to_window(base, world, lay, over_a, x, y);
@@ -385,6 +438,26 @@ static void test_to_show() {
     CHECK(w.opaque.first == 3 && w.opaque.count == 18 && w.translucent.first == 21 && w.translucent.count == 3 && w.culled.count == 0);
     CHECK(shown.views[HUD].opaque.first == 24 && shown.views[HUD].opaque.count == 3 && shown.views[HUD].translucent.count == 0);
     CHECK(shown.vertices[3 + 12].source == B_BACK && shown.vertices[21].source == A_GLASS);
+    // From the game's camera none of the culled faces is drawn, as in the
+    // game: each is in the list, shrunk to a point (the two quads are whole)
+    CHECK(count_drawn(shown, w.opaque) == 4 && count_drawn(shown, w.translucent) == 1);
+    {
+        // From the far side both are, and nothing else changes
+        Frame behind, from_behind;
+        seen_from(base, camera_behind(), behind);
+        to_show(behind, opt, lay, from_behind);
+        const View& b = from_behind.views[WORLD];
+        CHECK(from_behind.vertices.size() == VERTICES && b.opaque.first == 3 && b.opaque.count == 18);
+        CHECK(count_drawn(from_behind, b.opaque) == 6 && from_behind.vertices[3 + 12].source == B_BACK);
+        for (size_t k = 0; k < 3; k++) CHECK(memcmp(from_behind.vertices[3 + 12 + k].pos, behind.vertices[B_BACK + k].pos, 12) == 0);
+        // (a step aside is not the far side)
+        const float up[3] = {0, 1, 0};
+        Camera aside;
+        aside.move(up, 3, 1, 5);
+        seen_from(base, aside, behind);
+        to_show(behind, opt, lay, from_behind);
+        CHECK(count_drawn(from_behind, from_behind.views[WORLD].opaque) == 4);
+    }
     CHECK(w.lens[1] == base.views[WORLD].lens[1] && w.layer == 1 && w.role == View::Role::World && w.source == 1);
     CHECK(count_material(shown, Material::Mark) == 0);
     opt.culled = false;

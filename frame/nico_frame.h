@@ -148,6 +148,10 @@ struct View {
     // game left out: never drawn as they are, a tool that looks from
     // elsewhere adds them (opaque ones only)
     Range culled;
+    // Where the camera the game drew the view from is, in the view's own
+    // space: the origin, until a tool looks from elsewhere (seen_from). It
+    // tells which of the culled triangles the camera of now is in front of
+    float game_eye[3] = {0, 0, 0};
     uint32_t source = NO_INDEX;   // the adapter's own number for it
 
     bool follows() const { return role != Role::Overlay; }   // a camera that moves takes it along

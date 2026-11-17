@@ -31,7 +31,9 @@ A frame is a list of triangles, grouped twice over.
 Each view has three lists: the opaque triangles, the translucent ones, and
 the **culled** ones, the faces turned away from the game's camera that the
 game left out. A frame keeps those so that a camera that looks from elsewhere
-does not find every model open at the back.
+does not find every model open at the back. A view also says where the
+game's camera is (`game_eye`: the origin, until a tool moves the camera), so
+that a tool can tell which of them the camera of now is in front of.
 
 Every position is in the view space of the game's camera for that frame: the
 eye at the origin, looking down -Z, +X to the right and +Y up.

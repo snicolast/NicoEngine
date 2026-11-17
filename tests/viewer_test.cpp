@@ -1,7 +1,9 @@
 // The capture viewer (viewer/) without a window: a snapshot written and
 // read back, and a frame made by hand (a viewport, two copies of a model of
-// two polygons) taken through the game's own scene builder and then through
-// the viewer's free camera, picking, view modes and texture listing.
+// two polygons) taken through the game's own scene builder, turned into a
+// Nico Frame by the Model 3 adapter, put through the free camera, picking and
+// the view modes (tests/frame_test.cpp tests those by themselves) and turned
+// back into a scene for the game's renderer.
 // On Windows it also checks that the viewer names a texture as the texture
 // packs do, in each of the twelve texel formats.
 #include <cmath>
@@ -11,10 +13,12 @@
 #include <random>
 
 #include "capture.h"
+#include "free_view.h"
 #include "game_scene.h"
+#include "nico_frame.h"
+#include "real3d_frame.h"
 #include "textures.h"
 #include "tilegen.h"
-#include "view_math.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -142,7 +146,7 @@ static Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nu
 }
 
 // Where the renderer draws a point of a viewport (R3DRenderer::record_world)
-static void to_window(const R3DViewport& v, const ViewLayout& lay, const float* p, float& x, float& y) {
+static void to_window(const R3DViewport& v, const nico::Layout& lay, const float* p, float& x, float& y) {
     bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
     float widen = full ? lay.view_w / SCREEN_W : 1.0f;
     float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
@@ -192,57 +196,9 @@ static void test_capture_file() {
     CHECK(!load_capture(path, back, error));
 }
 
-static void test_camera() {
-    ViewCamera cam;
-    CHECK(!cam.moved());
-    const float up[3] = {0, 1, 0};
-    float p[3] = {1, 2, -3}, q[3];
-    cam.to_view(p, q);
-    CHECK(close_to(q[0], 1) && close_to(q[1], 2) && close_to(q[2], -3));
-    // Forward is -Z; right and up are +X and +Y
-    cam.move(up, 2, 3, 5);
-    CHECK(cam.moved() && close_to(cam.pos[0], 2) && close_to(cam.pos[1], 3) && close_to(cam.pos[2], -5));
-    cam.to_view(p, q);
-    CHECK(close_to(q[0], -1) && close_to(q[1], -1) && close_to(q[2], 2));
-    // A quarter turn to the left: what was to the left is now ahead
-    cam.reset();
-    cam.turn(up, 1.5707963f, 0);
-    float left[3] = {-10, 0, 0};
-    cam.to_view(left, q);
-    CHECK(close_to(q[0], 0) && close_to(q[1], 0) && close_to(q[2], -10));
-    // Looking up: what was above is now ahead
-    cam.reset();
-    cam.turn(up, 0, 1.5707963f);
-    float above[3] = {0, 10, 0};
-    cam.to_view(above, q);
-    CHECK(close_to(q[0], 0) && close_to(q[1], 0) && close_to(q[2], -10));
-    // An orbit keeps the point it turns about straight ahead and as far away
-    cam.reset();
-    cam.move(up, 1, 2, 3);
-    float pivot[3] = {1, 2, -3 - 7};
-    for (int i = 0; i < 300; i++) cam.orbit(up, 0.021f, i % 3 ? 0.004f : -0.011f, 7);
-    cam.to_view(pivot, q);
-    CHECK(close_to(q[0], 0, 1e-2f) && close_to(q[1], 0, 1e-2f) && close_to(q[2], -7, 1e-2f));
-    // Dragged to the right, the camera goes round to the left of what it looks at
-    cam.reset();
-    cam.orbit(up, -1.5707963f, 0, 5);
-    CHECK(close_to(cam.pos[0], -5) && close_to(cam.pos[1], 0) && close_to(cam.pos[2], -5));
-    // A track slides it along its own right and up, whatever the world's up is
-    cam.reset();
-    cam.turn(up, 0, 1.5707963f);   // looking straight up: its own up is now +Z
-    cam.track(2, 3);
-    CHECK(close_to(cam.pos[0], 2) && close_to(cam.pos[1], 0) && close_to(cam.pos[2], 3));
-    // Many small turns leave its axes square and of unit length
-    cam.reset();
-    for (int i = 0; i < 5000; i++) cam.turn(up, 0.013f, i % 2 ? 0.007f : -0.0065f);
-    for (int a = 0; a < 3; a++)
-        for (int b = 0; b < 3; b++) {
-            float d = cam.rot[a * 3] * cam.rot[b * 3] + cam.rot[a * 3 + 1] * cam.rot[b * 3 + 1] + cam.rot[a * 3 + 2] * cam.rot[b * 3 + 2];
-            CHECK(close_to(d, a == b ? 1.0f : 0.0f, 1e-4f));
-        }
-}
-
-static void test_follows() {
+// The views' roles: which viewports go with a camera that moves
+static void test_roles() {
+    using Role = nico::View::Role;
     R3DScene s;
     auto add = [&](int priority, float x, float w, bool world) {
         R3DViewport v;
@@ -253,29 +209,25 @@ static void test_follows() {
         memset(v.proj, 0, sizeof(v.proj));
         s.viewports.push_back(v);
     };
-    add(1, 0, 496, false);   // no world yet: everything follows
+    add(1, 0, 496, false);   // no world yet: everything goes with the camera
     add(2, 16, 96, false);
-    std::vector<uint8_t> f = view_follows(s);
-    CHECK(f.size() == 2 && f[0] && f[1]);
-    float up[3];
-    view_world_up(s, up);
-    CHECK(up[0] == 0 && up[1] == 1 && up[2] == 0);
+    nico::Frame f;
+    real3d_to_frame(s, ViewBacks{}, {}, f);
+    CHECK(f.views.size() == 2 && f.views[0].role == Role::WithWorld && f.views[1].role == Role::WithWorld);
+    CHECK(f.screen_w == SCREEN_W && f.screen_h == SCREEN_H && f.vertices.empty() && f.models.empty());
     s.viewports.clear();
     add(1, 0, 496, true);    // the world
     add(1, 0, 496, false);   // the player's car, drawn with it
     add(1, 16, 96, false);   // a gauge of the HUD
     add(2, 0, 496, false);   // the countdown, over everything
     s.viewports[0].world_axes[3] = 0, s.viewports[0].world_axes[4] = 0, s.viewports[0].world_axes[5] = 2;
-    f = view_follows(s);
-    CHECK(f.size() == 4 && f[0] && f[1] && !f[2] && !f[3]);
-    view_world_up(s, up);
+    real3d_to_frame(s, ViewBacks{}, {}, f);
+    CHECK(f.views.size() == 4 && f.views[0].role == Role::World && f.views[1].role == Role::WithWorld);
+    CHECK(f.views[2].role == Role::Overlay && f.views[3].role == Role::Overlay);
+    CHECK(f.views[2].layer == 1 && f.views[3].layer == 2 && f.views[2].x == 16 && f.views[2].w == 96 && f.views[3].source == 3);
+    float up[3];
+    nico::world_up(f, up);
     CHECK(close_to(up[0], 0) && close_to(up[1], 0) && close_to(up[2], 1));
-    ViewOptions opt;
-    CHECK(opt.shows(0, f) && opt.shows(3, f));
-    opt.overlays = false;
-    CHECK(opt.shows(1, f) && !opt.shows(2, f) && !opt.shows(3, f));
-    opt.solo = 1;
-    CHECK(!opt.shows(0, f) && opt.shows(1, f));
 }
 
 static size_t count_flag(const R3DScene& s, uint32_t flag) {
@@ -331,183 +283,232 @@ static void test_scene() {
         const uint32_t *bb = backs.model(0, 0), *ab = backs.model(0, 1);
         CHECK(bb[0] == 0 && bb[1] == 3 && ab[0] == 3 && ab[1] == 6);
         CHECK(backs.model(0, 2)[1] == 0 && backs.model(3, 0)[1] == 0 && backs.viewport(1).count == 0);
-        ViewSpan span = backs.of_model(0, 0, 1);
-        CHECK(span.count == 3 && span.first == &backs.vertices[3] && backs.of_model(0, 0, 2).count == 0);
         // (A's triangle: below its quad, 20 units ahead)
-        for (size_t i = 0; i < span.count; i++) CHECK(close_to(span.first[i].pos[2], -20) && span.first[i].pos[1] < -1.5f);
+        for (size_t i = ab[0]; i < ab[1]; i++) CHECK(close_to(backs.vertices[i].pos[2], -20) && backs.vertices[i].pos[1] < -1.5f);
     }
-    const ViewSpan a_backs = backs.of_model(0, 0, 1);
     CHECK(close_to(a.origin[0], 0) && close_to(a.origin[1], 0) && close_to(a.origin[2], -20) && close_to(b.origin[0], 6));
     for (const R3DVertex& x : base.vertices) CHECK(close_to(x.pos[2], -20) && (x.flags & R3D_TEXTURED));
     const uint32_t tex = base.vertices[0].tex;
     CHECK(tex == (TEX_X | TEX_Y << 11));
 
-    std::vector<uint8_t> follows = view_follows(base);
-    CHECK(follows.size() == 1 && follows[0]);
-    CHECK(view_bounds(base, v, a).vertices == 6);
-    ViewBounds bounds = view_bounds(base, v, a, a_backs);
+    // (what a frame does not hold has to reach the renderer all the same:
+    // some of it on the quads, as a game's builder would leave it)
+    const uint32_t OWN_FLAGS = R3D_WORLD | R3D_NO_SHADOW | R3D_SMOOTH_U | R3D_INVERT_RGB;
+    for (R3DVertex& x : base.vertices) {
+        x.flags |= OWN_FLAGS;
+        x.fog = 0.25f, x.spec = 0.5f, x.shade = 0.75f, x.replace = 3;
+    }
+
+    // The frame as the engine holds it: the scene's vertices followed by the
+    // culled ones, one view, the two models with their parts of its lists and
+    // two materials (the quads' texture, the triangles' plain colour)
+    nico::Frame frame;
+    real3d_to_frame(base, backs, instances, frame);
+    CHECK(frame.number == 42 && frame.polygons == 4 && frame.screen_w == SCREEN_W && frame.screen_h == SCREEN_H);
+    CHECK(frame.vertices.size() == 18 && frame.views.size() == 1 && frame.models.size() == 2 && frame.materials.size() == 2);
+    if (frame.vertices.size() != 18 || frame.views.size() != 1 || frame.models.size() != 2) return;
+    const nico::View& view = frame.views[0];
+    CHECK(view.follows() && view.role == nico::View::Role::WithWorld && view.source == 0 && view.layer == v.priority);
+    CHECK(view.x == v.x && view.y == v.y && view.w == v.w && view.h == v.h);
+    CHECK(view.opaque.first == 0 && view.opaque.count == 12 && view.translucent.count == 0);
+    CHECK(view.culled.first == 12 && view.culled.count == 6);
+    CHECK(view.lens[0] == v.proj[0] && view.lens[1] == v.proj[5] && view.lens[2] == v.proj[8] && view.lens[3] == v.proj[9]);
+    CHECK(memcmp(view.light, v.sun, sizeof(v.sun)) == 0 && view.light[2] != 0);
+    const nico::Model &mb = frame.models[0], &ma = frame.models[1];
+    CHECK(ma.view == 0 && ma.id == MODEL && ma.key == a.key && mb.key == b.key && ma.polygons == 2);
+    CHECK(mb.opaque.first == 0 && mb.opaque.count == 6 && ma.opaque.first == 6 && ma.opaque.count == 6);
+    CHECK(mb.culled.first == 12 && mb.culled.count == 3 && ma.culled.first == 15 && ma.culled.count == 3);
+    CHECK(ma.translucent.count == 0 && memcmp(ma.origin, a.origin, 12) == 0 && memcmp(mb.axes, b.axes, 36) == 0);
+    for (uint32_t i = 0; i < 18; i++) {
+        const nico::Vertex& x = frame.vertices[i];
+        const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
+        CHECK(x.source == i && memcmp(x.pos, from.pos, 12) == 0 && memcmp(x.normal, from.nrm, 12) == 0 && x.color == from.color);
+        CHECK(memcmp(x.uv, from.uv, 8) == 0);
+        const nico::Material& m = frame.material(x);
+        CHECK(m.is(nico::Material::Textured) == (i < 12) && m.texture == (i < 12 ? tex : 0u) && !m.is(nico::Material::Mark));
+        CHECK(x.material == (i < 12 ? frame.vertices[0].material : frame.vertices[12].material));
+    }
+    CHECK(nico::bounds_of(frame, ma, false).vertices == 6);
+    nico::Bounds bounds = nico::bounds_of(frame, ma);
     CHECK(bounds.vertices == 9 && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
 
-    // Picking from the game's camera, in a 4:3 window twice the Model 3 screen
-    ViewLayout lay{496, 2, 1, 0, 0, 0};
-    ViewOptions opt;
-    R3DScene moved, shown;
-    ViewBacks moved_backs;
-    ViewCamera cam;
-    view_move(base, backs, cam, follows, moved, moved_backs);
-    CHECK(moved.vertices.size() == 12 && moved_backs.vertices.size() == 6);
-    for (size_t i = 0; i < 6; i++) CHECK(memcmp(moved_backs.vertices[i].pos, backs.vertices[i].pos, 12) == 0);
-    for (size_t i = 0; i < moved.vertices.size(); i++) {
-        CHECK(memcmp(moved.vertices[i].pos, base.vertices[i].pos, 12) == 0);
-        CHECK(memcmp(moved.vertices[i].prev, moved.vertices[i].pos, 12) == 0);
+    // And back, for the game's renderer: a frame nothing has touched is the
+    // scene it was made from, its culled faces after the rest and not drawn
+    R3DScene drawn;
+    real3d_to_scene(frame, base, backs, drawn);
+    CHECK(drawn.vertices.size() == 18 && drawn.viewports.size() == 1 && drawn.frame == base.frame && drawn.polygons == base.polygons);
+    if (drawn.vertices.size() != 18 || drawn.viewports.size() != 1) return;
+    for (size_t i = 0; i < 18; i++) {
+        R3DVertex from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
+        memcpy(from.prev, from.pos, sizeof(from.pos));   // (a still picture)
+        CHECK(memcmp(&drawn.vertices[i], &from, sizeof(from)) == 0);
     }
-    float dir[3];
-    CHECK(view_ray(v, lay, 496, 384, dir) && close_to(dir[0], 0) && close_to(dir[1], 0) && dir[2] == -1);
-    CHECK(!view_ray(v, lay, -5, 384, dir) && !view_ray(v, lay, 496, 800, dir));
-    // A pixel of the window, as the rays of two rows one apart tell it
-    float lower[3];
-    CHECK(view_ray(v, lay, 496, 300, dir) && view_ray(v, lay, 496, 301, lower));
-    CHECK(view_pixel_size(v, lay) > 0 && close_to(std::fabs(lower[1] - dir[1]), view_pixel_size(v, lay), 1e-6f));
-    // A wider lens: the same pixel covers that much more, and the ray to the
-    // edge of the picture leans out that much more
     {
-        ViewCamera wide;
-        CHECK(!wide.moved());
-        wide.lens = 2;
-        CHECK(wide.moved());
-        R3DScene wider;
-        view_move(base, backs, wide, follows, wider, moved_backs);
-        const R3DViewport& w = wider.viewports[0];
-        CHECK(close_to(view_pixel_size(w, lay), 2 * view_pixel_size(v, lay), 1e-6f));
-        float across, down, across2, down2, edge[3], edge2[3];
-        view_angles(v, lay, across, down);
-        view_angles(w, lay, across2, down2);
-        CHECK(across > 0 && down > 0 && close_to(across2, 2 * across) && close_to(down2, 2 * down));
-        CHECK(view_ray(v, lay, 496, 1, edge) && view_ray(w, lay, 496, 1, edge2));
-        CHECK(close_to(edge2[1], 2 * edge[1]) && close_to(std::fabs(edge[1]), down, 0.01f));
-        for (size_t i = 0; i < wider.vertices.size(); i++) CHECK(memcmp(wider.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+        const R3DViewport& d = drawn.viewports[0];
+        CHECK(memcmp(d.proj, v.proj, sizeof(v.proj)) == 0 && memcmp(d.sun, v.sun, sizeof(v.sun)) == 0);
+        CHECK(memcmp(d.world_axes, v.world_axes, sizeof(v.world_axes)) == 0 && memcmp(d.camera, v.camera, sizeof(v.camera)) == 0);
+        CHECK(memcmp(d.frustum, v.frustum, sizeof(v.frustum)) == 0 && memcmp(d.fog_color, v.fog_color, sizeof(v.fog_color)) == 0);
+        CHECK(d.priority == v.priority && d.x == v.x && d.y == v.y && d.w == v.w && d.h == v.h && d.node == v.node);
+        CHECK(d.build_index == v.build_index && d.world == v.world && d.sun_intensity == v.sun_intensity && d.ambient == v.ambient);
+        CHECK(d.opaque_first == 0 && d.opaque_count == 12 && d.trans_count == 0);
     }
+
+    // Picking through the adapter's lens, where the game's renderer draws:
+    // from the game's camera, in a 4:3 window twice the Model 3 screen
+    nico::Layout lay{496, 2, 1, 0, 0, 0};
+    nico::Options opt;
+    nico::Frame seen, shown;
+    nico::Camera cam;
+    nico::seen_from(frame, cam, seen);
     float x, y;
     to_window(v, lay, a.origin, x, y);
     CHECK(close_to(x, 496) && close_to(y, 384));
-    ViewPick pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
-    CHECK(pick.hit() && pick.viewport == 0 && pick.instance == 1 && pick.list == 0 && close_to(pick.distance, 20));
+    nico::Pick pick = nico::pick_at(seen, opt, lay, x, y);
+    CHECK(pick.hit() && pick.view == 0 && pick.model == 1 && pick.list == 0 && close_to(pick.distance, 20));
     to_window(v, lay, b.origin, x, y);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
-    CHECK(pick.hit() && pick.instance == 0 && pick.list == 0);
+    pick = nico::pick_at(seen, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == 0 && pick.list == 0);
     // The triangle facing away, below A: there only with the culled faces shown
     const float under_a[3] = {0, -2.3f, -20};
     to_window(v, lay, under_a, x, y);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
-    CHECK(pick.hit() && pick.instance == 1 && pick.list == 2);
-    opt.backs = false;
-    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, x, y).hit());
-    opt.backs = true;
-    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, 20, 20).hit());
-    opt.solo = 3;   // a viewport that is not there: nothing is shown
-    to_window(v, lay, a.origin, x, y);
-    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, x, y).hit());
-    opt.solo = -1;
-
-    // The camera 6 units to the right and turned a little: B is where its ray says
+    pick = nico::pick_at(seen, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == 1 && pick.list == 2);
+    opt.culled = false;
+    CHECK(!nico::pick_at(seen, opt, lay, x, y).hit());
+    opt.culled = true;
+    // The camera moved and turned: A is where the renderer will draw it, in
+    // a 4:3 window and in a 16:9 one, where it widens the full-screen viewports
     float up[3];
-    view_world_up(base, up);
+    nico::world_up(frame, up);
     cam.move(up, 6, 0, 0);
-    view_move(base, backs, cam, follows, moved, moved_backs);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, 496, 384);
-    CHECK(pick.hit() && pick.instance == 0 && close_to(pick.distance, 20));
     cam.turn(up, 0.2f, -0.1f);
     cam.move(up, 0.5f, -0.25f, 3);
-    view_move(base, backs, cam, follows, moved, moved_backs);
-    float seen[3];
-    cam.to_view(a.origin, seen);
-    to_window(v, lay, seen, x, y);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
-    CHECK(pick.hit() && pick.instance == 1 && close_to(pick.distance, -seen[2], 1e-2f));
-    // ...and in a 16:9 window, where the renderer widens the full-screen viewports
-    ViewLayout wide{384.0f * 16 / 9, 2.5f, 1, 0, 0, (384.0f * 16 / 9 - 496) / 2};
-    to_window(v, wide, seen, x, y);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, wide, x, y);
-    CHECK(pick.hit() && pick.instance == 1);
-    cam.to_view(b.origin, seen);
-    to_window(v, wide, seen, x, y);
-    pick = view_pick(moved, moved_backs, instances, follows, opt, wide, x, y);
-    CHECK(pick.hit() && pick.instance == 0);
-    // The sun turns with the view: from the camera's own back axis it is straight behind
-    ViewCamera round;
-    round.turn(up, 3.1415927f, 0);
-    view_move(base, backs, round, follows, moved, moved_backs);
-    CHECK(close_to(moved.viewports[0].sun[2], -base.viewports[0].sun[2]) && close_to(moved.vertices[0].pos[2], 20));
-    // What a game says only turns with the camera (a star field: game::follows)
-    // stays around it wherever the camera goes: turned, never nearer or farther
-    {
-        ViewCamera away;
-        away.move(up, 50, 10, -30);
-        away.turn(up, 0.3f, 0.1f);
-        view_move(base, backs, away, std::vector<uint8_t>(1, 2), moved, moved_backs);
-        float turned[3];
-        away.rotate(base.vertices[0].pos, turned);
-        const float* p = moved.vertices[0].pos;
-        CHECK(close_to(p[0], turned[0]) && close_to(p[1], turned[1]) && close_to(p[2], turned[2]));
-        CHECK(close_to(std::hypot(p[0], p[1], p[2]), std::hypot(base.vertices[0].pos[0], base.vertices[0].pos[1], base.vertices[0].pos[2])));
-        away.to_view(base.vertices[0].pos, turned);
-        CHECK(!close_to(p[0], turned[0], 1.0f));
+    nico::seen_from(frame, cam, seen);
+    nico::to_show(seen, opt, lay, shown);
+    real3d_to_scene(shown, base, backs, drawn);
+    const R3DViewport& dv = drawn.viewports[0];
+    float at[3];
+    cam.to_view(a.origin, at);
+    to_window(dv, lay, at, x, y);
+    pick = nico::pick_at(seen, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == 1 && close_to(pick.distance, -at[2], 1e-2f));
+    nico::Layout wide{384.0f * 16 / 9, 2.5f, 1, 0, 0, (384.0f * 16 / 9 - 496) / 2};
+    to_window(dv, wide, at, x, y);
+    pick = nico::pick_at(seen, opt, wide, x, y);
+    CHECK(pick.hit() && pick.model == 1);
+    // What the renderer is given of that: the vertices where the camera sees
+    // them and still (no previous place), the rest of each as the game made it
+    CHECK(drawn.vertices.size() == 18 && dv.opaque_count == 18 && dv.trans_count == 0);
+    for (size_t i = 0; i < drawn.vertices.size(); i++) {
+        const R3DVertex &d = drawn.vertices[i], &from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
+        float p[3];
+        cam.to_view(from.pos, p);
+        CHECK(close_to(d.pos[0], p[0]) && close_to(d.pos[1], p[1]) && close_to(d.pos[2], p[2]) && memcmp(d.prev, d.pos, 12) == 0);
+        CHECK(d.flags == from.flags && d.tex == from.tex && d.color == from.color && d.shade == from.shade && d.fog == from.fog);
+        CHECK(d.spec == from.spec && d.replace == from.replace);
     }
+    // The sun turns with the view: from the camera's own back axis it is straight behind
+    nico::Camera round;
+    round.turn(up, 3.1415927f, 0);
+    nico::seen_from(frame, round, seen);
+    nico::to_show(seen, opt, lay, shown);
+    real3d_to_scene(shown, base, backs, drawn);
+    CHECK(close_to(drawn.viewports[0].sun[2], -v.sun[2]) && close_to(drawn.vertices[0].pos[2], 20));
+    // A wider lens is the viewport's projection, and only its two scales
+    nico::Camera wide_lens;
+    wide_lens.lens = 2;
+    nico::seen_from(frame, wide_lens, seen);
+    nico::to_show(seen, opt, lay, shown);
+    real3d_to_scene(shown, base, backs, drawn);
+    for (int k = 0; k < 16; k++) CHECK(drawn.viewports[0].proj[k] == (k == 0 || k == 5 ? v.proj[k] / 2 : v.proj[k]));
 
-    // What the renderer is given
+    // The view modes as the renderer is given them
+    auto show = [&] {
+        nico::to_show(seen, opt, lay, shown);
+        real3d_to_scene(shown, base, backs, drawn);
+    };
     cam.reset();
-    view_move(base, backs, cam, follows, moved, moved_backs);
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
+    nico::seen_from(frame, cam, seen);
+    show();
     const size_t whole = 18;   // with the culled faces
-    CHECK(shown.viewports.size() == 1 && shown.vertices.size() == whole);
-    CHECK(shown.viewports[0].opaque_first == 0 && shown.viewports[0].opaque_count == whole && shown.viewports[0].trans_count == 0);
-    CHECK(count_flag(shown, R3D_LUMINOUS) == 0);
-    opt.backs = false;
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == 12 && shown.viewports[0].opaque_count == 12);
-    opt.backs = true;
+    CHECK(drawn.viewports.size() == 1 && drawn.vertices.size() == whole);
+    CHECK(drawn.viewports[0].opaque_first == 0 && drawn.viewports[0].opaque_count == whole && drawn.viewports[0].trans_count == 0);
+    CHECK(count_flag(drawn, R3D_LUMINOUS) == 0 && count_flag(drawn, R3D_TEXTURED) == 12 && count_flag(drawn, R3D_INVERT_RGB) == 12);
+    opt.culled = false;
+    show();
+    CHECK(drawn.vertices.size() == 12 && drawn.viewports[0].opaque_count == 12);
+    opt.culled = true;
     // A selected: its 9 vertices tinted, and its outline (4 edges of the
     // quad, 3 of the triangle, 6 vertices each)
     const size_t edges = 7, tinted = 9;
-    opt.sel_viewport = 0, opt.sel_instance = 1;
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == whole + edges * 6 && shown.viewports[0].opaque_count == whole + edges * 6);
-    CHECK(count_flag(shown, R3D_LUMINOUS) == tinted + edges * 6);
-    for (size_t i = 0; i < 6; i++) CHECK(!(shown.vertices[i].flags & R3D_LUMINOUS) && (shown.vertices[6 + i].flags & R3D_LUMINOUS));
-    // The tint as the renderer shows it (it may brighten what is self-lit): orange, not burned out
+    opt.selected = 1;
+    show();
+    CHECK(drawn.vertices.size() == whole + edges * 6 && drawn.viewports[0].opaque_count == whole + edges * 6);
+    CHECK(count_flag(drawn, R3D_LUMINOUS) == tinted + edges * 6 && count_flag(drawn, R3D_FIXED_SHADE) == 0);
+    CHECK(count_flag(drawn, R3D_TEXTURED) == 12);
+    for (size_t i = 0; i < 6; i++) CHECK(!(drawn.vertices[i].flags & R3D_LUMINOUS) && (drawn.vertices[6 + i].flags & R3D_LUMINOUS));
+    // (the tinted ones keep what the frame does not hold; the lines are the viewer's alone)
+    CHECK(drawn.vertices[6].tex == tex && drawn.vertices[6].fog == base.vertices[6].fog && drawn.vertices[6].replace == base.vertices[6].replace);
     {
-        uint32_t c = shown.vertices[6].color;
-        float gain = game::LUMINOUS_GAIN;
-        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xB0, 1.0f) && close_to((c >> 16 & 255) * gain, 0x40, 1.0f));
+        const R3DVertex& line = drawn.vertices[whole];
+        CHECK(line.flags == R3D_LUMINOUS && line.tex == 0 && line.replace == 0 && line.nrm[2] == 1 && memcmp(line.prev, line.pos, 12) == 0);
     }
-    opt.sel_instance = 7;   // a model that is not there: no selection
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_LUMINOUS) == 0);
-    opt.sel_viewport = opt.sel_instance = -1;
-    opt.mode = ViewMode::Flat;
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_TEXTURED) == 0);
+    // The tint and the lines as the renderer shows them (it may brighten what
+    // is self-lit): orange, not burned out, and the outline yellow
+    {
+        float gain = game::LUMINOUS_GAIN;
+        uint32_t c = drawn.vertices[6].color;
+        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xB0, 1.0f) && close_to((c >> 16 & 255) * gain, 0x40, 1.0f));
+        CHECK((c >> 24) == (base.vertices[6].color >> 24));
+        c = drawn.vertices[whole].color;
+        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xD8, 1.0f) && close_to((c >> 16 & 255) * gain, 0x30, 1.0f));
+    }
+    opt.selected = 7;   // a model that is not there: no selection
+    show();
+    CHECK(drawn.vertices.size() == whole && count_flag(drawn, R3D_LUMINOUS) == 0);
+    opt.selected = -1;
+    opt.mode = nico::Shading::Flat;
+    show();
+    CHECK(drawn.vertices.size() == whole && count_flag(drawn, R3D_TEXTURED) == 0 && count_flag(drawn, R3D_ALPHA_TEST | R3D_TEX_ALPHA) == 0);
+    // (with its texture goes what only a texture has: the pack's picture, the inverted colours. The rest stays)
+    CHECK(count_flag(drawn, R3D_INVERT_RGB) == 0 && count_flag(drawn, R3D_WORLD) == 12);
+    for (const R3DVertex& d : drawn.vertices) CHECK(d.replace == 0);
+    for (size_t i = 0; i < 12; i++) CHECK(drawn.vertices[i].fog == 0.25f && drawn.vertices[i].spec == 0.5f && drawn.vertices[i].shade == 0.75f);
+    // A material of a tool's own on a vertex of the game: drawn in exactly
+    // its colour, so self-lit, and with what the renderer adds taken off first
+    {
+        nico::Frame marked = frame;
+        marked.materials.push_back({nico::Material::Mark | nico::Material::OwnShade, 0});
+        marked.vertices[0].material = uint32_t(marked.materials.size() - 1);
+        marked.vertices[0].color = 0xFF3C7830u;
+        real3d_to_scene(marked, base, backs, drawn);
+        const R3DVertex& d = drawn.vertices[0];
+        float gain = game::LUMINOUS_GAIN;
+        CHECK((d.flags & R3D_LUMINOUS) && !(d.flags & (R3D_FIXED_SHADE | R3D_TEXTURED | R3D_INVERT_RGB)) && (d.flags & R3D_WORLD));
+        CHECK(close_to((d.color & 255) * gain, 0x30, 1.0f) && close_to((d.color >> 8 & 255) * gain, 0x78, 1.0f) && (d.color >> 24) == 0xFF);
+        CHECK(d.replace == 0 && drawn.vertices[1].flags == base.vertices[1].flags && drawn.vertices[1].color == base.vertices[1].color);
+    }
     // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window
-    opt.mode = ViewMode::Wire;
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == (2 * 4 + 2 * 3) * 6 && shown.viewports[0].opaque_count == shown.vertices.size());
-    CHECK(count_flag(shown, R3D_LUMINOUS) == shown.vertices.size() && count_flag(shown, R3D_TEXTURED) == 0);
+    opt.mode = nico::Shading::Wire;
+    show();
+    CHECK(drawn.vertices.size() == (2 * 4 + 2 * 3) * 6 && drawn.viewports[0].opaque_count == drawn.vertices.size());
+    CHECK(count_flag(drawn, R3D_LUMINOUS) == drawn.vertices.size() && count_flag(drawn, R3D_TEXTURED) == 0);
     {
         // (the first edge runs along the top of B's quad: its two sides 1.2 pixels apart)
         float x0, y0, x1, y1;
-        to_window(v, lay, shown.vertices[0].pos, x0, y0);
-        to_window(v, lay, shown.vertices[1].pos, x1, y1);
+        to_window(v, lay, drawn.vertices[0].pos, x0, y0);
+        to_window(v, lay, drawn.vertices[1].pos, x1, y1);
         CHECK(close_to(std::hypot(x1 - x0, y1 - y0), 1.2f, 0.05f));
     }
     opt.solo = 3;
-    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
-    CHECK(shown.viewports.size() == 1 && shown.vertices.empty() && shown.viewports[0].opaque_count == 0);
-    opt = ViewOptions{};
+    show();
+    CHECK(drawn.viewports.size() == 1 && drawn.vertices.empty() && drawn.viewports[0].opaque_count == 0);
+    opt = nico::Options{};
 
     // The model's textures
     TextureWord word = texture_word(tex);
     CHECK(word.x == int(TEX_X) && word.y == int(TEX_Y) && word.w == 32 && word.h == 32 && word.format == 0);
-    std::vector<TextureUse> uses = model_textures(base, v, a, ram, a_backs);
+    std::vector<TextureUse> uses = model_textures(frame, ma, ram);
     CHECK(uses.size() == 1);
     if (uses.size() == 1) {
         CHECK(uses[0].tex == tex && uses[0].triangles == 2 && uses[0].rgba.size() == 32 * 32 * 4);
@@ -558,7 +559,7 @@ static void test_vrom_backs() {
     ViewBacks backs;
     view_find_backs(*state, vrom, nullptr, ram, base, builder.instances(), backs);
     CHECK(vrom == vrom_before);
-    CHECK(backs.vertices.size() == 6 && backs.of_model(0, 0, 0).count == 3 && backs.of_model(0, 0, 1).count == 3);
+    CHECK(backs.vertices.size() == 6 && backs.model(0, 0)[1] == 3 && backs.model(0, 1)[0] == 3 && backs.model(0, 1)[1] == 6);
     for (const R3DVertex& x : backs.vertices) CHECK(close_to(x.pos[2], -20) && x.pos[1] < -1.5f);
     // Without the VROM the models are not there, and nothing is found or written
     std::vector<uint8_t> none;
@@ -572,11 +573,10 @@ static void test_vrom_backs() {
 
 int main() {
     test_capture_file();
-    test_camera();
-    test_follows();
+    test_roles();
     test_scene();
     test_vrom_backs();
     if (g_failed) return 1;
-    printf("viewer: capture file, camera, picking, view modes and textures all as expected\n");
+    printf("viewer (%s): capture file, the frame and back, picking, view modes and textures all as expected\n", game::NAME);
     return 0;
 }

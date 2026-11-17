@@ -17,6 +17,11 @@ program per game for now: the two renderers are different copies of the same
 code and cannot be in one program. Nothing of a game is copied into this
 repository, and none of its recompiled code is linked.
 
+Between the game's scene builder and its renderer the frame is a
+[Nico Frame](NICO_FRAME.md), the engine's own form of a frame: the camera, the
+view modes and the selection work on that (`frame/`) and are the same for any
+game, of any board.
+
 The viewer's own sources are in `viewer/` and are the same for every game.
 What differs from one game to another (whether its scene builder keeps the
 culled faces, how its renderer is told to draw the original picture, which

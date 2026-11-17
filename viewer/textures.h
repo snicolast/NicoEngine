@@ -7,8 +7,9 @@
 #include <vector>
 
 #include "game_scene.h"
+#include "nico_frame.h"
 
-// A polygon texture word (R3DVertex::tex) taken apart
+// A polygon texture word (R3DVertex::tex, nico::Material::texture) taken apart
 struct TextureWord {
     int x, y;          // in the 2048 x 2048 texture RAM (the page folded into y)
     int w, h;
@@ -33,7 +34,7 @@ struct TextureUse {
     bool in_pack = false;        // the texture pack has a picture for it (set by the caller)
     std::vector<uint8_t> rgba;
 };
-// The textures of one model drawn in a viewport (`culled`: its culled faces,
-// ViewBacks::of_model), most used first
-std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in,
-                                       R3DTextureRam& ram, ViewSpan culled = {});
+// The textures of one model of a frame the Model 3 adapter made
+// (real3d_frame.h: a material's texture is the polygon's texture word), its
+// culled faces too, most used first
+std::vector<TextureUse> model_textures(const nico::Frame& frame, const nico::Model& model, R3DTextureRam& ram);

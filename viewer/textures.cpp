@@ -59,30 +59,22 @@ std::string texture_file_name(uint64_t hash) {
     return name;
 }
 
-std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in,
-                                       R3DTextureRam& ram, ViewSpan culled) {
+std::vector<TextureUse> model_textures(const nico::Frame& frame, const nico::Model& model, R3DTextureRam& ram) {
     std::vector<TextureUse> uses;
-    auto triangles = [&](const R3DVertex* list, size_t n) {
-        for (size_t i = 0; i + 2 < n; i += 3) {
-            const R3DVertex& x = list[i];
-            if (!(x.flags & R3D_TEXTURED)) continue;
-            auto it = std::find_if(uses.begin(), uses.end(), [&](const TextureUse& u) { return u.tex == x.tex; });
+    for (nico::Range r : {model.opaque, model.translucent, model.culled}) {
+        size_t end = std::min<size_t>(frame.vertices.size(), size_t(r.first) + r.count);
+        for (size_t i = r.first; i + 2 < end; i += 3) {
+            const nico::Material& m = frame.material(frame.vertices[i]);
+            if (!m.is(nico::Material::Textured)) continue;
+            auto it = std::find_if(uses.begin(), uses.end(), [&](const TextureUse& u) { return u.tex == m.texture; });
             if (it == uses.end()) {
                 uses.emplace_back();
                 it = uses.end() - 1;
-                it->tex = x.tex;
+                it->tex = m.texture;
             }
             it->triangles++;
         }
-    };
-    auto count = [&](const std::vector<R3DVertex>& list, size_t first, size_t size, const uint32_t r[2]) {
-        size_t from = std::min({size_t(r[0]), size, list.size() - std::min(list.size(), first)});
-        size_t to = std::min({size_t(r[1]), size, list.size() - std::min(list.size(), first)});
-        if (to > from) triangles(list.data() + first + from, to - from);
-    };
-    count(scene.vertices, v.opaque_first, v.opaque_count, in.opaque);
-    count(scene.vertices, v.trans_first, v.trans_count, in.trans);
-    triangles(culled.first, culled.count);
+    }
     for (TextureUse& u : uses) {
         u.word = texture_word(u.tex);
         u.hash = decode_texture(u.tex, ram, u.rgba);

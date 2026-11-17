@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "r3d_scene.h"
+#include "game_scene.h"   // the game the viewer is built for (viewer/games/<game>/): its r3d_scene.h and what is its own
 
 // Where the 3D view is in the window: R3DRenderer's ScreenLayout
 // (compute_layout), without its headers
@@ -51,11 +51,13 @@ struct ViewCamera {
 // The world's up axis in the capture's view space ((0, 1, 0) without a world viewport)
 void view_world_up(const R3DScene& scene, float up[3]);
 
-// Which viewports the free camera moves, one flag per viewport: the game
-// world's and the full-screen ones drawn with it (Sega Rally 2 gives the
-// player's car one of its own). The rest are drawn over the picture (the
-// HUD's 3D gauges, the countdown) and stay where the game put them. With no
-// world viewport (menus) every one follows
+// Which viewports the free camera moves, one value per viewport: 1 for the
+// game world's and the full-screen ones drawn with it (Sega Rally 2 gives the
+// player's car one of its own), and whatever else the game says is part of
+// the world (game::follows). 2: it turns with the camera but stays around it
+// (a star field). 0 for the rest, drawn over the picture (the HUD's 3D
+// gauges, the countdown), which stay where the game put them. With no world
+// viewport (menus) every one follows
 std::vector<uint8_t> view_follows(const R3DScene& scene);
 
 // `base` as `cam` sees it: the vertices, the culled faces, the lights and the
@@ -66,7 +68,7 @@ enum class ViewMode { Normal, Flat, Wire };
 
 struct ViewOptions {
     ViewMode mode = ViewMode::Normal;
-    bool backs = true;       // also the faces the game's back-face test left out (R3DScene::backs)
+    bool backs = true;       // also the faces the game's back-face test left out (game::backs), where the game keeps them
     bool overlays = true;    // also the viewports that do not follow the camera
     int solo = -1;           // only this viewport (index in the scene's list), -1: all
     int sel_viewport = -1;   // the selected model: its viewport (index in the scene's list)...

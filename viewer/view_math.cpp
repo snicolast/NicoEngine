@@ -199,62 +199,67 @@ std::vector<uint8_t> view_follows(const R3DScene& scene) {
     for (const R3DViewport& v : scene.viewports)
         if (v.world) world = &v;
     std::vector<uint8_t> follows(scene.viewports.size(), 1);
-    if (!world) return follows;
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
         bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
-        follows[i] = v.world || (full && v.priority == world->priority);
+        int own = game::follows(v);
+        if (own) follows[i] = uint8_t(own);
+        else if (world) follows[i] = v.world || (full && v.priority == world->priority);
     }
     return follows;
 }
 
 void view_move(const R3DScene& base, const ViewCamera& cam, const std::vector<uint8_t>& follows, R3DScene& out) {
     out.vertices = base.vertices;
-    out.backs = base.backs;
+    game::backs(out) = game::backs(base);
     out.viewports = base.viewports;
     out.frame = base.frame;
     out.polygons = base.polygons;
     out.moving = 0;
-    auto move_range = [&](std::vector<R3DVertex>& list, size_t first, size_t count) {
+    // (around: what only turns with the camera stays around it, wherever it goes)
+    auto move_range = [&](std::vector<R3DVertex>& list, size_t first, size_t count, bool around) {
         if (first >= list.size()) return;
         size_t end = std::min(list.size(), first + count);
         for (size_t i = first; i < end; i++) {
             R3DVertex& x = list[i];
-            cam.to_view(x.pos, x.pos);
+            if (around) cam.rotate(x.pos, x.pos);
+            else cam.to_view(x.pos, x.pos);
             cam.rotate(x.nrm, x.nrm);
         }
     };
     for (size_t i = 0; i < out.viewports.size(); i++) {
         if (i >= follows.size() || !follows[i]) continue;
+        const bool around = follows[i] == 2;
         R3DViewport& v = out.viewports[i];
-        move_range(out.vertices, v.opaque_first, v.opaque_count);
-        move_range(out.vertices, v.trans_first, v.trans_count);
-        move_range(out.backs, v.back_first, v.back_count);
+        move_range(out.vertices, v.opaque_first, v.opaque_count, around);
+        move_range(out.vertices, v.trans_first, v.trans_count, around);
+        move_range(game::backs(out), game::back_first(v), game::back_count(v), around);
         // (the off-centre terms are ratios of the frustum's sides: they stay)
         if (cam.lens > 0) v.proj[0] /= cam.lens, v.proj[5] /= cam.lens;
         // The camera in the tracked world frame, before its axes are turned
-        for (int k = 0; k < 3; k++) v.camera[k] += dot3(v.world_axes + 3 * k, cam.pos);
+        if (!around)
+            for (int k = 0; k < 3; k++) v.camera[k] += dot3(v.world_axes + 3 * k, cam.pos);
         cam.rotate(v.sun, v.sun);
         for (int k = 0; k < 3; k++) cam.rotate(v.world_axes + 3 * k, v.world_axes + 3 * k);
     }
     // A still picture: nothing is in between two game frames
     for (R3DVertex& x : out.vertices) memcpy(x.prev, x.pos, sizeof(x.pos));
-    for (R3DVertex& x : out.backs) memcpy(x.prev, x.pos, sizeof(x.pos));
+    for (R3DVertex& x : game::backs(out)) memcpy(x.prev, x.pos, sizeof(x.pos));
 }
 
 void view_display(const R3DScene& moved, const std::vector<std::vector<R3DInstance>>& instances,
                   const std::vector<uint8_t>& follows, const ViewOptions& opt, const ViewLayout& lay, R3DScene& out) {
     out.vertices.clear();
-    out.backs.clear();
+    game::backs(out).clear();
     out.viewports.clear();
     out.frame = moved.frame;
     out.polygons = moved.polygons;
     out.moving = 0;
-    out.vertices.reserve(moved.vertices.size() + moved.backs.size());
+    out.vertices.reserve(moved.vertices.size() + game::backs(moved).size());
     for (size_t i = 0; i < moved.viewports.size(); i++) {
         const R3DViewport& src = moved.viewports[i];
         R3DViewport v = src;
-        v.back_first = v.back_count = 0;
+        game::clear_backs(v);
         v.opaque_first = v.trans_first = uint32_t(out.vertices.size());
         v.opaque_count = v.trans_count = 0;
         if (!opt.shows(i, follows)) {
@@ -275,11 +280,11 @@ void view_display(const R3DScene& moved, const std::vector<std::vector<R3DInstan
             };
             range(moved.vertices, src.opaque_first, src.opaque_count, sel->opaque);
             range(moved.vertices, src.trans_first, src.trans_count, sel->trans);
-            if (backs) range(moved.backs, src.back_first, src.back_count, sel->back);
+            if (backs) range(game::backs(moved), game::back_first(src), game::back_count(src), game::instance_backs(*sel));
         };
         if (opt.mode == ViewMode::Wire) {
             add_wire(out.vertices, moved.vertices, src.opaque_first, src.opaque_count, WIRE_OPAQUE, slope, 0.6f);
-            if (backs) add_wire(out.vertices, moved.backs, src.back_first, src.back_count, WIRE_BACK, slope, 0.6f);
+            if (backs) add_wire(out.vertices, game::backs(moved), game::back_first(src), game::back_count(src), WIRE_BACK, slope, 0.6f);
             add_wire(out.vertices, moved.vertices, src.trans_first, src.trans_count, WIRE_TRANS, slope, 0.6f);
             outline(1.4f);
             v.opaque_count = uint32_t(out.vertices.size()) - v.opaque_first;
@@ -290,8 +295,8 @@ void view_display(const R3DScene& moved, const std::vector<std::vector<R3DInstan
         size_t at = append(out.vertices, moved.vertices, src.opaque_first, src.opaque_count);
         if (sel) tint(out.vertices, at, out.vertices.size() - at, sel->opaque);
         if (backs) {
-            at = append(out.vertices, moved.backs, src.back_first, src.back_count);
-            if (sel) tint(out.vertices, at, out.vertices.size() - at, sel->back);
+            at = append(out.vertices, game::backs(moved), game::back_first(src), game::back_count(src));
+            if (sel) tint(out.vertices, at, out.vertices.size() - at, game::instance_backs(*sel));
         }
         outline(1.0f);
         v.opaque_count = uint32_t(out.vertices.size()) - v.opaque_first;
@@ -364,7 +369,7 @@ ViewPick view_pick(const R3DScene& moved, const std::vector<std::vector<R3DInsta
             };
             test(moved.vertices, v.opaque_first, v.opaque_count, 0);
             test(moved.vertices, v.trans_first, v.trans_count, 1);
-            if (opt.backs && k < follows.size() && follows[k]) test(moved.backs, v.back_first, v.back_count, 2);
+            if (opt.backs && k < follows.size() && follows[k]) test(game::backs(moved), game::back_first(v), game::back_count(v), 2);
         }
         j = i;
     }
@@ -374,7 +379,7 @@ ViewPick view_pick(const R3DScene& moved, const std::vector<std::vector<R3DInsta
     if (v.build_index < instances.size()) {
         const auto& list = instances[v.build_index];
         for (size_t n = 0; n < list.size(); n++) {
-            const uint32_t* r = best.list == 0 ? list[n].opaque : best.list == 1 ? list[n].trans : list[n].back;
+            const uint32_t* r = best.list == 0 ? list[n].opaque : best.list == 1 ? list[n].trans : game::instance_backs(list[n]);
             if (best.vertex >= r[0] && best.vertex < r[1]) {
                 best.instance = int(n);
                 break;
@@ -394,7 +399,7 @@ ViewBounds view_bounds(const R3DScene& scene, const R3DViewport& v, const R3DIns
     auto all = [&](auto&& fn) {
         each(scene.vertices, v.opaque_first, v.opaque_count, in.opaque, fn);
         each(scene.vertices, v.trans_first, v.trans_count, in.trans, fn);
-        each(scene.backs, v.back_first, v.back_count, in.back, fn);
+        each(game::backs(scene), game::back_first(v), game::back_count(v), game::instance_backs(in), fn);
     };
     all([&](const R3DVertex& x) {
         for (int c = 0; c < 3; c++) sum[c] += x.pos[c];

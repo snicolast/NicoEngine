@@ -78,7 +78,7 @@ std::vector<TextureUse> model_textures(const R3DScene& scene, const R3DViewport&
     };
     count(scene.vertices, v.opaque_first, v.opaque_count, in.opaque);
     count(scene.vertices, v.trans_first, v.trans_count, in.trans);
-    count(scene.backs, v.back_first, v.back_count, in.back);
+    count(game::backs(scene), game::back_first(v), game::back_count(v), game::instance_backs(in));
     for (TextureUse& u : uses) {
         u.word = texture_word(u.tex);
         u.hash = decode_texture(u.tex, ram, u.rgba);

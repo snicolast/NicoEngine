@@ -1,8 +1,8 @@
 # Builds the capture viewer and runs its tests with a free toolchain
 # (llvm-mingw: clang, lld, libc++) on Windows, without Visual Studio. The
-# viewer is built with Sega Rally 2's renderer, so that game's repository is
-# checked out next to this one. No ROM is involved: the viewer links none of
-# the recompiled code.
+# viewer is built once for each game, with that game's renderer, so the games'
+# repositories are checked out inside this one. No ROM is involved: the viewer
+# links none of the recompiled code.
 name: clang on Windows
 
 on:
@@ -30,6 +30,10 @@ jobs:
         with:
           repository: snicolast/SegaRally2Native
           path: SegaRally2Native
+      - uses: actions/checkout@v4
+        with:
+          repository: snicolast/StarWarsTrilogyNative
+          path: StarWarsTrilogyNative
       - name: llvm-mingw
         shell: pwsh
         run: |
@@ -43,9 +47,15 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native `
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native -DSWT_DIR=StarWarsTrilogyNative `
             -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++
       - name: Build
         run: cmake --build build
+      - name: Both games were built
+        shell: pwsh
+        run: |
+          foreach ($exe in "NicoViewer-SR2.exe", "NicoViewer-SWT.exe", "viewer_test_sr2.exe", "viewer_test_swt.exe") {
+            if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
+          }
       - name: Test
         run: ctest --test-dir build --output-on-failure

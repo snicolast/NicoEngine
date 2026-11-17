@@ -11,8 +11,7 @@
 #include <random>
 
 #include "capture.h"
-#include "r3d_dust.h"
-#include "r3d_scene.h"
+#include "game_scene.h"
 #include "textures.h"
 #include "tilegen.h"
 #include "view_math.h"
@@ -278,8 +277,11 @@ static size_t count_flag(const R3DScene& s, uint32_t flag) {
     return n;
 }
 
+// Whether this game's builder keeps the polygons its back-face test leaves
+// out (game_scene.h): where it does not, the triangle facing away is not there
+constexpr bool BACKS = game::HAS_BACKS;
+
 static void test_scene() {
-    r3d_set_sr2_dust(false);   // as the viewer
     Memory m = test_frame();
     auto state = m.state(42);
     R3DTextureRam ram;
@@ -289,16 +291,19 @@ static void test_scene() {
     ram.load_all(texels);
 
     R3DSceneBuilder builder;
+    game::setup_builder(builder);   // as the viewer
     builder.set_texture_pack(nullptr, &ram);
     R3DScene base;
     builder.build(*state, base);
     // What the viewer relies on: the builder's lists and its record of each model
     CHECK(base.viewports.size() == 1);
     CHECK(base.polygons == 4);
-    CHECK(base.vertices.size() == 12 && base.backs.size() == 6);
-    if (base.viewports.size() != 1 || base.vertices.size() != 12 || base.backs.size() != 6) return;
+    const size_t n_backs = BACKS ? 6 : 0;
+    CHECK(base.vertices.size() == 12 && game::backs(base).size() == n_backs);
+    if (base.viewports.size() != 1 || base.vertices.size() != 12 || game::backs(base).size() != n_backs) return;
     const R3DViewport& v = base.viewports[0];
-    CHECK(v.opaque_first == 0 && v.opaque_count == 12 && v.trans_count == 0 && v.back_first == 0 && v.back_count == 6);
+    CHECK(v.opaque_first == 0 && v.opaque_count == 12 && v.trans_count == 0);
+    CHECK(game::back_first(v) == 0 && game::back_count(v) == n_backs);
     CHECK(close_to(v.w, 496) && close_to(v.h, 384) && close_to(v.proj[0], 1) && close_to(v.proj[8], 0) && close_to(v.proj[9], 0));
     const auto& instances = builder.instances();
     CHECK(instances.size() == 1 && v.build_index == 0);
@@ -310,7 +315,10 @@ static void test_scene() {
     const R3DInstance &b = instances[0][0], &a = instances[0][1];
     CHECK(a.start == MODEL && b.start == MODEL && a.polygons == 2 && a.key != b.key);
     CHECK(b.opaque[0] == 0 && b.opaque[1] == 6 && a.opaque[0] == 6 && a.opaque[1] == 12);
-    CHECK(b.back[0] == 0 && b.back[1] == 3 && a.back[0] == 3 && a.back[1] == 6);
+    if (BACKS) {
+        const uint32_t *bb = game::instance_backs(b), *ab = game::instance_backs(a);
+        CHECK(bb[0] == 0 && bb[1] == 3 && ab[0] == 3 && ab[1] == 6);
+    }
     CHECK(close_to(a.origin[0], 0) && close_to(a.origin[1], 0) && close_to(a.origin[2], -20) && close_to(b.origin[0], 6));
     for (const R3DVertex& x : base.vertices) CHECK(close_to(x.pos[2], -20) && (x.flags & R3D_TEXTURED));
     const uint32_t tex = base.vertices[0].tex;
@@ -319,7 +327,7 @@ static void test_scene() {
     std::vector<uint8_t> follows = view_follows(base);
     CHECK(follows.size() == 1 && follows[0]);
     ViewBounds bounds = view_bounds(base, v, a);
-    CHECK(bounds.vertices == 9 && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
+    CHECK(bounds.vertices == (BACKS ? 9u : 6u) && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
 
     // Picking from the game's camera, in a 4:3 window twice the Model 3 screen
     ViewLayout lay{496, 2, 1, 0, 0, 0};
@@ -327,7 +335,7 @@ static void test_scene() {
     R3DScene moved, shown;
     ViewCamera cam;
     view_move(base, cam, follows, moved);
-    CHECK(moved.vertices.size() == 12 && moved.backs.size() == 6);
+    CHECK(moved.vertices.size() == 12 && game::backs(moved).size() == n_backs);
     for (size_t i = 0; i < moved.vertices.size(); i++) {
         CHECK(memcmp(moved.vertices[i].pos, base.vertices[i].pos, 12) == 0);
         CHECK(memcmp(moved.vertices[i].prev, moved.vertices[i].pos, 12) == 0);
@@ -370,7 +378,8 @@ static void test_scene() {
     const float under_a[3] = {0, -2.3f, -20};
     to_window(v, lay, under_a, x, y);
     pick = view_pick(moved, instances, follows, opt, lay, x, y);
-    CHECK(pick.hit() && pick.instance == 1 && pick.list == 2);
+    if (BACKS) CHECK(pick.hit() && pick.instance == 1 && pick.list == 2);
+    else CHECK(!pick.hit());
     opt.backs = false;
     CHECK(!view_pick(moved, instances, follows, opt, lay, x, y).hit());
     opt.backs = true;
@@ -409,35 +418,53 @@ static void test_scene() {
     round.turn(up, 3.1415927f, 0);
     view_move(base, round, follows, moved);
     CHECK(close_to(moved.viewports[0].sun[2], -base.viewports[0].sun[2]) && close_to(moved.vertices[0].pos[2], 20));
+    // What a game says only turns with the camera (a star field: game::follows)
+    // stays around it wherever the camera goes: turned, never nearer or farther
+    {
+        ViewCamera away;
+        away.move(up, 50, 10, -30);
+        away.turn(up, 0.3f, 0.1f);
+        view_move(base, away, std::vector<uint8_t>(1, 2), moved);
+        float turned[3];
+        away.rotate(base.vertices[0].pos, turned);
+        const float* p = moved.vertices[0].pos;
+        CHECK(close_to(p[0], turned[0]) && close_to(p[1], turned[1]) && close_to(p[2], turned[2]));
+        CHECK(close_to(std::hypot(p[0], p[1], p[2]), std::hypot(base.vertices[0].pos[0], base.vertices[0].pos[1], base.vertices[0].pos[2])));
+        away.to_view(base.vertices[0].pos, turned);
+        CHECK(!close_to(p[0], turned[0], 1.0f));
+    }
 
     // What the renderer is given
     cam.reset();
     view_move(base, cam, follows, moved);
     view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.viewports.size() == 1 && shown.vertices.size() == 18 && shown.backs.empty());
-    CHECK(shown.viewports[0].opaque_first == 0 && shown.viewports[0].opaque_count == 18 && shown.viewports[0].trans_count == 0);
-    CHECK(shown.viewports[0].back_count == 0 && count_flag(shown, R3D_LUMINOUS) == 0);
+    const size_t whole = 12 + n_backs;   // with the culled faces
+    CHECK(shown.viewports.size() == 1 && shown.vertices.size() == whole && game::backs(shown).empty());
+    CHECK(shown.viewports[0].opaque_first == 0 && shown.viewports[0].opaque_count == whole && shown.viewports[0].trans_count == 0);
+    CHECK(game::back_count(shown.viewports[0]) == 0 && count_flag(shown, R3D_LUMINOUS) == 0);
     opt.backs = false;
     view_display(moved, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == 12 && shown.viewports[0].opaque_count == 12);
     opt.backs = true;
-    // A selected: its 9 vertices tinted, and its outline (4 edges of the quad, 3 of the triangle, 6 vertices each)
+    // A selected: its vertices tinted (9 with the triangle facing away), and
+    // its outline (4 edges of the quad, 3 of the triangle, 6 vertices each)
+    const size_t edges = BACKS ? 7 : 4, tinted = BACKS ? 9 : 6;
     opt.sel_viewport = 0, opt.sel_instance = 1;
     view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == 18 + 7 * 6 && shown.viewports[0].opaque_count == 18 + 7 * 6);
-    CHECK(count_flag(shown, R3D_LUMINOUS) == 9 + 7 * 6);
+    CHECK(shown.vertices.size() == whole + edges * 6 && shown.viewports[0].opaque_count == whole + edges * 6);
+    CHECK(count_flag(shown, R3D_LUMINOUS) == tinted + edges * 6);
     for (size_t i = 0; i < 6; i++) CHECK(!(shown.vertices[i].flags & R3D_LUMINOUS) && (shown.vertices[6 + i].flags & R3D_LUMINOUS));
     opt.sel_instance = 7;   // a model that is not there: no selection
     view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == 18 && count_flag(shown, R3D_LUMINOUS) == 0);
+    CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_LUMINOUS) == 0);
     opt.sel_viewport = opt.sel_instance = -1;
     opt.mode = ViewMode::Flat;
     view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == 18 && count_flag(shown, R3D_TEXTURED) == 0);
-    // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window
+    CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_TEXTURED) == 0);
+    // The wire frame: 2 quads and (with the culled faces) 2 triangles, lines as wide as 1.2 pixels of the window
     opt.mode = ViewMode::Wire;
     view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == (2 * 4 + 2 * 3) * 6 && shown.viewports[0].opaque_count == shown.vertices.size());
+    CHECK(shown.vertices.size() == (2 * 4 + (BACKS ? 2 * 3 : 0)) * 6 && shown.viewports[0].opaque_count == shown.vertices.size());
     CHECK(count_flag(shown, R3D_LUMINOUS) == shown.vertices.size() && count_flag(shown, R3D_TEXTURED) == 0);
     {
         // (the first edge runs along the top of B's quad: its two sides 1.2 pixels apart)

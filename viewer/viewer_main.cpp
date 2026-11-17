@@ -27,6 +27,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -186,27 +187,60 @@ std::string newest_snapshot(const std::vector<std::string>& dirs) {
 }
 
 // The Windows file dialog, on a thread of its own: it wants a single-threaded
-// COM apartment, and this program's is multi-threaded (image_io.cpp)
-// `start`: the folder it opens in ("": wherever Windows last was)
-std::string ask_for_capture(HWND owner, const std::string& start) {
+// COM apartment, and this program's is multi-threaded (image_io.cpp).
+// The thread that asked goes on meanwhile and looks in with done(). It must
+// not wait for the dialog when the dialog has its window for an owner:
+// Windows disables the owner and tells it so, and a thread that only waited
+// would never take that message (each would wait for the other for ever)
+class CaptureDialog {
+public:
+    ~CaptureDialog() {
+        if (thread_.joinable()) thread_.join();
+    }
+    bool open() const { return thread_.joinable(); }
+    // `start`: the folder it opens in ("": wherever Windows last was)
+    void ask(HWND owner, const std::string& start) {
+        if (open()) return;
+        finished_ = false;
+        picked_.clear();
+        thread_ = std::thread([this, owner, start] {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            char file[MAX_PATH] = "";
+            OPENFILENAMEA ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = owner;
+            ofn.lpstrFilter = "Snapshots (*.bin)\0*.bin\0All files\0*.*\0";
+            ofn.lpstrFile = file;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrTitle = "Open a snapshot (a game saves them with F9 in its out\\snap)";
+            if (!start.empty()) ofn.lpstrInitialDir = start.c_str();
+            // (the current folder stays: the game's, where its files are looked for)
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+            if (GetOpenFileNameA(&ofn)) picked_ = file;
+            CoUninitialize();
+            finished_ = true;
+        });
+    }
+    // true once, when the dialog has been closed: `picked` is the file, "" if none was chosen
+    bool done(std::string& picked) {
+        if (!open() || !finished_) return false;
+        thread_.join();
+        picked = picked_;
+        return true;
+    }
+
+private:
+    std::thread thread_;
+    std::atomic<bool> finished_{false};
+    std::string picked_;   // (the dialog's thread writes it before finished_, this one reads it after)
+};
+
+// The dialog before there is a window: nothing to keep alive, so it is waited for
+std::string ask_for_capture(const std::string& start) {
+    CaptureDialog dialog;
+    dialog.ask(nullptr, start);
     std::string picked;
-    std::thread dialog([&] {
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        char file[MAX_PATH] = "";
-        OPENFILENAMEA ofn{};
-        ofn.lStructSize = sizeof(ofn);
-        ofn.hwndOwner = owner;
-        ofn.lpstrFilter = "Snapshots (*.bin)\0*.bin\0All files\0*.*\0";
-        ofn.lpstrFile = file;
-        ofn.nMaxFile = MAX_PATH;
-        ofn.lpstrTitle = "Open a snapshot (a game saves them with F9 in its out\\snap)";
-        if (!start.empty()) ofn.lpstrInitialDir = start.c_str();
-        // (the current folder stays: the game's, where its files are looked for)
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
-        if (GetOpenFileNameA(&ofn)) picked = file;
-        CoUninitialize();
-    });
-    dialog.join();
+    while (!dialog.done(picked)) Sleep(20);
     return picked;
 }
 
@@ -329,6 +363,7 @@ private:
     int shots_ = 0;
     std::string pending_open_;   // a file to open once the frame in hand is done
     bool ask_open_ = false;
+    CaptureDialog dialog_;       // the file dialog of the O key, while it is open
 };
 
 nico::Layout Viewer::layout() const {
@@ -805,7 +840,7 @@ int Viewer::run(const Args& args) {
     for (const std::string& dir : folders) snaps.push_back(dir + "\\out\\snap");
     std::string path = args.capture;
     if (path.empty()) path = newest_snapshot(snaps);
-    if (path.empty()) path = ask_for_capture(nullptr, snaps.empty() ? "" : snaps[0]);
+    if (path.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
     if (path.empty()) {
         report(std::string("No snapshot to open. In a game, F9 saves the frame on screen to its out\\snap.\n\n") + usage(), true);
         return 1;
@@ -847,10 +882,14 @@ int Viewer::run(const Args& args) {
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
         before = now;
 
-        if (ask_open_) {   // (outside the window procedure: the dialog runs its own message loop)
+        // (started outside the window procedure; the window is drawn and
+        // answers Windows while the dialog is open, and takes no key or click:
+        // the dialog disables it)
+        if (ask_open_) {
             ask_open_ = false;
-            pending_open_ = ask_for_capture(presenter_.hwnd(), game_dir_ + "\\out\\snap");
+            dialog_.ask(presenter_.hwnd(), game_dir_ + "\\out\\snap");
         }
+        if (std::string picked; dialog_.done(picked)) pending_open_ = picked;
         if (!pending_open_.empty()) {
             std::string next;
             next.swap(pending_open_);

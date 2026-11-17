@@ -32,7 +32,11 @@ are compiled inside a namespace of their own (`nico_wrap` in
 builder keeps the culled faces, which viewports are part of the world, how
 its texture pack is set up) is in one small header per game,
 `model3/games/<game>/game_scene.h`. Nothing of a game's scene builder is
-copied into this repository, and none of its recompiled code is linked.
+copied into this repository.
+
+The viewer can also run a game and hold it on any frame: that is
+[A game running in the engine](LIVE.md), and only then is a game's recompiled
+code linked.
 
 The renderer began as Sega Rally 2 Native's and has only that game's own
 touches so far: see [What the picture is](#what-the-picture-is) below.
@@ -52,7 +56,8 @@ variable, then next to this repository's folder (`..\SegaRally2Native`,
 `..\StarWarsTrilogyNative`, `..\LostWorldNative`), then in every folder inside
 `NICO_GAMES`, the folder the games are kept in (`D:\Emus` unless that variable
 is set), whatever the games' folders are called there. The first build takes a few minutes (the shader
-compiler is built too). The result is `NicoViewer.exe` in this folder. The
+compiler is built too), and a good while longer with a game the viewer can
+run ([LIVE.md](LIVE.md)): that game's recompiled program is compiled too. The result is `NicoViewer.exe` in this folder. The
 script notes where each game is in `viewer_game_sr2.txt` and
 `viewer_game_swt.txt` and so on, for the viewer.
 
@@ -83,10 +88,12 @@ file is: the game whose folder it is in (a snapshot is saved in its game's
 `--game`.
 
 ```
-NicoViewer [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
+NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
 
   snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
                   one of the games that are found, or a file dialog
+  --play          run the game itself at once, as F5 does (the snapshot's
+                  game; with no snapshot, the first game found that can run)
   --game DIR      the folder of the game the snapshot is from, for one kept
                   outside that game's own folder
   --data DIR      the folder with vrom.bin (default: the game's data)
@@ -128,6 +135,7 @@ belong in this repository.
 | T | the texture pack, on or off |
 | X | save the selected model's textures to `out\viewer_textures` |
 | O | open another snapshot |
+| F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
 | Tab | the side panel, on or off |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
 | F11 | full screen |

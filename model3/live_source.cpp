@@ -1,0 +1,156 @@
+// A Model 3 game running inside the engine (frame/source.h, nico::Live): the
+// game's own emulator of the board and its recompiled program, started by
+// the game's part of this (games/<game>/live_game.h), go on a thread of
+// their own. Each time the game closes a frame, the memory of the Real3D it
+// publishes is built by the game's own scene builder and turned into a Nico
+// Frame (real3d_frame.h), as a snapshot's is (snapshot_source.cpp); the 2D
+// layers are drawn by the game's own tile generator and the texture memory
+// goes into the frame as it is.
+//
+// The frames are taken as the game makes them, one for each of its own (57.5
+// a second), with nothing in between: no motion made up for a faster screen.
+//
+// Compiled once for each game that can run, inside that game's namespace
+// (CMakeLists.txt, nico_model3_live).
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "game_scene.h"
+#include "live_game.h"
+#include "nico_frame.h"
+#include "real3d_frame.h"
+#include "source.h"
+#include "view_backs.h"
+
+#include "r3d_scene.h"
+#include "r3d_state.h"
+#include "runtime.h"
+#include "texture_pack.h"
+#include "tilegen.h"
+
+namespace {
+
+class LiveSource final : public nico::Live {
+public:
+    bool set_texture_pack(const std::string& dir, uint32_t slots) override {
+        game::setup_pack(pack_, dir, slots);
+        return pack_.active();
+    }
+
+    bool start(const std::string& data_dir, const std::string& save_dir, std::string& error) override {
+        if (started_) {
+            error = "the game is running already";
+            return false;
+        }
+        if (!game::live_start(data_dir, save_dir, error)) return false;
+        started_ = true;
+        game::setup_builder(builder_);
+        builder_.set_vrom(g_vrom.data(), g_vrom.size());
+        return true;
+    }
+
+    void hold(bool on) override {
+        if (started_) game::live_hold(on);
+    }
+
+    void controls(const std::function<bool(int)>* held) override {
+        if (started_) game::live_controls(held);
+    }
+
+    std::vector<std::string> keys() const override { return game::live_keys(); }
+
+    bool frame(bool with_pack, nico::Frame& out) override {
+        if (!started_ || !game::live_shown()) return false;
+        std::shared_ptr<const R3DFrameState> state;
+        {
+            std::lock_guard<std::mutex> lock(g_r3d_mutex);
+            state = g_r3d_latest;
+        }
+        // The 2D layers of the game's last vblank
+        bool new_layers = false;
+        {
+            std::lock_guard<std::mutex> lock(g_video_mutex);
+            if (!behind_ || g_video_frame != vblank_) {
+                vblank_ = g_video_frame;
+                vram_ = g_video_vram;
+                new_layers = true;
+            }
+        }
+        // The texture memory, whole, whenever the game wrote to it
+        int y0 = 0, y1 = 0;
+        const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
+        if (!new_layers && !new_texels && made_ && state == state_ && with_pack == with_pack_) return false;
+        if (new_layers && vram_.size() >= TILEGEN_SIZE) {
+            auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
+            behind->w = BACK_W, over->w = SCREEN_W;
+            behind->h = over->h = SCREEN_H;
+            behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
+            over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
+            TileGen::compose(vram_.data(), {.back = behind->pixels.data(), .front = over->pixels.data()});
+            behind_ = std::move(behind);
+            over_ = std::move(over);
+        }
+        if (new_texels) {
+            auto texels = std::make_shared<nico::Texels>();
+            texels->w = texels->h = 2048;
+            g_texture_ram.copy_all(texels->data);
+            texels_ = std::move(texels);
+        }
+
+        out.clear();
+        out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
+        if (state) {
+            TexturePack* pack = with_pack && pack_.active() ? &pack_ : nullptr;
+            builder_.set_texture_pack(pack, &g_texture_ram);
+            builder_.build(*state, scene_);
+            view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
+            real3d_to_frame(scene_, backs_, builder_.instances(), out);
+        }
+        out.behind = behind_;
+        out.over = over_;
+        out.texels = texels_;
+        state_ = std::move(state);
+        with_pack_ = with_pack;
+        made_ = true;
+        return true;
+    }
+
+    std::vector<nico::Image> take_images() override {
+        std::vector<nico::Image> out;
+        for (RgbaImage& src : pack_.take_new_images()) {
+            nico::Image& image = out.emplace_back();
+            image.slot = src.slot;
+            image.w = src.w, image.h = src.h;
+            image.rgba = std::move(src.rgba);
+        }
+        return out;
+    }
+
+    void stop() override {
+        if (!started_ || stopped_) return;
+        stopped_ = true;
+        game::live_stop();
+    }
+
+private:
+    bool started_ = false, stopped_ = false, made_ = false, with_pack_ = false;
+    TexturePack pack_;
+    R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
+    R3DScene scene_;
+    ViewBacks backs_;
+    std::shared_ptr<const R3DFrameState> state_;   // the one the last frame was made from
+    uint64_t vblank_ = 0;                          // ... and the vblank its 2D layers are of
+    std::vector<uint8_t> vram_;
+    std::vector<uint16_t> rows_;
+    std::shared_ptr<const nico::Texels> texels_;
+    std::shared_ptr<const nico::Picture> behind_, over_;
+};
+
+}   // namespace
+
+std::unique_ptr<nico::Live> make_live() { return std::make_unique<LiveSource>(); }

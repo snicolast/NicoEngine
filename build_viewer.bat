@@ -13,6 +13,9 @@ rem is still compiled from that game's sources, so the game has to be there,
 rem built once with its own build.bat. The tools are the game's too (Visual
 rem Studio 2022 with the C++ tools: its install.bat), and so are the libraries
 rem (the first game's third_party).
+rem A game that was built in its folder (its build\gen, made from the ROM) can
+rem also be run by the viewer, F5: docs\LIVE.md. Its recompiled program is
+rem compiled again for that, the first time.
 setlocal
 cd /d "%~dp0"
 rem Started with a double click (cmd /c): keep the window open at the end so the
@@ -75,7 +78,8 @@ for /f "delims=" %%i in ('where cmake 2^>nul') do if not defined CMAKE call :try
 if not defined CMAKE goto old_cmake
 echo The CMake of Visual Studio is too old, using "%CMAKE%"
 :cmake_ok
-echo [2/2] Building ^(the first time takes a few minutes: the shader compiler is built too^)
+echo [2/2] Building ^(the first time takes a good while: the shader compiler is built too,
+echo       and the recompiled program of each game the viewer can run^)
 rem (a game that was not found is given as an empty folder: CMake leaves it out)
 "%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" "-DLW_DIR=%LW%" || goto fail
 "%CMAKE%" --build build --target NicoViewer || goto fail
@@ -94,7 +98,8 @@ if defined SR2 echo   Sega Rally 2
 if defined SWT echo   Star Wars Trilogy
 if defined LW echo   The Lost World
 echo Press F9 in a game to save a snapshot, then run NicoViewer.exe: it opens
-echo the newest one, of any of them. O opens another.
+echo the newest one, of any of them. O opens another. F5 runs the game, where
+echo the viewer was built able to ^(docs\LIVE.md^).
 if defined PAUSE_AT_END pause
 exit /b 0
 

@@ -1,13 +1,14 @@
-// Where frames come from: a game, through its adapter. Today a source reads
-// the snapshots a game saves (F9: out/snap/snap_<frame>.bin) and makes the
-// frame that was on screen; the same door is the one a running game will
-// come through.
+// Where frames come from: a game, through its adapter. A Source reads the
+// snapshots a game saves (F9: out/snap/snap_<frame>.bin) and makes the frame
+// that was on screen; a Live is the game itself, running, and makes each
+// frame as the game does.
 //
 // Whoever uses a source (the viewer) knows no game: the adapters are compiled
 // into the program and found in a list (the viewer's is made by
 // CMakeLists.txt).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +34,39 @@ public:
     virtual void frame(bool with_pack, Frame& out) = 0;
     // The pack's pictures the frames made since the last call need
     virtual std::vector<Image> take_images() = 0;
+};
+
+// A game running inside the engine. Its adapter starts the game's own
+// program, which goes at its own pace on a thread of its own; whoever shows
+// the game asks for the newest frame as often as it draws one.
+//
+// A game is started once and runs until the program ends: it cannot be
+// stopped half way and started again, only held.
+class Live {
+public:
+    virtual ~Live() = default;
+    // As Source's
+    virtual bool set_texture_pack(const std::string& dir, uint32_t slots) = 0;
+    // Starts the game with its own files in `data_dir` (the ones its build
+    // takes from the ROM). What the game keeps from one run to the next (a
+    // cabinet's settings and records) goes to `save_dir`, made if missing.
+    // false with the reason in `error`: nothing was started
+    virtual bool start(const std::string& data_dir, const std::string& save_dir, std::string& error) = 0;
+    // The game stands still, its sound too, until it is let go
+    virtual void hold(bool on) = 0;
+    // The game's controls from the keyboard, as often as a picture is drawn:
+    // `held` tells whether a key (a Windows virtual-key code) is down.
+    // nullptr: nothing is (the window is behind another, the game is held)
+    virtual void controls(const std::function<bool(int)>* held) = 0;
+    // What the keys do, a line each, for whoever shows them
+    virtual std::vector<std::string> keys() const = 0;
+    // The newest frame, if there is one the last call did not give (or the
+    // same one again when with_pack changed). false: `out` is left as it was
+    virtual bool frame(bool with_pack, Frame& out) = 0;
+    // As Source's
+    virtual std::vector<Image> take_images() = 0;
+    // Before the program ends: the game stops and what it keeps is written
+    virtual void stop() = 0;
 };
 
 // A game the engine has an adapter for

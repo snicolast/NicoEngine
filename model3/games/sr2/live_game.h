@@ -1,0 +1,29 @@
+// Sega Rally 2 running inside the engine: what starting the game, holding
+// it, giving it its controls and ending it are for this game (live_game.cpp).
+// Each game that can run has a header of this name (model3/games/<game>/);
+// the adapter's own code (model3/live_source.cpp) only knows these names,
+// and the ones every Model 3 game's runtime.h has for what the game draws.
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace game {
+
+// Loads the ROM files of `data_dir`, sets the boards up as the game's own
+// program does for a cabinet (no menu of the PC edition, no records) and
+// starts the game's thread. The cabinet's own memory is kept in `save_dir`.
+// false with the reason in `error`: nothing runs
+bool live_start(const std::string& data_dir, const std::string& save_dir, std::string& error);
+// The game stands still at its next frame until let go
+void live_hold(bool on);
+// false while there is nothing to show yet: the game goes through its
+// power-on screens unseen, at full speed, up to the SEGA logo
+bool live_shown();
+// The cabinet's controls from the keyboard (nico::Live::controls)
+void live_controls(const std::function<bool(int)>* held);
+std::vector<std::string> live_keys();
+// The game's thread parked, the sound stopped, the cabinet's memory written
+void live_stop();
+
+}   // namespace game

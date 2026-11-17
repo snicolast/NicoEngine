@@ -25,7 +25,8 @@ endif()
 #   frame/    Nico Frame, the frame of a game as the engine holds it, and the
 #             tools that work on it. Compiled with no game
 #   render/   the engine's renderer: it draws a Nico Frame
-#   model3/   the Model 3 adapter: a game's snapshot made into Nico Frames
+#   model3/   the Model 3 adapter: a game's frames made into Nico Frames, from
+#             a snapshot or from the game itself, running
 #   viewer/   NicoViewer, the capture viewer: one program for every game
 #
 # The adapter does not read a game's frames by itself yet: it is compiled with
@@ -76,7 +77,8 @@ set(NICO_THIRD_PARTY)   # the first one's third_party
 # every game. They are found by reading the source and what it includes, as
 # the compiler would look for it (INCLUDE: the target's include folders).
 # Only the headers of that one source: Windows' define words (near, far) that
-# a source written without them may well use.
+# a source written without them may well use. And as that source takes them:
+# one that asks for the lean windows.h gets the lean one here too.
 # MAIN: the source's function to run as the program's main.
 function(nico_wrap out namespace folder)
     cmake_parse_arguments(W "" "MAIN" "SOURCES;INCLUDE" ${ARGN})
@@ -87,6 +89,7 @@ function(nico_wrap out namespace folder)
         set(seen)
         set(system)
         set(engine)
+        file(STRINGS "${source}" lean REGEX "^[ \t]*#[ \t]*define[ \t]+WIN32_LEAN_AND_MEAN")
         while(todo)
             list(POP_FRONT todo file)
             if(file IN_LIST seen)
@@ -115,6 +118,9 @@ function(nico_wrap out namespace folder)
             endforeach()
         endwhile()
         list(REMOVE_DUPLICATES system)
+        # (another processor's: the compiler has the file and stops at it. A
+        # source asks for it under a condition, which is not read here)
+        list(REMOVE_ITEM system "arm_neon.h")
         if("windows.h" IN_LIST system)   # (before the Windows headers that need it)
             list(REMOVE_ITEM system "windows.h")
             list(PREPEND system "windows.h")
@@ -122,6 +128,9 @@ function(nico_wrap out namespace folder)
         set(text "// Made by CMakeLists.txt (nico_wrap): ${source} inside a namespace of its game's own.\n")
         # (the engine's code never has Windows' min and max in its way)
         string(APPEND text "#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n")
+        if(lean)
+            string(APPEND text "#ifndef WIN32_LEAN_AND_MEAN\n#define WIN32_LEAN_AND_MEAN\n#endif\n")
+        endif()
         foreach(header ${system})
             # (asked for under a condition in the source, perhaps: only where there is one)
             string(APPEND text "#if __has_include(<${header}>)\n#include <${header}>\n#endif\n")
@@ -234,8 +243,191 @@ if(NOT NICO_GAMES)
                         "or put them next to this one.")
 endif()
 
+# nico_model3_live(<id> <folder> SOURCES <the game's own files, from its src>...
+#                  [C_SOURCES <the game's C files, from its folder>...]
+#                  [INCLUDE <folders of the game's>...] [MUSASHI <its folder of the 68000 core>])
+# The game itself, running inside the engine: the object libraries live_<id>
+# and live_game_<id>, in the namespace nico_<id> as the adapter. The first is
+# the game's own emulator of the board (src/runtime, src/audio) and its
+# recompiled program, compiled as they are, with the engine in the place of
+# the game's window (model3/live_source.cpp, model3/games/<id>/live_host.cpp);
+# the second is what starts that game (model3/games/<id>/live_game.cpp), which
+# the test live_test_<id> puts a game of its own in the place of.
+#
+# The recompiled program is made from the ROM by the game's own build, on the
+# PC of whoever has the ROM (<folder>/build/gen): a game that was never built
+# there is left out, and so it is wherever there is no ROM.
+# NICO_LIVE_STANDIN: an empty program in its place, so that the rest builds
+# and links without a ROM (the automatic builds). What it makes starts no game.
+option(NICO_LIVE "Build the games that can run inside the engine (each needs that game built in its folder)" ON)
+option(NICO_LIVE_STANDIN "Build them with an empty program in the place of the recompiled one: it runs no game" OFF)
+set(NICO_LIVE_GAMES)   # the ones built, by id
+function(nico_model3_live id dir)
+    cmake_parse_arguments(L "" "MUSASHI" "SOURCES;C_SOURCES;INCLUDE" ${ARGN})
+    if(NOT TARGET model3_${id})   # (no adapter: no game in that folder)
+        return()
+    endif()
+    if(NOT NICO_LIVE)
+        message(STATUS "Game ${id} running in the engine: not built (NICO_LIVE is off)")
+        return()
+    endif()
+    file(TO_CMAKE_PATH "${dir}" dir)
+    get_filename_component(dir "${dir}" ABSOLUTE)
+    set(GEN_SOURCES)
+    if(NICO_LIVE_STANDIN)
+        set(gen ${CMAKE_BINARY_DIR}/live-${id}-standin)
+        file(CONFIGURE OUTPUT ${gen}/fns.h @ONLY CONTENT
+"// Made by CMakeLists.txt (NICO_LIVE_STANDIN): in the place of the game's recompiled program.
+#pragma once
+#include \"ppc_rt.h\"
+
+void fn_FFF00100(Ctx& c);
+
+struct FnEntry { uint32_t addr; void (*fn)(Ctx&); };
+extern const FnEntry g_fn_table[];
+extern const int g_fn_count;
+")
+        file(CONFIGURE OUTPUT ${gen}/table.cpp @ONLY CONTENT
+"// Made by CMakeLists.txt (NICO_LIVE_STANDIN): in the place of the game's recompiled program.
+#include \"fns.h\"
+
+void fn_FFF00100(Ctx&) {}
+const FnEntry g_fn_table[] = {{0xFFF00100u, fn_FFF00100}};
+const int g_fn_count = 1;
+")
+        set(GEN_SOURCES ${gen}/table.cpp)
+        message(STATUS "Game ${id} running in the engine: built with a stand-in for its program (it starts no game)")
+    else()
+        set(gen ${dir}/build/gen)
+        if(EXISTS ${gen}/files.cmake AND EXISTS ${gen}/fns.h)
+            set(GEN_DIR ${gen})
+            include(${gen}/files.cmake)
+        endif()
+        foreach(f ${GEN_SOURCES})
+            if(NOT EXISTS ${f})   # (a build that was cleaned half way)
+                set(GEN_SOURCES)
+                break()
+            endif()
+        endforeach()
+        if(NOT GEN_SOURCES)
+            message(STATUS "Game ${id} running in the engine: not built (the game itself was never built in ${dir}: "
+                           "its recompiled program is made from the ROM by its own build)")
+            return()
+        endif()
+        list(LENGTH GEN_SOURCES count)
+        message(STATUS "Game ${id} running in the engine: with the program of ${gen} (${count} files)")
+    endif()
+
+    set(own)
+    foreach(f ${L_SOURCES})
+        list(APPEND own ${dir}/src/${f})
+    endforeach()
+    set(c_sources)
+    foreach(f ${L_C_SOURCES})
+        list(APPEND c_sources ${dir}/${f})
+    endforeach()
+    set(game_include)
+    foreach(f ${L_INCLUDE})
+        list(APPEND game_include ${dir}/${f})
+    endforeach()
+    if(L_MUSASHI)
+        # Musashi (the 68000 of the sound boards): m68kmake writes its opcode tables
+        set(musashi ${dir}/${L_MUSASHI})
+        set(musashi_gen ${CMAKE_BINARY_DIR}/musashi-${id})
+        add_executable(m68kmake_${id} ${musashi}/m68kmake.c)
+        target_compile_definitions(m68kmake_${id} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        if(MSVC)
+            target_compile_options(m68kmake_${id} PRIVATE /Od)   # (the generator misbehaves when optimised by MSVC)
+        endif()
+        add_custom_command(OUTPUT ${musashi_gen}/m68kops.c ${musashi_gen}/m68kops.h
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${musashi_gen}
+            COMMAND $<TARGET_FILE:m68kmake_${id}> ${musashi_gen} ${musashi}/m68k_in.c
+            DEPENDS m68kmake_${id} ${musashi}/m68k_in.c
+            COMMENT "Musashi opcode tables (${id})")
+        list(APPEND c_sources ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi}/m68kdasm.c ${musashi_gen}/m68kops.c)
+        list(APPEND game_include ${musashi} ${musashi_gen})
+    endif()
+
+    set(include ${CMAKE_SOURCE_DIR}/model3/games/${id} ${CMAKE_SOURCE_DIR}/model3 ${dir}/src/runtime ${dir}/src/video
+        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame)
+    nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
+        INCLUDE ${include}
+        SOURCES
+            model3/live_source.cpp
+            model3/games/${id}/live_host.cpp
+            ${own})
+    nico_wrap(game_source nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
+        INCLUDE ${include}
+        SOURCES model3/games/${id}/live_game.cpp)
+    nico_wrap(program nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
+        INCLUDE ${include}
+        SOURCES ${GEN_SOURCES})
+    add_library(live_${id} OBJECT ${sources} ${program} ${c_sources})
+    add_library(live_game_${id} OBJECT ${game_source})
+    if(NICO_LIVE_STANDIN)
+        target_compile_definitions(live_game_${id} PRIVATE NICO_LIVE_STANDIN)
+    endif()
+    foreach(lib live_${id} live_game_${id})
+        target_include_directories(${lib} PRIVATE ${include})
+        if(MSVC)
+            # /bigobj: the recompiled files hold many functions. As the game builds them
+            target_compile_options(${lib} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/bigobj /W4 /wd4146 /wd4102 /fp:strict /utf-8>)
+            target_compile_definitions(${lib} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        elseif(WIN32)
+            # a*b+c stays two operations (the game's floating point must not
+            # change), memory of any type is read as any other, integers wrap around
+            target_compile_options(${lib} PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
+            if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+                target_compile_options(${lib} PRIVATE -Wa,-mbig-obj)
+            endif()
+        endif()
+    endforeach()
+    if(MSVC)
+        # (boot loops that never return leave unreachable code after them: harmless)
+        set_source_files_properties(${program} PROPERTIES COMPILE_OPTIONS /wd4702)
+    endif()
+    # What can be tried of it without a ROM: the emulator's own code and the
+    # engine's, with a game in live_game.cpp's place that only says it started,
+    # and the frames a game would publish written by hand
+    if(NICO_TESTS)
+        set(test live_test_${id})
+        nico_wrap(test_source nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
+            INCLUDE ${include}
+            SOURCES tests/live_test.cpp
+            MAIN live_test_main)
+        add_executable(${test} ${test_source})
+        target_include_directories(${test} PRIVATE ${include})
+        target_link_libraries(${test} PRIVATE live_${id} model3_${id} winmm ole32 windowscodecs)
+        if(MSVC)
+            target_compile_options(${test} PRIVATE /W4 /utf-8)
+            target_compile_definitions(${test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        endif()
+        add_test(NAME live_${id} COMMAND ${test})
+    endif()
+    list(APPEND NICO_LIVE_GAMES ${id})
+    set(NICO_LIVE_GAMES ${NICO_LIVE_GAMES} PARENT_SCOPE)
+endfunction()
+
+nico_model3_live(sr2 "${SR2_DIR}"
+    SOURCES
+        runtime/runtime.cpp
+        runtime/eeprom.cpp
+        runtime/disk_writer.cpp
+        runtime/jtag.cpp
+        runtime/drive_board.cpp
+        runtime/inputs.cpp
+        runtime/scsi53c810.cpp
+        audio/audio_out.cpp
+        audio/audio_stream.cpp
+        audio/scsp.cpp
+        audio/sound_board.cpp
+        audio/dsb2.cpp
+    C_SOURCES third_party/z80/z80.c
+    INCLUDE third_party/z80 third_party/minimp3
+    MUSASHI third_party/musashi)
+
 # The games the viewer is built with: nico_games() in nico_games.h
-set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <vector>\n\n#include \"source.h\"\n\n")
+set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <memory>\n#include <vector>\n\n#include \"source.h\"\n\n")
 set(list)
 foreach(id ${NICO_GAMES})
     string(APPEND text "namespace nico_${id} {\nconst nico::Game& game_entry();\n}\n")
@@ -243,6 +435,21 @@ foreach(id ${NICO_GAMES})
 endforeach()
 list(JOIN list ", " list)
 string(APPEND text "\ninline std::vector<const nico::Game*> nico_games() { return {${list}}; }\n")
+# ... and the ones it can run: nico_live()
+string(APPEND text "\n// The game itself, to run: nullptr for one this build has no program of\n")
+foreach(id ${NICO_LIVE_GAMES})
+    string(APPEND text "namespace nico_${id} {\nstd::unique_ptr<nico::Live> make_live();\n}\n")
+endforeach()
+string(APPEND text "inline std::unique_ptr<nico::Live> nico_live(const nico::Game* game) {\n")
+foreach(id ${NICO_LIVE_GAMES})
+    string(APPEND text "    if (game == &nico_${id}::game_entry()) return nico_${id}::make_live();\n")
+endforeach()
+string(APPEND text "    (void)game;\n    return nullptr;\n}\n")
+string(APPEND text "inline bool nico_can_run(const nico::Game* game) {\n")
+foreach(id ${NICO_LIVE_GAMES})
+    string(APPEND text "    if (game == &nico_${id}::game_entry()) return true;\n")
+endforeach()
+string(APPEND text "    (void)game;\n    return false;\n}\n")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/nico_games.h CONTENT "${text}" @ONLY)
 
 # The renderer's shaders, compiled to SPIR-V in headers. VARIANTS: the ones
@@ -312,6 +519,9 @@ target_include_directories(NicoViewer PRIVATE
 )
 foreach(id ${NICO_GAMES})
     target_link_libraries(NicoViewer PRIVATE model3_${id})
+endforeach()
+foreach(id ${NICO_LIVE_GAMES})
+    target_link_libraries(NicoViewer PRIVATE live_${id} live_game_${id})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)

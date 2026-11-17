@@ -22,6 +22,9 @@ struct Layout {
     float px_aspect = 1;     // how much wider than tall a pixel of the screen is shown
     float ox = 0, oy = 0;    // window position of the picture
     float game_x0 = 0;       // where the game's own screen starts inside the picture, in the screen's pixels
+    // How far the ends of the frame's bands (Frame::bands) go out to the
+    // sides, in the screen's pixels: to the picture's edges at most
+    float side_x = 0;
 };
 
 // The free camera, in the frame's space: at the origin and unturned it is the

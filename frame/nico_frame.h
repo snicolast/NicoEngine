@@ -197,6 +197,18 @@ struct Image {
     std::vector<uint8_t> rgba;   // rows from the top, 4 bytes a pixel
 };
 
+// A band of the screen whose ends belong to the screen's sides: a race's
+// times at the top left and its position at the top right, the time left
+// between them. In a picture wider than the game's the ends go out with the
+// sides (Layout::side_x: free_view.h), what the picture `over` has there and
+// the views that are in them; what is between `left` and `right` stays in
+// the middle. Which bands, if any, is the game's to say: its adapter does
+struct Band {
+    float y0 = 0, y1 = 0;        // the screen's rows from y0 up to y1
+    float left = 0, right = 0;   // columns: what is before `left` goes with the left side (0: nothing does),
+                                 // what is from `right` on with the right one (the screen's width: nothing)
+};
+
 struct Frame {
     uint64_t number = 0;                // the game's count of frames
     float screen_w = 0, screen_h = 0;   // the picture the views are placed in (Model 3: 496 x 384)
@@ -212,6 +224,7 @@ struct Frame {
     // made from this one. Either may be missing
     std::shared_ptr<const Picture> behind, over;
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
+    std::vector<Band> bands;                // no row is in two of them
 
     const Material& material(const Vertex& v) const {
         static const Material none;
@@ -220,6 +233,20 @@ struct Frame {
     // A view that takes the whole width of the screen. A picture wider than
     // the game's shows more to its sides; the others keep their place
     bool full_width(const View& v) const { return v.x <= 0.5f && v.w >= screen_w - 0.5f; }
+    // The side a view goes out with in a wider picture: -1 the left, 1 the
+    // right, 0 neither. A view that is wholly in an end of the band its
+    // middle row is in (a rev counter's needle, drawn under its 2D dial)
+    int side_of(const View& v) const {
+        if (full_width(v)) return 0;
+        const float row = v.y + v.h / 2;
+        for (const Band& b : bands) {
+            if (row < b.y0 || row >= b.y1) continue;
+            if (v.x + v.w <= b.left) return -1;
+            if (v.x >= b.right) return 1;
+            return 0;
+        }
+        return 0;
+    }
     void clear() { *this = Frame{}; }
 };
 

@@ -6,6 +6,7 @@
 // This is all of the adapter that is written for one game: the rest
 // (model3/) is compiled as it is with each game's scene builder.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -16,6 +17,7 @@
 #include "r3d_scene.h"
 #include "texture_pack.h"
 
+#include "race_hud.h"
 #include "view_backs.h"
 
 namespace game {
@@ -85,6 +87,23 @@ inline float set_down(const R3DScene& s, const R3DViewport& v, float axis[3]) {
             return 0.5f;
         }
     return 0;
+}
+
+// A picture wider than the game's. The builder is told how much wider (1: as
+// wide): what the game draws over its whole screen (a fade, a flash) is made
+// that wide, as the game's own window has it
+inline void set_wide(R3DSceneBuilder& b, float by) { b.set_view_wide(by); }
+
+// What of the screen goes out to its sides then: the race's HUD
+// (race_hud.h). `over` is the picture the board draws over the 3D image
+inline void bands(const R3DScene& s, const nico::Picture* over, std::vector<nico::Band>& out) {
+    out.clear();
+    if (!over) return;
+    // The rev counter's needle: a small viewport at the bottom left (16, 272, 96 x 96)
+    const bool needle = std::any_of(s.viewports.begin(), s.viewports.end(), [](const R3DViewport& v) {
+        return v.x < 40.0f && v.y >= 240.0f && v.w <= 128.0f && v.h <= 128.0f && v.opaque_count + v.trans_count > 0;
+    });
+    out = race_hud_bands(*over, needle);
 }
 
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures

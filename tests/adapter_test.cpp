@@ -586,13 +586,105 @@ static void test_source() {
     CHECK(again.number == 4242 && again.vertices.size() == 18);
 }
 
+// A picture wider than the game's: what the game draws over its whole screen
+// is made that wide where the game's own window does it (Sega Rally 2), and
+// the race's HUD is told to go out to the sides
+static void test_wide() {
+    // One quad so near that it covers the whole screen
+    Memory m = test_frame();
+    m.cullf(NODE_A + 4, 0.9f);
+    m.cull(NODE_A + 8, 0);
+    Capture c;
+    c.state = m.state(77);
+    c.texels.assign(2048 * 2048, 0);
+    c.vram.assign(TILEGEN_SIZE, 0);
+    const char* path = "adapter_test_wide.bin";
+    CHECK(save_capture(path, c));
+    std::unique_ptr<nico::Source> source = game_entry().source();
+    std::string error;
+    CHECK(source && source->open(path, error));
+    remove(path);
+    if (!source) return;
+    nico::Frame as_is, wide, back;
+    source->frame(false, as_is);
+    source->wide(1.5f);
+    source->frame(false, wide);
+    source->wide(1.0f);
+    source->frame(false, back);
+    CHECK(as_is.views.size() == 1 && as_is.views[0].opaque.count == 6 && wide.vertices.size() == as_is.vertices.size());
+    if (as_is.views.size() != 1 || wide.vertices.size() != as_is.vertices.size() || back.vertices.size() != as_is.vertices.size()) return;
+    CHECK(as_is.views[0].role != nico::View::Role::World && as_is.full_width(as_is.views[0]));
+    const bool widens = strcmp(game::ID, "sr2") == 0;
+    bool to_a_side = false;
+    for (uint32_t i = 0; i < as_is.views[0].opaque.count; i++) {
+        const float* a = as_is.vertices[as_is.views[0].opaque.first + i].pos;
+        const float* w = wide.vertices[wide.views[0].opaque.first + i].pos;
+        CHECK(close_to(w[0], a[0] * (widens ? 1.5f : 1.0f)) && w[1] == a[1] && w[2] == a[2]);
+        CHECK(memcmp(back.vertices[back.views[0].opaque.first + i].pos, a, 12) == 0);
+        to_a_side = to_a_side || std::fabs(a[0]) > 0.5f;
+    }
+    CHECK(to_a_side);
+    CHECK(as_is.bands.empty() && wide.bands.empty());   // (no HUD in it)
+
+    // The same frame with models that do not fill the screen: none is touched
+    c.state = test_frame().state(78);
+    CHECK(save_capture(path, c));
+    CHECK(source->open(path, error));
+    remove(path);
+    source->frame(false, as_is);
+    source->wide(1.5f);
+    source->frame(false, wide);
+    CHECK(as_is.vertices.size() == 18 && wide.vertices.size() == 18);
+    for (size_t i = 0; i < as_is.vertices.size() && i < wide.vertices.size(); i++)
+        CHECK(memcmp(as_is.vertices[i].pos, wide.vertices[i].pos, 12) == 0);
+
+    // A race's HUD on the picture over the views, the rev counter's needle in a small viewport under its dial
+    R3DScene scene;
+    scene.vertices.resize(3);
+    R3DViewport world, needle;
+    world.opaque_count = 3;
+    needle.x = 16, needle.y = 272, needle.w = 96, needle.h = 96;
+    needle.opaque_count = 3;
+    scene.viewports = {world, needle};
+    auto over = std::make_shared<nico::Picture>();
+    over->w = SCREEN_W, over->h = SCREEN_H;
+    over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
+    auto fill = [&](int x0, int x1, int y0, int y1) {
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) over->pixels[size_t(y) * SCREEN_W + x] = 0xFFFFFFFFu;
+    };
+    fill(16, 130, 16, 60), fill(366, 480, 16, 70), fill(16, 200, 280, 370), fill(330, 480, 340, 370);
+    nico::Frame f;
+    f.screen_w = SCREEN_W, f.screen_h = SCREEN_H;
+    f.bands = {{1, 2, 3, 4}};   // (whatever it had)
+    screen_bands(scene, f);     // no picture over the views
+    CHECK(f.bands.empty());
+    f.over = over;
+    screen_bands(scene, f);
+    if (strcmp(game::ID, "sr2") == 0) {
+        CHECK(f.bands.size() == 3);
+        int splits[3];
+        CHECK(nico::bands_to_splits(f, splits) && splits[0] == 138 && splits[1] == 362 && splits[2] == 232);
+        nico::View gauge;
+        gauge.x = needle.x, gauge.y = needle.y, gauge.w = needle.w, gauge.h = needle.h;
+        CHECK(f.side_of(gauge) == -1);
+        // Without the needle (the results after the race): as it is
+        scene.viewports[1].opaque_count = 0;
+        screen_bands(scene, f);
+        CHECK(f.bands.empty());
+    } else {
+        CHECK(f.bands.empty());
+    }
+}
+
 int adapter_test_main() {
     test_capture_file();
     test_roles();
     test_scene();
     test_vrom_backs();
     test_source();
+    test_wide();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures and the source all as expected\n", game::NAME);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures, the source and a wider picture all as expected\n", game::NAME);
     return 0;
 }

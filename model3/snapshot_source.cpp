@@ -79,6 +79,8 @@ public:
         return true;
     }
 
+    void wide(float by) override { wide_ = by; }
+
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
     void frame(bool with_pack, nico::Frame& out) override {
@@ -89,12 +91,14 @@ public:
         game::setup_builder(builder);
         builder.set_vrom(vrom_.data(), vrom_.size());
         builder.set_texture_pack(pack, &ram_);
+        game::set_wide(builder, wide_);
         builder.build(*capture_.state, scene_);
         view_find_backs(*capture_.state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
         real3d_to_frame(scene_, backs_, builder.instances(), out);
         out.behind = behind_;
         out.over = over_;
         out.texels = texels_;
+        screen_bands(scene_, out);
     }
 
     std::vector<nico::Image> take_images() override {
@@ -113,6 +117,7 @@ private:
     R3DTextureRam ram_;
     TexturePack pack_;
     Capture capture_;   // (its texels are the frame's: texels_)
+    float wide_ = 1;    // the picture's width over the game's screen
     R3DScene scene_;
     ViewBacks backs_;
     std::shared_ptr<const nico::Texels> texels_;

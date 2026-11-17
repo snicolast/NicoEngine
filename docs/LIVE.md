@@ -90,6 +90,7 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | Pad: BACK, START | a coin, START |
 | F5 or Esc | hold the game |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
+| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
 
 Held, the frame is the viewer's: every key and the mouse work as they do on a
@@ -99,6 +100,31 @@ on when it goes on: the game can be played in wire frame, or with its HUD
 off. So does what was changed: a model hidden or moved while the game was
 held is hidden or moved as the game goes on ([MODS.md](MODS.md)). A snapshot can be opened meanwhile (**O**, of the same game); **F5** goes
 back to the game.
+
+### A picture wider than the cabinet's
+
+In a window wider than 4:3 the game is shown wider, as its own program shows
+it: more of the world to both sides, no more up and down. The window opens at
+16:9; **F7** goes round how wide the picture may get (4:3, the cabinet's own
+screen; 16:9; 21:9; 32:9), and `--aspect` sets it from the start.
+
+- **The race's HUD goes to the corners.** The times and the position on top,
+  the rev counter with its needle, the speed and the car's name below, each
+  goes out with its side of the screen; the time left and the co-driver's
+  arrow stay in the middle. No further than a 16:9 picture's edges: on a
+  wider one they stay there. The other screens (the selects, a stage's intro,
+  the results) keep the cabinet's 4:3 in the middle.
+- **What the game draws over its whole screen is as wide as the picture**: a
+  fade or a flash covers the sides too.
+- The black bars of the game's cinematics are taken out, as they are in a
+  snapshot.
+
+Which parts of the HUD go where is Sega Rally 2's own rule, the one its own
+program has (`model3/games/sr2/race_hud.h`); that a part of the screen can
+belong to a side is the engine's, for any game (a frame's bands:
+[NICO_FRAME.md](NICO_FRAME.md)). The game itself still draws for a 4:3
+screen, here as in its own program: far to the sides a piece of scenery may
+appear a moment late.
 
 ### Gamepads and steering wheels
 
@@ -166,8 +192,9 @@ or pictures. `frame/model_log.h`.
   cabinet's START: the game is held with **F5**.
 - **Not tried with a wheel.** The pads' side is tried with a pad SDL makes
   up; the wheel's is the game's code, compiled as it is and not run here.
-- **None of what the game's own program adds for the PC**: its menus and
-  saved settings, widescreen, the smooth 60 Hz and faster picture (the
+- **None of the rest of what the game's own program adds for the PC**: its
+  menus and saved settings, its HUD and texts in high resolution, the smooth
+  60 Hz and faster picture (the
   cabinet's game makes 57.5 frames a second, and each is shown as it comes),
   the records and achievements.
 - **The picture is a snapshot's**: the arcade board's rules and none of the
@@ -182,6 +209,8 @@ or pictures. `frame/model_log.h`.
 the engine's devices, button by button, and checks what a game's own code is
 told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
 wheel do to Sega Rally 2's cabinet, with no device and no game.
+`sr2_hud_test` checks which parts of its race HUD go out to the corners of a
+wider picture, on pictures made up by hand.
 
 `live_test_<game>` (CTest's `live_<game>`) checks the step from the
 emulator's shared state to Nico Frames without running a game: it puts a

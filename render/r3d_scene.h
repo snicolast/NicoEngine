@@ -48,6 +48,9 @@ enum : uint32_t {
 struct R3DViewport {
     int priority = 0;
     float x = 0, y = 0, w = 496, h = 384;   // native pixels, origin top-left
+    // The side of the screen it goes out with in a widescreen window (a
+    // small viewport of a HUD): -1 the left, 1 the right, 0 it keeps its place
+    int side = 0;
     float proj[16];                          // column-major, Vulkan clip space, reverse Z
     float sun[3] = {0, 0, 0};
     float sun_intensity = 0, ambient = 0;

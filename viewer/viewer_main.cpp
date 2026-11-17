@@ -70,7 +70,11 @@ namespace {
 
 const char* const APP_NAME = "Nico Engine capture viewer";
 const char* const EXPORT_DIR = "out/viewer_textures";
-constexpr float MAX_ASPECT = 16.0f / 9.0f;
+// How wide the picture may get in a wide window: F7 goes round them (--aspect: any)
+constexpr struct {
+    float aspect;
+    const char* name;
+} WIDTHS[] = {{4.0f / 3.0f, "4:3"}, {16.0f / 9.0f, "16:9"}, {21.0f / 9.0f, "21:9"}, {32.0f / 9.0f, "32:9"}};
 
 struct Args {
     std::string capture;
@@ -80,6 +84,7 @@ struct Args {
     std::string log_models;               // a file the running game's models are written to, frame by frame (empty: none)
     std::vector<uint32_t> log_ids;        // only these models (none: all)
     int msaa = 4;
+    float aspect = 16.0f / 9.0f;          // how wide the picture may get in a wide window
     bool play = false;                    // run the game at once
     bool help = false;
 };
@@ -89,7 +94,7 @@ std::string usage() {
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
     return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
-           "           [--log-models FILE [--log-ids ID,ID...]]\n"
+           "           [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the games that are found, or a file dialog\n"
@@ -102,6 +107,8 @@ std::string usage() {
            "  --mod FILE      the Mod laid over the frames and changed by the edits (default:\n"
            "                  mods\\<game>.txt beside the program)\n"
            "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
+           "  --aspect A:B    how wide the picture may get in a wide window: 16:9 (default), 21:9,\n"
+           "                  32:9, or 4:3 for the game's own screen. F7 goes round them\n"
            "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
            "                  frame (text; docs\\LIVE.md). --log-ids 0x1A2B3C,0x4D5E6F: only those models\n"
            "\n"
@@ -354,6 +361,8 @@ private:
     const nico::View* main_view() const;
     float pixel_size() const;
     void widen(float by);
+    void next_width();
+    void tell_wide();
     void poll(float dt);
     void draw_panel();
     void say(const std::string& message, bool warning = false) {
@@ -399,6 +408,8 @@ private:
     float wheel_ = 0;          // notches turned since the last frame
     bool scene_dirty_ = true, panel_dirty_ = true, show_panel_ = true;
     int panel_w_ = 0, client_w_ = 0, client_h_ = 0;
+    float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
+    float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
     std::chrono::steady_clock::time_point panel_drawn_{};
 
     std::vector<nico::real3d::TextureUse> textures_;   // of the selected model
@@ -467,6 +478,7 @@ bool Viewer::use_game(const std::string& folder) {
     game_ = game;
     game_dir_ = full;
     source_ = game->source();
+    source_->wide(wide_);
     printf("Game: %s (%s)\n", game->name, full.c_str());
     // The game's own files: the same ones the game reads
     std::string note;
@@ -752,6 +764,7 @@ void Viewer::play() {
             return;
         }
         live_ = std::move(live);
+        live_->wide(wide_);
         live_->devices(&devices_);
         live_dir_ = game_dir_;
         printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
@@ -908,12 +921,13 @@ void Viewer::export_textures() {
 // true: the key was the viewer's (Esc otherwise closes the window, F11 goes full screen)
 bool Viewer::key(WPARAM vk, bool repeat) {
     // The game going: the keyboard is the cabinet's (the main loop reads it).
-    // The viewer keeps F5 and Esc, which hold the game, the panel, the shot
-    // and F11's full screen
+    // The viewer keeps F5 and Esc, which hold the game, the panel, the shot,
+    // F7's width and F11's full screen
     if (playing_) {
         if (repeat) return vk != VK_F11;
         if (vk == VK_F5 || vk == VK_ESCAPE) play();
         if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
+        if (vk == VK_F7) next_width();
         if (vk == 'M') mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true;   // (not a key of the cabinet's)
         if (vk == VK_F12) {
             CreateDirectoryA("out", nullptr);
@@ -969,6 +983,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         undo(vk == 'Y' || GetKeyState(VK_SHIFT) < 0);
         break;
     case VK_F5: play(); break;
+    case VK_F7: next_width(); break;
     case VK_TAB: show_panel_ = !show_panel_; break;
     case VK_F12: {
         CreateDirectoryA("out", nullptr);
@@ -1062,6 +1077,37 @@ void Viewer::widen(float by) {
     float lens = cam_.lens * by;
     if (down > 0) lens = cam_.lens * std::clamp(down * by, 0.0437f, 2.747f) / down;
     cam_.lens = std::clamp(lens, 0.05f, 20.0f);
+}
+
+// F7: the next of the widths the picture may get in a wide window (after one
+// --aspect gave that is not among them: the first that is wider)
+void Viewer::next_width() {
+    const auto* next = &WIDTHS[0];
+    for (const auto& w : WIDTHS)
+        if (w.aspect > aspect_ + 0.01f) {
+            next = &w;
+            break;
+        }
+    aspect_ = next->aspect;
+    renderer_.set_max_aspect(aspect_);
+    tell_wide();
+    scene_dirty_ = panel_dirty_ = true;
+    say(next == &WIDTHS[0] ? std::string("The picture as wide as the game's own screen (4:3)")
+                           : strf("The picture up to %s wide, in a window that is", next->name));
+}
+
+// How much wider than the game's screen the picture is in the window as it
+// is now: the game's adapter is told, which makes what the game draws over
+// its whole screen that wide (a fade), and the frame in hand is made again
+void Viewer::tell_wide() {
+    const nico::Layout lay = layout();
+    const float screen = lay.view_w - 2 * lay.game_x0;
+    const float wide = screen > 0 ? std::max(1.0f, lay.view_w / screen) : 1.0f;
+    if (std::fabs(wide - wide_) < 1e-4f) return;
+    wide_ = wide;
+    if (source_) source_->wide(wide_);
+    if (live_) live_->wide(wide_);
+    if (source_ && (live_frame_ || !capture_path_.empty())) build_scene();
 }
 
 // The camera. The right button held turns it with the mouse, W A S D move it
@@ -1205,7 +1251,7 @@ void Viewer::draw_panel() {
         line("Held, the frame it stopped on is the viewer's:", DIM);
         line("fly around it, click its models, see its textures", DIM);
         y += lh / 2;
-        line("Tab: panel   F11: full screen   F12: shot", DIM);
+        line("Tab: panel   F7: width   F11: full screen   F12: shot", DIM);
         if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
         return;
     }
@@ -1282,6 +1328,7 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
+    line("F7: width of the picture   F11: full screen", DIM);
     line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
     line("C: this copy alone, or every copy of the model", DIM);
     line("Backspace: as it was (Ctrl: all)   Ctrl+Z, Y: undo", DIM);
@@ -1323,7 +1370,8 @@ int Viewer::run(const Args& args) {
     printf("GPU: %s\n", presenter_.device_name().c_str());
     g_window_proc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrA(presenter_.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(alt_filter)));
-    if (!renderer_.init(presenter_, args.msaa, MAX_ASPECT)) {
+    aspect_ = args.aspect;
+    if (!renderer_.init(presenter_, args.msaa, aspect_)) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
     }
@@ -1376,6 +1424,7 @@ int Viewer::run(const Args& args) {
         if (rc.right != client_w_ || rc.bottom != client_h_) {
             client_w_ = rc.right, client_h_ = rc.bottom;
             scene_dirty_ = panel_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
+            tell_wide();
         }
         // The game going: the keyboard, the pads and the wheel are its controls
         // while the window is in front (the devices are read all the time: one
@@ -1455,6 +1504,17 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             std::string n;
             if (!value(n)) return false;
             args.msaa = std::clamp(atoi(n.c_str()), 1, 8);
+        } else if (a == "--aspect") {
+            std::string v;
+            if (!value(v)) return false;
+            const size_t colon = v.find(':');
+            const double over = colon == std::string::npos ? 1.0 : atof(v.c_str() + colon + 1);
+            const double aspect = over > 0 ? atof(v.c_str()) / over : 0;
+            if (!(aspect >= 1.0 && aspect <= 4.0)) {
+                error = "--aspect takes a width over a height (16:9, 21:9, 4:3), not \"" + v + "\"";
+                return false;
+            }
+            args.aspect = float(aspect);
         } else if (a.rfind("--", 0) == 0) {
             error = "unknown option " + a;
             return false;

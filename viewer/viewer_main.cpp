@@ -541,7 +541,7 @@ void Viewer::hide_selected() {
     const size_t n = copies(id);
     std::string what = strf("Model 0x%06X %s", id, hide ? "hidden" : "shown again");
     if (n > 1) what += strf(": all %zu of it in this frame", n);
-    edited(what + (hide ? " (Del again shows it, Ctrl+Z undoes)" : ""));
+    edited(what + (hide ? " (its red lines can be clicked: Del shows it again)" : ""));
 }
 
 // Backspace: the selected model as the game has it
@@ -733,7 +733,9 @@ bool Viewer::open(const std::string& given) {
 
 void Viewer::refresh() {
     nico::seen_from(base_, cam_, seen_);
-    if (mod_on_) nico::apply(mod_, seen_);
+    // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
+    opt_.traces = !playing_;
+    if (mod_on_) nico::apply(mod_, seen_, nico::Hidden::Marked);
     nico::to_show(seen_, opt_, layout(), shown_);
     renderer_.show(shown_);
     scene_dirty_ = false;

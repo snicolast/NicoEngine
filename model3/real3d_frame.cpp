@@ -1,5 +1,7 @@
 #include "real3d_frame.h"
 
+#include "free_view.h"
+
 #include <algorithm>
 #include <cstring>
 #include <unordered_map>
@@ -134,6 +136,14 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         view.opaque = {v.opaque_first, v.opaque_count};
         view.translucent = {v.trans_first, v.trans_count};
         view.culled = {drawn + backs.viewport(i).first, backs.viewport(i).count};
+        // A game that moves a viewport's models once their faces are culled
+        // and does not say by how much: the faces tell, and the game's
+        // camera for them is that far the same way
+        float axis[3];
+        if (const float limit = game::set_down(scene, v, axis); limit > 0) {
+            const float by = nico::moved_along(out, view.culled, axis, limit);
+            for (int k = 0; k < 3; k++) view.game_eye[k] = by * axis[k];
+        }
         view.source = uint32_t(i);
         // Its role: the game's word first, then the rule for every game of the board
         const bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;

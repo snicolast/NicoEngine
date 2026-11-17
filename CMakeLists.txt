@@ -395,7 +395,7 @@ const int g_fn_count = 1;
             INCLUDE ${include}
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
-        add_executable(${test} ${test_source})
+        add_executable(${test} ${test_source} frame/free_view.cpp)
         target_include_directories(${test} PRIVATE ${include})
         target_link_libraries(${test} PRIVATE live_${id} model3_${id} winmm ole32 windowscodecs)
         if(MSVC)

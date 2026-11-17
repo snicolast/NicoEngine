@@ -169,6 +169,11 @@ struct Model {
     // How far a tool has moved it from where the game drew it (a Mod: mod.h).
     // Its culled faces were left out by the game as seen from where it was
     float moved[3] = {0, 0, 0};
+    // A tool has hidden it and left its triangles where they were, for
+    // whoever shows the frame to leave out or to draw as a trace of it
+    // (to_show, Options::traces). A frame given to a renderer as it is has
+    // none: there a hidden model's triangles are shrunk to points
+    bool hidden = false;
 };
 
 // A picture: rows from the top, a pixel 0xAARRGGBB (alpha 0: nothing there)

@@ -51,6 +51,9 @@ inline int follows(const R3DViewport& v) {
     return 0;
 }
 
+// (no viewport's models are moved once their faces are culled)
+inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0; }
+
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
     pack.init(dir, "");

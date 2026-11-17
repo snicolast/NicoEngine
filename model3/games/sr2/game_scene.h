@@ -72,6 +72,21 @@ inline void setup_builder(R3DSceneBuilder&) {
 // camera (something infinitely far away), 0 for the common rule
 inline int follows(const R3DViewport&) { return 0; }
 
+// A viewport whose models the builder moves once it has culled their faces:
+// how far at most, along `axis` (0: it does not). The cars in a viewport of
+// their own are set down on the road (setup_builder), down the world's up by
+// what the builder measures, 45 cm at most, and it does not say by how much
+inline float set_down(const R3DScene& s, const R3DViewport& v, float axis[3]) {
+    if (v.world || v.opaque_count < 3 || size_t(v.opaque_first) + v.opaque_count > s.vertices.size()) return 0;
+    if (!(s.vertices[v.opaque_first].flags & R3D_CAR)) return 0;
+    for (const R3DViewport& w : s.viewports)
+        if (w.world) {
+            for (int k = 0; k < 3; k++) axis[k] = -w.world_axes[3 + k];
+            return 0.5f;
+        }
+    return 0;
+}
+
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
     pack.init(dir, "", "");

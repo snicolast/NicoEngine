@@ -101,7 +101,7 @@ std::string usage() {
            "                  mods\\<game>.txt beside the program)\n"
            "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
            "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
-           "                  frame (text; docs\\LIVE.md). --log-ids 0x7138C1,0x632436: only those models\n"
+           "                  frame (text; docs\\LIVE.md). --log-ids 0x1A2B3C,0x4D5E6F: only those models\n"
            "\n"
            "Games in this build: " + games + "\n";
 }
@@ -1429,7 +1429,7 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             std::string ids;
             if (!value(ids)) return false;
             if (!nico::model_log_ids(ids, args.log_ids)) {
-                error = "--log-ids takes models' ids with commas between them (0x7138C1,0x632436), not \"" + ids + "\"";
+                error = "--log-ids takes models' ids with commas between them (0x1A2B3C,0x4D5E6F), not \"" + ids + "\"";
                 return false;
             }
         } else if (a == "--msaa") {

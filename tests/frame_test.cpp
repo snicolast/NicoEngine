@@ -1235,7 +1235,7 @@ static void test_model_log() {
     CHECK(model_log(f, {0x777}) == "F 42\n" && model_log(Frame{}, {}) == "F 0\n");
     CHECK(model_log_head().find("# M view id key polygons origin(3) axes(9)\n") != std::string::npos);
     std::vector<uint32_t> ids = {9};
-    CHECK(model_log_ids("0x7138C1,0x632436", ids) && ids == std::vector<uint32_t>({0x7138C1, 0x632436}));
+    CHECK(model_log_ids("0x1A2B3C,0x4D5E6F", ids) && ids == std::vector<uint32_t>({0x1A2B3C, 0x4D5E6F}));
     CHECK(model_log_ids("16", ids) && ids == std::vector<uint32_t>{16});
     for (const char* bad : {"", "0x10,", ",5", "head", "0x10 0x20", "-4", "0x100000000", "1, 2"}) CHECK(!model_log_ids(bad, ids));
     CHECK(ids == std::vector<uint32_t>{16});

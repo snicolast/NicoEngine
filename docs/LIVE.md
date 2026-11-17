@@ -97,16 +97,17 @@ To look at what the game does with something else than the eye (which way a
 driver's head is turned in each of the frames after a cut), the viewer can
 write where the game's models are in every frame it takes, as text:
 
-    NicoViewer --play --log-models heads.txt --log-ids 0x7138C1,0x632436
+    NicoViewer --play --log-models heads.txt --log-ids 0x1A2B3C,0x4D5E6F
 
-`--log-ids` keeps it to those models (a model's id is in the side panel when
-it is selected); without it every model of every frame is written, which is
-soon a large file. The file is written as the game runs, is whole once the
+`--log-ids` keeps it to those models. The ids here are made up: a model's
+id is in the side panel when it is selected, or run a few seconds without
+`--log-ids` and find the model by its polygons. Without `--log-ids` every
+model of every frame is written, which is soon a large file. The file is written as the game runs, is whole once the
 game is held (**F5**) or the viewer closed, and begins anew at each run.
 
     F 4965
     V 1 world 1 0 0 0 1 0 0 0 1
-    M 1 0x7138C1 0x0000002A 51 -0.33 1.02 -6.5 1 0 0 0 1 0 0 0 1
+    M 1 0x1A2B3C 0x0000002A 51 -0.33 1.02 -6.5 1 0 0 0 1 0 0 0 1
 
 `F`: the game's number for the frame. `V`: a view, its number, what it is
 (world, with-world, backdrop, overlay) and the world's x, up and z axes. `M`:

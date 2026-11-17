@@ -5,7 +5,7 @@
 //
 //   F 4965
 //   V 1 world 1 0 0 0 1 0 0 0 1
-//   M 1 0x7138C1 0x0000002A 51 -0.33 1.02 -6.5 1 0 0 0 1 0 0 0 1
+//   M 1 0x1A2B3C 0x0000002A 51 -0.33 1.02 -6.5 1 0 0 0 1 0 0 0 1
 //
 // F: the frame's number (Frame::number). V: a view with a model that
 // follows, its index in the frame, what it is to a camera that moves (world,
@@ -33,7 +33,7 @@ std::string model_log_head();
 // none: every model of the frame
 std::string model_log(const Frame& frame, const std::vector<uint32_t>& ids);
 
-// "0x7138C1,0x632436" (or in decimal) as ids. false: something in it is not a number
+// "0x1A2B3C,0x4D5E6F" (or in decimal) as ids. false: something in it is not a number
 bool model_log_ids(const std::string& text, std::vector<uint32_t>& ids);
 
 }   // namespace nico

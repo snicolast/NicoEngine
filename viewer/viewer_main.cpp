@@ -24,6 +24,11 @@
 // them, and the keyboard is the cabinet's. F5 again holds the game: the
 // frame it stopped on is then a frame like a snapshot's, for all the tools
 // above. docs/LIVE.md.
+//
+// A Mod (frame/mod.h) is laid over every frame before it is shown: the
+// selected model is hidden or moved with the keyboard, the change is kept in
+// a file of the engine's own (mods/<game>.txt beside the program) and the
+// game goes on with it. docs/MODS.md.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -49,6 +54,7 @@
 #include "free_view.h"
 #include "frame_renderer.h"
 #include "image_io.h"
+#include "mod.h"
 #include "nico_frame.h"
 #include "nico_games.h"
 #include "panel.h"
@@ -67,6 +73,7 @@ struct Args {
     std::string capture;
     std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
     std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
+    std::string mod;                      // empty: mods/<game>.txt beside the program
     int msaa = 4;
     bool play = false;                    // run the game at once
     bool help = false;
@@ -76,7 +83,7 @@ std::string usage() {
     std::string games;
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
-    return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
+    return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the games that are found, or a file dialog\n"
@@ -86,6 +93,8 @@ std::string usage() {
            "                  game's own folder (default: the folder the snapshot is in)\n"
            "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
            "  --textures DIR  the texture pack to look replacements up in (default: the game's textures)\n"
+           "  --mod FILE      the Mod laid over the frames and changed by the edits (default:\n"
+           "                  mods\\<game>.txt beside the program)\n"
            "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
            "\n"
            "Games in this build: " + games + "\n";
@@ -311,6 +320,16 @@ private:
     void focus();
     void next_viewport();
     void export_textures();
+    void load_mod();
+    bool can_edit();
+    void edited(const std::string& what);
+    void measure();
+    void hide_selected();
+    void restore_selected();
+    void undo(bool again);
+    void move_selected(float dt, float right, float rise, float ahead, float pace);
+    void end_move();
+    size_t copies(uint32_t id) const;
     bool key(WPARAM vk, bool repeat);
     void click(int x, int y, bool let_go);
     bool find_interest();
@@ -379,6 +398,16 @@ private:
     bool ask_open_ = false;
     CaptureDialog dialog_;       // the file dialog of the O key, while it is open
 
+    // The Mod of the game in hand: laid over every frame that is shown
+    // (refresh), changed by the edits and written to its file at each one
+    nico::Mod mod_;
+    nico::History history_;
+    std::string mod_path_;
+    bool mod_on_ = true;        // off: the frames as the game makes them, to compare
+    bool mod_bad_ = false;      // its file is there and cannot be read: it is left alone, and nothing is edited
+    bool moving_ = false;       // the selected model is being moved (the arrows are down)
+    bool move_keys_ = false;
+
     // The game itself, once F5 has started it (it runs until the program
     // ends): going, with the keyboard the cabinet's, or held. live_frame_:
     // the frame in hand is the game's (not a snapshot opened while it is held)
@@ -429,8 +458,158 @@ bool Viewer::use_game(const std::string& folder) {
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     use_pack_ = false;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
+    load_mod();
     fflush(stdout);
     return true;
+}
+
+// The Mod of the game in hand, from its file: the one given with --mod, or
+// mods/<game>.txt beside the program (nothing of a Mod is the game's: it is
+// kept out of the game's folder). No file yet: an empty Mod, written at the
+// first edit
+void Viewer::load_mod() {
+    mod_path_ = args_.mod.empty() ? exe_folder() + "mods\\" + game_->id + ".txt" : args_.mod;
+    mod_ = nico::Mod{};
+    history_.clear();
+    mod_on_ = true;
+    moving_ = false;
+    std::string error;
+    nico::Mod read;
+    nico::ModFile file = nico::load_mod(mod_path_, read, error);
+    if (file == nico::ModFile::Read && !read.game.empty() && read.game != game_->id) {
+        file = nico::ModFile::Bad;
+        error = "it is a Mod for another game (" + read.game + ")";
+    }
+    mod_bad_ = file == nico::ModFile::Bad;
+    if (file == nico::ModFile::Read) mod_ = std::move(read);
+    mod_.game = game_->id;
+    if (mod_bad_) report("The Mod in " + mod_path_ + " cannot be used: " + error + ".\nNothing is changed and no model can be edited until it is put right or deleted.", true);
+    else printf("Mod: %s (%s)\n", mod_path_.c_str(), file == nico::ModFile::Missing ? "none yet" : strf("%zu models changed", mod_.edits().size()).c_str());
+}
+
+// How many of a model the frame in hand has
+size_t Viewer::copies(uint32_t id) const {
+    size_t n = 0;
+    for (const nico::Model& m : base_.models) n += m.id == id;
+    return n;
+}
+
+// Where the selected model is and how large, in the frame as the game made
+// it and where the Mod has it now
+void Viewer::measure() {
+    const nico::Model* m = selected();
+    if (!m) return;
+    bounds_ = nico::bounds_of(base_, *m);
+    const nico::Edit* e = mod_on_ ? mod_.find(m->id) : nullptr;
+    if (!e || !e->moved()) return;
+    float step[3];
+    nico::in_frame(*m, e->move, step);
+    for (int i = 0; i < 3; i++) bounds_.centre[i] += step[i];
+}
+
+// An edit wants a selected model and a Mod that can be written
+bool Viewer::can_edit() {
+    if (!selected()) {
+        say("Click a model first", true);
+        return false;
+    }
+    if (mod_bad_) {
+        say("The Mod's file cannot be read: put it right or delete it (" + mod_path_ + ")", true);
+        return false;
+    }
+    return true;
+}
+
+// After each change to the Mod: it is on, in its file, and on screen
+void Viewer::edited(const std::string& what) {
+    mod_on_ = true;
+    CreateDirectoryA(parent_of(mod_path_).c_str(), nullptr);
+    if (nico::save_mod(mod_path_, mod_)) say(what);
+    else say(what + ", but the Mod could not be written to " + mod_path_, true);
+    measure();
+    scene_dirty_ = panel_dirty_ = true;
+}
+
+// Del: the selected model hidden, or shown again
+void Viewer::hide_selected() {
+    if (!can_edit()) return;
+    const uint32_t id = selected()->id;
+    const nico::Edit* e = mod_.find(id);
+    const bool hide = !(e && e->hidden);
+    history_.before(mod_);
+    mod_.hide(id, hide);
+    const size_t n = copies(id);
+    std::string what = strf("Model 0x%06X %s", id, hide ? "hidden" : "shown again");
+    if (n > 1) what += strf(": all %zu of it in this frame", n);
+    edited(what + (hide ? " (Del again shows it, Ctrl+Z undoes)" : ""));
+}
+
+// Backspace: the selected model as the game has it
+void Viewer::restore_selected() {
+    if (!can_edit()) return;
+    const uint32_t id = selected()->id;
+    if (!mod_.find(id)) return say(strf("Model 0x%06X is as the game has it", id));
+    history_.before(mod_);
+    mod_.restore(id);
+    edited(strf("Model 0x%06X is as the game has it again", id));
+}
+
+// Ctrl+Z, Ctrl+Y: the Mod as it was before the last change, and forth again
+void Viewer::undo(bool again) {
+    if (mod_bad_) return;
+    end_move();
+    if (!(again ? history_.redo(mod_) : history_.undo(mod_))) return say(again ? "Nothing to do again" : "Nothing to undo", true);
+    edited(strf("%s: the Mod changes %zu models", again ? "Done again" : "Undone", mod_.edits().size()));
+}
+
+// The arrows and PgUp, PgDn, held: the selected model goes that way, a
+// model of the world over the ground as the camera looks at it (right, away)
+// and up; one of the HUD across the screen, and nearer or farther. `pace`:
+// faster or slower (Shift, Ctrl). The speed is told from how far away it is:
+// much the same on screen wherever it is
+void Viewer::move_selected(float dt, float right, float rise, float ahead, float pace) {
+    if (!moving_) {
+        if (!can_edit()) return;
+        history_.before(mod_);
+        moving_ = mod_on_ = true;
+        refresh();   // (seen_ with the Mod, if it was off)
+    }
+    if (size_t(opt_.selected) >= seen_.models.size()) return;
+    const nico::Model& m = seen_.models[size_t(opt_.selected)];   // (as the camera sees it: its axes are in that space)
+    const nico::View& v = seen_.views[m.view];
+    float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, -1};
+    if (v.role == nico::View::Role::World || v.role == nico::View::Role::WithWorld) {
+        cam_.rotate(up_, y);
+        const float away[3] = {y[1] * x[2] - y[2] * x[1], y[2] * x[0] - y[0] * x[2], y[0] * x[1] - y[1] * x[0]};
+        memcpy(z, away, sizeof(z));
+    } else {
+        std::swap(rise, ahead);
+    }
+    const nico::Bounds b = nico::bounds_of(seen_, m);
+    const float distance = std::max(std::sqrt(b.centre[0] * b.centre[0] + b.centre[1] * b.centre[1] + b.centre[2] * b.centre[2]), 1.0f);
+    float size = nico::pixel_size(v, layout());
+    if (size <= 0) size = 0.0015f;
+    const float speed = 300.0f * size * distance * pace * dt;   // 300 window pixels a second
+    float step[3], move[3];
+    for (int i = 0; i < 3; i++) step[i] = (x[i] * right + y[i] * rise + z[i] * ahead) * speed;
+    nico::along_axes(m, step, move);
+    mod_.move(m.id, move);
+    measure();
+    scene_dirty_ = panel_dirty_ = true;
+}
+
+// The arrows let go: the move is one change, kept
+void Viewer::end_move() {
+    if (!moving_) return;
+    moving_ = false;
+    const nico::Model* m = selected();
+    const nico::Edit* e = m ? mod_.find(m->id) : nullptr;
+    if (!m) return edited("Moved");
+    const size_t n = copies(m->id);
+    std::string what = e ? strf("Model 0x%06X moved %.2f, %.2f, %.2f along its own axes", m->id, e->move[0], e->move[1], e->move[2])
+                         : strf("Model 0x%06X back where the game has it", m->id);
+    if (n > 1) what += strf(": all %zu of it in this frame", n);
+    edited(what);
 }
 
 // The window's title: the game, and the snapshot or what the game is doing
@@ -478,6 +657,7 @@ void Viewer::play() {
         base_.clear();
         base_.screen_w = w, base_.screen_h = h;
     }
+    end_move();
     playing_ = !playing_;
     live_->hold(!playing_);
     if (playing_) {
@@ -553,12 +733,14 @@ bool Viewer::open(const std::string& given) {
 
 void Viewer::refresh() {
     nico::seen_from(base_, cam_, seen_);
+    if (mod_on_) nico::apply(mod_, seen_);
     nico::to_show(seen_, opt_, layout(), shown_);
     renderer_.show(shown_);
     scene_dirty_ = false;
 }
 
 void Viewer::select(const nico::Pick& pick) {
+    end_move();
     opt_.selected = -1;
     textures_.clear();
     scene_dirty_ = panel_dirty_ = true;
@@ -570,7 +752,7 @@ void Viewer::select(const nico::Pick& pick) {
     opt_.selected = pick.model;
     const nico::Model* m = selected();
     if (!m) return;
-    bounds_ = nico::bounds_of(base_, *m);
+    measure();
     textures_ = nico::real3d::model_textures(base_, *m);
     for (nico::real3d::TextureUse& t : textures_) t.in_pack = file_exists(textures_dir_ + "/" + nico::real3d::texture_file_name(t.hash));
     say(strf("Model 0x%06X in viewport %u: %u polygons, %zu textures", m->id, m->view, m->polygons, textures_.size()));
@@ -623,6 +805,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         if (repeat) return vk != VK_F11;
         if (vk == VK_F5 || vk == VK_ESCAPE) play();
         if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
+        if (vk == 'M') mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true;   // (not a key of the cabinet's)
         if (vk == VK_F12) {
             CreateDirectoryA("out", nullptr);
             presenter_.capture_next(strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_));
@@ -656,6 +839,17 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case 'F': focus(); break;
     case 'X': export_textures(); break;
     case 'O': ask_open_ = true; break;
+    case 'M':
+        end_move();
+        mod_on_ = !mod_on_;
+        measure();
+        break;
+    case VK_DELETE: hide_selected(); break;
+    case VK_BACK: restore_selected(); break;
+    case 'Z': case 'Y':
+        if (GetKeyState(VK_CONTROL) >= 0) return false;
+        undo(vk == 'Y' || GetKeyState(VK_SHIFT) < 0);
+        break;
     case VK_F5: play(); break;
     case VK_TAB: show_panel_ = !show_panel_; break;
     case VK_F12: {
@@ -830,14 +1024,24 @@ void Viewer::poll(float dt) {
         panel_dirty_ = true;
     }
 
+    const float pace = (down(VK_SHIFT) ? 4.0f : 1.0f) * (down(VK_CONTROL) ? 0.25f : 1.0f);
     float right = float(down('D')) - float(down('A')), rise = float(down('E')) - float(down('Q')),
           ahead = float(down('W')) - float(down('S'));
     if (right != 0 || rise != 0 || ahead != 0) {
         take_camera();
-        float step = speed_ * dt * (down(VK_SHIFT) ? 4.0f : 1.0f) * (down(VK_CONTROL) ? 0.25f : 1.0f);
+        float step = speed_ * dt * pace;
         cam_.move(up_, right * step, rise * step, ahead * step);
         scene_dirty_ = true;
     }
+
+    // The selected model, moved (a Mod's edit) for as long as an arrow is down
+    right = float(down(VK_RIGHT)) - float(down(VK_LEFT)), rise = float(down(VK_PRIOR)) - float(down(VK_NEXT)),
+    ahead = float(down(VK_UP)) - float(down(VK_DOWN));
+    const bool keys = right != 0 || rise != 0 || ahead != 0;
+    // (a move that cannot begin says why once, not at every picture)
+    if (keys && (moving_ || !move_keys_)) move_selected(dt, right, rise, ahead, pace);
+    if (!keys) end_move();
+    move_keys_ = keys;
 }
 
 void Viewer::draw_panel() {
@@ -876,6 +1080,7 @@ void Viewer::draw_panel() {
         line("THE CABINET'S CONTROLS", TITLE);
         for (const std::string& keys : live_->keys()) line(keys, DIM);
         y += lh / 2;
+        if (!mod_.empty()) line(mod_on_ ? strf("Mod on: %zu models changed (M: off)", mod_.edits().size()) : "Mod off: the game as it is (M: on)", mod_on_ ? GOOD : WARN);
         line("F5, Esc: hold the game", INK);
         line("Held, the frame it stopped on is the viewer's:", DIM);
         line("fly around it, click its models, see its textures", DIM);
@@ -896,6 +1101,8 @@ void Viewer::draw_panel() {
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", opt_.behind ? "shown" : "hidden", "K");
     setting("Texture pack", !has_pack_ ? "none" : use_pack_ ? "on" : "off", "T");
+    setting("Mod", mod_bad_ ? "its file cannot be read" : mod_.empty() ? "nothing changed" : strf("%zu models changed%s", mod_.edits().size(), mod_on_ ? "" : " (off)"),
+            "M");
     if (opt_.solo < 0) {
         setting("Viewports", "all", "V");
     } else {
@@ -912,14 +1119,19 @@ void Viewer::draw_panel() {
     }
     y += lh / 2;
 
-    const int bottom = client_h_ - pad - 7 * lh;   // the help and the status line below
+    const int bottom = client_h_ - pad - 9 * lh;   // the help and the status line below
     if (const nico::Model* m = selected()) {
         const nico::View& v = base_.views[m->view];
         line("SELECTED MODEL", TITLE);
         line(strf("0x%06X  %s", m->id, m->id < 0x100000 ? "polygon RAM" : "VROM"));
         line(strf("%u polygons, %u vertices, %.1f m across", m->polygons, bounds_.vertices, bounds_.radius * 2), DIM);
         line(strf("viewport %u, priority %d%s", m->view, v.layer, v.role == nico::View::Role::Overlay ? " (HUD)" : role_name(v.role)), DIM);
-        line(strf("instance %08X", m->key), DIM);
+        line(strf("instance %08X, %zu of it in this frame", m->key, copies(m->id)), DIM);
+        if (const nico::Edit* e = mod_.find(m->id)) {
+            std::string edit = e->hidden ? "hidden" : "";
+            if (e->moved()) edit += strf("%smoved %.2f, %.2f, %.2f", e->hidden ? ", " : "", e->move[0], e->move[1], e->move[2]);
+            line("Mod: " + edit + (mod_on_ ? "" : " (off)"), mod_on_ ? GOOD : WARN);
+        }
         y += lh / 2;
         line(textures_.empty() ? "No textures" : strf("TEXTURES (%zu)", textures_.size()), TITLE);
         const int thumb = 2 * lh + lh / 2;
@@ -948,6 +1160,8 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
+    line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
+    line("Backspace: as it was   Ctrl+Z, Ctrl+Y: undo, redo", DIM);
     line(live_ ? (live_frame_ ? "F5: the game goes on" : "F5: back to the game") : nico_can_run(game_) ? "F5: run the game" : "", live_ ? INK : DIM);
     if (!status_.empty()) {
         // (what does not fit is in the console)
@@ -1093,6 +1307,8 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             if (!value(args.data_dir)) return false;
         } else if (a == "--textures") {
             if (!value(args.textures_dir)) return false;
+        } else if (a == "--mod") {
+            if (!value(args.mod)) return false;
         } else if (a == "--msaa") {
             std::string n;
             if (!value(n)) return false;
@@ -1128,6 +1344,7 @@ int main(int argc, char** argv) {
     args.game_dir = full_path(args.game_dir);
     args.data_dir = full_path(args.data_dir);
     args.textures_dir = full_path(args.textures_dir);
+    args.mod = full_path(args.mod);
     if (!args.game_dir.empty() && !game_in(args.game_dir)) {
         report("There is no game this viewer knows in " + args.game_dir + ".\n\n" + usage(), true);
         return 1;

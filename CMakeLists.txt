@@ -496,6 +496,7 @@ add_executable(NicoViewer
     viewer/viewer_main.cpp
     viewer/panel.cpp
     frame/free_view.cpp
+    frame/mod.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
     render/real3d_textures.cpp
@@ -536,7 +537,7 @@ endif()
 
 if(NICO_TESTS)
     # Nico Frame and its tools by themselves: no game is compiled in
-    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp)
+    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp)
     target_include_directories(frame_test PRIVATE frame)
     add_test(NAME frame COMMAND frame_test)
     # A frame as the renderer takes it, and its textures: no game, no window
@@ -545,6 +546,7 @@ if(NICO_TESTS)
     add_test(NAME render COMMAND render_test)
     if(MSVC)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_options(render_test PRIVATE /W4 /utf-8)
     endif()
 endif()

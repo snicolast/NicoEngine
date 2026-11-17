@@ -36,7 +36,8 @@ copied into this repository.
 
 The viewer can also run a game and hold it on any frame: that is
 [A game running in the engine](LIVE.md), and only then is a game's recompiled
-code linked.
+code linked. And a model can be hidden or moved, in a snapshot and in the
+game as it runs: [Changing what you see](MODS.md).
 
 The renderer began as Sega Rally 2 Native's and has only that game's own
 touches so far: see [What the picture is](#what-the-picture-is) below.
@@ -88,7 +89,7 @@ file is: the game whose folder it is in (a snapshot is saved in its game's
 `--game`.
 
 ```
-NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
+NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]
 
   snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
                   one of the games that are found, or a file dialog
@@ -98,6 +99,8 @@ NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
                   outside that game's own folder
   --data DIR      the folder with vrom.bin (default: the game's data)
   --textures DIR  the texture pack to look replacements up in (default: the game's textures)
+  --mod FILE      the Mod laid over the frames and changed by the edits
+                  (default: mods\<game>.txt beside the program; MODS.md)
   --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)
 ```
 
@@ -134,6 +137,11 @@ belong in this repository.
 | V | one viewport at a time, then all of them again |
 | T | the texture pack, on or off |
 | X | save the selected model's textures to `out\viewer_textures` |
+| Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
+| Arrows, PgUp, PgDn | move the selected model |
+| Backspace | the selected model as the game has it |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| M | the Mod (what was hidden and moved) off, and on |
 | O | open another snapshot |
 | F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
 | Tab | the side panel, on or off |
@@ -185,7 +193,8 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
   viewports the game draws with the world's camera (the fighters, the speeder
   bikes) follow as the world does, and the star field turns with the camera
   but stays around it, as something infinitely far away.
-- **Nothing moves.** One frame: no animation, no physics.
+- **Nothing moves.** One frame: no animation, no physics. (A model can be
+  moved by hand, and stays moved in every frame: [MODS.md](MODS.md).)
 
 ## What the picture is
 

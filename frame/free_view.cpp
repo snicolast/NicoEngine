@@ -164,19 +164,50 @@ private:
     uint32_t line_ = NO_INDEX;
 };
 
-// A culled triangle of `v` (one that faced away from the game's camera): is
-// the camera of now, at the origin, on the side it faces? Only once it has
-// crossed the triangle's plane: from the game's own camera none of them is,
-// which is why the game left them out
-bool faces_camera(const View& v, const Vertex* tri) {
+// A culled triangle (one that faced away from the game's camera, at
+// `game_eye`): is the camera of now, at the origin, on the side it faces?
+// Only once it has crossed the triangle's plane: from the game's own camera
+// none of them is, which is why the game left them out
+bool faces_camera(const float* game_eye, const Vertex* tri) {
     const float *a = tri[0].pos, *b = tri[1].pos, *c = tri[2].pos;
     double e1[3], e2[3];
     for (int i = 0; i < 3; i++) e1[i] = double(b[i]) - a[i], e2[i] = double(c[i]) - a[i];
     const double n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
     double now = 0, then = 0;   // which side of its plane the two cameras are on
-    for (int i = 0; i < 3; i++) now += n[i] * a[i], then += n[i] * (double(a[i]) - v.game_eye[i]);
+    for (int i = 0; i < 3; i++) now += n[i] * a[i], then += n[i] * (double(a[i]) - game_eye[i]);
     return (now < 0) != (then < 0) && now != 0 && then != 0;
 }
+
+// Where the game's camera is for each culled triangle of a view: the view's
+// own (View::game_eye), but for the triangles of a model a tool has moved
+// (Model::moved), which the game left out as seen from where the model was:
+// its camera, moved as much
+class GameEyes {
+public:
+    GameEyes(const Frame& frame, size_t view) : eye_(frame.views[view].game_eye) {
+        for (const Model& m : frame.models) {
+            if (m.view != view || !m.culled.count || (m.moved[0] == 0 && m.moved[1] == 0 && m.moved[2] == 0)) continue;
+            Moved& x = moved_.emplace_back();
+            x.part = m.culled;
+            for (int i = 0; i < 3; i++) x.eye[i] = eye_[i] + m.moved[i];
+        }
+        std::sort(moved_.begin(), moved_.end(), [](const Moved& a, const Moved& b) { return a.part.first < b.part.first; });
+    }
+    // `vertex`: the triangle's first, in Frame::vertices
+    const float* of(uint32_t vertex) const {
+        if (moved_.empty()) return eye_;
+        auto after = std::upper_bound(moved_.begin(), moved_.end(), vertex, [](uint32_t v, const Moved& x) { return v < x.part.first; });
+        return after != moved_.begin() && (after - 1)->part.has(vertex) ? (after - 1)->eye : eye_;
+    }
+
+private:
+    struct Moved {
+        Range part;
+        float eye[3];
+    };
+    const float* eye_;
+    std::vector<Moved> moved_;
+};
 
 // Ray from the origin against a triangle, from either side: the distance along dir, or 0
 float ray_triangle(const float* dir, const float* a, const float* b, const float* c) {
@@ -295,6 +326,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
         if (out.views[m.view].role == View::Role::Backdrop) cam.rotate(m.origin, m.origin);
         else cam.to_view(m.origin, m.origin);
         for (int k = 0; k < 3; k++) cam.rotate(m.axes + 3 * k, m.axes + 3 * k);
+        cam.rotate(m.moved, m.moved);
     }
 }
 
@@ -362,9 +394,10 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             // a model's part of the list is where it was
             const size_t at = out.vertices.size();
             list(src.culled, &Model::culled);
+            const GameEyes eyes(seen, i);
             for (size_t k = at; k + 2 < out.vertices.size(); k += 3) {
                 Vertex* tri = &out.vertices[k];
-                if (faces_camera(src, tri)) continue;
+                if (faces_camera(eyes.of(src.culled.first + uint32_t(k - at)), tri)) continue;
                 memcpy(tri[1].pos, tri[0].pos, sizeof(tri[0].pos));
                 memcpy(tri[2].pos, tri[0].pos, sizeof(tri[0].pos));
             }
@@ -416,13 +449,14 @@ Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win
             const View& v = views[k];
             float dir[3];
             if (!opt.shows(seen, k) || !view_ray(seen, v, lay, win_x, win_y, dir)) continue;
+            const GameEyes eyes(seen, k);
             auto test = [&](Range r, int which) {
                 size_t end = std::min<size_t>(seen.vertices.size(), size_t(r.first) + r.count);
                 for (size_t t = r.first; t + 2 < end; t += 3) {
                     const Vertex* tri = &seen.vertices[t];
                     if (which == 1 && (tri[0].color >> 24) < 16) continue;   // all but invisible (fades)
                     // (a culled face is there once the camera is in front of it; in wire frame, all are)
-                    if (which == 2 && opt.mode != Shading::Wire && !faces_camera(v, tri)) continue;
+                    if (which == 2 && opt.mode != Shading::Wire && !faces_camera(eyes.of(uint32_t(t)), tri)) continue;
                     float d = ray_triangle(dir, tri[0].pos, tri[1].pos, tri[2].pos);
                     if (d <= 0 || (best.hit() && d >= best.distance)) continue;
                     best.view = int(k);

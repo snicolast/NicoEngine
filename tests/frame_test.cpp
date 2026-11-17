@@ -7,7 +7,10 @@
 #include <cstring>
 #include <memory>
 
+#include <string>
+
 #include "free_view.h"
+#include "mod.h"
 #include "nico_frame.h"
 
 using namespace nico;
@@ -691,6 +694,239 @@ static void test_empty() {
     }
 }
 
+// A Mod: edits to models by what they are, laid over a frame
+static void test_mod() {
+    const Frame base = test_frame();
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    const uint32_t MODEL = 0x400, GAUGE_ID = 0x500;
+
+    // The edits: one a model, by id, and none that changes nothing
+    Mod mod;
+    CHECK(mod.empty() && !mod.find(MODEL));
+    mod.hide(GAUGE_ID, true);
+    const float by[3] = {1, 2, 3}, back[3] = {-1, -2, -3};
+    mod.move(MODEL, by);
+    mod.move(MODEL, by);
+    CHECK(mod.edits().size() == 2 && mod.edits()[0].id == MODEL && mod.edits()[1].id == GAUGE_ID);
+    CHECK(mod.find(MODEL) && !mod.find(MODEL)->hidden && mod.find(MODEL)->move[0] == 2 && mod.find(MODEL)->move[2] == 6);
+    CHECK(mod.find(GAUGE_ID) && mod.find(GAUGE_ID)->hidden && !mod.find(GAUGE_ID)->moved() && !mod.find(0x450));
+    mod.move(MODEL, back);
+    mod.hide(GAUGE_ID, false);
+    CHECK(mod.edits().size() == 1 && mod.find(MODEL)->move[1] == 2 && !mod.find(GAUGE_ID));
+    mod.hide(MODEL, true);
+    mod.restore(MODEL);
+    mod.restore(0x777);
+    CHECK(mod.empty());
+    {
+        Frame same = base;
+        CHECK(apply(mod, same) == 0 && same.vertices.size() == VERTICES);
+        for (size_t i = 0; i < VERTICES; i++) CHECK(memcmp(same.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+    }
+
+    // Hidden: every copy of the model, all its lists. Each keeps its place in
+    // them, and nothing of it is drawn or picked; the rest is as it was
+    mod.hide(MODEL, true);
+    {
+        Frame f = base;
+        CHECK(apply(mod, f) == 2);
+        CHECK(f.vertices.size() == VERTICES && f.models[MODEL_A].opaque.first == A_QUAD && f.models[MODEL_A].opaque.count == 6);
+        const View& w = f.views[WORLD];
+        CHECK(count_drawn(f, w.opaque) == 0 && count_drawn(f, w.translucent) == 0 && count_drawn(f, w.culled) == 0);
+        CHECK(count_drawn(f, f.views[HUD].opaque) == 1 && count_drawn(f, f.views[BACKDROP].opaque) == 1);
+        for (uint32_t i = GAUGE; i < VERTICES; i++) CHECK(memcmp(f.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+        float x, y;
+        to_window(base, base.views[WORLD], lay, base.models[MODEL_A].origin, x, y);
+        CHECK(pick_at(base, opt, lay, x, y).model == MODEL_A && !pick_at(f, opt, lay, x, y).hit());
+        // (from the far side and in wire frame too)
+        Frame behind, shown;
+        seen_from(f, camera_behind(), behind);
+        to_show(behind, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 0 && count_drawn(shown, shown.views[WORLD].translucent) == 0);
+        opt.mode = Shading::Wire;
+        to_show(f, opt, lay, shown);
+        CHECK(shown.views[WORLD].opaque.count == 0 && shown.views[HUD].opaque.count == 3 * 6);
+        opt.mode = Shading::Normal;
+        // The gauge alone
+        Mod other;
+        other.hide(GAUGE_ID, true);
+        f = base;
+        CHECK(apply(other, f) == 1 && count_drawn(f, f.views[HUD].opaque) == 0 && count_drawn(f, w.opaque) == 4);
+    }
+
+    // Moved: each copy along its own axes. A is turned a quarter about the
+    // world's up (its x points away from the camera, its z to the right)
+    mod.clear();
+    mod.move(MODEL, by);
+    Frame turned = base;
+    const float quarter[9] = {0, 0, -1, 0, 1, 0, 1, 0, 0};
+    memcpy(turned.models[MODEL_A].axes, quarter, sizeof(quarter));
+    {
+        Frame f = turned;
+        CHECK(apply(mod, f) == 2);
+        const float b_step[3] = {1, 2, 3}, a_step[3] = {3, 2, -1};
+        for (uint32_t i = 0; i < VERTICES; i++) {
+            const bool of_b = base.models[MODEL_B].opaque.has(i) || base.models[MODEL_B].culled.has(i);
+            const bool of_a = base.models[MODEL_A].opaque.has(i) || base.models[MODEL_A].translucent.has(i) || base.models[MODEL_A].culled.has(i);
+            for (int c = 0; c < 3; c++)
+                CHECK(close_to(f.vertices[i].pos[c] - base.vertices[i].pos[c], of_b ? b_step[c] : of_a ? a_step[c] : 0.0f, 1e-5f));
+            CHECK(f.vertices[i].color == base.vertices[i].color && f.vertices[i].source == base.vertices[i].source);
+        }
+        for (int c = 0; c < 3; c++) {
+            CHECK(close_to(f.models[MODEL_B].origin[c] - base.models[MODEL_B].origin[c], b_step[c], 1e-5f));
+            CHECK(close_to(f.models[MODEL_A].origin[c] - base.models[MODEL_A].origin[c], a_step[c], 1e-5f));
+            CHECK(close_to(f.models[MODEL_A].moved[c], a_step[c], 1e-5f) && f.models[MODEL_GAUGE].moved[c] == 0);
+        }
+        // It is picked where it is now, and no longer where it was
+        float x, y;
+        to_window(f, f.views[WORLD], lay, f.models[MODEL_A].origin, x, y);
+        CHECK(pick_at(f, opt, lay, x, y).model == MODEL_A);
+        to_window(base, base.views[WORLD], lay, base.models[MODEL_A].origin, x, y);
+        CHECK(!pick_at(f, opt, lay, x, y).hit());
+        // Hidden as well: moved or not, nothing of it
+        Mod both = mod;
+        both.hide(MODEL, true);
+        f = turned;
+        CHECK(apply(both, f) == 2 && count_drawn(f, f.views[WORLD].opaque) == 0);
+        CHECK(close_to(f.models[MODEL_A].origin[0], 3, 1e-5f));
+    }
+    {
+        // Laid over the frame before the free camera takes it or after: the same
+        const float up[3] = {0, 1, 0};
+        Camera cam;
+        cam.turn(up, 0.7f, -0.3f);
+        cam.move(up, 3, 1, -4);
+        Frame first = turned, then, after;
+        apply(mod, first);
+        seen_from(first, cam, then);
+        seen_from(turned, cam, after);
+        apply(mod, after);
+        for (uint32_t i = 0; i < VERTICES; i++)
+            for (int c = 0; c < 3; c++) CHECK(close_to(then.vertices[i].pos[c], after.vertices[i].pos[c], 1e-3f));
+        for (int m : {MODEL_A, MODEL_B})
+            for (int c = 0; c < 3; c++) {
+                CHECK(close_to(then.models[size_t(m)].origin[c], after.models[size_t(m)].origin[c], 1e-3f));
+                CHECK(close_to(then.models[size_t(m)].moved[c], after.models[size_t(m)].moved[c], 1e-3f));
+            }
+    }
+    {
+        // A step in the frame's space as a move along the model's axes, and back
+        const float step[3] = {0.5f, -2, 7};
+        float move[3], again[3];
+        along_axes(turned.models[MODEL_A], step, move);
+        CHECK(close_to(move[0], -7, 1e-5f) && close_to(move[1], -2, 1e-5f) && close_to(move[2], 0.5f, 1e-5f));
+        in_frame(turned.models[MODEL_A], move, again);
+        for (int c = 0; c < 3; c++) CHECK(close_to(again[c], step[c], 1e-5f));
+        // (axes that are neither square nor of unit length)
+        Model skew;
+        const float axes[9] = {2, 0, 0, 1, 1, 0, 0, 0.5f, -3};
+        memcpy(skew.axes, axes, sizeof(axes));
+        along_axes(skew, step, move);
+        in_frame(skew, move, again);
+        for (int c = 0; c < 3; c++) CHECK(close_to(again[c], step[c], 1e-4f));
+        // (and none at all: the frame's own)
+        Model flat;
+        memset(flat.axes, 0, sizeof(flat.axes));
+        along_axes(flat, step, move);
+        for (int c = 0; c < 3; c++) CHECK(move[c] == step[c]);
+    }
+    {
+        // The culled faces of a model that was moved are told from where the
+        // game's camera was for it. Brought past the camera, both copies'
+        // show the side the camera is now on; a little nearer, neither does
+        Mod past, nearer;
+        const float far_step[3] = {0, 0, 30}, near_step[3] = {0, 0, 5};
+        past.move(MODEL, far_step);
+        nearer.move(MODEL, near_step);
+        Frame f = base, shown;
+        apply(past, f);
+        to_show(f, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 6);
+        f = base;
+        apply(nearer, f);
+        to_show(f, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 4);
+        // (one copy alone: the other's are still told from the game's camera)
+        f = base;
+        f.models[MODEL_B].id = 0x401;
+        apply(past, f);
+        to_show(f, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 5);
+        // (pushed away instead, it shows none, and neither does the copy that stayed)
+        Mod away;
+        const float away_step[3] = {0, 0, -30};
+        away.move(MODEL, away_step);
+        f = base;
+        f.models[MODEL_B].id = 0x401;
+        apply(away, f);
+        to_show(f, opt, lay, shown);
+        CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 4);
+    }
+
+    // As text and back, to the last bit
+    Mod wrote;
+    wrote.game = "sr2";
+    const float fine[3] = {0.1f, -1234.5678f, 1e-7f};
+    wrote.move(0x123456, fine);
+    wrote.hide(0x123456, true);
+    wrote.hide(0xFFFFFFFFu, true);
+    wrote.move(7, by);
+    const std::string text = mod_text(wrote);
+    CHECK(text.find("nico mod 1\n") != std::string::npos && text.find("game sr2\n") != std::string::npos);
+    CHECK(text.find("hide 0x123456\n") != std::string::npos && text.find("move 0x000007 1 2 3\n") != std::string::npos);
+    Mod read;
+    std::string error;
+    CHECK(mod_from_text(text, read, error) && read == wrote && error.empty());
+    // (by hand: comments, blank lines, Windows' line ends, ids in decimal, a model named twice)
+    CHECK(mod_from_text("# mine\r\n\r\nnico mod 1\r\n  hide 16 # the sign\r\nmove 0x10 1 0 0\r\nmove 16 0.5 0 0\r\n", read, error));
+    CHECK(read.game.empty() && read.edits().size() == 1 && read.find(16)->hidden && read.find(16)->move[0] == 1.5f);
+    // What is not understood is refused whole, with the line, and the Mod in hand stays
+    const Mod kept = read;
+    CHECK(!mod_from_text("", read, error) && error.find("line 1") != std::string::npos);
+    CHECK(!mod_from_text("hide 0x10\n", read, error) && error.find("line 1") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 2\nhide 0x10\n", read, error) && error.find("version 2") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 1\nhide 0x10\nturn 0x10 90\n", read, error) && error.find("line 3") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 1\nhide sign\n", read, error) && !mod_from_text("nico mod 1\nhide -4\n", read, error));
+    CHECK(!mod_from_text("nico mod 1\nmove 0x10 1 2\n", read, error) && !mod_from_text("nico mod 1\nmove 0x10 1 2 nan\n", read, error));
+    CHECK(!mod_from_text("nico mod 1\nmove 0x10 1 2 3x\n", read, error) && error.find("3x") != std::string::npos);
+    CHECK(read == kept);
+
+    // As a file
+    const char* path = "frame_test_mod.txt";
+    remove(path);
+    CHECK(load_mod(path, read, error) == ModFile::Missing && read == kept);
+    CHECK(save_mod(path, wrote) && load_mod(path, read, error) == ModFile::Read && read == wrote);
+    CHECK(save_mod(path, kept) && load_mod(path, read, error) == ModFile::Read && read == kept);   // (over the one that was there)
+    if (FILE* f = fopen(path, "wb")) {
+        fputs("nico mod 1\nhide\n", f);
+        fclose(f);
+    }
+    CHECK(load_mod(path, read, error) == ModFile::Bad && read == kept && error.find("line 2") != std::string::npos);
+    remove(path);
+    CHECK(!save_mod("no_such_folder/of/mods/edits.txt", wrote));
+
+    // Back and forth through the changes
+    History history;
+    Mod now;
+    CHECK(!history.undo(now) && !history.redo(now));
+    history.before(now);
+    now.hide(1, true);
+    history.before(now);
+    now.move(2, by);
+    history.before(now);   // (a change that was begun and changed nothing)
+    const Mod last = now;
+    CHECK(history.undo(now) && now.edits().size() == 1 && now.find(1));
+    CHECK(history.undo(now) && now.empty() && !history.undo(now));
+    CHECK(history.redo(now) && now.find(1) && !now.find(2));
+    CHECK(history.redo(now) && now == last && !history.redo(now));
+    CHECK(history.undo(now) && now.edits().size() == 1);
+    history.before(now);   // a new change: what was undone is gone
+    now.hide(3, true);
+    CHECK(!history.redo(now) && history.undo(now) && now.edits().size() == 1 && now.find(1));
+    history.clear();
+    CHECK(!history.undo(now) && !history.redo(now));
+}
+
 int main() {
     test_empty();
     test_camera();
@@ -700,7 +936,8 @@ int main() {
     test_to_show();
     test_pictures();
     test_materials();
+    test_mod();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, pictures and materials all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials and a Mod's edits all as expected\n");
     return 0;
 }

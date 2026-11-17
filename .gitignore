@@ -6,3 +6,5 @@ viewer_game*.txt
 # out/): never here, never committed
 out/
 data/
+# The Mods made with the viewer (mods/<game>.txt): each one's own
+mods/

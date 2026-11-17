@@ -454,6 +454,12 @@ static void test_scene() {
     CHECK(shown.vertices.size() == whole + edges * 6 && shown.viewports[0].opaque_count == whole + edges * 6);
     CHECK(count_flag(shown, R3D_LUMINOUS) == tinted + edges * 6);
     for (size_t i = 0; i < 6; i++) CHECK(!(shown.vertices[i].flags & R3D_LUMINOUS) && (shown.vertices[6 + i].flags & R3D_LUMINOUS));
+    // The tint as the renderer shows it (it may brighten what is self-lit): orange, not burned out
+    {
+        uint32_t c = shown.vertices[6].color;
+        float gain = game::LUMINOUS_GAIN;
+        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xB0, 1.0f) && close_to((c >> 16 & 255) * gain, 0x40, 1.0f));
+    }
     opt.sel_instance = 7;   // a model that is not there: no selection
     view_display(moved, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_LUMINOUS) == 0);

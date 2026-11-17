@@ -29,6 +29,10 @@ inline uint32_t back_count(const R3DViewport& v) { return v.back_count; }
 inline void clear_backs(R3DViewport& v) { v.back_first = v.back_count = 0; }
 inline const uint32_t* instance_backs(const R3DInstance& in) { return in.back; }   // first, end in the viewport's list
 
+// How much brighter than its colour the renderer draws a self-lit polygon
+// (R3D_LUMINOUS without R3D_FIXED_SHADE): as it is, here
+constexpr float LUMINOUS_GAIN = 1.0f;
+
 // The builder as the viewer wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder&) {
     r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)

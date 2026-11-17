@@ -97,7 +97,7 @@ A game cannot be ended and started again in the same run: close the viewer.
 - **None of what the game's own program adds for the PC**: its menus and
   saved settings, widescreen, the smooth 60 Hz and faster picture (the
   cabinet's game makes 57.5 frames a second, and each is shown as it comes),
-  the records and achievements, the online play.
+  the records and achievements.
 - **The picture is a snapshot's**: the arcade board's rules and none of the
   renderer's extras (shadows, reflections, bloom), the 2D layers as the
   cabinet made them.

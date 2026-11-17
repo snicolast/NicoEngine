@@ -211,6 +211,11 @@ to the arcade's picture (its rain, its weather and its skies) was never part
 of a snapshot; the scenery that its builder marks as still fading in from the
 distance is drawn whole, and the black bars of its cinematics are left in.
 
+Each model is where the arcade's game puts it. Sega Rally 2 Native's scene
+builder sets the roadside boards, the people and the cars down onto the
+ground, for the real shadows its own renderer casts (the arcade keeps a car a
+little above the road, over a dark patch); the engine asks it not to.
+
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
 Trilogy's explosions and sand are not.

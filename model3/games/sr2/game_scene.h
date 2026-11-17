@@ -7,6 +7,7 @@
 // (model3/) is compiled as it is with each game's scene builder.
 #pragma once
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,20 @@ inline uint32_t traits(uint32_t flags) {
 // The builder as the adapter wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder&) {
     r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)
+    // Every model where the arcade's game puts it. For the real shadows its
+    // own renderer casts, the game's builder sets things down onto the ground
+    // (the foot of the roadside boards, the people and the cars, which the
+    // arcade keeps a little above the road over a dark patch): not the
+    // arcade's picture, and measured again each frame, so that a board on a
+    // bank went up and down. The builder has a switch for each, which it
+    // reads the first time it builds a frame (its r3d_world.cpp, r3d_scene.cpp)
+    for (const char* as_is : {"SR2_SCENERY_AS_IS", "SR2_ACTORS_AS_IS", "SR2_CAR_AS_IS"}) {
+#ifdef _WIN32
+        _putenv_s(as_is, "1");
+#else
+        setenv(as_is, "1", 1);
+#endif
+    }
 }
 
 // A viewport the common rule (real3d_to_frame) would leave where the game drew

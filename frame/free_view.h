@@ -69,8 +69,8 @@ struct Options {
     // one once the camera is in front of it, so none from the game's own
     // camera, where the picture is the game's. In wire frame, all of them
     bool culled = true;
-    bool overlays = true;    // also the views that do not follow the camera, and the picture over them (Frame::over)
-    bool behind = true;      // also the picture behind the views (Frame::behind)
+    bool overlays = true;    // also the views that do not follow the camera, and the picture over them (Frame::over, its letters and placed pictures)
+    bool behind = true;      // also the picture behind the views (Frame::behind, the pictures placed behind)
     int solo = -1;           // only this view, -1: all
     int selected = -1;       // the selected model (index in Frame::models), -1: none
     // The other copies of the selected model (the models of its Model::id,

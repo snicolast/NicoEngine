@@ -127,13 +127,71 @@ void test_messages() {
     CHECK(b.size() == 3 && same(b[0], 0, 128, 138, 496) && same(b[1], 128, 200, 138, 496));
 }
 
+// The race HUD's labels as sharp letters: what tells the moment between a
+// stage's card and the race
+void test_labels() {
+    using game::race_hud_labels_sharp;
+    using nico::Letter;
+    std::vector<Letter> letters;
+    CHECK(!race_hud_labels_sharp(letters));
+    auto row = [&](int x0, int x1, int y) {
+        for (int x = x0; x < x1; x += 8) {
+            Letter& l = letters.emplace_back();
+            l.x = uint16_t(x), l.y = uint16_t(y);
+        }
+    };
+    row(16, 120, 16), row(16, 120, 24);     // TOTAL TIME: two rows of cells, 16 to 31
+    CHECK(!race_hud_labels_sharp(letters));   // (the left one alone)
+    row(368, 480, 16), row(368, 480, 24);   // POSITION
+    CHECK(race_hud_labels_sharp(letters));
+    // Too little of either in letters (150 pixels of rows 18 to 29: under two cells' worth)
+    letters.clear();
+    row(16, 32, 16), row(368, 480, 16), row(368, 480, 24);
+    CHECK(!race_hud_labels_sharp(letters));
+    letters.clear();
+    row(16, 120, 16), row(16, 120, 24), row(368, 376, 24);
+    CHECK(!race_hud_labels_sharp(letters));
+    // Letters elsewhere on the screen do not count
+    letters.clear();
+    row(16, 480, 40), row(128, 368, 16), row(16, 120, 0), row(368, 480, 32);
+    CHECK(!race_hud_labels_sharp(letters));
+    // (just enough: 13 columns of 12 rows are 156 pixels)
+    letters.clear();
+    row(16, 24, 16), row(16, 24, 24), row(24, 32, 16), row(24, 32, 24), row(368, 480, 16), row(368, 480, 24);
+    CHECK(race_hud_labels_sharp(letters));
+    letters.erase(letters.begin());
+    CHECK(!race_hud_labels_sharp(letters));
+    // (the same at the right)
+    letters.clear();
+    row(16, 120, 16), row(16, 120, 24), row(368, 384, 16), row(368, 384, 24);
+    CHECK(race_hud_labels_sharp(letters));   // 14 columns from 370 on: 168 pixels
+    letters.pop_back();
+    CHECK(!race_hud_labels_sharp(letters));
+    // (and just enough there: 13 columns up to 479, 156 pixels, by letters that are not on the screen's grid)
+    letters.clear();
+    row(16, 120, 16), row(16, 120, 24);
+    for (int y : {16, 24})
+        for (int x : {467, 475}) {
+            Letter& l = letters.emplace_back();
+            l.x = uint16_t(x), l.y = uint16_t(y);
+        }
+    CHECK(race_hud_labels_sharp(letters));
+    // The labels up with the rest of the HUD's letters around them, over and under those rows
+    letters.clear();
+    row(16, 120, 16), row(16, 120, 24), row(368, 480, 16), row(368, 480, 24);
+    for (int y = 40; y < 384; y += 8) row(0, 496, y);
+    row(0, 496, 0);
+    CHECK(race_hud_labels_sharp(letters));
+}
+
 }   // namespace
 
 int main() {
     test_race();
     test_not_a_race();
     test_messages();
+    test_labels();
     if (g_failed) return 1;
-    printf("sr2 hud: a race's HUD parted into its corners, the screens that are not a race and the messages across it all as expected\n");
+    printf("sr2 hud: a race's HUD parted into its corners, the screens that are not a race, the messages across it and its labels as letters all as expected\n");
     return 0;
 }

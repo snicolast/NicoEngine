@@ -103,7 +103,7 @@ std::string usage() {
            "  --game DIR      the folder of the game the snapshot is from, for one kept outside that\n"
            "                  game's own folder (default: the folder the snapshot is in)\n"
            "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
-           "  --textures DIR  the texture pack to look replacements up in (default: the game's textures)\n"
+           "  --textures DIR  the pack to look replacements up in (default: the game's textures)\n"
            "  --mod FILE      the Mod laid over the frames and changed by the edits (default:\n"
            "                  mods\\<game>.txt beside the program)\n"
            "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
@@ -362,6 +362,7 @@ private:
     float pixel_size() const;
     void widen(float by);
     void next_width();
+    void toggle_pack();
     std::string width_line() const;
     void tell_wide();
     void poll(float dt);
@@ -462,9 +463,20 @@ void Viewer::build_scene() {
     if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
     source_->frame(use_pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
-    if (!images.empty()) renderer_.add_images(images);
+    if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = panel_dirty_ = true;
+}
+
+// T: the game's pack, on or off: its textures in the place of the game's,
+// and the letters and the pictures it has for the 2D drawn sharp
+void Viewer::toggle_pack() {
+    if (!has_pack_) return say("No pack in " + textures_dir_, true);
+    use_pack_ = !use_pack_;
+    panel_dirty_ = true;
+    // (the same models in the same order: the selection stays. A game that
+    // goes takes it with its next frame)
+    if (!playing_) build_scene();
 }
 
 // The game whose folder this is becomes the one the viewer works with: its
@@ -739,7 +751,7 @@ void Viewer::take_live_frame() {
     if (!live_seen_) panel_dirty_ = true;
     live_seen_ = true;
     std::vector<nico::Image> images = live_->take_images();
-    if (!images.empty()) renderer_.add_images(images);
+    if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = true;
     if (!playing_) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
@@ -930,6 +942,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
         if (vk == VK_F7) next_width();
         if (vk == 'M') mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true;   // (not a key of the cabinet's)
+        if (vk == 'T') toggle_pack();                                            // (nor this one)
         if (vk == VK_F12) {
             CreateDirectoryA("out", nullptr);
             presenter_.capture_next(strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_));
@@ -948,14 +961,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         if (opt_.solo >= 0 && !opt_.shows(base_, size_t(opt_.solo))) opt_.solo = -1;
         break;
     case 'K': opt_.behind = !opt_.behind; break;
-    case 'T':
-        if (!has_pack_) {
-            say("No texture pack in " + textures_dir_, true);
-            break;
-        }
-        use_pack_ = !use_pack_;
-        build_scene();   // (the same models in the same order: the selection stays)
-        break;
+    case 'T': toggle_pack(); break;
     case 'V': next_viewport(); break;
     case 'R': cam_.reset(); break;
     case VK_OEM_PLUS: case VK_ADD: widen(1.1f); break;
@@ -1261,6 +1267,7 @@ void Viewer::draw_panel() {
         line("fly around it, click its models, see its textures", DIM);
         y += lh / 2;
         line(width_line(), INK);
+        if (has_pack_) line(use_pack_ ? "T: pack on: its textures, sharp letters and HUD" : "T: pack off: the picture as the arcade's", INK);
         line("Tab: panel   F11: full screen   F12: shot", DIM);
         if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
         return;
@@ -1276,7 +1283,7 @@ void Viewer::draw_panel() {
     setting("Culled faces", opt_.culled ? "shown" : "hidden", "B");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", opt_.behind ? "shown" : "hidden", "K");
-    setting("Texture pack", !has_pack_ ? "none" : use_pack_ ? "on" : "off", "T");
+    setting("Pack", !has_pack_ ? "none" : use_pack_ ? "on: textures, sharp letters and HUD" : "off", "T");
     setting("Mod", mod_bad_ ? "its file cannot be read" : mod_.empty() ? "nothing changed" : strf("%zu edits%s", mod_.edits().size(), mod_on_ ? "" : " (off)"),
             "M");
     if (opt_.solo < 0) {

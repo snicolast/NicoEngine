@@ -5,7 +5,8 @@
 // the view modes (tests/frame_test.cpp tests those by themselves) and turned
 // into the scene the engine's renderer draws (render/frame_scene.h): for what
 // every game of the board has, the scene the game's own builder made.
-// Then the same through the door the viewer uses (frame/source.h).
+// Then the same through the door the viewer uses (frame/source.h), and the
+// 2D layers with a pack's letters and pictures (model3/screen_pack.h).
 // On Windows it also checks that the engine names a texture as the texture
 // packs do, in each of the twelve texel formats.
 //
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <random>
 
@@ -28,9 +30,13 @@
 #include "source.h"
 #include "tilegen.h"
 
-#ifdef _WIN32
-#include <filesystem>
+#include "../common/fnv1a.h"
+#include "image_io.h"
+#include "pack2d.h"
+#include "screen_pack.h"
+#include "text_hd.h"
 
+#ifdef _WIN32
 #include "texture_pack.h"
 #endif
 
@@ -657,10 +663,14 @@ static void test_wide() {
     nico::Frame f;
     f.screen_w = SCREEN_W, f.screen_h = SCREEN_H;
     f.bands = {{1, 2, 3, 4}};   // (whatever it had)
-    screen_bands(scene, f);     // no picture over the views
+    Layers layers;
+    screen_to_frame(&scene, layers, f);   // no picture over the views
     CHECK(f.bands.empty());
-    f.over = over;
-    screen_bands(scene, f);
+    layers.over = over;
+    f.bands = {{1, 2, 3, 4}};
+    screen_to_frame(nullptr, layers, f);   // no 3D yet: the picture, and no bands
+    CHECK(f.over == over && f.bands.empty());
+    screen_to_frame(&scene, layers, f);
     if (strcmp(game::ID, "sr2") == 0) {
         CHECK(f.bands.size() == 3);
         int splits[3];
@@ -670,11 +680,257 @@ static void test_wide() {
         CHECK(f.side_of(gauge) == -1);
         // Without the needle (the results after the race): as it is
         scene.viewports[1].opaque_count = 0;
-        screen_bands(scene, f);
+        screen_to_frame(&scene, layers, f);
         CHECK(f.bands.empty());
+        scene.viewports[1].opaque_count = 3;
+        // With the pack's letters and pictures taken out of the picture, the
+        // rule reads the picture as it was whole
+        auto holed = std::make_shared<nico::Picture>(*over);
+        for (int y = 16; y < 60; y++)
+            for (int x = 16; x < 130; x++) holed->pixels[size_t(y) * SCREEN_W + x] = 0;
+        layers.over = holed;
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.empty() && f.over == holed);
+        layers.whole = over;
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.size() == 3 && f.over == holed);
     } else {
         CHECK(f.bands.empty());
     }
+}
+
+// A tile generator's memory with one layer over the 3D image (A, 4 bits a
+// pixel, not scrolled), every cell of it empty
+static std::vector<uint8_t> test_vram() {
+    std::vector<uint8_t> vram(TILEGEN_SIZE, 0);
+    auto put = [&](uint32_t at, uint32_t v) { memcpy(&vram[at], &v, 4); };
+    put(0x180000 + 0x60, 0x80000000u);          // layer A on
+    put(0x180000 + 0x20, 1u << 8 | 1u << 12);   // ... over the 3D image, 4 bits a pixel
+    for (int y = 0; y < SCREEN_H; y++) put(0xF7000 + 4 * uint32_t(y), 0xFFFF0000u);   // A, not A', on every column
+    // Colours 1, 2 and 3 of the tiles' palette (0x10): red, green, blue; colour 0 shows nothing
+    put(0x100000, 0x8000), put(0x100000 + 0x10 * 4, 0x8000);
+    put(0x100000 + 0x11 * 4, 0x001F), put(0x100000 + 0x12 * 4, 0x03E0), put(0x100000 + 0x13 * 4, 0x7C00);
+    return vram;
+}
+// ... a cell of it showing the tile whose name table entry is `e`
+// (0x10 | n: the pattern 32 + 2 n, with that palette)
+static void set_cell(std::vector<uint8_t>& vram, int cx, int cy, uint32_t e) {
+    uint32_t word;
+    const size_t at = 0xF8000 + size_t(cy * 32 + cx / 2) * 4;
+    memcpy(&word, &vram[at], 4);
+    word = (cx & 1) ? (word & 0xFFFF0000u) | e : (word & 0xFFFFu) | e << 16;
+    memcpy(&vram[at], &word, 4);
+}
+
+// The 2D with a pack: a letter the pack has a drawing of and a picture it
+// has for four cells, one of which the game has changed since
+static void test_sharp() {
+    namespace fs = std::filesystem;
+    const fs::path dir = "adapter_test_pack";
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+    fs::create_directories(dir / "text");
+    fs::create_directories(dir / "2d");
+
+    std::vector<uint8_t> vram = test_vram();
+    // Patterns: 32 the letter (colours 1 and 2), 34 all colour 1, 36 all colour 2
+    memset(&vram[32 * 32], 0x12, 32), memset(&vram[34 * 32], 0x11, 32), memset(&vram[36 * 32], 0x22, 32);
+    set_cell(vram, 10, 5, 0x10);
+    set_cell(vram, 20, 10, 0x11), set_cell(vram, 21, 10, 0x11), set_cell(vram, 20, 11, 0x11), set_cell(vram, 21, 11, 0x12);
+    const uint32_t RED = 0xFFFF0000u, GREEN = 0xFF00FF00u, BLUE = 0xFF0000FFu;
+
+    // Without a pack: the board's picture, whole
+    ScreenPack none;
+    CHECK(!none.init((dir / "nothing").string()) && !none.active());
+    Layers plain;
+    plain.letters.resize(1), plain.placed.resize(1), plain.fade = 1;
+    none.compose(vram.data(), true, plain);
+    auto at = [](const Layers& l, int x, int y) { return l.over->pixels[size_t(y) * SCREEN_W + size_t(x)]; };
+    CHECK(plain.over && plain.behind && !plain.whole && plain.letters.empty() && plain.placed.empty() && plain.fade == 0);
+    if (!plain.over) return;
+    CHECK(at(plain, 80, 40) == RED && at(plain, 81, 40) == GREEN && at(plain, 88, 40) == 0 && at(plain, 80, 48) == 0);
+    CHECK(at(plain, 160, 80) == RED && at(plain, 175, 95) == GREEN && at(plain, 176, 80) == 0);
+    CHECK(none.take_images().empty());
+
+    // The pack: the letter is pattern 32 while it has those pixels (drawing
+    // 5 of the sheet; colour 1 at its top, 2 at its bottom, 3 its edge), and
+    // a picture for the four cells as they were when all were colour 1
+    {
+        FILE* f = fopen((dir / "text" / "glyphs.txt").string().c_str(), "w");
+        CHECK(f != nullptr);
+        if (!f) return;
+        fprintf(f, "# a letter\n%x %016llx 5 1 2 3\n", 32u, (unsigned long long)fnv1a_bytes(&vram[32 * 32], 32));
+        fclose(f);
+        std::vector<uint8_t> sheet(size_t(32) * 16 * 4, 200), picture(size_t(4) * 2 * 4, 90);
+        CHECK(png_save((dir / "text" / "atlas.png").string(), 32, 16, sheet.data()));
+        CHECK(png_save((dir / "2d" / "dial.png").string(), 4, 2, picture.data()));
+        std::vector<uint32_t> was(size_t(SCREEN_W) * SCREEN_H, 0u);
+        for (int y = 80; y < 96; y++)
+            for (int x = 160; x < 176; x++) was[size_t(y) * SCREEN_W + size_t(x)] = RED;
+        std::vector<uint64_t> hashes;
+        Pack2D::hash_cells(was.data(), hashes);
+        f = fopen((dir / "2d" / "dial.txt").string().c_str(), "w");
+        CHECK(f != nullptr);
+        if (!f) return;
+        fprintf(f, "rect 20 10 2 2\n");
+        for (int cell : {10 * 62 + 20, 10 * 62 + 21, 11 * 62 + 20, 11 * 62 + 21}) fprintf(f, "%016llx\n", (unsigned long long)hashes[size_t(cell)]);
+        fclose(f);
+    }
+    ScreenPack pack;
+    CHECK(pack.init(dir.string()) && pack.active());
+    Layers asked;
+    pack.compose(vram.data(), false, asked);   // not asked for: as without
+    CHECK(asked.over && asked.over->pixels == plain.over->pixels && asked.behind->pixels == plain.behind->pixels);
+    CHECK(!asked.whole && asked.letters.empty() && asked.placed.empty() && pack.take_images().empty());
+
+    Layers sharp;
+    pack.compose(vram.data(), true, sharp);
+    CHECK(sharp.over && sharp.whole && sharp.letters.size() == 1 && sharp.placed.size() == 1);
+    if (!sharp.over || !sharp.whole || sharp.letters.size() != 1 || sharp.placed.size() != 1) return;
+    const nico::Letter& l = sharp.letters[0];
+    CHECK(l.x == 80 && l.y == 40 && l.glyph == 5 && l.top == RED && l.bottom == GREEN && l.edge == BLUE);
+    const nico::Placed& p = sharp.placed[0];
+    CHECK(p.x == 160 && p.y == 80 && p.w == 16 && p.h == 16 && p.image != 0 && !p.behind && p.only.empty());
+    // The letter's cell and the picture's unchanged cells are left out of
+    // the picture; the cell the game changed stays, over the new picture
+    size_t differ = 0;
+    for (size_t i = 0; i < sharp.over->pixels.size(); i++) {
+        const int x = int(i % SCREEN_W), y = int(i / SCREEN_W);
+        const bool letter = x >= 80 && x < 88 && y >= 40 && y < 48;
+        const bool replaced = x >= 160 && x < 176 && y >= 80 && y < 96 && !(x >= 168 && y >= 88);
+        differ += sharp.over->pixels[i] != (letter || replaced ? 0u : plain.over->pixels[i]);
+        // ... and the picture as it was whole shows wherever the board's did
+        differ += (sharp.whole->pixels[i] >> 24 != 0) != (plain.over->pixels[i] >> 24 != 0);
+    }
+    CHECK(differ == 0 && at(sharp, 175, 95) == GREEN);
+    CHECK(sharp.behind->pixels == plain.behind->pixels);
+    // Its pictures, once: the sheet of letters and the one that is placed
+    std::vector<nico::Image> images = pack.take_images();
+    CHECK(images.size() == 2);
+    if (images.size() == 2) {
+        const nico::Image& placed = images[0].use == nico::Image::Use::Screen ? images[0] : images[1];
+        const nico::Image& sheet = images[0].use == nico::Image::Use::Screen ? images[1] : images[0];
+        CHECK(placed.use == nico::Image::Use::Screen && placed.slot == p.image && placed.w == 4 && placed.h == 2 && placed.rgba.size() == 32 && placed.rgba[0] == 90);
+        CHECK(sheet.use == nico::Image::Use::Letters && sheet.w == 32 && sheet.h == 16 && sheet.rgba.size() == 32 * 16 * 4 && sheet.rgba[0] == 200);
+    }
+    Layers again;
+    pack.compose(vram.data(), true, again);
+    CHECK(again.letters == sharp.letters && again.placed == sharp.placed && again.over->pixels == sharp.over->pixels && pack.take_images().empty());
+    // The same pack read again: its pictures are handed over again
+    CHECK(pack.init(dir.string()));
+    pack.compose(vram.data(), true, again);
+    CHECK(again.letters == sharp.letters && again.placed == sharp.placed && pack.take_images().size() == 2);
+    // Another pack of the same game (the running game's, beside the
+    // snapshots'): the same picture has the same number, and is given too
+    ScreenPack other;
+    Layers others;
+    CHECK(other.init(dir.string()));
+    other.compose(vram.data(), true, others);
+    CHECK(others.placed == sharp.placed && other.take_images().size() == 2);
+
+    // A pack with pictures and no letters: the picture as it was whole is still told
+    {
+        const fs::path only_2d = "adapter_test_pack_2d";
+        fs::remove_all(only_2d, ignored);
+        fs::create_directories(only_2d);
+        fs::copy(dir / "2d", only_2d / "2d");
+        ScreenPack pictures;
+        Layers l2;
+        CHECK(pictures.init(only_2d.string()));
+        pictures.compose(vram.data(), true, l2);
+        CHECK(l2.letters.empty() && l2.placed.size() == 1 && l2.whole && l2.whole->pixels == plain.over->pixels && at(l2, 160, 80) == 0 && at(l2, 80, 40) == RED);
+        fs::remove_all(only_2d, ignored);
+    }
+
+    // The letter's pattern with other pixels (the game loaded something else
+    // there) is no letter; a fade of the layers over the 3D image is the frame's
+    vram[32 * 32] = 0x21;
+    const uint32_t down = 0x00F0F0F0u;   // (-16 a channel, in steps of 2)
+    memcpy(&vram[0x180000 + 0x40], &down, 4);
+    pack.compose(vram.data(), true, again);
+    CHECK(again.letters.empty() && again.placed.size() == 1 && at(again, 80, 40) != 0);
+    CHECK(close_to(again.fade, -32.0f / 255.0f));
+
+    // What the game's own renderer is given, read as a frame's letters and
+    // pictures and written back as the engine's renderer takes them: the same
+    std::mt19937 rng(5);
+    std::vector<uint32_t> cells(size_t(TextHD::ROW_TEXELS) * TextHD::ROWS, 0u);
+    for (int i = 0; i < 300; i++) {
+        uint32_t* c = &cells[size_t(rng() % (TextHD::CELLS_X * TextHD::CELLS_Y)) * TextHD::CELL_TEXELS];
+        const uint32_t glyph = rng() % 2000;
+        c[0] = 0xFF000000u | (glyph & 0xFF) << 16 | (glyph >> 8) << 8;
+        c[1] = 0xFF000000u | (rng() & 0xFFFFFF), c[2] = 0xFF000000u | (rng() & 0xFFFFFF), c[3] = (rng() & 1) ? 0u : 0xFF000000u | (rng() & 0xFFFFFF);
+    }
+    uint32_t* list = &cells[size_t(TextHD::CELLS_Y) * TextHD::ROW_TEXELS];
+    auto listed = [&](int i, int x0, int y0, int x1, int y1, uint32_t slot, bool behind, bool lit) {
+        list[1 + 2 * i] = uint32_t(y1) << 24 | uint32_t(x0) << 16 | uint32_t(y0) << 8 | uint32_t(x1);
+        list[2 + 2 * i] = slot << 16 | uint32_t(behind) << 8 | uint32_t(lit);
+    };
+    listed(0, 2, 34, 14, 46, 3, false, false);   // a dial
+    listed(1, 2, 34, 14, 46, 7, false, true);    // ... and its lit state, in three cells
+    listed(2, 0, 0, 62, 48, 2, true, false);     // a picture behind the 3D image
+    list[0] = 3u << 16;
+    for (int cell : {35 * 62 + 3, 35 * 62 + 4, 40 * 62 + 13}) {
+        uint32_t* c = &cells[size_t(cell) * TextHD::CELL_TEXELS];
+        c[0] = c[2] = c[3] = 0;
+        c[1] = 0xFF000000u | 7u << 16;
+    }
+    {
+        // (a letter inside the dial whose top colour reads as the lit state's mark: a letter all the same)
+        uint32_t* c = &cells[size_t(44 * 62 + 5) * TextHD::CELL_TEXELS];
+        c[0] = 0xFF000000u | 1u << 16;
+        c[1] = 0xFF000000u | 7u << 16, c[2] = 0xFF123456u, c[3] = 0;
+    }
+    const std::vector<uint32_t> same = {0, 1, 2, 3, 4, 5, 6, 7};
+    nico::Frame f;
+    f.screen_w = SCREEN_W, f.screen_h = SCREEN_H;
+    cells_to_sharp(cells.data(), same, same, f.letters, f.placed);
+    CHECK(f.placed.size() == 3);
+    if (f.placed.size() == 3) {
+        CHECK(f.placed[0].image == 3 && f.placed[0].x == 16 && f.placed[0].y == 272 && f.placed[0].w == 96 && f.placed[0].h == 96 && f.placed[0].only.empty());
+        size_t lit = 0;
+        for (uint8_t on : f.placed[1].only) lit += on;
+        CHECK(f.placed[1].image == 7 && f.placed[1].only.size() == 144 && lit == 3 && f.placed[1].only[12 + 1] && f.placed[1].only[6 * 12 + 11]);
+        CHECK(f.placed[2].image == 2 && f.placed[2].behind && !f.placed[0].behind && f.placed[2].w == SCREEN_W && f.placed[2].h == SCREEN_H);
+    }
+    std::vector<uint32_t> back;
+    nico::sharp_to_cells(f, [](uint32_t image) { return image; }, back);
+    CHECK(back == cells);
+    // A slot the pack never told of: that picture is left out, the rest stay
+    cells_to_sharp(cells.data(), {0, 1, 2, 3}, same, f.letters, f.placed);
+    CHECK(f.placed.size() == 2 && f.placed[0].image == 3 && f.placed[1].image == 2);
+    cells_to_sharp(cells.data(), {0, 1, 2, 0, 4, 5, 6, 7}, same, f.letters, f.placed);
+    CHECK(f.placed.size() == 2 && f.placed[0].image == 7 && f.placed[1].image == 2);
+    // The pictures behind the 3D image have numbers of their own
+    cells_to_sharp(cells.data(), same, {0, 1, 90}, f.letters, f.placed);
+    CHECK(f.placed.size() == 3 && f.placed[0].image == 3 && f.placed[2].image == 90);
+    cells_to_sharp(cells.data(), same, {}, f.letters, f.placed);
+    CHECK(f.placed.size() == 2 && !f.placed[0].behind && !f.placed[1].behind);
+
+    // Through the door the viewer uses: the pack is the texture pack's folder
+    std::unique_ptr<nico::Source> source = game_entry().source();
+    Capture c;
+    c.state = test_frame().state(5);
+    c.texels.assign(2048 * 2048, 0);
+    c.vram = test_vram();
+    memset(&c.vram[32 * 32], 0x12, 32);
+    set_cell(c.vram, 10, 5, 0x10);
+    const char* path = "adapter_test_sharp.bin";
+    std::string error;
+    CHECK(save_capture(path, c) && source && source->set_texture_pack(dir.string(), 64) && source->open(path, error));
+    remove(path);
+    nico::Frame with, without;
+    source->frame(false, without);
+    CHECK(without.letters.empty() && without.over && without.over->pixels[size_t(40) * SCREEN_W + 80] == RED && source->take_images().empty());
+    source->frame(true, with);
+    CHECK(with.letters.size() == 1 && with.over && with.over != without.over && with.over->pixels[size_t(40) * SCREEN_W + 80] == 0);
+    images = source->take_images();
+    CHECK(images.size() == 1 && images[0].use == nico::Image::Use::Letters);
+    source->frame(true, without);   // (the same again: the same pictures, not drawn again)
+    CHECK(without.over == with.over && without.letters == with.letters);
+    source->frame(false, without);
+    CHECK(without.letters.empty() && without.over->pixels[size_t(40) * SCREEN_W + 80] == RED);
+    fs::remove_all(dir, ignored);
 }
 
 int adapter_test_main() {
@@ -684,7 +940,8 @@ int adapter_test_main() {
     test_vrom_backs();
     test_source();
     test_wide();
+    test_sharp();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures, the source and a wider picture all as expected\n", game::NAME);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME);
     return 0;
 }

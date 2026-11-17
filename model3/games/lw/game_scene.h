@@ -49,6 +49,9 @@ inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0;
 inline void set_wide(R3DSceneBuilder&, float) {}
 inline void bands(const R3DScene&, const nico::Picture*, std::vector<nico::Band>& out) { out.clear(); }
 
+// A frame the game draws that is better not shown, told by its sharp letters: none
+inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }
+
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
     pack.init(dir, "");

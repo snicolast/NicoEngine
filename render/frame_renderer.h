@@ -2,15 +2,19 @@
 //
 // It is the Vulkan renderer of the Model 3 games (README.md here), which
 // draws a scene of its own kind: a frame is turned into one (frame_scene.h),
-// its pictures become the 2D layers and its texture memory goes to the
+// its pictures become the 2D layers, with the letters and the pictures a
+// pack draws sharp in their place, and its texture memory goes to the
 // graphics card as it is. The picture is the one the arcade board drew: the
 // renderer's extra effects (shadows, haze, bloom, ray tracing) all need the
 // game running from frame to frame, and are off.
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
+#include "frame_scene.h"
 #include "free_view.h"
 #include "nico_frame.h"
 #include "r3d_renderer.h"
@@ -27,9 +31,12 @@ public:
     // The frame that is drawn from now on. Its pictures and its texture
     // memory are sent again only when they are others than the last frame's
     void show(const Frame& frame);
-    // Pictures of a texture pack, kept in their slots (Material::replacement)
-    void add_images(const std::vector<Image>& images) { r3d_.add_replacements(images); }
-    uint32_t image_slots() const { return r3d_.texture_slots(); }   // how many it can keep
+    // Pictures of a pack, kept for the frames that name them: the textures
+    // in their slots (Material::replacement), the sheet of letters, and the
+    // pictures placed on the screen, of which the graphics card has the ones
+    // in use (ScreenSlots)
+    void add_images(std::vector<Image>&& images);
+    uint32_t image_slots() const { return r3d_.texture_slots(); }   // how many textures it can keep
 
     // How wide the picture may get from now on (init's max_aspect)
     void set_max_aspect(float max_aspect) {
@@ -48,7 +55,14 @@ private:
     std::shared_ptr<const Picture> behind_, over_;
     std::shared_ptr<const Texels> texels_;
     bool layers_sent_ = false;
-    std::vector<uint32_t> back_, front_, text_cells_, sky_coords_;
+    std::vector<uint32_t> back_, front_, text_cells_, sky_coords_, cells_;
+    // The pictures a frame can place, by their number, and where the
+    // graphics card has them
+    std::unordered_map<uint32_t, Image> screen_;
+    ScreenSlots slots_;
+    std::vector<uint32_t> placed_;
+    std::vector<std::pair<uint32_t, uint32_t>> fresh_;
+    uint64_t letters_ = 0;   // the sheet of letters the graphics card has (a hash of it; 0: none)
 };
 
 }   // namespace nico

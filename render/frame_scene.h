@@ -1,9 +1,12 @@
 // A Nico Frame (frame/nico_frame.h) as the renderer takes it: its triangles
-// as a scene (r3d_scene.h), its two pictures as the renderer's 2D layers.
+// as a scene (r3d_scene.h), its two pictures as the renderer's 2D layers,
+// its letters and placed pictures as the cells the shader reads.
 // Nothing here needs a window or a graphics card: tests/render_test.cpp runs
 // it by itself.
 #pragma once
 #include <cstdint>
+#include <functional>
+#include <utility>
 #include <vector>
 
 #include "nico_frame.h"
@@ -38,5 +41,37 @@ void fit_behind(const Picture* picture, uint32_t empty, std::vector<uint32_t>& o
 // The picture over the views as the renderer's front layer: SCREEN_W x
 // SCREEN_H, the middle of a wider one. Without a picture: nothing over them
 void fit_over(const Picture* picture, std::vector<uint32_t>& out);
+
+// Which of the renderer's picture slots (1 to `slots`) each screen picture a
+// frame places is in. There are fewer slots than a pack has pictures: one
+// that is placed takes a free slot, or the slot of the picture that has gone
+// unplaced the longest
+class ScreenSlots {
+public:
+    explicit ScreenSlots(uint32_t slots = PLACED_SLOTS) : owner_(size_t(slots) + 1, 0u), used_(size_t(slots) + 1, 0u) {}
+    // The pictures a frame places (Placed::image, any number of times each).
+    // `fresh`: those that are in a slot from now on, picture and slot: what
+    // has to be sent to the graphics card. A frame that places more
+    // pictures than there are slots goes without the last ones
+    void place(const std::vector<uint32_t>& images, std::vector<std::pair<uint32_t, uint32_t>>& fresh);
+    // The slot a picture is in (0: none)
+    uint32_t slot_of(uint32_t image) const;
+    // A picture is another from now on: it is sent again when next placed
+    void forget(uint32_t image);
+
+private:
+    std::vector<uint32_t> owner_;   // the picture in each slot (0: none); slot 0 is not one
+    std::vector<uint64_t> used_;    // the last call of place() that placed it
+    uint64_t now_ = 0;
+};
+
+// The frame's letters and placed pictures as the renderer's shader takes
+// them (screen_2d.h: TEXT_ROWS rows of TEXT_ROW_TEXELS). slot_of: the slot
+// each placed picture's image is in (0: not drawn). What the shader cannot
+// do is left out: a letter that is not on a cell of the screen's 8 x 8 grid
+// (a second one in a cell too), a picture whose rectangle is not on it, the
+// pictures after the 123rd, and one drawn in some cells only where a letter
+// is (the letter is)
+void sharp_to_cells(const Frame& frame, const std::function<uint32_t(uint32_t)>& slot_of, std::vector<uint32_t>& cells);
 
 }   // namespace nico

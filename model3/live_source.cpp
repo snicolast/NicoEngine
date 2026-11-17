@@ -4,8 +4,8 @@
 // their own. Each time the game closes a frame, the memory of the Real3D it
 // publishes is built by the game's own scene builder and turned into a Nico
 // Frame (real3d_frame.h), as a snapshot's is (snapshot_source.cpp); the 2D
-// layers are drawn by the game's own tile generator and the texture memory
-// goes into the frame as it is.
+// layers are drawn by the game's own tile generator (screen_pack.h) and the
+// texture memory goes into the frame as it is.
 //
 // The frames are taken as the game makes them, one for each of its own (57.5
 // a second), with nothing in between: no motion made up for a faster screen.
@@ -39,7 +39,9 @@ class LiveSource final : public nico::Live {
 public:
     bool set_texture_pack(const std::string& dir, uint32_t slots) override {
         game::setup_pack(pack_, dir, slots);
-        return pack_.active();
+        const bool screen = screen_.init(dir);
+        composed_ = false;
+        return pack_.active() || screen;
     }
 
     bool start(const std::string& data_dir, const std::string& save_dir, std::string& error) override {
@@ -81,7 +83,7 @@ public:
         bool new_layers = false;
         {
             std::lock_guard<std::mutex> lock(g_video_mutex);
-            if (!behind_ || g_video_frame != vblank_) {
+            if (!composed_ || g_video_frame != vblank_) {
                 vblank_ = g_video_frame;
                 vram_ = g_video_vram;
                 new_layers = true;
@@ -92,15 +94,12 @@ public:
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
         if (!new_layers && !new_texels && made_ && state == state_ && with_pack == with_pack_ && wide_ == made_wide_)
             return false;
-        if (new_layers && vram_.size() >= TILEGEN_SIZE) {
-            auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
-            behind->w = BACK_W, over->w = SCREEN_W;
-            behind->h = over->h = SCREEN_H;
-            behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
-            over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
-            TileGen::compose(vram_.data(), {.back = behind->pixels.data(), .front = over->pixels.data()});
-            behind_ = std::move(behind);
-            over_ = std::move(over);
+        // (drawn again when the pack goes on or off: its letters and pictures are in them)
+        const bool sharp = with_pack && screen_.active();
+        if ((new_layers || sharp != sharp_) && vram_.size() >= TILEGEN_SIZE) {
+            screen_.compose(vram_.data(), sharp, layers_);
+            composed_ = true;
+            sharp_ = sharp;
         }
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
@@ -119,10 +118,8 @@ public:
             view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out);
         }
-        out.behind = behind_;
-        out.over = over_;
         out.texels = texels_;
-        if (state) screen_bands(scene_, out);
+        screen_to_frame(state ? &scene_ : nullptr, layers_, out);
         made_wide_ = wide_;
         state_ = std::move(state);
         with_pack_ = with_pack;
@@ -138,6 +135,7 @@ public:
             image.w = src.w, image.h = src.h;
             image.rgba = std::move(src.rgba);
         }
+        for (nico::Image& image : screen_.take_images()) out.push_back(std::move(image));
         return out;
     }
 
@@ -159,7 +157,9 @@ private:
     std::vector<uint8_t> vram_;
     std::vector<uint16_t> rows_;
     std::shared_ptr<const nico::Texels> texels_;
-    std::shared_ptr<const nico::Picture> behind_, over_;
+    ScreenPack screen_;
+    Layers layers_;          // the 2D of that vblank...
+    bool composed_ = false, sharp_ = false;   // ...once there is one, and whether with the pack's letters and pictures
 };
 
 }   // namespace

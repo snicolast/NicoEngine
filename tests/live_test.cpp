@@ -15,6 +15,8 @@
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -22,6 +24,8 @@
 #include <string>
 #include <vector>
 
+#include "../common/fnv1a.h"
+#include "image_io.h"
 #include "live_game.h"
 #include "nico_frame.h"
 #include "real3d_memory.h"
@@ -178,6 +182,56 @@ int live_test_main() {
     g_shown = true;
     CHECK(live->frame(false, f) && f.number == 4250 && f.behind != second.behind);
 
+    // The pack's letters: a vblank whose layers show one the pack has a
+    // drawing of. Asked for with the pack, the frame names it and its cell
+    // is left out of the picture; without, the picture is the board's
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = "live_test_pack";
+        std::error_code ignored;
+        fs::remove_all(dir, ignored);
+        fs::create_directories(dir / "text");
+        std::vector<uint8_t> vram(TILEGEN_SIZE, 0);
+        auto put = [&](uint32_t at, uint32_t v) { memcpy(&vram[at], &v, 4); };
+        put(0x180000 + 0x60, 0x80000000u);          // layer A on, over the 3D image, 4 bits a pixel
+        put(0x180000 + 0x20, 1u << 8 | 1u << 12);
+        for (int y = 0; y < SCREEN_H; y++) put(0xF7000 + 4 * uint32_t(y), 0xFFFF0000u);
+        put(0x100000, 0x8000), put(0x100000 + 0x10 * 4, 0x8000), put(0x100000 + 0x11 * 4, 0x001F);
+        memset(&vram[32 * 32], 0x11, 32);                 // pattern 32: all colour 1 (red)
+        put(0xF8000 + (5 * 32 + 5) * 4, 0x10u << 16);     // ... in the cell 10, 5
+        FILE* glyphs = fopen((dir / "text" / "glyphs.txt").string().c_str(), "w");
+        CHECK(glyphs != nullptr);
+        if (glyphs) {
+            fprintf(glyphs, "%x %016llx 7 1 1 0\n", 32u, (unsigned long long)fnv1a_bytes(&vram[32 * 32], 32));
+            fclose(glyphs);
+        }
+        const std::vector<uint8_t> sheet(size_t(16) * 16 * 4, 255);
+        CHECK(png_save((dir / "text" / "atlas.png").string(), 16, 16, sheet.data()));
+        CHECK(live->set_texture_pack(dir.string(), 64));
+        {
+            std::lock_guard<std::mutex> lock(g_video_mutex);
+            g_video_vram = vram;
+            g_video_frame = 10;
+        }
+        const size_t cell = size_t(40) * SCREEN_W + 80;
+        CHECK(live->frame(false, f) && f.letters.empty() && f.over && f.over->pixels[cell] == 0xFFFF0000u && live->take_images().empty());
+        const nico::Frame board = f;
+        CHECK(live->frame(true, f) && f.letters.size() == 1 && f.over && f.over != board.over && f.over->pixels[cell] == 0);
+        if (f.letters.size() == 1) CHECK(f.letters[0].x == 80 && f.letters[0].y == 40 && f.letters[0].glyph == 7 && f.letters[0].top == 0xFFFF0000u && f.letters[0].edge == 0);
+        std::vector<nico::Image> images = live->take_images();
+        CHECK(images.size() == 1 && images[0].use == nico::Image::Use::Letters && images[0].w == 16 && images[0].rgba.size() == sheet.size());
+        CHECK(!live->frame(true, f));
+        // (the next vblank: drawn again with them, the sheet not given again)
+        {
+            std::lock_guard<std::mutex> lock(g_video_mutex);
+            g_video_frame = 11;
+        }
+        const std::shared_ptr<const nico::Picture> was = f.over;
+        CHECK(live->frame(true, f) && f.letters.size() == 1 && f.over != was && live->take_images().empty());
+        CHECK(live->frame(false, f) && f.letters.empty() && f.over->pixels[cell] == 0xFFFF0000u);
+        fs::remove_all(dir, ignored);
+    }
+
     // Holding, the devices, the controls and the end reach the game; it ends once
     live->hold(true);
     live->hold(false);
@@ -193,6 +247,6 @@ int live_test_main() {
     CHECK(g_devices_calls == 1);
     publish(nullptr);
     if (g_failed) return 1;
-    printf("live: a game's frames as it publishes them, its 2D layers and its texture memory all as expected\n");
+    printf("live: a game's frames as it publishes them, its 2D layers, a pack's letters in them and its texture memory all as expected\n");
     return 0;
 }

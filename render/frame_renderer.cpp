@@ -1,5 +1,8 @@
 #include "frame_renderer.h"
 
+#include <cstring>
+#include <utility>
+
 #include "frame_scene.h"
 #include "screen_2d.h"
 
@@ -8,6 +11,21 @@ namespace nico {
 namespace {
 constexpr uint32_t NOTHING_BEHIND = 0xFF23272Du;   // where a frame has no picture behind its views (opaque)
 constexpr uint32_t TEXTURE_SIDE = 2048;            // the texture memory the shaders read: the Model 3's
+
+uint64_t picture_hash(const Image& image) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto mix = [&](uint64_t v) { h = (h ^ v) * 0x100000001b3ull; };
+    mix(uint64_t(image.w)), mix(uint64_t(image.h));
+    // (a word at a time: the sheet is tens of megabytes)
+    size_t i = 0;
+    for (; i + 8 <= image.rgba.size(); i += 8) {
+        uint64_t v;
+        memcpy(&v, &image.rgba[i], 8);
+        mix(v);
+    }
+    for (; i < image.rgba.size(); i++) mix(image.rgba[i]);
+    return h ? h : 1;
+}
 }
 
 bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
@@ -33,10 +51,32 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     r3d_.set_sharpen(0);
     r3d_.set_interpolation(1.0f);
     r3d_.set_back_shift(0.0f);
-    // (the high-resolution text and the sky pictures of a pack: none)
+    // (the sky pictures of a pack: none)
     text_cells_.assign(size_t(TEXT_ROW_TEXELS) * TEXT_ROWS, 0u);
     sky_coords_.assign(size_t(SKY_COORDS_W) * SKY_COORDS_H, 0u);
     return true;
+}
+
+void Renderer::add_images(std::vector<Image>&& images) {
+    std::vector<Image> textures;
+    for (Image& image : images) {
+        if (image.use == Image::Use::Texture) {
+            textures.push_back(std::move(image));
+        } else if (image.use == Image::Use::Letters) {
+            // (the same sheet again, from another source of the same game: the card has it)
+            const uint64_t hash = picture_hash(image);
+            if (hash != letters_ && image.w > 0 && image.h > 0 && image.rgba.size() >= size_t(image.w) * size_t(image.h) * 4) {
+                r3d_.set_text_atlas(image.w, image.h, image.rgba);
+                letters_ = hash;
+            }
+        } else if (image.slot && image.w > 0 && image.h > 0 && image.rgba.size() >= size_t(image.w) * size_t(image.h) * 4) {
+            auto had = screen_.find(image.slot);
+            if (had != screen_.end() && had->second.w == image.w && had->second.h == image.h && had->second.rgba == image.rgba) continue;
+            slots_.forget(image.slot);   // (another picture under that number: sent when next placed)
+            screen_[image.slot] = std::move(image);
+        }
+    }
+    if (!textures.empty()) r3d_.add_replacements(textures);
 }
 
 void Renderer::shutdown() { r3d_.shutdown(); }
@@ -53,8 +93,25 @@ void Renderer::show(const Frame& frame) {
             texels_->data.size() == size_t(TEXTURE_SIDE) * TEXTURE_SIDE)
             r3d_.upload_texture_rows(texels_->data, 0, int(TEXTURE_SIDE));
     }
-    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_) {
+    // The pictures the frame places: the ones the card has not, sent to a slot
+    placed_.clear();
+    for (const Placed& p : frame.placed)
+        if (screen_.count(p.image)) placed_.push_back(p.image);
+    slots_.place(placed_, fresh_);
+    for (const auto& [image, slot] : fresh_) {
+        std::vector<Image> one(1);
+        Image& kept = screen_[image];
+        one[0] = std::move(kept);
+        one[0].slot = slot;
+        r3d_.add_overlays(one);
+        kept = std::move(one[0]);
+        kept.slot = image;
+    }
+    r3d_.set_overlay_brightness(frame.fade);
+    sharp_to_cells(frame, [&](uint32_t image) { return slots_.slot_of(image); }, cells_);
+    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_) {
         behind_ = frame.behind, over_ = frame.over;
+        text_cells_.swap(cells_);
         fit_behind(behind_.get(), NOTHING_BEHIND, back_);
         fit_over(over_.get(), front_);
         r3d_.set_text_cells(text_cells_.data());

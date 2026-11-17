@@ -90,6 +90,7 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | Pad: BACK, START | a coin, START |
 | F5 or Esc | hold the game |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
+| T | the game's pack on, and off: HD textures, sharp texts and HUD (the side panel says which) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | Tab, F11, F12 | the side panel, full screen, screenshot |
 
@@ -125,6 +126,35 @@ belong to a side is the engine's, for any game (a frame's bands:
 [NICO_FRAME.md](NICO_FRAME.md)). The game itself still draws for a 4:3
 screen, here as in its own program: far to the sides a piece of scenery may
 appear a moment late.
+
+### Texts and HUD in high resolution
+
+**T** turns the game's pack on (it is off when the viewer starts: the picture
+is the arcade's), while the game runs or held. With it, besides the pack's
+textures:
+
+- **The texts are drawn sharp.** The letters and digits the pack has drawings
+  of (the game's `textures\text`: menus, captions, the times, the speed) are
+  drawn from them at the window's own resolution, in the colours the game
+  gives them at that moment.
+- **The HUD's pictures are the pack's.** The rev counter's dial, the gear
+  box, the countdown and the co-driver's signs (the game's `textures\2d`)
+  are shown in the place of the cabinet's, and what the game changes on top
+  of one stays on top.
+- The few frames between a stage's START!! card and the race, where the
+  cabinet shows the race's HUD over leftovers of the card, are left black, as
+  the game's own program leaves them.
+
+The game's own code finds the letters and the pictures on the screen, as in
+its own program (`model3/screen_pack.h`); a frame then says them the engine's
+way, a letter in a cell and a picture over a rectangle
+([NICO_FRAME.md](NICO_FRAME.md)), and the engine's renderer draws them for any
+game. The game's own program shows at most 27 of the pack's HUD pictures in
+a run, the first ones it meets; here there is no such limit: the graphics
+card has the ones in use, whichever they are.
+
+Not yet: the pictures a pack has for the backdrops (the game's
+`textures\sky`; Sega Rally 2's pack has none).
 
 ### Gamepads and steering wheels
 
@@ -193,13 +223,14 @@ or pictures. `frame/model_log.h`.
 - **Not tried with a wheel.** The pads' side is tried with a pad SDL makes
   up; the wheel's is the game's code, compiled as it is and not run here.
 - **None of the rest of what the game's own program adds for the PC**: its
-  menus and saved settings, its HUD and texts in high resolution, the smooth
+  menus and saved settings, the smooth
   60 Hz and faster picture (the
   cabinet's game makes 57.5 frames a second, and each is shown as it comes),
   the records and achievements.
 - **The picture is a snapshot's**: the arcade board's rules and none of the
-  renderer's extras (shadows, reflections, bloom), the 2D layers as the
-  cabinet made them.
+  renderer's extras (shadows, reflections, bloom).
+- **The pack is all or nothing**: its textures, the cars' liveries among
+  them, and its texts and HUD go on and off together with **T**.
 - **It is not tuned.** All of texture memory is sent to the renderer again
   whenever the game writes to it.
 
@@ -210,7 +241,11 @@ the engine's devices, button by button, and checks what a game's own code is
 told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
 wheel do to Sega Rally 2's cabinet, with no device and no game.
 `sr2_hud_test` checks which parts of its race HUD go out to the corners of a
-wider picture, on pictures made up by hand.
+wider picture, on pictures made up by hand. The pack's letters and pictures
+are tried in `adapter_test_<game>` (a tile memory made up by hand, with a
+pack of one letter and one picture written for it, through the game's own
+code) and in `render_test` (a frame's letters and pictures as the renderer's
+shader takes them, and which of them the graphics card keeps).
 
 `live_test_<game>` (CTest's `live_<game>`) checks the step from the
 emulator's shared state to Nico Frames without running a game: it puts a

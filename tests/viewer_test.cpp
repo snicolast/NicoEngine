@@ -1,4 +1,4 @@
-// The capture viewer (src/viewer) without a window: a snapshot written and
+// The capture viewer (viewer/) without a window: a snapshot written and
 // read back, and a frame made by hand (a viewport, two copies of a model of
 // two polygons) taken through the game's own scene builder and then through
 // the viewer's free camera, picking, view modes and texture listing.

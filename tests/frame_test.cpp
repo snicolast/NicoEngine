@@ -13,6 +13,7 @@
 
 #include "free_view.h"
 #include "mod.h"
+#include "model_log.h"
 #include "nico_frame.h"
 
 using namespace nico;
@@ -1216,6 +1217,30 @@ static void test_one_copy() {
     CHECK(!mod_from_text("nico mod 2\none 7\nby 1 0 0\nmove 1 x 0\n", read, error) && read == kept);
 }
 
+// Where a frame's models are, as text: a line a model, a view told before
+// the first of its models, all of them or the ones asked for
+static void test_model_log() {
+    Frame f = test_frame();
+    f.models[MODEL_A].origin[1] = 0.1f;
+    const float quarter[9] = {0, 0, -1, 0, 1, 0, 1, 0, 0};
+    memcpy(f.models[MODEL_A].axes, quarter, sizeof(quarter));
+    const std::string all = model_log(f, {});
+    CHECK(all == "F 42\n"
+                 "V 1 world 1 0 0 0 1 0 0 0 1\n"
+                 "M 1 0x000400 0x00000001 2 6 0 -20 1 0 0 0 1 0 0 0 1\n"
+                 "M 1 0x000400 0x00000002 3 0 0.100000001 -20 0 0 -1 0 1 0 1 0 0\n"
+                 "V 2 overlay 1 0 0 0 1 0 0 0 1\n"
+                 "M 2 0x000500 0x00000000 1 0 0 -5 1 0 0 0 1 0 0 0 1\n");
+    CHECK(model_log(f, {0x500}) == "F 42\nV 2 overlay 1 0 0 0 1 0 0 0 1\nM 2 0x000500 0x00000000 1 0 0 -5 1 0 0 0 1 0 0 0 1\n");
+    CHECK(model_log(f, {0x777}) == "F 42\n" && model_log(Frame{}, {}) == "F 0\n");
+    CHECK(model_log_head().find("# M view id key polygons origin(3) axes(9)\n") != std::string::npos);
+    std::vector<uint32_t> ids = {9};
+    CHECK(model_log_ids("0x7138C1,0x632436", ids) && ids == std::vector<uint32_t>({0x7138C1, 0x632436}));
+    CHECK(model_log_ids("16", ids) && ids == std::vector<uint32_t>{16});
+    for (const char* bad : {"", "0x10,", ",5", "head", "0x10 0x20", "-4", "0x100000000", "1, 2"}) CHECK(!model_log_ids(bad, ids));
+    CHECK(ids == std::vector<uint32_t>{16});
+}
+
 // A view whose models were moved after the game had culled their faces: how
 // far, told from the faces. A stretched ball of two thousand faces below and
 // ahead of the game's camera, as a car is, then set down by 25 cm
@@ -1329,8 +1354,9 @@ int main() {
     test_materials();
     test_mod();
     test_one_copy();
+    test_model_log();
     test_moved_along();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits and models set down all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
     return 0;
 }

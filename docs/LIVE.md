@@ -91,6 +91,35 @@ engine's own: the saves of the game's own program are not read or written.
 
 A game cannot be ended and started again in the same run: close the viewer.
 
+### Where the models are, frame by frame
+
+To look at what the game does with something else than the eye (which way a
+driver's head is turned in each of the frames after a cut), the viewer can
+write where the game's models are in every frame it takes, as text:
+
+    NicoViewer --play --log-models heads.txt --log-ids 0x7138C1,0x632436
+
+`--log-ids` keeps it to those models (a model's id is in the side panel when
+it is selected); without it every model of every frame is written, which is
+soon a large file. The file is written as the game runs, is whole once the
+game is held (**F5**) or the viewer closed, and begins anew at each run.
+
+    F 4965
+    V 1 world 1 0 0 0 1 0 0 0 1
+    M 1 0x7138C1 0x0000002A 51 -0.33 1.02 -6.5 1 0 0 0 1 0 0 0 1
+
+`F`: the game's number for the frame. `V`: a view, its number, what it is
+(world, with-world, backdrop, overlay) and the world's x, up and z axes. `M`:
+a model, its view, its id, which copy the game says it is (not the same from
+one frame to the next), its polygons, where it is, and its x, y and z axes.
+Places and axes are in the space of the game's camera in that frame, so what
+means something is where one model is from another along the other's axes.
+They are the game's own, before any Mod. A frame the game made while the
+viewer was still drawing the one before is not in the file: the numbers say.
+
+The file holds numbers of the game as it runs, nothing of the ROM's models
+or pictures. `frame/model_log.h`.
+
 ## What it does not do yet
 
 - **One game.** Star Wars Trilogy and The Lost World are not run yet.

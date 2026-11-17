@@ -55,6 +55,7 @@
 #include "frame_renderer.h"
 #include "image_io.h"
 #include "mod.h"
+#include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
 #include "panel.h"
@@ -74,6 +75,8 @@ struct Args {
     std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
     std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
     std::string mod;                      // empty: mods/<game>.txt beside the program
+    std::string log_models;               // a file the running game's models are written to, frame by frame (empty: none)
+    std::vector<uint32_t> log_ids;        // only these models (none: all)
     int msaa = 4;
     bool play = false;                    // run the game at once
     bool help = false;
@@ -84,6 +87,7 @@ std::string usage() {
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
     return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
+           "           [--log-models FILE [--log-ids ID,ID...]]\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the games that are found, or a file dialog\n"
@@ -96,6 +100,8 @@ std::string usage() {
            "  --mod FILE      the Mod laid over the frames and changed by the edits (default:\n"
            "                  mods\\<game>.txt beside the program)\n"
            "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
+           "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
+           "                  frame (text; docs\\LIVE.md). --log-ids 0x7138C1,0x632436: only those models\n"
            "\n"
            "Games in this build: " + games + "\n";
 }
@@ -321,6 +327,7 @@ private:
     void next_viewport();
     void export_textures();
     void load_mod();
+    void log_models();
     bool can_edit();
     void edited(const std::string& what);
     void measure();
@@ -408,6 +415,8 @@ private:
     std::string mod_path_;
     bool mod_on_ = true;        // off: the frames as the game makes them, to compare
     bool mod_bad_ = false;      // its file is there and cannot be read: it is left alone, and nothing is edited
+    FILE* log_ = nullptr;       // --log-models
+    bool log_failed_ = false;
     bool one_copy_ = true;      // an edit is to the selected copy alone (C: to every copy of the model)
     std::vector<int> own_;      // for each model of the frame on screen, which of the Mod's edits is to that copy alone (-1: none)
     nico::Which moving_which_;  // what is being moved
@@ -688,9 +697,28 @@ void Viewer::set_title() {
     SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
 }
 
+// --log-models: where the models of the game's frame in hand are, added to
+// the file (a frame the game made while the viewer drew another is not in it)
+void Viewer::log_models() {
+    if (args_.log_models.empty() || log_failed_) return;
+    if (!log_) {
+        log_ = fopen(args_.log_models.c_str(), "wb");
+        if (!log_) {
+            log_failed_ = true;
+            return say("The models cannot be written to " + args_.log_models, true);
+        }
+        const std::string head = nico::model_log_head();
+        fwrite(head.data(), 1, head.size(), log_);
+        printf("Models of each frame: %s\n", args_.log_models.c_str());
+    }
+    const std::string text = nico::model_log(base_, args_.log_ids);
+    fwrite(text.data(), 1, text.size(), log_);
+}
+
 // The newest frame of the running game, if it made one, in the place of the one in hand
 void Viewer::take_live_frame() {
     if (!live_ || !live_->frame(use_pack_, base_)) return;
+    log_models();
     if (!live_seen_) panel_dirty_ = true;
     live_seen_ = true;
     std::vector<nico::Image> images = live_->take_images();
@@ -730,6 +758,7 @@ void Viewer::play() {
     end_move();
     playing_ = !playing_;
     live_->hold(!playing_);
+    if (log_) fflush(log_);   // (held: what was written so far can be read)
     if (playing_) {
         live_frame_ = true;
         cam_.reset();
@@ -1359,6 +1388,7 @@ int Viewer::run(const Args& args) {
     }
     // A game that ran is parked first: its sound stops, what it keeps is written
     const bool ran = live_ != nullptr;
+    if (log_) fclose(log_), log_ = nullptr;
     if (ran) live_->stop();
     if (ui_ok_) ui_.shutdown();
     renderer_.shutdown();
@@ -1393,6 +1423,15 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             if (!value(args.textures_dir)) return false;
         } else if (a == "--mod") {
             if (!value(args.mod)) return false;
+        } else if (a == "--log-models") {
+            if (!value(args.log_models)) return false;
+        } else if (a == "--log-ids") {
+            std::string ids;
+            if (!value(ids)) return false;
+            if (!nico::model_log_ids(ids, args.log_ids)) {
+                error = "--log-ids takes models' ids with commas between them (0x7138C1,0x632436), not \"" + ids + "\"";
+                return false;
+            }
         } else if (a == "--msaa") {
             std::string n;
             if (!value(n)) return false;

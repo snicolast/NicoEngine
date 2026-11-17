@@ -211,10 +211,14 @@ to the arcade's picture (its rain, its weather and its skies) was never part
 of a snapshot; the scenery that its builder marks as still fading in from the
 distance is drawn whole, and the black bars of its cinematics are left in.
 
-Each model is where the arcade's game puts it. Sega Rally 2 Native's scene
+The scenery is where the arcade's game puts it. Sega Rally 2 Native's scene
 builder sets the roadside boards, the people and the cars down onto the
-ground, for the real shadows its own renderer casts (the arcade keeps a car a
-little above the road, over a dark patch); the engine asks it not to.
+ground, for the real shadows its own renderer casts; the engine asks it not
+to, but for the player's car and the rivals near it. The arcade keeps those
+up to 25 cm above the road, over a dark patch at the height of the tyres:
+nothing shows from the camera behind the car, and the car hovers as soon as
+the camera is low (the one that goes round it at the end of a stage). They
+are set down on the road, their patch with them, as in the game's own program.
 
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars

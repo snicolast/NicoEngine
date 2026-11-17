@@ -580,7 +580,46 @@ static void test_materials() {
     CHECK(!(other == full));
 }
 
+// A frame with nothing drawn in it: what a game that runs shows before its
+// first picture, and while it draws its 2D layers alone. The tools take it
+// as any other, with a size or (nothing made yet) with none
+static void test_empty() {
+    for (int sized = 0; sized < 2; sized++) {
+        Frame base;
+        if (sized) {
+            base.number = 5;
+            base.screen_w = 496, base.screen_h = 384;
+            auto over = std::make_shared<Picture>();
+            over->w = 496, over->h = 384;
+            over->pixels.assign(size_t(496) * 384, 0xFF112233u);
+            base.over = over;
+        }
+        float up[3] = {9, 9, 9};
+        world_up(base, up);
+        CHECK(up[0] == 0 && up[1] == 1 && up[2] == 0);
+        CHECK(main_view(base) == -1);
+        Camera cam;
+        cam.move(up, 1, 2, 3);
+        cam.turn(up, 0.5f, 0.25f);
+        Frame seen, shown;
+        seen_from(base, cam, seen);
+        CHECK(seen.views.empty() && seen.vertices.empty() && seen.number == base.number && seen.over == base.over);
+        Layout lay{496, 2, 1, 0, 0, 0};
+        for (Shading mode : {Shading::Normal, Shading::Flat, Shading::Wire}) {
+            Options opt;
+            opt.mode = mode;
+            opt.culled = true;
+            opt.selected = 3;   // (a model of the frame before: there is none here)
+            opt.solo = 2;
+            to_show(seen, opt, lay, shown);
+            CHECK(shown.views.empty() && shown.vertices.empty() && shown.over == base.over);
+            CHECK(!pick_at(seen, opt, lay, 100, 100).hit());
+        }
+    }
+}
+
 int main() {
+    test_empty();
     test_camera();
     test_views();
     test_seen_from();
@@ -589,6 +628,6 @@ int main() {
     test_pictures();
     test_materials();
     if (g_failed) return 1;
-    printf("frame: camera, views, picking, view modes, pictures and materials all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, pictures and materials all as expected\n");
     return 0;
 }

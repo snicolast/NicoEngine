@@ -5,7 +5,9 @@ rem Trilogy, The Lost World.
 rem Usage: build_viewer.bat [folder of a game] [folder of another game] ...
 rem A game not given is looked for in SR2_DIR / SWT_DIR / LW_DIR, then next to
 rem this folder (..\SegaRally2Native, ..\StarWarsTrilogyNative,
-rem ..\LostWorldNative).
+rem ..\LostWorldNative), then in every folder inside NICO_GAMES, the folder the
+rem games are kept in (D:\Emus unless it is set), whatever their folders are
+rem called.
 rem The renderer is the engine's own (render\). What reads a game's snapshot
 rem is still compiled from that game's sources, so the game has to be there,
 rem built once with its own build.bat. The tools are the game's too (Visual
@@ -35,6 +37,9 @@ if not defined LW if defined LW_DIR call :which_game "%LW_DIR%"
 if not defined SR2 call :which_game "%~dp0..\SegaRally2Native"
 if not defined SWT call :which_game "%~dp0..\StarWarsTrilogyNative"
 if not defined LW call :which_game "%~dp0..\LostWorldNative"
+rem (each folder in there is asked which game it is; one that is none is passed over)
+if not defined NICO_GAMES set "NICO_GAMES=D:\Emus"
+if exist "%NICO_GAMES%\" for /d %%d in ("%NICO_GAMES%\*") do call :which_game "%%~fd"
 if not defined SR2 if not defined SWT if not defined LW goto no_game
 if defined SR2 echo Sega Rally 2:      "%SR2%"
 if not defined SR2 echo Sega Rally 2:      not found, the viewer is built without it
@@ -135,7 +140,8 @@ goto fail
 echo No game found. Give the folders of the games there are, of Sega Rally 2 Native,
 echo Star Wars Trilogy Native and Lost World Native:
 echo   build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
-echo ^(or set SR2_DIR, SWT_DIR and LW_DIR, or keep the games next to this folder^).
+echo ^(or set SR2_DIR, SWT_DIR and LW_DIR, or keep the games next to this folder,
+echo or set NICO_GAMES to the folder they are all in^).
 goto fail
 :no_tools
 echo "%GAME%\tools\find_vs.bat" is missing: is that folder a whole checkout of the game?

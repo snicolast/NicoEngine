@@ -49,7 +49,9 @@ game is enough: the viewer is built with every game that is found.
 The folders can be given in any order (the script tells the games apart). A
 game that is not given is looked for in the `SR2_DIR`, `SWT_DIR` or `LW_DIR` environment
 variable, then next to this repository's folder (`..\SegaRally2Native`,
-`..\StarWarsTrilogyNative`, `..\LostWorldNative`). The first build takes a few minutes (the shader
+`..\StarWarsTrilogyNative`, `..\LostWorldNative`), then in every folder inside
+`NICO_GAMES`, the folder the games are kept in (`D:\Emus` unless that variable
+is set), whatever the games' folders are called there. The first build takes a few minutes (the shader
 compiler is built too). The result is `NicoViewer.exe` in this folder. The
 script notes where each game is in `viewer_game_sr2.txt` and
 `viewer_game_swt.txt` and so on, for the viewer.

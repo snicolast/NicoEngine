@@ -1,0 +1,167 @@
+#include "real3d_frame.h"
+
+#include <algorithm>
+#include <cstring>
+#include <unordered_map>
+
+#include "tilegen.h"   // SCREEN_W, SCREEN_H
+
+namespace {
+
+using nico::Material;
+
+// The polygon flags a material stands for (those every game of the board has)
+constexpr struct {
+    uint32_t r3d, material;
+} FLAGS[] = {
+    {R3D_TEXTURED, Material::Textured},    {R3D_ALPHA_TEST, Material::Cutout}, {R3D_TEX_ALPHA, Material::SeeThrough},
+    {R3D_MIRROR_U, Material::MirrorU},     {R3D_MIRROR_V, Material::MirrorV},  {R3D_LUMINOUS, Material::SelfLit},
+    {R3D_FIXED_SHADE, Material::OwnShade}, {R3D_SPECULAR, Material::Shiny},    {R3D_SMOOTH_U, Material::SmoothU},
+    {R3D_SMOOTH_V, Material::SmoothV},     {R3D_INVERT_RGB, Material::Negative}, {R3D_TRANSLATOR, Material::Bright},
+    {R3D_WORLD, Material::InWorld},        {R3D_ACTOR, Material::Actor},       {R3D_NO_SHADOW, Material::NoShadow},
+};
+
+Material material_of(const R3DVertex& x) {
+    Material m;
+    for (const auto& f : FLAGS)
+        if (x.flags & f.r3d) m.flags |= f.material;
+    m.flags |= game::traits(x.flags);
+    m.texture = x.tex;
+    m.replacement = x.replace;
+    m.fog = x.fog;
+    m.specular = x.spec;
+    m.shininess = uint8_t((x.flags >> R3D_SHININESS_SHIFT) & 3);
+    return m;
+}
+
+// The frame's materials while its vertices are read: one for each kind of
+// surface that is met
+class Materials {
+public:
+    explicit Materials(std::vector<Material>& list) : list_(list) {}
+    uint32_t of(const R3DVertex& x) {
+        Material m = material_of(x);
+        // (a polygon's vertices come one after the other: mostly the one before)
+        if (last_ != nico::NO_INDEX && list_[last_] == m) return last_;
+        std::vector<uint32_t>& same_hash = index_[hash(m)];
+        for (uint32_t i : same_hash)
+            if (list_[i] == m) return last_ = i;
+        same_hash.push_back(uint32_t(list_.size()));
+        list_.push_back(m);
+        return last_ = same_hash.back();
+    }
+
+private:
+    static uint64_t hash(const Material& m) {
+        uint32_t words[5] = {m.flags, m.texture, m.replacement, 0, 0};
+        memcpy(&words[3], &m.fog, 4);
+        memcpy(&words[4], &m.specular, 4);
+        uint64_t h = 0xcbf29ce484222325ull + m.shininess;
+        for (uint32_t w : words) h = (h ^ w) * 0x100000001b3ull;
+        return h;
+    }
+    std::vector<Material>& list_;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> index_;
+    uint32_t last_ = nico::NO_INDEX;
+};
+
+// A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
+nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
+    uint32_t from = std::min(r[0], count), to = std::min(r[1], count);
+    return to > from ? nico::Range{first + from, to - from} : nico::Range{};
+}
+
+}   // namespace
+
+void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
+                     nico::Frame& out) {
+    out.number = scene.frame;
+    out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
+    out.polygons = scene.polygons;
+    out.materials.clear();
+    out.views.clear();
+    out.models.clear();
+
+    const uint32_t drawn = uint32_t(scene.vertices.size());
+    out.vertices.resize(scene.vertices.size() + backs.vertices.size());
+    Materials materials(out.materials);
+    auto take = [&](const std::vector<R3DVertex>& list, uint32_t at) {
+        for (size_t i = 0; i < list.size(); i++) {
+            const R3DVertex& x = list[i];
+            nico::Vertex& v = out.vertices[at + i];
+            memcpy(v.pos, x.pos, sizeof(v.pos));
+            memcpy(v.normal, x.nrm, sizeof(v.normal));
+            memcpy(v.uv, x.uv, sizeof(v.uv));
+            v.color = x.color;
+            v.shade = x.shade;
+            v.material = materials.of(x);
+            v.source = at + uint32_t(i);
+        }
+    };
+    take(scene.vertices, 0);
+    take(backs.vertices, drawn);
+
+    const R3DViewport* world = nullptr;
+    for (const R3DViewport& v : scene.viewports)
+        if (v.world) world = &v;
+    for (size_t i = 0; i < scene.viewports.size(); i++) {
+        const R3DViewport& v = scene.viewports[i];
+        nico::View view;
+        view.layer = v.priority;
+        view.x = v.x, view.y = v.y, view.w = v.w, view.h = v.h;
+        const float lens[4] = {v.proj[0], v.proj[5], v.proj[8], v.proj[9]};
+        memcpy(view.lens, lens, sizeof(lens));
+        memcpy(view.light, v.sun, sizeof(view.light));
+        view.light_strength = v.sun_intensity;
+        view.ambient = v.ambient;
+        memcpy(view.fog.color, v.fog_color, sizeof(view.fog.color));
+        view.fog.density = v.fog_density;
+        view.fog.start = v.fog_start;
+        view.fog.ambient = v.fog_ambient;
+        view.fog.behind = v.scroll_fog;
+        view.fog.behind_fade = v.scroll_attenuation;
+        memcpy(view.lamp.color, v.spot_color, sizeof(view.lamp.color));
+        memcpy(view.lamp.centre, v.spot_center, sizeof(view.lamp.centre));
+        memcpy(view.lamp.radius, v.spot_radius, sizeof(view.lamp.radius));
+        view.lamp.start = v.spot_start;
+        view.lamp.extent = v.spot_extent;
+        memcpy(view.lamp.fog_color, v.spot_fog_color, sizeof(view.lamp.fog_color));
+        view.lamp.fog_strength = v.fog_attenuation;
+        view.ground = v.ground;
+        view.reach = v.scenery_far;
+        memcpy(view.world_axes, v.world_axes, sizeof(view.world_axes));
+        memcpy(view.eye, v.camera, sizeof(view.eye));
+        view.opaque = {v.opaque_first, v.opaque_count};
+        view.translucent = {v.trans_first, v.trans_count};
+        view.culled = {drawn + backs.viewport(i).first, backs.viewport(i).count};
+        view.source = uint32_t(i);
+        // Its role: the game's word first, then the rule for every game of the board
+        const bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
+        int follows = game::follows(v);
+        if (!follows) follows = !world || v.world || (full && v.priority == world->priority);
+        view.role = follows == 2 ? nico::View::Role::Backdrop
+                    : !follows ? nico::View::Role::Overlay
+                    : v.world ? nico::View::Role::World : nico::View::Role::WithWorld;
+        out.views.push_back(view);
+    }
+
+    for (size_t i = 0; i < scene.viewports.size(); i++) {
+        const R3DViewport& v = scene.viewports[i];
+        if (v.build_index >= instances.size()) continue;
+        const auto& list = instances[v.build_index];
+        for (size_t n = 0; n < list.size(); n++) {
+            const R3DInstance& in = list[n];
+            nico::Model m;
+            m.view = uint32_t(i);
+            m.id = in.start;
+            m.key = in.key;
+            m.polygons = in.polygons;
+            memcpy(m.origin, in.origin, sizeof(m.origin));
+            memcpy(m.axes, in.axes, sizeof(m.axes));
+            m.opaque = part(in.opaque, v.opaque_first, v.opaque_count);
+            m.translucent = part(in.trans, v.trans_first, v.trans_count);
+            m.culled = part(backs.model(v.build_index, n), out.views[i].culled.first, out.views[i].culled.count);
+            out.models.push_back(m);
+        }
+    }
+}

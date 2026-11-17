@@ -1,8 +1,9 @@
-# Builds the capture viewer and runs the tests (its own and Nico Frame's) with a free toolchain
-# (llvm-mingw: clang, lld, libc++) on Windows, without Visual Studio. The
-# viewer is built once for each game, with that game's renderer, so the games'
-# repositories are checked out inside this one. No ROM is involved: the viewer
-# links none of the recompiled code.
+# Builds the capture viewer and runs the tests (Nico Frame's, the renderer's
+# and each game's adapter's) with a free toolchain (llvm-mingw: clang, lld,
+# libc++) on Windows, without Visual Studio. What reads a game's snapshot is
+# compiled from that game's sources, so the games' repositories are checked
+# out inside this one. No ROM is involved: the viewer links none of the
+# recompiled code.
 name: clang on Windows
 
 on:
@@ -10,6 +11,8 @@ on:
     paths:
       - CMakeLists.txt
       - frame/**
+      - render/**
+      - model3/**
       - viewer/**
       - tests/**
       - .github/workflows/clang-windows.yml
@@ -55,7 +58,7 @@ jobs:
       - name: Both games were built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoViewer-SR2.exe", "NicoViewer-SWT.exe", "viewer_test_sr2.exe", "viewer_test_swt.exe", "frame_test.exe") {
+          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "frame_test.exe", "render_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test

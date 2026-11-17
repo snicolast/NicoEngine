@@ -1,12 +1,15 @@
-// Star Wars Trilogy as the viewer sees it: what its scene builder has that
-// another game's has not, and the other way round (see games/sr2/game_scene.h
-// for what each name is).
+// Star Wars Trilogy as the Model 3 adapter sees it: what its scene builder
+// has that another game's has not, and the other way round (see
+// games/sr2/game_scene.h for what each name is).
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
+#include "nico_frame.h"
 #include "r3d_explosions.h"
 #include "r3d_scene.h"
+#include "texture_pack.h"
 
 #include "view_backs.h"
 
@@ -14,23 +17,20 @@ namespace game {
 
 constexpr const char* NAME = "Star Wars Trilogy";
 constexpr const char* ID = "swt";
-constexpr const char* EXE = "NicoViewer-SWT";
 constexpr const char* REPO = "StarWarsTrilogyNative";
+constexpr const char* EXE = "StarWarsTrilogy.exe";
 
 // This game's builder does not keep the polygons its back-face test leaves
-// out: the viewer finds them itself, with a second build of the frame
+// out: the adapter finds them itself, with a second build of the frame
 // (view_backs.h)
 constexpr bool KEEPS_BACKS = false;
 inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
-inline void clear_backs(R3DScene&) {}
 
-// This game's renderer draws a self-lit polygon half as bright again
-// (r3d.frag: lasers, engines), so the viewer's own colours are given darker
-// by as much: the selected model's tint burned out to plain yellow, the same
-// as its outline
-constexpr float LUMINOUS_GAIN = 1.5f;
+// What the builder marks that only this game has is its own renderer's to
+// draw (the Death Star's surface, the sand, Vader): the engine's has no such thing yet
+inline uint32_t traits(uint32_t) { return 0; }
 
-// The builder as the viewer wants it: the frame as the arcade board drew it
+// The builder as the adapter wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder& b) {
     b.set_hud_edges(false);
     // The game draws one world through several viewports (the planets in one,
@@ -48,6 +48,12 @@ inline int follows(const R3DViewport& v) {
     if (v.stars) return 2;
     if (v.shares_world) return 1;
     return 0;
+}
+
+// The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
+inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
+    pack.init(dir, "");
+    pack.set_slot_limit(slots);
 }
 
 }   // namespace game

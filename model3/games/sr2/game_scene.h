@@ -1,16 +1,19 @@
-// Sega Rally 2 as the viewer sees it: what its scene builder has that
-// another game's has not, and the other way round. Each game the viewer is
-// built for has a header of this name (viewer/games/<game>/); the viewer's
-// own code only knows the names in `game`.
+// Sega Rally 2 as the Model 3 adapter sees it: what its scene builder has
+// that another game's has not, and the other way round. Each game the engine
+// has an adapter for has a header of this name (model3/games/<game>/); the
+// adapter's own code only knows the names in `game`.
 //
-// This one and game_window.h are all of the viewer that is written for one
-// game: the rest is compiled as it is against each game's renderer.
+// This is all of the adapter that is written for one game: the rest
+// (model3/) is compiled as it is with each game's scene builder.
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
+#include "nico_frame.h"
 #include "r3d_dust.h"
 #include "r3d_scene.h"
+#include "texture_pack.h"
 
 #include "view_backs.h"
 
@@ -18,11 +21,11 @@ namespace game {
 
 constexpr const char* NAME = "Sega Rally 2";
 constexpr const char* ID = "sr2";                  // in file names
-constexpr const char* EXE = "NicoViewer-SR2";
 constexpr const char* REPO = "SegaRally2Native";   // its folder, where nothing says otherwise
+constexpr const char* EXE = "SegaRally2.exe";      // the game's program, which its folder is known by
 
 // The one-sided polygons the builder's back-face test left out are kept by
-// the builder itself (R3DScene::backs): the viewer takes them from there
+// the builder itself (R3DScene::backs): the adapter takes them from there
 // (view_backs.h; `out` comes with its lists already as long as the scene's)
 constexpr bool KEEPS_BACKS = true;
 inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInstance>>& instances, ViewBacks& out) {
@@ -31,17 +34,12 @@ inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInsta
     for (size_t k = 0; k < instances.size(); k++)
         for (size_t n = 0; n < instances[k].size(); n++) out.models[k][n] = {instances[k][n].back[0], instances[k][n].back[1]};
 }
-// A scene handed to the renderer has none of its own
-inline void clear_backs(R3DScene& s) {
-    s.backs.clear();
-    for (R3DViewport& v : s.viewports) v.back_first = v.back_count = 0;
-}
 
-// How much brighter than its colour the renderer draws a self-lit polygon
-// (R3D_LUMINOUS without R3D_FIXED_SHADE): as it is, here
-constexpr float LUMINOUS_GAIN = 1.0f;
+// What the builder marks that only this game has: the cars drawn in a
+// viewport of their own
+inline uint32_t traits(uint32_t flags) { return (flags & R3D_CAR) ? uint32_t(nico::Material::Bodywork) : 0u; }
 
-// The builder as the viewer wants it: the frame as the arcade board drew it
+// The builder as the adapter wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder&) {
     r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)
 }
@@ -50,5 +48,11 @@ inline void setup_builder(R3DSceneBuilder&) {
 // it: 1 if it is part of the world all the same, 2 if it only turns with the
 // camera (something infinitely far away), 0 for the common rule
 inline int follows(const R3DViewport&) { return 0; }
+
+// The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
+inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
+    pack.init(dir, "", "");
+    pack.set_max_slots(slots);
+}
 
 }   // namespace game

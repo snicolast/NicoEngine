@@ -120,7 +120,11 @@ public:
     explicit Derived(std::vector<Material>& list) : list_(list) {}
     // The lines' own: plain colour
     uint32_t line() {
-        if (line_ == NO_INDEX) line_ = add({Material::SelfLit | Material::Mark, 0});
+        if (line_ == NO_INDEX) {
+            Material m;
+            m.flags = Material::SelfLit | Material::Mark;
+            line_ = add(m);
+        }
         return line_;
     }
     // The selected model's: its own texture under a colour nothing dims
@@ -133,8 +137,9 @@ public:
     // Without its texture
     uint32_t flat(uint32_t m) {
         return of(flat_, m, [](Material x) {
-            x.flags &= ~uint32_t(Material::Textured | Material::Cutout | Material::SeeThrough | Material::MirrorU | Material::MirrorV);
-            x.texture = 0;
+            x.flags &= ~uint32_t(Material::Textured | Material::Cutout | Material::SeeThrough | Material::MirrorU | Material::MirrorV |
+                                 Material::SmoothU | Material::SmoothV | Material::Negative);
+            x.texture = x.replacement = 0;
             return x;
         });
     }
@@ -246,6 +251,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.materials = base.materials;
     out.views = base.views;
     out.models = base.models;
+    out.behind = base.behind, out.over = base.over, out.texels = base.texels;
     for (View& v : out.views) {
         if (!v.follows()) continue;
         // (around: what only turns with the camera stays around it, wherever it goes)
@@ -284,6 +290,9 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.materials = seen.materials;
     out.views.clear();
     out.models.clear();
+    out.behind = opt.behind ? seen.behind : nullptr;
+    out.over = opt.overlays ? seen.over : nullptr;
+    out.texels = seen.texels;
     Derived derived(out.materials);
     for (size_t i = 0; i < seen.views.size(); i++) {
         const View& src = seen.views[i];

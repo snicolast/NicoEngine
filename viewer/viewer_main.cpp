@@ -1,26 +1,23 @@
-// NicoViewer: the capture viewer, first milestone of Nico Engine.
+// NicoViewer: the capture viewer of Nico Engine.
 //
 // Opens a debug snapshot of a game (F9 in the game:
-// out/snap/snap_<frame>.bin) and shows it with the game's own scene builder
-// and renderer, from a camera that moves freely: fly around the frame, see it
-// untextured or as a wire frame, click a model to learn where it comes from
-// and which textures it uses, and export those textures under the names a
-// texture pack expects.
+// out/snap/snap_<frame>.bin) and shows it from a camera that moves freely:
+// fly around the frame, see it untextured or as a wire frame, click a model
+// to learn where it comes from and which textures it uses, and export those
+// textures under the names a texture pack expects.
 //
-// Between the builder and the renderer the frame is a Nico Frame, the
-// engine's own (frame/nico_frame.h): the camera, the view modes and the
-// selection work on that and know nothing of the game. The Model 3 adapter
-// (real3d_frame.h) makes it from the game's scene and, for now, turns what
-// is to be drawn back into one for the game's renderer.
+// One program for every game. A game's adapter (frame/source.h; the Model
+// 3's is model3/) makes the snapshot into a Nico Frame (frame/nico_frame.h);
+// the camera, the view modes and the selection work on that (free_view.h),
+// and the engine's own renderer draws it (render/frame_renderer.h). Nothing
+// here knows a game: the ones this build has are a list (nico_games.h, made
+// by CMakeLists.txt).
 //
-// One program per game for now (NicoViewer-SR2, NicoViewer-SWT): this code
-// is compiled once against each game's renderer, read from a checkout of the
-// game (CMakeLists.txt), and links none of the recompiled code. What differs
-// from one game to the next is in viewer/games/<game>/.
-// It works in the game's folder: that is where the snapshots are, and
-// data/vrom.bin (the models kept in ROM), which it needs as the game does.
-// What it writes (screenshots, exported textures) goes to the game's out/
-// too: nothing taken from a ROM is left in this repository.
+// A snapshot does not say which game it is from: its folder does (the
+// game's out/snap). The viewer works in that game's folder, where
+// data/vrom.bin is (the models kept in ROM), which it needs as the game
+// does; what it writes (screenshots, exported textures) goes to the game's
+// out/ too: nothing taken from a ROM is left in this repository.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -41,22 +38,14 @@
 #include <thread>
 #include <vector>
 
-#include "capture.h"
 #include "free_view.h"
-#include "nico_frame.h"
-#include "panel.h"
-#include "real3d_frame.h"
-#include "textures.h"
-
-#include "game_window.h"   // the game this is built for: viewer/games/<game>/
-
+#include "frame_renderer.h"
 #include "image_io.h"
-#include "r3d_renderer.h"
-#include "r3d_scene.h"
-#include "r3d_state.h"
-#include "text_hd.h"
-#include "texture_pack.h"
-#include "tilegen.h"
+#include "nico_frame.h"
+#include "nico_games.h"
+#include "panel.h"
+#include "real3d_textures.h"
+#include "source.h"
 #include "ui_overlay.h"
 #include "vk_presenter.h"
 
@@ -65,27 +54,29 @@ namespace {
 const char* const APP_NAME = "Nico Engine capture viewer";
 const char* const EXPORT_DIR = "out/viewer_textures";
 constexpr float MAX_ASPECT = 16.0f / 9.0f;
-constexpr uint32_t BACKDROP = 0xFF23272Du;   // behind the 3D image with the 2D layers off (BGRA, opaque)
 
 struct Args {
     std::string capture;
-    std::string game_dir;                 // empty: found (game_folder)
+    std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
     std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
     int msaa = 4;
     bool help = false;
 };
 
 std::string usage() {
-    std::string name = game::NAME, repo = game::REPO;
-    return std::string(game::EXE) + " [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
+    std::string games;
+    for (const nico::Game* g : nico_games()) games += std::string(games.empty() ? "" : ", ") + g->name;
+    return "NicoViewer [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
            "\n"
-           "  snapshot.bin    a snapshot saved by the game with F9 (out\\snap\\snap_<frame>.bin).\n"
-           "                  Without it: the newest one in the game's out\\snap, or a file dialog\n"
-           "  --game DIR      the folder of " + name + " Native (default: the one build_viewer.bat\n"
-           "                  found, or " + repo + " next to this program's folder)\n"
+           "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
+           "                  Without it: the newest one of the games that are found, or a file dialog\n"
+           "  --game DIR      the folder of the game the snapshot is from, for one kept outside that\n"
+           "                  game's own folder (default: the folder the snapshot is in)\n"
            "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
            "  --textures DIR  the texture pack to look replacements up in (default: the game's textures)\n"
-           "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n";
+           "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
+           "\n"
+           "Games in this build: " + games + "\n";
 }
 
 bool file_exists(const std::string& path) {
@@ -105,24 +96,14 @@ std::string exe_folder() {
 }
 std::string base_name(const std::string& path) { return path.substr(path.find_last_of("\\/") + 1); }
 
-bool read_file(const std::string& path, std::vector<uint8_t>& out) {
+bool file_has(const std::string& path, const std::string& text) {
     FILE* f = fopen(path.c_str(), "rb");
     if (!f) return false;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    out.resize(size > 0 ? size_t(size) : 0);
-    bool ok = out.empty() || fread(out.data(), 1, out.size(), f) == out.size();
+    std::string all;
+    char buf[4096];
+    for (size_t n; all.size() < (1u << 20) && (n = fread(buf, 1, sizeof(buf), f)) > 0;) all.append(buf, n);
     fclose(f);
-    return ok && !out.empty();
-}
-
-// The first of `name` here and next to the program that passes `exists`, or ""
-template <typename Exists>
-std::string find_beside(const std::string& name, Exists exists) {
-    for (const std::string& path : {name, exe_folder() + name})
-        if (exists(path)) return path;
-    return "";
+    return all.find(text) != std::string::npos;
 }
 
 // A path as it is from the current folder, whatever that becomes later
@@ -132,46 +113,82 @@ std::string full_path(const std::string& path) {
     return n > 0 && n < MAX_PATH ? std::string(full, n) : path;
 }
 
-// The game's folder: the one given, the one build_viewer.bat wrote down
-// (viewer_game_<game>.txt next to the program), the game's usual folder
-// beside the program's, or the current one or the program's when a game is
-// there. "" when none of them has the game
-std::string game_folder(const std::string& given) {
-    auto is_game = [](const std::string& dir) { return file_exists(dir + "/data/vrom.bin") || dir_exists(dir + "/out/snap"); };
-    if (!given.empty()) return given;
-    std::string here = exe_folder(), noted;
-    if (FILE* f = fopen((here + "viewer_game_" + game::ID + ".txt").c_str(), "r")) {
-        char line[MAX_PATH] = "";
-        if (fgets(line, sizeof(line), f)) noted = line;
-        fclose(f);
-        while (!noted.empty() && (noted.back() == '\n' || noted.back() == '\r' || noted.back() == ' ')) noted.pop_back();
-    }
-    for (const std::string& dir : {noted, here + "..\\" + game::REPO, std::string("."), here + "."})
-        if (!dir.empty() && is_game(dir)) return dir;
+// The game a folder is: the one whose own program is there, or is named in
+// the folder's hub.toml (a checkout that was never built). nullptr: none this build knows
+const nico::Game* game_in(const std::string& dir) {
+    if (dir.empty() || !dir_exists(dir)) return nullptr;
+    for (const nico::Game* g : nico_games())
+        if (file_exists(dir + "/" + g->exe) || file_has(dir + "/hub.toml", std::string("\"") + g->exe + "\"")) return g;
+    return nullptr;
+}
+
+std::string parent_of(const std::string& path) {
+    size_t end = path.find_last_not_of("\\/");
+    size_t cut = end == std::string::npos ? std::string::npos : path.find_last_of("\\/", end);
+    return cut == std::string::npos ? "" : path.substr(0, cut);
+}
+
+// The game folder a file is in: the nearest folder above it that is a game's
+// (a snapshot is two below, in out/snap). "" when none is
+std::string game_folder_of(const std::string& file) {
+    std::string dir = parent_of(file);
+    for (int up = 0; up < 6 && !dir.empty(); up++, dir = parent_of(dir))
+        if (game_in(dir)) return dir;
     return "";
 }
 
-// The snapshot written last in a folder, or ""
-std::string newest_snapshot(const std::string& dir) {
-    WIN32_FIND_DATAA fd;
-    HANDLE find = FindFirstFileA((dir + "/*.bin").c_str(), &fd);
-    if (find == INVALID_HANDLE_VALUE) return "";
+// The folders of the games, where they can be found without being told: the
+// ones build_viewer.bat wrote down (viewer_game_<game>.txt next to the
+// program), each game's usual folder beside the program's, and the current
+// folder or the program's when a game is there
+std::vector<std::string> known_folders() {
+    std::vector<std::string> found;
+    auto add = [&](const std::string& dir) {
+        if (!game_in(dir)) return;
+        std::string full = full_path(dir);
+        if (std::find(found.begin(), found.end(), full) == found.end()) found.push_back(full);
+    };
+    std::string here = exe_folder();
+    for (const nico::Game* g : nico_games()) {
+        std::string noted;
+        if (FILE* f = fopen((here + "viewer_game_" + g->id + ".txt").c_str(), "r")) {
+            char line[MAX_PATH] = "";
+            if (fgets(line, sizeof(line), f)) noted = line;
+            fclose(f);
+            while (!noted.empty() && (noted.back() == '\n' || noted.back() == '\r' || noted.back() == ' ')) noted.pop_back();
+        }
+        add(noted);
+        add(here + "..\\" + g->repo);
+    }
+    add(".");
+    add(here + ".");
+    return found;
+}
+
+// The snapshot written last in these folders, or ""
+std::string newest_snapshot(const std::vector<std::string>& dirs) {
     std::string best;
     FILETIME best_time{};
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        if (best.empty() || CompareFileTime(&fd.ftLastWriteTime, &best_time) > 0) {
-            best = dir + "/" + fd.cFileName;
-            best_time = fd.ftLastWriteTime;
-        }
-    } while (FindNextFileA(find, &fd));
-    FindClose(find);
+    for (const std::string& dir : dirs) {
+        WIN32_FIND_DATAA fd;
+        HANDLE find = FindFirstFileA((dir + "/*.bin").c_str(), &fd);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            if (best.empty() || CompareFileTime(&fd.ftLastWriteTime, &best_time) > 0) {
+                best = dir + "/" + fd.cFileName;
+                best_time = fd.ftLastWriteTime;
+            }
+        } while (FindNextFileA(find, &fd));
+        FindClose(find);
+    }
     return best;
 }
 
 // The Windows file dialog, on a thread of its own: it wants a single-threaded
 // COM apartment, and this program's is multi-threaded (image_io.cpp)
-std::string ask_for_capture(HWND owner) {
+// `start`: the folder it opens in ("": wherever Windows last was)
+std::string ask_for_capture(HWND owner, const std::string& start) {
     std::string picked;
     std::thread dialog([&] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -182,10 +199,9 @@ std::string ask_for_capture(HWND owner) {
         ofn.lpstrFilter = "Snapshots (*.bin)\0*.bin\0All files\0*.*\0";
         ofn.lpstrFile = file;
         ofn.nMaxFile = MAX_PATH;
-        ofn.lpstrTitle = "Open a snapshot (the game saves them with F9 in out\\snap)";
-        std::string start = find_beside("out\\snap", dir_exists);
+        ofn.lpstrTitle = "Open a snapshot (a game saves them with F9 in its out\\snap)";
         if (!start.empty()) ofn.lpstrInitialDir = start.c_str();
-        // (the current folder stays: data/ and textures/ are looked for in it)
+        // (the current folder stays: the game's, where its files are looked for)
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
         if (GetOpenFileNameA(&ofn)) picked = file;
         CoUninitialize();
@@ -238,9 +254,8 @@ public:
 
 private:
     bool open(const std::string& path);
+    bool use_game(const std::string& folder);
     void build_scene();
-    void compose_layers();
-    void apply_layers();
     void refresh();
     nico::Layout layout() const;
     void select(const nico::Pick& pick);
@@ -271,35 +286,25 @@ private:
     }
 
     VkPresenter presenter_;
-    R3DRenderer renderer_;
+    nico::Renderer renderer_;
     UiOverlay ui_;
     Panel panel_;
     bool ui_ok_ = false;
 
-    std::vector<uint8_t> vrom_;
+    Args args_;
+    // The game the snapshot in hand is from: its adapter, and its folder (the current one)
+    const nico::Game* game_ = nullptr;
+    std::unique_ptr<nico::Source> source_;
+    std::string game_dir_;
+    bool data_ok_ = true;
     std::string textures_dir_;
-    R3DTextureRam ram_;
-    TexturePack pack_;
-    bool use_pack_ = false;
+    bool has_pack_ = false, use_pack_ = false;
+    std::string capture_path_;
 
-    Capture capture_;
-    // The frame as the game's builder left it, with the faces it culled
-    R3DScene scene_;
-    ViewBacks backs_;
-    // The same as a Nico Frame: as the game's camera saw it, as the free
-    // camera sees it, and what is drawn of that (the view mode, the selection)
+    // The snapshot's frame: as the game's camera saw it, as the free camera
+    // sees it, and what is drawn of that (the view mode, the selection)
     nico::Frame base_, seen_, shown_;
-    R3DScene drawn_;   // shown_ for the game's renderer
     float up_[3] = {0, 1, 0};
-
-    // The 2D layers of the frame as composed, and as given to the renderer
-    std::vector<uint32_t> back_full_ = std::vector<uint32_t>(BACK_W * SCREEN_H),
-                          front_full_ = std::vector<uint32_t>(SCREEN_W * SCREEN_H),
-                          back_ = std::vector<uint32_t>(BACK_W * SCREEN_H),
-                          front_ = std::vector<uint32_t>(SCREEN_W * SCREEN_H),
-                          text_cells_ = std::vector<uint32_t>(TextHD::ROW_TEXELS * TextHD::ROWS),
-                          sky_coords_ = std::vector<uint32_t>(TileGen::SKY_COORDS_W * TileGen::SKY_COORDS_H);
-    bool show_backdrop_ = true;
 
     nico::Camera cam_;
     nico::Options opt_;
@@ -317,7 +322,7 @@ private:
     int panel_w_ = 0, client_w_ = 0, client_h_ = 0;
     std::chrono::steady_clock::time_point panel_drawn_{};
 
-    std::vector<TextureUse> textures_;   // of the selected model
+    std::vector<nico::real3d::TextureUse> textures_;   // of the selected model
     nico::Bounds bounds_;
     std::string status_;
     bool status_warning_ = false;
@@ -327,66 +332,80 @@ private:
 };
 
 nico::Layout Viewer::layout() const {
-    return game::layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)), MAX_ASPECT);
+    return renderer_.layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)));
 }
 
 const nico::Model* Viewer::selected() const {
     return opt_.selected >= 0 && size_t(opt_.selected) < base_.models.size() ? &base_.models[size_t(opt_.selected)] : nullptr;
 }
 
-// The frame's scene, built as the game builds it (a builder of its own each
-// time: it keeps the previous frame to tell what moved, and there is none),
-// and from it the Nico Frame everything else here works on
+// The snapshot's frame, made by the game's adapter, with the pictures of the
+// texture pack it names
 void Viewer::build_scene() {
-    R3DSceneBuilder builder;
-    game::setup_builder(builder);
-    builder.set_vrom(vrom_.data(), vrom_.size());
-    builder.set_texture_pack(use_pack_ ? &pack_ : nullptr, &ram_);
-    builder.build(*capture_.state, scene_);
-    view_find_backs(*capture_.state, vrom_, use_pack_ ? &pack_ : nullptr, ram_, scene_, builder.instances(), backs_);
-    std::vector<RgbaImage> images = pack_.take_new_images();
-    if (!images.empty()) renderer_.add_replacements(images);
-    real3d_to_frame(scene_, backs_, builder.instances(), base_);
+    source_->frame(use_pack_, base_);
+    std::vector<nico::Image> images = source_->take_images();
+    if (!images.empty()) renderer_.add_images(images);
     nico::world_up(base_, up_);
     scene_dirty_ = panel_dirty_ = true;
 }
 
-void Viewer::compose_layers() {
-    std::fill(text_cells_.begin(), text_cells_.end(), 0u);
-    std::fill(sky_coords_.begin(), sky_coords_.end(), 0u);
-    TileGen::compose(capture_.vram.data(),
-                     {.back = back_full_.data(), .front = front_full_.data(), .text_cells = text_cells_.data()});
+// The game whose folder this is becomes the one the viewer works with: its
+// adapter, its files, its texture pack. false (and the game in hand stays)
+// when the folder is no game's this build knows
+bool Viewer::use_game(const std::string& folder) {
+    const nico::Game* game = game_in(folder);
+    if (!game) return false;
+    std::string full = full_path(folder);
+    if (source_ && game == game_ && full == game_dir_) return true;
+    if (!SetCurrentDirectoryA(full.c_str())) return false;
+    game_ = game;
+    game_dir_ = full;
+    source_ = game->source();
+    printf("Game: %s (%s)\n", game->name, full.c_str());
+    // The game's own files: the same ones the game reads
+    std::string note;
+    data_ok_ = source_->load_data(args_.data_dir.empty() ? "data" : args_.data_dir, note);
+    if (data_ok_) printf("%s\n", note.c_str());
+    else report(note, true);
+    textures_dir_ = args_.textures_dir.empty() ? "textures" : args_.textures_dir;
+    has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
+    use_pack_ = false;
+    printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
+    fflush(stdout);
+    return true;
 }
 
-// The 2D layers the renderer composes with the 3D image: the frame's own, or
-// a plain backdrop below and nothing above
-void Viewer::apply_layers() {
-    if (show_backdrop_) back_ = back_full_;
-    else std::fill(back_.begin(), back_.end(), BACKDROP);
-    if (opt_.overlays) front_ = front_full_;
-    else std::fill(front_.begin(), front_.end(), 0u);
-    renderer_.set_text_cells(text_cells_.data());
-    renderer_.set_sky_coords(sky_coords_.data());
-    renderer_.set_layers(back_.data(), front_.data());
-}
-
-bool Viewer::open(const std::string& path) {
-    Capture c;
-    std::string error;
-    if (!load_capture(path, c, error)) {
-        report("Cannot open the snapshot: " + error, true);
+bool Viewer::open(const std::string& given) {
+    const std::string path = full_path(given);
+    // Which game it is from: the one whose folder it is in, or the one told
+    // with --game, or else the one in hand
+    std::string folder = game_folder_of(path);
+    if (folder.empty()) folder = args_.game_dir;
+    if (folder.empty() && !source_) {
+        report("Cannot tell which game " + base_name(path) + " is from: a snapshot does not say.\n"
+               "Open it from the game's own out\\snap folder, or give the game's folder with --game.", true);
         return false;
     }
-    capture_ = std::move(c);
-    ram_.load_all(capture_.texels);
+    const nico::Game* was = game_;
+    const std::string was_dir = game_dir_;
+    if (!folder.empty() && !use_game(folder)) {
+        report("There is no game this viewer knows in " + folder + ".\n\n" + usage(), true);
+        return false;
+    }
+    std::string error;
+    if (!source_->open(path, error)) {
+        report("Cannot open the snapshot: " + error, true);
+        // (a snapshot of another game that could not be read: back to the one in hand, whose frame is still shown)
+        if (was && (game_ != was || game_dir_ != was_dir) && use_game(was_dir) && !capture_path_.empty()) source_->open(capture_path_, error);
+        return false;
+    }
+    capture_path_ = path;
     cam_.reset();
     opt_.selected = -1;
     opt_.solo = -1;
     textures_.clear();
     build_scene();
-    compose_layers();
-    apply_layers();
-    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game::NAME + " - " + base_name(path)).c_str());
+    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + " - " + base_name(path)).c_str());
     size_t drawn = 0, culled = 0;
     for (const nico::View& v : base_.views) drawn += v.opaque.count + v.translucent.count, culled += v.culled.count;
     say(strf("%s: frame %llu, %zu viewports, %zu models, %zu materials, %zu polygons (%zu triangles drawn, %zu culled)",
@@ -404,8 +423,7 @@ bool Viewer::open(const std::string& path) {
 void Viewer::refresh() {
     nico::seen_from(base_, cam_, seen_);
     nico::to_show(seen_, opt_, layout(), shown_);
-    real3d_to_scene(shown_, scene_, backs_, drawn_);
-    renderer_.set_scene(&drawn_);
+    renderer_.show(shown_);
     scene_dirty_ = false;
 }
 
@@ -422,11 +440,11 @@ void Viewer::select(const nico::Pick& pick) {
     const nico::Model* m = selected();
     if (!m) return;
     bounds_ = nico::bounds_of(base_, *m);
-    textures_ = model_textures(base_, *m, ram_);
-    for (TextureUse& t : textures_) t.in_pack = file_exists(textures_dir_ + "/" + texture_file_name(t.hash));
+    textures_ = nico::real3d::model_textures(base_, *m);
+    for (nico::real3d::TextureUse& t : textures_) t.in_pack = file_exists(textures_dir_ + "/" + nico::real3d::texture_file_name(t.hash));
     say(strf("Model 0x%06X in viewport %u: %u polygons, %zu textures", m->id, m->view, m->polygons, textures_.size()));
-    for (const TextureUse& t : textures_)
-        printf("  %s  %dx%d  format %u  at %d,%d  %u triangles%s\n", texture_file_name(t.hash).c_str(), t.word.w, t.word.h,
+    for (const nico::real3d::TextureUse& t : textures_)
+        printf("  %s  %dx%d  format %u  at %d,%d  %u triangles%s\n", nico::real3d::texture_file_name(t.hash).c_str(), t.word.w, t.word.h,
                t.word.format, t.word.x, t.word.y, t.triangles, t.in_pack ? "  (in the texture pack)" : "");
     fflush(stdout);
 }
@@ -459,8 +477,8 @@ void Viewer::export_textures() {
     CreateDirectoryA("out", nullptr);
     CreateDirectoryA(EXPORT_DIR, nullptr);
     int saved = 0;
-    for (const TextureUse& t : textures_)
-        saved += png_save(std::string(EXPORT_DIR) + "/" + texture_file_name(t.hash), t.word.w, t.word.h, t.rgba.data());
+    for (const nico::real3d::TextureUse& t : textures_)
+        saved += png_save(std::string(EXPORT_DIR) + "/" + nico::real3d::texture_file_name(t.hash), t.word.w, t.word.h, t.rgba.data());
     if (saved == int(textures_.size())) say(strf("%d textures saved to %s", saved, EXPORT_DIR));
     else say(strf("Only %d of %zu textures could be saved to %s", saved, textures_.size(), EXPORT_DIR), true);
 }
@@ -477,14 +495,10 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case 'H':
         opt_.overlays = !opt_.overlays;
         if (opt_.solo >= 0 && !opt_.shows(base_, size_t(opt_.solo))) opt_.solo = -1;
-        apply_layers();
         break;
-    case 'K':
-        show_backdrop_ = !show_backdrop_;
-        apply_layers();
-        break;
+    case 'K': opt_.behind = !opt_.behind; break;
     case 'T':
-        if (!pack_.active()) {
+        if (!has_pack_) {
             say("No texture pack in " + textures_dir_, true);
             break;
         }
@@ -708,18 +722,18 @@ void Viewer::draw_panel() {
     };
 
     line("NICO ENGINE  capture viewer", TITLE);
-    line(strf("%s  %s", game::NAME, base_name(capture_.path).c_str()));
+    line(strf("%s  %s", game_->name, base_name(capture_path_).c_str()));
     line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.number, base_.views.size(),
                 base_.models.size(), base_.polygons),
          DIM);
-    if (vrom_.empty()) line("No vrom.bin: the models kept in ROM are missing", WARN);
+    if (!data_ok_) line("No vrom.bin: the models kept in ROM are missing", WARN);
     y += lh / 2;
     setting("View", opt_.mode == nico::Shading::Normal ? "as the game draws it" : opt_.mode == nico::Shading::Flat ? "no textures" : "wire frame",
             "1 2 3");
     setting("Culled faces", opt_.culled ? "shown" : "hidden", "B");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
-    setting("2D backdrop", show_backdrop_ ? "shown" : "hidden", "K");
-    setting("Texture pack", !pack_.active() ? "none" : use_pack_ ? "on" : "off", "T");
+    setting("2D backdrop", opt_.behind ? "shown" : "hidden", "K");
+    setting("Texture pack", !has_pack_ ? "none" : use_pack_ ? "on" : "off", "T");
     if (opt_.solo < 0) {
         setting("Viewports", "all", "V");
     } else {
@@ -748,11 +762,11 @@ void Viewer::draw_panel() {
         line(textures_.empty() ? "No textures" : strf("TEXTURES (%zu)", textures_.size()), TITLE);
         const int thumb = 2 * lh + lh / 2;
         size_t drawn = 0;
-        for (const TextureUse& t : textures_) {
+        for (const nico::real3d::TextureUse& t : textures_) {
             if (y + thumb + lh > bottom) break;
             panel_.image(pad, y, thumb, t.rgba.data(), t.word.w, t.word.h);
             int tx = pad + thumb + font / 2;
-            panel_.text(tx, y, texture_file_name(t.hash), INK);
+            panel_.text(tx, y, nico::real3d::texture_file_name(t.hash), INK);
             panel_.text(tx, y + lh, strf("%dx%d  format %u  %u triangles", t.word.w, t.word.h, t.word.format, t.triangles), DIM);
             if (t.in_pack) {
                 const char* tag = "in pack";
@@ -783,27 +797,17 @@ void Viewer::draw_panel() {
 }
 
 int Viewer::run(const Args& args) {
-    // The models kept in ROM: the same file the game reads
-    std::string data_dir = !args.data_dir.empty() ? args.data_dir : find_beside("data", [](const std::string& d) {
-        return file_exists(d + "/vrom.bin");
-    });
-    if (data_dir.empty() || !read_file(data_dir + "/vrom.bin", vrom_)) {
-        vrom_.clear();
-        report("No vrom.bin in " + (args.data_dir.empty() ? std::string("the game's data\\ folder") : args.data_dir) +
-                   ".\nIt is one of the files the game's build extracts from your own ROM (build.bat, or the launcher).\n"
-                   "Without it only the models the game keeps in RAM are drawn. Give the game's folder with --game.",
-               true);
-    } else {
-        printf("VROM: %s/vrom.bin (%zu MB)\n", data_dir.c_str(), vrom_.size() >> 20);
-    }
-    textures_dir_ = !args.textures_dir.empty() ? args.textures_dir : find_beside("textures", dir_exists);
-    if (textures_dir_.empty()) textures_dir_ = "textures";
-
+    args_ = args;
+    // The first snapshot: the one given, or the newest of the games that are
+    // found (of the one given with --game alone), or one picked in a dialog
+    std::vector<std::string> folders = args.game_dir.empty() ? known_folders() : std::vector<std::string>{args.game_dir};
+    std::vector<std::string> snaps;
+    for (const std::string& dir : folders) snaps.push_back(dir + "\\out\\snap");
     std::string path = args.capture;
-    if (path.empty()) path = newest_snapshot(find_beside("out/snap", dir_exists));
-    if (path.empty()) path = ask_for_capture(nullptr);
+    if (path.empty()) path = newest_snapshot(snaps);
+    if (path.empty()) path = ask_for_capture(nullptr, snaps.empty() ? "" : snaps[0]);
     if (path.empty()) {
-        report(std::string("No snapshot to open. In the game, F9 saves the frame on screen to out\\snap.\n\n") + usage(), true);
+        report(std::string("No snapshot to open. In a game, F9 saves the frame on screen to its out\\snap.\n\n") + usage(), true);
         return 1;
     }
 
@@ -814,13 +818,10 @@ int Viewer::run(const Args& args) {
     printf("GPU: %s\n", presenter_.device_name().c_str());
     g_window_proc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrA(presenter_.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(alt_filter)));
-    if (!renderer_.init(presenter_, 1.0f, args.msaa, 8)) {
+    if (!renderer_.init(presenter_, args.msaa, MAX_ASPECT)) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
     }
-    game::setup_renderer(renderer_, MAX_ASPECT);
-    game::setup_pack(pack_, textures_dir_, renderer_);
-    printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), pack_.active() ? "found" : "none");
     ui_ok_ = ui_.init(presenter_);
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
     presenter_.set_cursor_visible(true);
@@ -841,7 +842,6 @@ int Viewer::run(const Args& args) {
     };
 
     auto before = std::chrono::steady_clock::now();
-    std::vector<uint16_t> rows;
     while (presenter_.pump()) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
@@ -849,7 +849,7 @@ int Viewer::run(const Args& args) {
 
         if (ask_open_) {   // (outside the window procedure: the dialog runs its own message loop)
             ask_open_ = false;
-            pending_open_ = ask_for_capture(presenter_.hwnd());
+            pending_open_ = ask_for_capture(presenter_.hwnd(), game_dir_ + "\\out\\snap");
         }
         if (!pending_open_.empty()) {
             std::string next;
@@ -870,8 +870,6 @@ int Viewer::run(const Args& args) {
         // (redrawn a few times a second at most: it is a picture of the whole window)
         if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(120)) draw_panel();
 
-        int y0 = 0, y1 = 0;
-        if (ram_.take_dirty(rows, y0, y1)) renderer_.upload_texture_rows(rows, y0, y1);
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
             if (ui_ok_) ui_.record(cmd, view, extent);
@@ -932,18 +930,15 @@ int main(int argc, char** argv) {
         printf("%s", usage().c_str());
         return 0;
     }
-    // Everything from here on is read and written in the game's folder
+    // (as they are from here: the viewer goes to work in the game's folder)
     args.capture = full_path(args.capture);
+    args.game_dir = full_path(args.game_dir);
     args.data_dir = full_path(args.data_dir);
     args.textures_dir = full_path(args.textures_dir);
-    std::string folder = game_folder(args.game_dir);
-    if (folder.empty() || !SetCurrentDirectoryA(folder.c_str())) {
-        report(std::string(game::NAME) + " Native not found" + (folder.empty() ? std::string() : " in " + folder) +
-                   ". Give its folder with --game, or to build_viewer.bat.\n\n" + usage(),
-               true);
+    if (!args.game_dir.empty() && !game_in(args.game_dir)) {
+        report("There is no game this viewer knows in " + args.game_dir + ".\n\n" + usage(), true);
         return 1;
     }
-    printf("Game: %s\n", full_path(".").c_str());
     // On the heap: the 3D renderer alone is larger than is comfortable on the stack
     auto viewer = std::make_unique<Viewer>();
     return viewer->run(args);

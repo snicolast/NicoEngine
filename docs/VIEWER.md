@@ -5,35 +5,43 @@ to the Real3D board, and lets you fly around it: a free camera, wire frame,
 the faces the game's camera could not see, a click to pick a model and a list
 of the textures that model uses.
 
-| Game | Viewer | Built with a checkout of |
-|---|---|---|
-| Sega Rally 2 | `NicoViewer-SR2.exe` | [SegaRally2Native](https://github.com/snicolast/SegaRally2Native) |
-| Star Wars Trilogy | `NicoViewer-SWT.exe` | [StarWarsTrilogyNative](https://github.com/snicolast/StarWarsTrilogyNative) |
+It is one program, `NicoViewer.exe`, for every game it was built with:
 
-It is the first piece of Nico Engine. The engine has no renderer of its own
-yet: each viewer draws with its game's scene builder and Vulkan renderer,
-compiled as they are from a checkout of that game. That is why there is one
-program per game for now: the two renderers are different copies of the same
-code and cannot be in one program. Nothing of a game is copied into this
-repository, and none of its recompiled code is linked.
+| Game | Built with a checkout of |
+|---|---|
+| Sega Rally 2 | [SegaRally2Native](https://github.com/snicolast/SegaRally2Native) |
+| Star Wars Trilogy | [StarWarsTrilogyNative](https://github.com/snicolast/StarWarsTrilogyNative) |
 
-Between the game's scene builder and its renderer the frame is a
-[Nico Frame](NICO_FRAME.md), the engine's own form of a frame: the camera, the
-view modes and the selection work on that (`frame/`) and are the same for any
-game, of any board.
+It is the first piece of Nico Engine, and it is made of the engine's three
+parts:
 
-The viewer's own sources are in `viewer/` and are the same for every game.
-What differs from one game to another (whether its scene builder keeps the
-culled faces, how its renderer is told to draw the original picture, which
-viewports are part of the world) is in two small headers per game,
-`viewer/games/<game>/`.
+- An **adapter** (`model3/`) reads the snapshot and makes it into a
+  [Nico Frame](NICO_FRAME.md), the engine's own form of a frame.
+- The **tools** (`frame/`) work on that frame: the camera, the view modes and
+  the selection. They are the same for any game, of any board.
+- The engine's **renderer** (`render/`) draws the frame.
+
+The viewer itself (`viewer/`) knows no game. The adapter is the only part
+that does, and it does not read a game's frames all by itself yet: it is
+compiled together with each game's own scene builder, tile generator and
+texture pack, as they are in a checkout of that game. So that the two games'
+builders, which have the same names, fit in one program, each game's sources
+are compiled inside a namespace of their own (`nico_wrap` in
+`CMakeLists.txt`). What differs from one game to another (whether its scene
+builder keeps the culled faces, which viewports are part of the world, how
+its texture pack is set up) is in one small header per game,
+`model3/games/<game>/game_scene.h`. Nothing of a game's scene builder is
+copied into this repository, and none of its recompiled code is linked.
+
+The renderer began as Sega Rally 2 Native's and has only that game's own
+touches so far: see [What the picture is](#what-the-picture-is) below.
 
 ## Building
 
 You need the game on the same PC, built once with its own `build.bat` (that
 extracts `data\vrom.bin`, the models, from your ROM), and its tools (Visual
 Studio 2022 with the C++ tools; the game's `install.bat` installs them). One
-game is enough: the viewer is built for each game that is found.
+game is enough: the viewer is built with every game that is found.
 
     build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative
 
@@ -41,38 +49,52 @@ The folders can be given in any order (the script tells the games apart). A
 game that is not given is looked for in the `SR2_DIR` or `SWT_DIR` environment
 variable, then next to this repository's folder (`..\SegaRally2Native`,
 `..\StarWarsTrilogyNative`). The first build takes a few minutes (the shader
-compiler is built too). The script notes where each game is in
-`viewer_game_sr2.txt` and `viewer_game_swt.txt`, for its viewer.
+compiler is built too). The result is `NicoViewer.exe` in this folder. The
+script notes where each game is in `viewer_game_sr2.txt` and
+`viewer_game_swt.txt`, for the viewer.
+
+With the games in their usual folders next to this one, no folder has to be
+given:
+
+    build_viewer.bat
 
 By hand:
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=D:\code\SegaRally2Native -DSWT_DIR=D:\code\StarWarsTrilogyNative
     cmake --build build
 
+The libraries the renderer needs (glslang, volk, the Vulkan headers) are
+still the first game's copies (`third_party`).
+
 ## Using it
 
 1. In the game, press **F9** at the moment you want to look at. The frame is
    saved to the game's `out\snap\snap_<frame>.bin`.
-2. Run that game's viewer. It opens the newest snapshot in the game's
-   `out\snap`; a snapshot can also be dragged onto it or given as an argument.
+2. Run `NicoViewer.exe`. It opens the newest snapshot of the games it knows
+   where to find; a snapshot can also be dragged onto it or given as an
+   argument, and **O** opens another, of either game.
 
-A snapshot does not say which game it is from, and only makes sense with that
-game's models: open each one with its own game's viewer.
+A snapshot does not say which game it is from. The viewer tells by where the
+file is: the game whose folder it is in (a snapshot is saved in its game's
+`out\snap`). For a snapshot kept somewhere else, give the game's folder with
+`--game`.
 
 ```
-NicoViewer-SR2 [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
-NicoViewer-SWT [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
+NicoViewer [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]
 
-  snapshot.bin    a snapshot saved by the game with F9. Without it: the newest
-                  one in the game's out\snap, or a file dialog
-  --game DIR      the game's folder (default: the one build_viewer.bat found,
-                  or the game's usual folder next to this program's)
+  snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
+                  one of the games that are found, or a file dialog
+  --game DIR      the folder of the game the snapshot is from, for one kept
+                  outside that game's own folder
   --data DIR      the folder with vrom.bin (default: the game's data)
   --textures DIR  the texture pack to look replacements up in (default: the game's textures)
   --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)
 ```
 
-The viewer works in the game's folder: what it writes (screenshots, exported
+The games are found where `build_viewer.bat` noted them, in their usual
+folders next to this one, or in the folder the viewer is run from.
+
+The viewer works in the folder of the game whose snapshot is open: what it writes (screenshots, exported
 textures) goes to the game's `out\`. Snapshots, screenshots and textures hold
 data of the ROM: they are for your own use, are not to be shared, and never
 belong in this repository.
@@ -147,7 +169,27 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
   viewports the game draws with the world's camera (the fighters, the speeder
   bikes) follow as the world does, and the star field turns with the camera
   but stays around it, as something infinitely far away.
-- **The picture is the original's.** None of the game's extra effects
-  (shadows, reflections, bloom, ray tracing) are on: several of them follow the
-  game's camera from one frame to the next and have no meaning in a still.
 - **Nothing moves.** One frame: no animation, no physics.
+
+## What the picture is
+
+The engine's renderer draws the frame as the arcade board's rules say, and
+none of the extra effects the games have (shadows, reflections, bloom, ray
+tracing) are on: several of them follow the game's camera from one frame to
+the next and have no meaning in a still.
+
+It began as Sega Rally 2 Native's renderer, so a Sega Rally 2 snapshot looks
+as it did in that game's own viewer. Star Wars Trilogy Native's renderer had
+grown apart from it, and what it does of its own is not in the engine's yet.
+A Star Wars Trilogy snapshot is whole and in its place, but without those
+touches:
+
+- lasers, engines and other self-lit surfaces are not made brighter (the
+  game draws them 1.5 times as bright);
+- the Death Star has no lit and dark side of its own;
+- Vader has no gloss, the desert no ripples, the lightsabres no glow;
+- the trench does not fade into the dark.
+
+The same goes for what each game's scene builder marks for its own renderer
+alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
+Trilogy's explosions and sand are not.

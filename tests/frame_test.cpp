@@ -502,6 +502,67 @@ static void test_to_show() {
         CHECK(m.is(Material::Textured) == was.is(Material::Textured) && m.texture == was.texture);
         CHECK((x.color & 0xFFFFFF) == 0x40B0FF && (x.color >> 24) == (base.vertices[x.source].color >> 24));
     }
+    // Its copies lit as well (B is of the same model, the gauge is not): B's
+    // 9 vertices in the weaker colour, and its 7 edges, thinner, before A's
+    opt.copies = true;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES + (edges + 7) * 6);
+    CHECK(shown.views[WORLD].opaque.count == 18 + (edges + 7) * 6 && shown.views[HUD].opaque.count == 3);
+    CHECK(count_material(shown, Material::Mark) == tinted + 9 + (edges + 7) * 6);
+    {
+        size_t of_a = 0, of_b = 0;
+        for (const Vertex& x : shown.vertices) {
+            if (x.source == NO_INDEX) continue;
+            const Vertex& was = base.vertices[x.source];
+            const Model &a = base.models[MODEL_A], &b = base.models[MODEL_B];
+            const bool in_a = a.opaque.has(x.source) || a.translucent.has(x.source) || a.culled.has(x.source);
+            const bool in_b = b.opaque.has(x.source) || b.culled.has(x.source);
+            of_a += in_a, of_b += in_b;
+            CHECK(shown.material(x).is(Material::Mark) == (in_a || in_b));
+            CHECK((x.color >> 24) == (was.color >> 24));
+            CHECK((x.color & 0xFFFFFF) == (in_a ? 0x40B0FFu : in_b ? 0x98D8FFu : was.color & 0xFFFFFF));
+            if (in_b) CHECK(shown.material(x).is(Material::SelfLit) && shown.material(x).texture == base.material(was).texture);
+        }
+        CHECK(of_a == tinted && of_b == 9);
+        // (the lines come after the view's 18 opaque vertices: B's, then A's over them)
+        const uint32_t lines = shown.views[WORLD].opaque.first + 18;
+        for (size_t k = 0; k < (edges + 7) * 6; k++) CHECK(shown.vertices[lines + k].color == (k < 7 * 6 ? 0xFF48B0E0u : 0xFF30D8FFu));
+        float x0, y0, x1, y1;
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[lines].pos, x0, y0);
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[lines + 1].pos, x1, y1);
+        CHECK(close_to(std::hypot(x1 - x0, y1 - y0), 1.2f, 0.05f));
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[lines + 7 * 6].pos, x0, y0);
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[lines + 7 * 6 + 1].pos, x1, y1);
+        CHECK(close_to(std::hypot(x1 - x0, y1 - y0), 2.0f, 0.05f));
+    }
+    // A copy is of the model wherever it is: one in another view is lit too
+    {
+        Frame twice = base;
+        twice.models[MODEL_GAUGE].id = twice.models[MODEL_A].id;
+        to_show(twice, opt, lay, shown);
+        CHECK(shown.views[HUD].opaque.count == 3 + 3 * 6 && count_material(shown, Material::Mark) == tinted + 9 + 3 + (edges + 7 + 3) * 6);
+        CHECK((shown.vertices[shown.views[HUD].opaque.first].color & 0xFFFFFF) == 0x98D8FF);
+        // The one in the other view selected: it the strong one, the two of the world the weak
+        opt.selected = MODEL_GAUGE;
+        to_show(twice, opt, lay, shown);
+        CHECK((shown.vertices[shown.views[HUD].opaque.first].color & 0xFFFFFF) == 0x40B0FF);
+        CHECK((shown.vertices[shown.views[WORLD].opaque.first].color & 0xFFFFFF) == 0x98D8FF);
+        CHECK((shown.vertices[shown.views[WORLD].opaque.first + 6].color & 0xFFFFFF) == 0x98D8FF);
+        CHECK(count_material(shown, Material::Mark) == tinted + 9 + 3 + (edges + 7 + 3) * 6);
+        // (the view it is in not shown: its copies are lit all the same)
+        opt.overlays = false;
+        to_show(twice, opt, lay, shown);
+        CHECK(shown.views[HUD].opaque.count == 0 && count_material(shown, Material::Mark) == tinted + 9 + (edges + 7) * 6);
+        opt.overlays = true;
+    }
+    // A model with no other copy, and nothing selected: as without
+    opt.selected = MODEL_GAUGE;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES + 3 * 6 && count_material(shown, Material::Mark) == 3 + 3 * 6);
+    opt.selected = -1;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES && count_material(shown, Material::Mark) == 0);
+    opt.copies = false;
     opt.selected = 7;   // a model that is not there: no selection
     to_show(base, opt, lay, shown);
     CHECK(shown.vertices.size() == VERTICES && count_material(shown, Material::Mark) == 0);
@@ -542,6 +603,14 @@ static void test_to_show() {
     opt.selected = MODEL_B;   // its outline over the rest: 4 + 3 edges more
     to_show(base, opt, lay, shown);
     CHECK(shown.views[WORLD].opaque.count == (2 * 4 + 3 * 3 + 7) * 6);
+    opt.copies = true;        // and its copy's, A's 10 edges, before its own
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[WORLD].opaque.count == (2 * 4 + 3 * 3 + 7 + 10) * 6);
+    {
+        const uint32_t lines = shown.views[WORLD].opaque.first + (2 * 4 + 3 * 3) * 6;
+        for (size_t k = 0; k < (10 + 7) * 6; k++) CHECK(shown.vertices[lines + k].color == (k < 10 * 6 ? 0xFF48B0E0u : 0xFF30D8FFu));
+    }
+    opt.copies = false;
     opt.selected = -1;
     // An edge that goes behind the eye is cut in front of it; one wholly behind is left out
     {

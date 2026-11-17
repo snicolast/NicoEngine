@@ -49,6 +49,10 @@ constexpr float WIRE_NEAR = 0.02f;
 // The tools' own colours, as they are to be seen (Material::Mark). RGBA, R in the low byte
 constexpr uint32_t WIRE_OPAQUE = 0xFFD8D8D8u, WIRE_TRANS = 0xFFE8C060u, WIRE_BACK = 0xFF707070u, WIRE_SELECTED = 0xFF30D8FFu,
                    WIRE_HIDDEN = 0xFF5048F0u, TINT_SELECTED = 0x0040B0FFu;
+// The other copies of the selected model (Options::copies): the selection's
+// colours, weaker, and its outline thinner
+constexpr uint32_t WIRE_COPY = 0xFF48B0E0u, TINT_COPY = 0x0098D8FFu;
+constexpr float COPY_LINE = 0.6f;
 
 // One edge as a thin quad turned to the eye, in the lines' material: `half`
 // its half width in window pixels
@@ -372,6 +376,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
     Derived derived(out.materials);
+    const Model* picked = opt.selected >= 0 && size_t(opt.selected) < seen.models.size() ? &seen.models[size_t(opt.selected)] : nullptr;
     for (size_t i = 0; i < seen.views.size(); i++) {
         const View& src = seen.views[i];
         View v = src;
@@ -381,19 +386,26 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             out.views.push_back(v);
             continue;
         }
-        const Model* sel = nullptr;
-        if (opt.selected >= 0 && size_t(opt.selected) < seen.models.size() && seen.models[size_t(opt.selected)].view == i)
-            sel = &seen.models[size_t(opt.selected)];
+        const Model* sel = picked && picked->view == i ? picked : nullptr;
+        // The other copies of it in this view
+        std::vector<const Model*> copies;
+        if (picked && opt.copies)
+            for (const Model& m : seen.models)
+                if (m.view == i && m.id == picked->id && &m != picked) copies.push_back(&m);
         const bool culled = opt.culled && src.follows();
         const float slope = pixel_slope(src, lay);
         auto wire = [&](Range r, uint32_t color, float half) {
             if (r.count) add_wire(out.vertices, seen.vertices, r, color, derived.line(), slope, half);
         };
+        // (the selected model's after its copies': over theirs where they meet)
         auto outline = [&](float half) {
-            if (!sel) return;
-            wire(clip(sel->opaque, src.opaque), WIRE_SELECTED, half);
-            wire(clip(sel->translucent, src.translucent), WIRE_SELECTED, half);
-            if (culled) wire(clip(sel->culled, src.culled), WIRE_SELECTED, half);
+            auto edges = [&](const Model& m, uint32_t color, float wide) {
+                wire(clip(m.opaque, src.opaque), color, wide);
+                wire(clip(m.translucent, src.translucent), color, wide);
+                if (culled) wire(clip(m.culled, src.culled), color, wide);
+            };
+            for (const Model* m : copies) edges(*m, WIRE_COPY, half * COPY_LINE);
+            if (sel) edges(*sel, WIRE_SELECTED, half);
         };
         // What a tool has hidden: left out, but for a trace of it where one is wanted
         const std::vector<Range> gone[3] = {hidden_parts(seen, i, src.opaque, &Model::opaque),
@@ -417,20 +429,23 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             out.views.push_back(v);
             continue;
         }
-        // A list of the view as it is, the selected model's part of it in its own colour
+        // A list of the view as it is, the selected model's part of it (and its copies') in its own colour
         // (what is hidden stays in the list, shrunk to points: nothing of it is drawn)
         auto list = [&](Range all, Range Model::* part, const std::vector<Range>& hidden) {
             size_t at = append(out.vertices, seen.vertices, all);
             for (Range r : hidden)
                 for (size_t k = at + (r.first - all.first), from = k, end = std::min(out.vertices.size(), k + r.count); k < end; k++)
                     memcpy(out.vertices[k].pos, out.vertices[from].pos, sizeof(out.vertices[k].pos));
-            if (!sel) return;
-            Range r = clip(sel->*part, all);
-            for (size_t k = at + (r.first - all.first), end = std::min(out.vertices.size(), k + r.count); r.count && k < end; k++) {
-                Vertex& x = out.vertices[k];
-                x.color = (x.color & 0xFF000000u) | TINT_SELECTED;
-                x.material = derived.tinted(x.material);
-            }
+            auto tint = [&](const Model& m, uint32_t color) {
+                Range r = clip(m.*part, all);
+                for (size_t k = at + (r.first - all.first), end = std::min(out.vertices.size(), k + r.count); r.count && k < end; k++) {
+                    Vertex& x = out.vertices[k];
+                    x.color = (x.color & 0xFF000000u) | color;
+                    x.material = derived.tinted(x.material);
+                }
+            };
+            for (const Model* m : copies) tint(*m, TINT_COPY);
+            if (sel) tint(*sel, TINT_SELECTED);
         };
         list(src.opaque, &Model::opaque, gone[0]);
         if (culled) {

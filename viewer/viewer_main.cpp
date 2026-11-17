@@ -834,6 +834,8 @@ void Viewer::refresh() {
     nico::seen_from(base_, cam_, seen_);
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
     opt_.traces = !playing_;
+    // (an edit to every copy of the model: all of them lit, the selected one the most)
+    opt_.copies = !one_copy_;
     own_.clear();
     if (mod_on_) nico::apply(mod_, seen_, nico::Hidden::Marked, &own_);
     nico::to_show(seen_, opt_, layout(), shown_);
@@ -949,6 +951,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case 'C':
         end_move();
         one_copy_ = !one_copy_;
+        scene_dirty_ = true;
         say(one_copy_ ? "An edit is to the selected copy alone (C: to every copy of the model)" : "An edit is to every copy of the model (C: to the selected copy alone)");
         break;
     case VK_DELETE: hide_selected(); break;

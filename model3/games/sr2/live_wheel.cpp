@@ -129,12 +129,7 @@ void wheel_page_ask(const nico::Ask& what) {
     switch (what.what) {
     case nico::Ask::What::Change: wheel_row_input(what.row, what.by < 0 ? -1 : 1); break;
     case nico::Ask::What::Clear: wheel_row_clear(what.row); break;
-    case nico::Ask::What::Choose:
-        // (not while it shows what it just took: the game's code would stop
-        // counting that moment and leave its window up, listening to nothing.
-        // The moment is a second long and goes by itself)
-        if (const WheelPrompt p = wheel_prompt(); p.on && p.done_age < 0) wheel_prompt_choose(what.by);
-        break;
+    case nico::Ask::What::Choose: wheel_prompt_choose(what.by); break;
     case nico::Ask::What::Stop: wheel_listen_cancel(); break;
     }
 }

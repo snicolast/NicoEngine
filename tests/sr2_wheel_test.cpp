@@ -246,8 +246,34 @@ int run() {
     game::wheel_page_ask({Ask::What::Choose, 0, 0, 0});
     p = game::wheel_page_prompt();
     CHECK(p.on && p.title == "WHEEL ROTATION" && p.step == 2 && plain(p.hint) && p.hint.find("(90 deg)") != std::string::npos);
+    // The rotation measured from a quarter turn held still, and answered while the game still shows it: on to the next step
+    axis(0, 0.25f);
+    menu_wait(800);
+    p = game::wheel_page_prompt();
+    CHECK(p.title == "WHEEL ROTATION" && p.done.empty() && p.progress > 0.2f && p.progress < 0.9f);
+    menu_wait(1000);
+    p = game::wheel_page_prompt();
+    CHECK(p.title == "WHEEL ROTATION" && p.done == "720 deg WHEEL ROTATION" && row("WHEEL ROTATION").value == "720 deg");
+    axis(0, 0);
+    // A step's control taken, and answered while the game still shows it: on to the next step, and no further
+    game::wheel_page_ask({Ask::What::Choose, 0, 0, 0});
+    CHECK(game::wheel_page_prompt().title == "ACCELERATOR");
+    menu_wait(500);
+    axis(1, 1);
+    menu_read();
+    CHECK(game::wheel_page_prompt().done == "AXIS 1  -  WHEEL" && game::wheel_page_prompt().step == 3);
+    game::wheel_page_ask({Ask::What::Choose, 0, 0, 0});
+    p = game::wheel_page_prompt();
+    CHECK(p.on && p.title == "BRAKE" && p.step == 4 && p.done.empty());
+    menu_wait(1300);
+    CHECK(game::wheel_page_prompt().title == "BRAKE");
+    axis(1, -1);
+    // ...and the rest skipped: what the setup says it set has each thing once
+    for (int i = 0; i < 20 && game::wheel_page_prompt().on && game::wheel_page_prompt().title != "ALL SET"; i++) game::wheel_page_ask({Ask::What::Choose, 0, 0, 0});
+    p = game::wheel_page_prompt();
+    CHECK((p.lines == std::vector<std::string>{"WHEEL ROTATION: 720 deg", "ACCELERATOR: AXIS 1  -  WHEEL", "H SHIFTER: NONE", "FORCE FEEDBACK: NONE"}));
     ask(Ask::What::Stop, nullptr);
-    CHECK(!game::wheel_page_prompt().on && row("WHEEL SETUP").value == "RECOMMENDED");
+    CHECK(!game::wheel_page_prompt().on);
     // ...to its end, every step skipped (this wheel has no motor: the test of the forces is left out by the game)
     ask(Ask::What::Change, "WHEEL SETUP", 1);
     std::vector<std::string> titles;
@@ -292,10 +318,8 @@ int run() {
         for (const Key k : menu_read()) m.key(k);
         button(9, false);
         CHECK(turn() && m.prompt().done == "BUTTON 9  -  WHEEL" && m.rows()[size_t(m.row())].value == "BUTTON 9 - WHEEL");
-        // Accept on what was just taken does not hold the window up: it goes by itself after its moment
+        // Accept on what was just taken: the window goes at once, without waiting for its moment
         m.key(Key::Accept);
-        turn();
-        menu_wait(1300);
         CHECK(turn() && !m.prompt().on);
         // Closed with the window up: the game takes it away
         m.key(Key::Accept);

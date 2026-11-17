@@ -13,6 +13,7 @@
 
 #include "free_view.h"
 #include "mod.h"
+#include "model_log.h"
 #include "nico_frame.h"
 
 using namespace nico;
@@ -931,7 +932,7 @@ static void test_mod() {
     const Mod kept = read;
     CHECK(!mod_from_text("", read, error) && error.find("line 1") != std::string::npos);
     CHECK(!mod_from_text("hide 0x10\n", read, error) && error.find("line 1") != std::string::npos);
-    CHECK(!mod_from_text("nico mod 2\nhide 0x10\n", read, error) && error.find("version 2") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 3\nhide 0x10\n", read, error) && error.find("version 3") != std::string::npos);
     CHECK(!mod_from_text("nico mod 1\nhide 0x10\nturn 0x10 90\n", read, error) && error.find("line 3") != std::string::npos);
     CHECK(!mod_from_text("nico mod 1\nhide sign\n", read, error) && !mod_from_text("nico mod 1\nhide -4\n", read, error));
     CHECK(!mod_from_text("nico mod 1\nmove 0x10 1 2\n", read, error) && !mod_from_text("nico mod 1\nmove 0x10 1 2 nan\n", read, error));
@@ -972,6 +973,272 @@ static void test_mod() {
     CHECK(!history.redo(now) && history.undo(now) && now.edits().size() == 1 && now.find(1));
     history.clear();
     CHECK(!history.undo(now) && !history.redo(now));
+}
+
+// An edit to one copy of a model: the copy is told, in any frame, by where
+// the models around it are. A stretch of roadside: three of one sign among a
+// dozen other things, none of them spaced like another
+static Frame roadside(const float* turn, const float* shift, size_t without = size_t(-1)) {
+    Frame f;
+    f.screen_w = 496, f.screen_h = 384;
+    f.materials = {{}};
+    View world;
+    world.role = View::Role::World;
+    world.w = 496, world.h = 384;
+    world.lens[0] = 1, world.lens[1] = -496.0f / 384.0f;
+    // (the world's axes as the camera sees them: the rows of `turn`)
+    memcpy(world.world_axes, turn, sizeof(world.world_axes));
+    View hud;
+    hud.w = 96, hud.h = 96;
+    f.views = {world, hud};
+    struct Thing {
+        uint32_t id;
+        float at[3];   // in the world
+    };
+    const Thing things[] = {
+        {7, {0, 0, 0}}, {7, {14, 0, 3}}, {7, {31, 0.5f, -2}},   // the sign, three times
+        {20, {2.5f, 0, 1}}, {21, {-3, 0, 4.5f}}, {22, {6, 0, -5}}, {23, {9.5f, 1, 2}}, {24, {12, 0, 7}},
+        {25, {17, 0, -1.5f}}, {26, {19.5f, 0, 6}}, {27, {24, 2, 0.5f}}, {28, {28.5f, 0, 3.5f}}, {29, {33, 0, 1}},
+        {20, {36, 0, -4}}, {21, {40, 0, 2}}, {30, {-8, 0, -1}}, {31, {-12, 0.5f, 3}}, {32, {45, 0, 5}},
+        {50, {14, 0, 3}}, {51, {9.5f, 1, 2}},   // (two models at one place: the second sign's post, and something with number 23)
+    };
+    size_t n = 0;
+    for (const Thing& t : things) {
+        if (n++ == without) continue;
+        Model m;
+        m.view = 0;
+        m.id = t.id, m.key = uint32_t(n);
+        // Where the camera sees it: the world's point, along the world's axes, moved
+        for (int c = 0; c < 3; c++) m.origin[c] = shift[c] + t.at[0] * turn[c] + t.at[1] * turn[3 + c] + t.at[2] * turn[6 + c];
+        memcpy(m.axes, turn, sizeof(m.axes));
+        m.opaque = {uint32_t(f.vertices.size()), 3};
+        for (int k = 0; k < 3; k++) {
+            Vertex x;
+            for (int c = 0; c < 3; c++) x.pos[c] = m.origin[c] + (c == k ? 0.5f : 0.0f);
+            f.vertices.push_back(x);
+        }
+        f.models.push_back(m);
+    }
+    f.views[0].opaque = {0, uint32_t(f.vertices.size())};
+    Model gauge;
+    gauge.view = 1, gauge.id = 0x500;
+    gauge.origin[2] = -5;
+    f.models.push_back(gauge);
+    return f;
+}
+
+static void test_one_copy() {
+    const float level[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, here[3] = {-10, -2, -30};
+    // (another camera of the game's: turned about the world's up and tilted, elsewhere)
+    const float c = std::cos(0.7f), s = std::sin(0.7f), ct = std::cos(0.2f), st = std::sin(0.2f);
+    const float turned[9] = {c, s * st, -s * ct, 0, ct, st, s, -c * st, c * ct}, there[3] = {4, -3, -55};
+    const Frame f = roadside(level, here);
+    const size_t SIGN = 1, GAUGE_AT = f.models.size() - 1;   // (the second sign)
+
+    // What names it: places of the models around it, enough of them, and no
+    // other sign has as many of them around
+    CHECK(placed(f, SIGN) && !placed(f, GAUGE_AT) && !placed(f, 999));
+    const std::vector<Spot> spots = around(f, SIGN);
+    CHECK(spots.size() == 12 && around(f, GAUGE_AT).empty() && around(f, 999).empty());
+    // (each a place away from the copy, and no place twice)
+    for (size_t i = 0; i < spots.size(); i++) {
+        CHECK(std::sqrt(spots[i].at[0] * spots[i].at[0] + spots[i].at[1] * spots[i].at[1] + spots[i].at[2] * spots[i].at[2]) >= 0.1f);
+        for (size_t j = 0; j < i; j++)
+            CHECK(std::fabs(spots[i].at[0] - spots[j].at[0]) + std::fabs(spots[i].at[1] - spots[j].at[1]) + std::fabs(spots[i].at[2] - spots[j].at[2]) > 0.05f);
+    }
+    {
+        // (only what is in the world: a car in a view of its own moves with it, and is not told this way)
+        Frame apart = f;
+        apart.views[0].role = View::Role::WithWorld;
+        CHECK(!placed(apart, SIGN) && around(apart, SIGN).empty());
+    }
+    CHECK(around(roadside(turned, there), SIGN).size() == 12);
+    {
+        // (the same ones from any camera of the game's, give or take its arithmetic)
+        const std::vector<Spot> other = around(roadside(turned, there), SIGN);
+        for (size_t i = 0; i < spots.size() && i < other.size(); i++)
+            for (int k = 0; k < 3; k++) CHECK(close_to(spots[i].at[k], other[i].at[k], 1e-3f));
+    }
+
+    Mod mod;
+    const float by[3] = {0, 2, 0};
+    const Which sign(7, spots);
+    mod.move(sign, by);
+    CHECK(mod.copies() && mod.edits().size() == 1 && mod.find(sign) && !mod.find(7) && mod.find(sign)->one());
+    auto moved = [&](const Frame& before, const Frame& after) {   // which models are not where they were
+        std::vector<size_t> list;
+        for (size_t i = 0; i < before.models.size(); i++)
+            if (memcmp(before.models[i].origin, after.models[i].origin, 12) != 0) list.push_back(i);
+        return list;
+    };
+    {
+        // That copy alone, in the frame it was made in...
+        Frame g = f;
+        std::vector<int> own;
+        CHECK(apply(mod, g, Hidden::Gone, &own) == 1 && moved(f, g) == std::vector<size_t>{SIGN});
+        CHECK(own.size() == f.models.size() && own[SIGN] == 0 && own[0] == -1 && own[2] == -1);
+        CHECK(close_to(g.models[SIGN].origin[1] - f.models[SIGN].origin[1], 2) && close_to(g.vertices[SIGN * 3].pos[1] - f.vertices[SIGN * 3].pos[1], 2));
+        // ...from another camera of the game's, along the model's own axes there...
+        const Frame far = roadside(turned, there);
+        g = far;
+        CHECK(apply(mod, g, Hidden::Gone, &own) == 1 && moved(far, g) == std::vector<size_t>{SIGN} && own[SIGN] == 0);
+        for (int k = 0; k < 3; k++) CHECK(close_to(g.models[SIGN].origin[k] - far.models[SIGN].origin[k], 2 * turned[3 + k]));
+        // ...from a free camera...
+        Camera cam;
+        const float up[3] = {0, 1, 0};
+        cam.pos[0] = 3, cam.pos[1] = 6, cam.pos[2] = -9, cam.turn(up, 2.1f, -0.4f);
+        Frame seen;
+        seen_from(f, cam, seen);
+        g = seen;
+        CHECK(apply(mod, g) == 1 && moved(seen, g) == std::vector<size_t>{SIGN});
+        // ...and with some of what was around it gone (the game sends what is near its camera)
+        for (size_t gone : {size_t(6), size_t(8), size_t(9)}) {
+            const Frame less = roadside(turned, there, gone);
+            g = less;
+            CHECK(apply(mod, g) == 1 && moved(less, g) == std::vector<size_t>{SIGN});
+        }
+        // Where that sign is not, no other is taken for it
+        const Frame without = roadside(level, here, SIGN);
+        g = without;
+        CHECK(apply(mod, g, Hidden::Gone, &own) == 0 && moved(without, g).empty() && own[SIGN] == -1);
+        // ...not with a few of the places around it taken too (the first sign: two of the twelve)...
+        auto put = [](Frame& frame, const float* from, const Spot& spot, float off) {
+            Model m;
+            m.id = 60;
+            for (int k = 0; k < 3; k++) m.origin[k] = from[k] + spot.at[k];
+            m.origin[1] += off;
+            frame.models.push_back(m);
+        };
+        Frame few = without;
+        put(few, few.models[0].origin, spots[0], 0), put(few, few.models[0].origin, spots[1], 0);
+        g = few;
+        CHECK(apply(mod, g) == 0);
+        // ...nor with something near every one of them, but not at it
+        Frame nearly = without;
+        for (const Spot& spot : spots) put(nearly, nearly.models[0].origin, spot, 0.3f);
+        g = nearly;
+        CHECK(apply(mod, g) == 0);
+        Frame at = without;
+        for (const Spot& spot : spots) put(at, at.models[0].origin, spot, 0.01f);
+        g = at;
+        CHECK(apply(mod, g) == 1 && g.models[0].origin[1] != at.models[0].origin[1]);   // (at them: that one is it)
+        // Two that could each be it (the same stretch of scenery twice in a frame): neither
+        Frame twice = f;
+        for (size_t i = 0; i + 1 < f.models.size(); i++) {
+            Model m = f.models[i];
+            m.origin[0] += 500;
+            twice.models.push_back(m);
+        }
+        g = twice;
+        CHECK(apply(mod, g) == 0);
+        // Two edits that name the one copy: the first is its own
+        Mod two = mod;
+        two.hide(Which(7, std::vector<Spot>(spots.begin(), spots.begin() + 6)), true);
+        g = f;
+        CHECK(two.edits().size() == 2 && apply(two, g, Hidden::Marked, &own) == 1 && own[SIGN] == 0 && !g.models[SIGN].hidden);
+    }
+    {
+        // With an edit to every copy too: hidden by either, moved by both
+        Mod both = mod;
+        const float all_by[3] = {1, 0, 0};
+        both.move(7, all_by);
+        both.hide(Which(7, around(f, 2)), true);
+        CHECK(both.edits().size() == 3 && !both.edits()[0].one() && both.edits()[1].one() && both.edits()[2].hidden);
+        Frame g = f;
+        std::vector<int> own;
+        CHECK(apply(both, g, Hidden::Marked, &own) == 3 && own[0] == -1 && own[SIGN] == 1 && own[2] == 2);
+        CHECK(close_to(g.models[0].origin[0] - f.models[0].origin[0], 1) && g.models[0].origin[1] == f.models[0].origin[1]);
+        CHECK(close_to(g.models[SIGN].origin[0] - f.models[SIGN].origin[0], 1) && close_to(g.models[SIGN].origin[1] - f.models[SIGN].origin[1], 2));
+        CHECK(g.models[2].hidden && !g.models[SIGN].hidden && !g.models[0].hidden);
+        // Each by itself: the edit to one copy changed or taken away, the others as they were
+        const float back[3] = {0, -2, 0};
+        both.move(sign, back);
+        CHECK(both.edits().size() == 2 && !both.find(sign) && both.find(7));
+        both.restore(Which(7, around(f, 2)));
+        both.restore(7);
+        CHECK(both.empty());
+    }
+    {
+        // Copies that stand all alike cannot be told apart: a row of posts
+        // and nothing else. With other things about, they can
+        Frame row;
+        row.materials = {{}};
+        View world;
+        world.role = View::Role::World;
+        row.views = {world};
+        for (int i = 0; i < 9; i++) {
+            Model m;
+            m.id = 7;
+            m.origin[0] = 4.0f * float(i), m.origin[2] = -20;
+            row.models.push_back(m);
+        }
+        CHECK(around(row, 4).empty() && around(row, 0).empty());
+        for (int i = 0; i < 6; i++) {
+            Model m;
+            m.id = 40 + uint32_t(i);
+            m.origin[0] = 1.5f + 5.3f * float(i) + 0.4f * float(i * i), m.origin[1] = 0.3f * float(i), m.origin[2] = -17 - 1.7f * float(i % 3);
+            row.models.push_back(m);
+        }
+        const std::vector<Spot> told = around(row, 4);
+        CHECK(told.size() >= 3);
+        Mod posts;
+        posts.hide(Which(7, told), true);
+        Frame g = row;
+        std::vector<int> own;
+        CHECK(apply(posts, g, Hidden::Marked, &own) == 1 && g.models[4].hidden && !g.models[3].hidden && !g.models[5].hidden && own[4] == 0);
+        // Too little about it, or a world whose axes are not known: not told
+        Frame bare = row;
+        bare.models.resize(2);
+        CHECK(around(bare, 0).empty());
+        Frame lost = row;
+        memset(lost.views[0].world_axes, 0, sizeof(lost.views[0].world_axes));
+        g = lost;
+        CHECK(!placed(lost, 4) && around(lost, 4).empty() && apply(posts, g) == 0);
+    }
+
+    // As text and back, to the last bit; a Mod with no such edit is written as before
+    mod.hide(sign, true);
+    mod.hide(0x30, true);
+    mod.game = "sr2";
+    const std::string text = mod_text(mod);
+    CHECK(text.find("nico mod 2\n") != std::string::npos && text.find("hide 0x000030\n") != std::string::npos);
+    CHECK(text.find("one 0x000007\nby ") != std::string::npos && text.find("\nhide\nmove 0 2 0\n") != std::string::npos);
+    Mod read;
+    std::string error;
+    CHECK(mod_from_text(text, read, error) && read == mod && read.find(sign) && read.find(sign)->around.size() == 12);
+    // (by hand: two copies of one model, one of them named in two blocks)
+    CHECK(mod_from_text("nico mod 2\none 7\nby 1 0 0\nby 0 0 2\nhide\none 7\nby 3 0 0\nmove 1 0 0\none 0x7\nby 1 0 0\nby 0 0 2\nmove 0 1 0\nhide 9\n", read, error));
+    CHECK(read.edits().size() == 3 && read.edits()[0].one() && read.edits()[0].hidden && read.edits()[0].move[1] == 1 && read.edits()[1].move[0] == 1 && read.find(9));
+    const Mod kept = read;
+    CHECK(!mod_from_text("nico mod 2\nby 1 0 0\n", read, error) && error.find("line 2") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 2\nhide\n", read, error) && !mod_from_text("nico mod 2\none 7\nhide\n", read, error));
+    CHECK(!mod_from_text("nico mod 2\none 7\nby 1 0 0\nhide\nby 2 0 0\n", read, error) && error.find("line 5") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 2\none sign\n", read, error) && !mod_from_text("nico mod 2\none 7\nby 1 0\n", read, error));
+    CHECK(!mod_from_text("nico mod 2\none 7\nby 1 0 0\nmove 1 x 0\n", read, error) && read == kept);
+}
+
+// Where a frame's models are, as text: a line a model, a view told before
+// the first of its models, all of them or the ones asked for
+static void test_model_log() {
+    Frame f = test_frame();
+    f.models[MODEL_A].origin[1] = 0.1f;
+    const float quarter[9] = {0, 0, -1, 0, 1, 0, 1, 0, 0};
+    memcpy(f.models[MODEL_A].axes, quarter, sizeof(quarter));
+    const std::string all = model_log(f, {});
+    CHECK(all == "F 42\n"
+                 "V 1 world 1 0 0 0 1 0 0 0 1\n"
+                 "M 1 0x000400 0x00000001 2 6 0 -20 1 0 0 0 1 0 0 0 1\n"
+                 "M 1 0x000400 0x00000002 3 0 0.100000001 -20 0 0 -1 0 1 0 1 0 0\n"
+                 "V 2 overlay 1 0 0 0 1 0 0 0 1\n"
+                 "M 2 0x000500 0x00000000 1 0 0 -5 1 0 0 0 1 0 0 0 1\n");
+    CHECK(model_log(f, {0x500}) == "F 42\nV 2 overlay 1 0 0 0 1 0 0 0 1\nM 2 0x000500 0x00000000 1 0 0 -5 1 0 0 0 1 0 0 0 1\n");
+    CHECK(model_log(f, {0x777}) == "F 42\n" && model_log(Frame{}, {}) == "F 0\n");
+    CHECK(model_log_head().find("# M view id key polygons origin(3) axes(9)\n") != std::string::npos);
+    std::vector<uint32_t> ids = {9};
+    CHECK(model_log_ids("0x1A2B3C,0x4D5E6F", ids) && ids == std::vector<uint32_t>({0x1A2B3C, 0x4D5E6F}));
+    CHECK(model_log_ids("16", ids) && ids == std::vector<uint32_t>{16});
+    for (const char* bad : {"", "0x10,", ",5", "head", "0x10 0x20", "-4", "0x100000000", "1, 2"}) CHECK(!model_log_ids(bad, ids));
+    CHECK(ids == std::vector<uint32_t>{16});
 }
 
 // A view whose models were moved after the game had culled their faces: how
@@ -1086,8 +1353,10 @@ int main() {
     test_pictures();
     test_materials();
     test_mod();
+    test_one_copy();
+    test_model_log();
     test_moved_along();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits and models set down all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
     return 0;
 }

@@ -5,10 +5,18 @@
 //
 // So far a Mod is a list of edits to models, and an edit hides a model or
 // moves it. A model is named by what it is (Model::id; on the Model 3 the
-// address of its polygons), which is the same in every frame: an edit is to
-// every copy of the model, wherever the game places one, as an edit to a
-// mesh is to every instance of it. One copy alone cannot be named yet: a
-// frame does not say which copy of the frame before one of its own is.
+// address of its polygons), which is the same in every frame: such an edit
+// is to every copy of the model, wherever the game places one, as an edit to
+// a mesh is to every instance of it.
+//
+// An edit can also be to one copy alone. A frame does not say which copy of
+// the frame before one of its own is, and the game's camera is not known in
+// the world well enough to tell by where a copy is. So a copy is named by
+// what stands around it: where a dozen other models are from it, along the
+// world's axes (around). In each frame the copy of the model that has
+// models at most of those places is the one (apply). Where the copies of a
+// model stand all alike (a row of posts and nothing else), one cannot be
+// told from another, and only every copy can be edited.
 //
 // Like the rest of this directory it knows no game and needs no window:
 // tests/frame_test.cpp runs it by itself.
@@ -16,22 +24,41 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nico_frame.h"
 
 namespace nico {
 
-// What a Mod does to a model
-struct Edit {
-    uint32_t id = 0;             // Model::id
+// Where another model is from a copy of a model: along the world's x, up
+// and z axes (View::world_axes), in the frame's unit
+struct Spot {
+    float at[3] = {0, 0, 0};
+    bool operator==(const Spot& o) const { return at[0] == o.at[0] && at[1] == o.at[1] && at[2] == o.at[2]; }
+};
+
+// What an edit is to: every copy of a model, or one
+struct Which {
+    uint32_t id = 0;            // Model::id
+    std::vector<Spot> around;   // none: every copy. Or the copy that has a model at each of these places (around)
+
+    Which() = default;
+    Which(uint32_t model) : id(model) {}   // every copy of it
+    Which(uint32_t model, std::vector<Spot> spots) : id(model), around(std::move(spots)) {}
+    bool one() const { return !around.empty(); }
+    bool operator==(const Which& o) const { return id == o.id && around == o.around; }
+};
+
+// What a Mod does to it
+struct Edit : Which {
     bool hidden = false;         // nothing of it is drawn
     float move[3] = {0, 0, 0};   // along its own x, y and z axes (Model::axes), in the frame's unit
 
     bool moved() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
     bool none() const { return !hidden && !moved(); }
     bool operator==(const Edit& o) const {
-        return id == o.id && hidden == o.hidden && move[0] == o.move[0] && move[1] == o.move[1] && move[2] == o.move[2];
+        return Which::operator==(o) && hidden == o.hidden && move[0] == o.move[0] && move[1] == o.move[1] && move[2] == o.move[2];
     }
 };
 
@@ -39,20 +66,23 @@ class Mod {
 public:
     std::string game;   // the game it is for (Game::id), "": not said
 
-    const std::vector<Edit>& edits() const { return edits_; }   // one a model at most, by id; none of them empty
+    // By id, a model's edit to every copy before its edits to one; one at
+    // most to each, and none that changes nothing
+    const std::vector<Edit>& edits() const { return edits_; }
     bool empty() const { return edits_.empty(); }
-    const Edit* find(uint32_t id) const;   // nullptr: the model is as the game has it
+    bool copies() const;                        // some edit is to one copy alone
+    const Edit* find(const Which& which) const;   // nullptr: no edit is to just that
 
-    void hide(uint32_t id, bool hidden);
-    void move(uint32_t id, const float by[3]);   // on top of what it was moved already
-    void restore(uint32_t id);                   // as the game has it
+    void hide(const Which& which, bool hidden);
+    void move(const Which& which, const float by[3]);   // on top of what it was moved already
+    void restore(const Which& which);                   // as the game has it
     void clear() { edits_.clear(); }
 
     bool operator==(const Mod& o) const { return game == o.game && edits_ == o.edits_; }
 
 private:
-    Edit& at(uint32_t id);
-    void tidy(uint32_t id);   // an edit that changes nothing is not kept
+    Edit& at(const Which& which);
+    void tidy(const Which& which);   // an edit that changes nothing is not kept
     std::vector<Edit> edits_;
 };
 
@@ -63,10 +93,22 @@ enum class Hidden {
 };
 
 // The Mod laid over a frame, whatever camera the frame is seen from (each
-// model is moved along its own axes as they are in that frame). A hidden
-// model keeps its place in the lists. Returns how many models of the frame
-// it changed
-size_t apply(const Mod& mod, Frame& frame, Hidden hidden = Hidden::Gone);
+// model is moved along its own axes as they are in that frame). A model
+// with an edit to every copy and one to itself alone has both: hidden by
+// either, moved by the two. A hidden model keeps its place in the lists.
+// Returns how many models of the frame it changed. `own`: for each model of
+// the frame, which of Mod::edits() is to that copy alone (-1: none)
+size_t apply(const Mod& mod, Frame& frame, Hidden hidden = Hidden::Gone, std::vector<int>* own = nullptr);
+
+// Whether a model is somewhere a copy can be told by what is around it: in
+// a view of the world whose axes the adapter knows
+bool placed(const Frame& frame, size_t model);
+// What names one copy of a model, for Which: where the models around it are
+// from it. The frame as the game made it, from any camera (not one a Mod
+// has moved models of). Empty: it cannot be told from the other copies of
+// the model there (they stand alike, or too little stands around it), or it
+// is not `placed`
+std::vector<Spot> around(const Frame& frame, size_t model);
 
 // A step in the frame's space as a move along a model's own axes (what
 // Mod::move takes), and such a move back as a step in the frame's space
@@ -78,6 +120,12 @@ void in_frame(const Model& model, const float move[3], float step[3]);
 //   game sr2
 //   hide 0x1A2B3C
 //   move 0x1A2B3C 0.5 0 -2
+// and, with edits to one copy alone (then it says `nico mod 2`), a block a copy:
+//   one 0x1A2B3C
+//   by 1.5 0 -2.25        (a Spot of it, a line each)
+//   by -3 0.125 4
+//   hide
+//   move 0.5 0 -2
 // (# starts a comment). Nothing of a game is in it: it can be shared
 std::string mod_text(const Mod& mod);
 // false with the reason in `error` (a line that is not understood: the file

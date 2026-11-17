@@ -90,6 +90,7 @@ file is: the game whose folder it is in (a snapshot is saved in its game's
 
 ```
 NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]
+           [--log-models FILE [--log-ids ID,ID...]]
 
   snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
                   one of the games that are found, or a file dialog
@@ -102,6 +103,8 @@ NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
   --mod FILE      the Mod laid over the frames and changed by the edits
                   (default: mods\<game>.txt beside the program; MODS.md)
   --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)
+  --log-models FILE  while the game runs, where its models are, frame by frame,
+                  written to FILE as text; --log-ids: only those models (LIVE.md)
 ```
 
 The games are found where `build_viewer.bat` noted them, in their usual
@@ -139,7 +142,9 @@ belong in this repository.
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
 | Arrows, PgUp, PgDn | move the selected model |
+| C | an edit is to the selected copy alone, or to every copy of the model |
 | Backspace | the selected model as the game has it |
+| Ctrl+Backspace | the Mod emptied |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | M | the Mod (what was hidden and moved) off, and on |
 | O | open another snapshot |

@@ -459,7 +459,7 @@ const int g_fn_count = 1;
 endfunction()
 
 nico_model3_live(sr2 "${SR2_DIR}"
-    ENGINE_SOURCES model3/games/sr2/live_drive.cpp
+    ENGINE_SOURCES model3/games/sr2/live_drive.cpp model3/games/sr2/live_wheel.cpp
     SOURCES
         runtime/runtime.cpp
         runtime/eeprom.cpp
@@ -609,6 +609,21 @@ if(NICO_TESTS)
     add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp frame/settings.cpp)
     target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_drive COMMAND sr2_drive_test)
+    # Sega Rally 2's wheel as a page of the menu: the game's own code for it as it
+    # is, the engine's devices, and a wheel that SDL makes up. No game runs
+    if("sr2" IN_LIST NICO_LIVE_GAMES)
+        file(TO_CMAKE_PATH "${SR2_DIR}" sr2_dir)
+        get_filename_component(sr2_dir "${sr2_dir}" ABSOLUTE)
+        add_executable(sr2_wheel_test tests/sr2_wheel_test.cpp model3/games/sr2/live_wheel.cpp frame/settings.cpp
+                       input/sdl_devices.cpp ${sr2_dir}/src/runtime/wheel.cpp)
+        target_include_directories(sr2_wheel_test PRIVATE frame input model3/games/sr2 ${sr2_dir}/src/runtime)
+        target_link_libraries(sr2_wheel_test PRIVATE SDL3::SDL3-static)
+        add_test(NAME sr2_wheel COMMAND sr2_wheel_test)
+        if(MSVC)
+            target_compile_options(sr2_wheel_test PRIVATE /W4 /utf-8)
+            target_compile_definitions(sr2_wheel_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the wheel's file)
+        endif()
+    endif()
     # What of Sega Rally 2's race HUD goes out to the corners of a wider picture: no game
     add_executable(sr2_hud_test tests/sr2_hud_test.cpp)
     target_include_directories(sr2_hud_test PRIVATE frame model3/games/sr2)

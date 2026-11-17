@@ -149,12 +149,18 @@ bool save_settings(const std::string& path, const SettingValues& values, const s
     return fclose(f) == 0 && ok;
 }
 
-void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken) {
+void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken, std::vector<std::string> own) {
     settings_ = std::move(settings);
     taken_ = std::move(taken);
     pages_.clear();
     for (const Setting& s : settings_)
         if (std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
+    own_ = int(own.size());
+    for (std::string& name : own) pages_.push_back(std::move(name));
+    rows_.clear();
+    prompt_ = Prompt{};
+    row_ = -1, choice_ = 0;
+    asks_.clear();
     open_ = true;
     listening_ = false;
     changed_.clear();
@@ -168,8 +174,34 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
 }
 
 void Menu::close() {
+    if (open_ && prompt_.on) asks_.push_back({Ask::What::Stop, own(), 0, 0});   // (the game's window does not outlive the menu)
     open_ = listening_ = false;
     note_.clear();
+    rows_.clear();
+    prompt_ = Prompt{};
+    row_ = -1;
+}
+
+int Menu::own() const {
+    const int first = int(pages_.size()) - own_;
+    return open_ && page_ >= first ? page_ - first : -1;
+}
+
+bool Menu::shows(std::vector<Row> rows, Prompt prompt) {
+    if (own() < 0) rows.clear(), prompt = Prompt{};
+    const bool same = rows == rows_ && prompt == prompt_;
+    // (another step of what the game asks, or its window just up: its first choice)
+    if (prompt.title != prompt_.title || prompt.action != prompt_.action || prompt.choices != prompt_.choices) choice_ = 0;
+    rows_ = std::move(rows);
+    prompt_ = std::move(prompt);
+    row_ = rows_.empty() ? -1 : std::clamp(row_, 0, int(rows_.size()) - 1);
+    return !same;
+}
+
+std::vector<Ask> Menu::take_asks() {
+    std::vector<Ask> out;
+    out.swap(asks_);
+    return out;
 }
 
 std::vector<int> Menu::listed() const {
@@ -194,6 +226,8 @@ void Menu::turn(int dir) {
     if (pages_.empty()) return;
     const int n = int(pages_.size());
     page_ = ((page_ + dir) % n + n) % n;
+    rows_.clear();   // (the game's own page: its rows come the next time the game is read)
+    row_ = -1;
     for (int i : listed())
         if (!settings_[size_t(i)].fixed) {
             chosen_ = i;
@@ -230,6 +264,24 @@ void Menu::key(Key k) {
         return;
     }
     note_.clear();
+    if (prompt_.on) {   // the game's window: its choices, and the way out of it
+        const int n = int(prompt_.choices.size());
+        if (k == Key::Left && n > 0) choice_ = (choice_ + n - 1) % n;
+        if (k == Key::Right && n > 0) choice_ = (choice_ + 1) % n;
+        if (k == Key::Accept) asks_.push_back({Ask::What::Choose, own(), 0, n > 0 ? std::clamp(choice_, 0, n - 1) : 0});
+        if (k == Key::Back) asks_.push_back({Ask::What::Stop, own(), 0, 0});
+        return;
+    }
+    if (const int page = own(); page >= 0 && k != Key::PrevPage && k != Key::NextPage && k != Key::Back) {
+        if (row_ < 0) return;
+        const int n = int(rows_.size());
+        if (k == Key::Up) row_ = (row_ + n - 1) % n;
+        if (k == Key::Down) row_ = (row_ + 1) % n;
+        if (k == Key::Left) asks_.push_back({Ask::What::Change, page, row_, -1});
+        if (k == Key::Right || k == Key::Accept) asks_.push_back({Ask::What::Change, page, row_, 1});
+        if (k == Key::Reset) asks_.push_back({Ask::What::Clear, page, row_, 0});
+        return;
+    }
     switch (k) {
     case Key::Up: move(-1); break;
     case Key::Down: move(1); break;

@@ -71,7 +71,9 @@ public:
     virtual void hold(bool on) = 0;
     // The gamepads and the other devices the game is played with besides the
     // keyboard (controls.h), from now until the game stops; nullptr: none.
-    // Whoever shows the game reads them, as often as it gives the controls
+    // Whoever shows the game reads them, as often as it gives the controls.
+    // They may be given before the game starts: a menu's pages about them
+    // (pages() below) are there from then on
     virtual void devices(Devices* all) = 0;
     // The game's controls, as often as a picture is drawn: `held` tells
     // whether a key (a Windows virtual-key code) is down, and the devices
@@ -87,6 +89,18 @@ public:
     // false: no such setting, or not a value it may have
     virtual std::vector<Setting> settings() const = 0;
     virtual bool set(const std::string& id, int value) = 0;
+    // The pages of a menu that the game keeps by itself (settings.h): their
+    // names, one's rows as they are now, the window the game has over them
+    // (not `on`: none), and what a menu asks of the game about them
+    virtual std::vector<std::string> pages() const { return {}; }
+    virtual std::vector<Row> rows(int page) const { (void)page; return {}; }
+    virtual Prompt prompt() const { return {}; }
+    virtual void ask(const Ask& what) { (void)what; }
+    // While a menu is shown, in the place of controls() and as often: the
+    // game's own devices are read for those pages and nothing of them
+    // reaches the game. What they say to the menu comes back (a wheel's hat
+    // and buttons, when the window is in front)
+    virtual std::vector<Menu::Key> in_menu(bool in_front) { (void)in_front; return {}; }
     // The newest frame, if there is one the last call did not give (or the
     // same one again when what is asked of the pack changed). false: `out`
     // is left as it was

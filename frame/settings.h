@@ -64,6 +64,54 @@ std::string write_settings(const SettingValues& values, const std::vector<Settin
 bool load_settings(const std::string& path, SettingValues& values);
 bool save_settings(const std::string& path, const SettingValues& values, const std::vector<Setting>& known);
 
+// A page of the menu that a game keeps by itself: what it lists is not a
+// setting of the file above but something the game's own code sets and
+// keeps (a steering wheel: which of its axes steers, how hard it pushes
+// back). The game says the page's rows each time it is asked, and is asked
+// to change one; while it wants something of the player (a control moved, a
+// step of a setup gone through) it has a window over the page
+struct Row {
+    enum class Meter : uint8_t {
+        None,
+        Turn,     // `live` from -1 (all the way left) to 1
+        Travel,   // `live` from 0 to 1 (a pedal)
+        Button,   // `live` 1 while it is held
+    };
+    std::string group;   // the heading it is under
+    std::string label, value, hint;
+    float fill = -1;     // a bar for the value, 0..1 (-1: none)
+    Meter meter = Meter::None;   // what the control it stands for reads now
+    float live = 0;
+    bool operator==(const Row&) const = default;
+};
+struct Prompt {
+    bool on = false;
+    std::string kicker;   // what it is part of ("WHEEL SETUP")
+    std::string title, action, hint;
+    int step = 0, steps = 0;   // step of steps (0: none shown)
+    float progress = 0;        // 0..1: what moves, on its way to being taken
+    float time_left = -1;      // 1..0 until it gives up (-1: it does not)
+    std::string moving;        // what moves most now
+    std::string done, note;    // what was just taken, and something about it
+    std::vector<std::string> lines;     // a list under it
+    std::vector<std::string> choices;   // what the player may answer, along the bottom
+    bool operator==(const Prompt&) const = default;
+};
+// What a menu asks of the game about such a page
+struct Ask {
+    enum class What : uint8_t {
+        Change,   // the row: `by` -1 or 1 (a row that is a control listens for it)
+        Clear,    // the row has nothing any more
+        Choose,   // the window's choice `by`
+        Stop,     // the window goes away
+    };
+    What what = What::Change;
+    int page = 0;   // of the game's own pages
+    int row = 0;
+    int by = 0;
+    bool operator==(const Ask&) const = default;
+};
+
 // The menu: the settings a page at a time (a page for each group, in the
 // order the groups first come), one of the page's chosen. It is given keys of
 // its own (whoever shows it says which of the keyboard's they are) and a
@@ -74,8 +122,9 @@ public:
     enum class Key { Up, Down, Left, Right, Accept, Back, Reset, PrevPage, NextPage };
 
     // Opens on the first page. `taken`: keys that no setting may have, each
-    // with whose it is ("holds the game")
-    void open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken = {});
+    // with whose it is ("holds the game"). `own`: the names of the pages the
+    // game keeps by itself, which come after the settings'
+    void open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken = {}, std::vector<std::string> own = {});
     void close();
     bool is_open() const { return open_; }
 
@@ -87,10 +136,28 @@ public:
     std::vector<int> listed() const;
     int chosen() const { return chosen_; }
 
+    // The page in hand when it is one of the game's own: which of them (-1:
+    // it is a page of settings)
+    int own() const;
+    // That page's rows as the game has them now, and the game's window:
+    // given each time the game is read (rows of no page when own() is -1).
+    // true: what there is to show is not what it was
+    bool shows(std::vector<Row> rows, Prompt prompt);
+    const std::vector<Row>& rows() const { return rows_; }
+    int row() const { return row_; }   // the chosen one (-1: the page has none)
+    const Prompt& prompt() const { return prompt_; }
+    int choice() const { return choice_; }   // of the window's choices
+    // What was asked of the game since the last call, in order
+    std::vector<Ask> take_asks();
+
     // Up and Down choose; Left and Right change a switch, a choice or a
     // level; Accept changes a switch or a choice too, and makes a key or a
     // pad's input listen; Reset gives the chosen one its first value; Back
-    // stops the listening, or closes the menu
+    // stops the listening, or closes the menu.
+    // On a page of the game's own: Up and Down choose a row, Left, Right and
+    // Accept ask the game to change it, Reset to clear it. With the game's
+    // window up: Left and Right choose among its choices, Accept answers,
+    // Back asks the game to take it away, and nothing else is done
     void key(Key k);
     // Whether the chosen setting waits for a key or for a pad's input
     bool listening() const { return listening_; }
@@ -123,6 +190,11 @@ private:
     std::vector<Setting> settings_;
     std::vector<std::pair<int, std::string>> taken_;
     std::vector<std::string> pages_;
+    int own_ = 0;   // how many of the last pages are the game's own
+    std::vector<Row> rows_;
+    Prompt prompt_;
+    int row_ = -1, choice_ = 0;
+    std::vector<Ask> asks_;
     int page_ = 0, chosen_ = -1;
     float listened_ = 0;
     std::vector<std::string> changed_;

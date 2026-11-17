@@ -442,6 +442,176 @@ void test_pad() {
     CHECK(m.listening());
 }
 
+// The pages a game keeps by itself: after the settings', their rows given by
+// whoever reads the game, and what the keys ask of the game
+void test_own_pages() {
+    using Key = Menu::Key;
+    using nico::Ask;
+    auto row = [](const char* group, const char* label, const char* value) {
+        nico::Row r;
+        r.group = group, r.label = label, r.value = value;
+        return r;
+    };
+    const std::vector<nico::Row> wheel = {row("CONTROLS", "STEERING", "AXIS 0"), row("CONTROLS", "BRAKE", "AXIS 2"), row("FORCE", "GAIN", "70%")};
+    Menu m;
+    // Closed, or opened with none: no page is the game's
+    CHECK(m.own() == -1 && !m.shows(wheel, {}) && m.rows().empty() && m.row() == -1);
+    m.open(some());
+    CHECK(m.pages().size() == 4 && m.own() == -1);
+    CHECK(!m.shows(wheel, {}) && m.rows().empty());   // (rows of no page are not kept)
+    m.close();
+
+    m.open(some(), {}, {"Wheel", "Lights"});
+    CHECK(m.pages().size() == 6 && m.pages()[4] == "Wheel" && m.pages()[5] == "Lights" && m.own() == -1 && m.chosen() == 0);
+    m.key(Key::PrevPage);
+    CHECK(m.page() == 5 && m.own() == 1 && m.chosen() == -1 && m.listed().empty() && m.row() == -1);
+    m.key(Key::PrevPage);
+    CHECK(m.page() == 4 && m.own() == 0 && m.row() == -1);
+    // Before its rows came, the keys ask nothing
+    m.key(Key::Accept);
+    m.key(Key::Down);
+    CHECK(m.take_asks().empty() && m.row() == -1);
+    // Its rows: told once when they change, the first one chosen
+    CHECK(m.shows(wheel, {}) && m.rows() == wheel && m.row() == 0);
+    CHECK(!m.shows(wheel, {}));
+    std::vector<nico::Row> moved = wheel;
+    moved[0].live = 0.5f;
+    CHECK(m.shows(moved, {}) && m.rows()[0].live == 0.5f && m.row() == 0);
+    // Up and Down choose, round and round
+    m.key(Key::Down);
+    CHECK(m.row() == 1);
+    m.key(Key::Down);
+    m.key(Key::Down);
+    CHECK(m.row() == 0);
+    m.key(Key::Up);
+    CHECK(m.row() == 2 && m.take_asks().empty() && m.take_changed().empty());
+    // Left, Right and Accept ask the game to change the row, Reset to clear it; nothing of the menu's own changes
+    m.key(Key::Left);
+    m.key(Key::Right);
+    m.key(Key::Accept);
+    m.key(Key::Reset);
+    const std::vector<Ask> asked = m.take_asks();
+    CHECK(asked.size() == 4);
+    if (asked.size() == 4) {
+        CHECK((asked[0] == Ask{Ask::What::Change, 0, 2, -1}));
+        CHECK((asked[1] == Ask{Ask::What::Change, 0, 2, 1}));
+        CHECK((asked[2] == Ask{Ask::What::Change, 0, 2, 1}));
+        CHECK((asked[3] == Ask{Ask::What::Clear, 0, 2, 0}));
+    }
+    CHECK(m.take_asks().empty() && m.take_changed().empty() && !m.listening() && m.is_open());
+    // Fewer rows than before: the chosen one is still one of them
+    CHECK(m.shows({wheel[0]}, {}) && m.row() == 0);
+    CHECK(m.shows(wheel, {}));
+    m.key(Key::Down);
+
+    // The game's window: Left and Right go round its choices, Accept answers, and nothing else is done
+    nico::Prompt p;
+    p.on = true, p.title = "FORCE FEEDBACK", p.action = "WHICH WAY?", p.choices = {"RIGHT", "LEFT", "AGAIN"};
+    CHECK(m.shows(wheel, p) && m.prompt() == p && m.choice() == 0 && m.row() == 1);
+    m.key(Key::Left);
+    CHECK(m.choice() == 2);
+    m.key(Key::Right);
+    m.key(Key::Right);
+    CHECK(m.choice() == 1);
+    m.key(Key::Up);
+    m.key(Key::Down);
+    m.key(Key::Reset);
+    m.key(Key::NextPage);
+    m.key(Key::PrevPage);
+    CHECK(m.row() == 1 && m.page() == 4 && m.take_asks().empty());
+    m.key(Key::Accept);
+    CHECK((m.take_asks() == std::vector<Ask>{{Ask::What::Choose, 0, 0, 1}}));
+    // What moves in it does not move the choice; another step starts from its first
+    nico::Prompt q = p;
+    q.progress = 0.5f, q.moving = "AXIS 0";
+    CHECK(m.shows(wheel, q) && m.choice() == 1);
+    q.action = "LET GO OF THE WHEEL";
+    CHECK(m.shows(wheel, q) && m.choice() == 0);
+    m.key(Key::Right);
+    q.title = "STEERING";
+    CHECK(m.choice() == 1 && m.shows(wheel, q) && m.choice() == 0);
+    m.key(Key::Right);
+    q.choices = {"SKIP"};
+    CHECK(m.choice() == 1 && m.shows(wheel, q) && m.choice() == 0);
+    m.key(Key::Right);
+    CHECK(m.choice() == 0);
+    // (gone and up again, the same to the letter: its first choice too)
+    q.choices = {"YES", "NO"};
+    m.shows(wheel, q);
+    m.key(Key::Right);
+    CHECK(m.choice() == 1 && m.shows(wheel, {}) && m.shows(wheel, q) && m.choice() == 0);
+    // A window with no choice (a control listening): Accept answers its first all the same, Left and Right do nothing
+    q.choices.clear();
+    CHECK(m.shows(wheel, q));
+    m.key(Key::Left);
+    m.key(Key::Right);
+    CHECK(m.choice() == 0);
+    m.key(Key::Accept);
+    CHECK((m.take_asks() == std::vector<Ask>{{Ask::What::Choose, 0, 0, 0}}));
+    // Back takes the window away and the menu stays; once it is gone, Back closes the menu
+    m.key(Key::Back);
+    CHECK(m.is_open() && (m.take_asks() == std::vector<Ask>{{Ask::What::Stop, 0, 0, 0}}));
+    CHECK(m.shows(wheel, {}) && !m.prompt().on);
+    m.key(Key::Back);
+    CHECK(!m.is_open() && m.take_asks().empty() && m.rows().empty() && m.own() == -1);
+
+    // Another of the game's pages: asked about by its own place, and the rows of the page left are not its rows
+    m.open(some(), {}, {"Wheel", "Lights"});
+    m.key(Key::PrevPage);
+    m.key(Key::PrevPage);
+    m.shows(wheel, {});
+    m.key(Key::Down);
+    m.key(Key::NextPage);
+    CHECK(m.own() == 1 && m.rows().empty() && m.row() == -1);
+    m.shows({wheel[2]}, {});
+    m.key(Key::Right);
+    CHECK((m.take_asks() == std::vector<Ask>{{Ask::What::Change, 1, 0, 1}}));
+    // Opened again with something still asked: it is not asked of the game any more
+    m.key(Key::Left);
+    m.open(some(), {}, {"Wheel"});
+    CHECK(m.take_asks().empty());
+    m.close();
+
+    // A pad on such a page: its cross chooses, A asks, X clears, B closes; and it answers the window
+    m.open(some(), {}, {"Wheel"});
+    m.key(Key::PrevPage);
+    m.shows(wheel, {});
+    Pad pad;
+    pad.connected = true;
+    auto press = [&](int button) {
+        pad.pressed[button] = pad.down[button] = true;
+        m.pad(pad);
+        pad.pressed[button] = pad.down[button] = false;
+        m.pad(pad);
+    };
+    press(Pad::Down);
+    press(Pad::South);
+    press(Pad::West);
+    CHECK(m.row() == 1 && (m.take_asks() == std::vector<Ask>{{Ask::What::Change, 0, 1, 1}, {Ask::What::Clear, 0, 1, 0}}));
+    m.shows(wheel, p);
+    press(Pad::Right);
+    press(Pad::South);
+    press(Pad::East);
+    CHECK(m.is_open() && (m.take_asks() == std::vector<Ask>{{Ask::What::Choose, 0, 0, 1}, {Ask::What::Stop, 0, 0, 0}}));
+    // Closed from outside with the window up: the game is asked to take it away
+    m.close();
+    CHECK((m.take_asks() == std::vector<Ask>{{Ask::What::Stop, 0, 0, 0}}) && !m.prompt().on);
+    m.close();
+    CHECK(m.take_asks().empty());
+    // Opened again: nothing of the last time is left, and a page of settings works as ever next to the game's
+    m.open(some(), {}, {"Wheel"});
+    CHECK(m.own() == -1 && m.rows().empty() && !m.prompt().on && m.take_asks().empty());
+    m.key(Key::Accept);
+    CHECK(m.take_changed() == std::vector<std::string>{"sharp"} && m.take_asks().empty());
+    m.key(Key::NextPage);
+    m.key(Key::NextPage);
+    m.key(Key::NextPage);
+    m.key(Key::NextPage);
+    CHECK(m.own() == 0);
+    m.key(Key::NextPage);
+    CHECK(m.own() == -1 && m.page() == 0 && m.chosen() == 0);
+}
+
 }   // namespace
 
 int main() {
@@ -449,10 +619,11 @@ int main() {
     test_file();
     test_menu();
     test_pad();
+    test_own_pages();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;
     }
-    printf("settings: their values, their file, the menu by its keys and by a pad all as expected\n");
+    printf("settings: their values, their file, the menu by its keys and by a pad and the pages a game keeps by itself all as expected\n");
     return 0;
 }

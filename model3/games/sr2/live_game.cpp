@@ -26,10 +26,10 @@
 #include "eeprom.h"
 #include "inputs.h"
 #include "live_drive.h"
+#include "live_wheel.h"
 #include "options.h"
 #include "ppc_rt.h"
 #include "runtime.h"   // (and with it the game's sound: src/audio)
-#include "wheel.h"
 
 extern Options g_opt;   // live_host.cpp: the cabinet as its EEPROM says
 
@@ -49,15 +49,8 @@ constexpr bool STANDIN = true;
 constexpr bool STANDIN = false;
 #endif
 
-// The engine's devices, and the game's own wheel code as the one they tell of the joysticks
+// The engine's devices (the wheel among them is the game's own code's: live_wheel.h)
 nico::Devices* g_devices = nullptr;
-bool g_wheels_on = false;
-class Wheels final : public nico::Joysticks {
-public:
-    void added(uint32_t id) override { wheels_added(id); }
-    void removed(uint32_t id) override { wheels_removed(id); }
-    bool owns(uint32_t id) const override { return wheel_is_ours(id); }
-} g_wheels;
 
 Driver g_driver;
 // A pad's vibration, as the game's own OPTIONS have it: off, low, medium (as
@@ -171,17 +164,8 @@ bool live_shown() { return !g_boot_skip; }
 // is read by the game's own code (its src/runtime/wheel.cpp, compiled as it
 // is), which is told of the joysticks by the engine's devices
 void live_devices(nico::Devices* all) {
-    if (g_devices == all) return;
-    if (g_devices && g_wheels_on) {
-        g_devices->joysticks(nullptr);
-        wheels_shutdown();
-        g_wheels_on = false;
-    }
     g_devices = all;
-    if (all && all->joysticks(&g_wheels)) {
-        wheels_init();
-        g_wheels_on = true;
-    }
+    wheel_devices(all);
 }
 
 // The cabinet's controls (live_drive.h has what does what), and what the
@@ -190,17 +174,7 @@ void live_devices(nico::Devices* all) {
 // vibration, as in the game's own window
 void live_controls(const std::function<bool(int)>* held) {
     const bool driving = held != nullptr;
-    WheelNow wheel;
-    if (g_wheels_on) {
-        std::vector<PadKey> menu;   // (what the wheel's buttons say to a menu: there is none here)
-        wheels_poll(driving, false, menu);
-        const WheelState& w = wheel_state();
-        wheel.connected = w.connected;
-        wheel.steer = w.steer, wheel.gas = w.gas, wheel.brake = w.brake;
-        wheel.view = w.view, wheel.handbrake = w.handbrake;
-        wheel.shift_up = w.shift_up, wheel.shift_down = w.shift_down, wheel.coin = w.coin, wheel.start = w.start;
-        wheel.gear = w.gear;
-    }
+    const WheelNow wheel = wheel_drive(driving);
     const Drive& d = g_driver.step(held, driving ? g_devices : nullptr, wheel, g_car_select, qpc_seconds());
     Inputs& in = g_inputs;
     in.coin[0] = d.coin[0], in.coin[1] = d.coin[1];
@@ -224,9 +198,22 @@ void live_controls(const std::function<bool(int)>* held) {
 
 std::vector<std::string> live_keys() {
     std::vector<std::string> lines = g_driver.lines();
-    lines.push_back("Wheel: as set up in the game (save\\wheel.ini)");
+    lines.push_back("Wheel: as set up in the options or in the game (save\\wheel.ini)");
     return lines;
 }
+
+// The wheel's page of a menu, the only one the game keeps by itself (live_wheel.h)
+std::vector<std::string> live_pages() { return wheel_page_on() ? std::vector<std::string>{WHEEL_PAGE} : std::vector<std::string>{}; }
+
+std::vector<nico::Row> live_rows(int page) { return page == 0 ? wheel_page() : std::vector<nico::Row>{}; }
+
+nico::Prompt live_prompt() { return wheel_page_prompt(); }
+
+void live_ask(const nico::Ask& what) {
+    if (what.page == 0) wheel_page_ask(what);
+}
+
+std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(in_front); }
 
 // The sound first, then the keyboard's page and the pad's, its vibration before its buttons
 std::vector<nico::Setting> live_settings() {

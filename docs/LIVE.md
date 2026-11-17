@@ -199,6 +199,7 @@ and RB for the pages.
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
 | Pad | its vibration (off, low, medium, high) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
+| Wheel | **WHEEL SETUP** (step by step: the wheel and its rotation, the pedals, the paddles, an H shifter, which way the forces push), the axis or button of each control with what it reads now, the force feedback's gain, centring spring and direction, the rotation and the dead zone |
 
 A key or a button is given by choosing the control, **Enter** (A on a pad),
 and then pressing the one wanted: a key for the keyboard's page, a button or
@@ -213,10 +214,24 @@ in the game's folder, a line for each setting, and read when the viewer
 starts with that game: the game's own program and its `settings.ini` know
 nothing of it. `--aspect` wins over the width the file has.
 
+The wheel's page is the game's own: its rows are the ones the game's program
+has under OPTIONS, WHEEL, read and set by the game's own code and kept in the
+game's `save\wheel.ini`, so a wheel set up here is set up in the game and the
+other way round. **Enter** on a control opens a window that waits for that
+control to be moved or pressed on any wheel, pedal set or shifter plugged in
+(ten seconds, **Esc** stops it); **Delete** leaves it with none; **Left** and
+**Right** change a setting. The wheel itself drives the menu too: its hat
+chooses, two of its buttons accept and go back (`menu_accept` and `menu_back`
+in `wheel.ini`), the paddles turn the pages.
+
 For the engine a game's options are a list its adapter gives
 (`nico::Live::settings`, `frame/settings.h`): the menu, its file and the
 listening for a key are written once for every game, with no window in them
-(`nico::Menu`), and the viewer only draws it.
+(`nico::Menu`), and the viewer only draws it. A page a game keeps by itself,
+as the wheel's, is rows and a window the adapter gives each time it is asked
+(`nico::Live::pages`, `rows`, `prompt`) and requests it takes (`ask`): the
+menu knows nothing of wheels. Sega Rally 2's is in
+`model3/games/sr2/live_wheel.h`.
 
 The game keeps the cabinet's memory (the operator's settings and the records)
 in `save\nico_engine\eeprom.bin` inside the game's folder, a file of the
@@ -257,12 +272,13 @@ or pictures. `frame/model_log.h`.
 ## What it does not do yet
 
 - **One game.** Star Wars Trilogy and The Lost World are not run yet.
-- **No screen to set a wheel up.** The options have the keyboard and the
-  pads; a wheel is still set up in the game (above).
+- **The wheel's page is letters.** The game's own menu draws the wheel and
+  the pedals moving; here each control has a bar of letters.
 - **The cabinet's own settings** (difficulty, the speed's unit, free play)
   are not in the options: they are in the cabinet's TEST menu (**F2**).
-- **Not tried with a wheel.** The pads' side is tried with a pad SDL makes
-  up; the wheel's is the game's code, compiled as it is and not run here.
+- **Not tried with a real wheel.** The pads' side is tried with a pad SDL
+  makes up and the wheel's with a wheel SDL makes up, which has no motor: the
+  force feedback and its test in WHEEL SETUP are the game's code, not run here.
 - **None of the rest of what the game's own program adds for the PC**: its
   menus and saved settings, the smooth
   60 Hz and faster picture (the
@@ -281,7 +297,11 @@ told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
 wheel do to Sega Rally 2's cabinet, with no device and no game, and the same
 once the controls were given other keys and buttons. `settings_test` checks
 the options by themselves: what a value may be, the file, and the menu key by
-key and with a pad made up by hand.
+key and with a pad made up by hand, and the pages a game keeps by itself.
+`sr2_wheel_test` plugs in a wheel that SDL makes up and goes through Sega
+Rally 2's wheel page with the game's own wheel code: what the drive and a
+menu read of it, a control set by moving it, the settings, WHEEL SETUP's
+first steps, and the engine's menu driven by the wheel's own hat and buttons.
 `sr2_hud_test` checks which parts of its race HUD go out to the corners of a
 wider picture, on pictures made up by hand. The pack's letters and pictures
 are tried in `adapter_test_<game>` (a tile memory made up by hand, with a

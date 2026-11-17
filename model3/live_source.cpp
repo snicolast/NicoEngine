@@ -61,7 +61,7 @@ public:
     }
 
     void devices(nico::Devices* all) override {
-        if (started_ && !stopped_) game::live_devices(all);
+        if (!stopped_) game::live_devices(all);   // (before the game starts too: a menu's pages about them)
     }
 
     void controls(const std::function<bool(int)>* held) override {
@@ -73,6 +73,11 @@ public:
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }
     bool set(const std::string& id, int value) override { return game::live_set(id, value); }
+    std::vector<std::string> pages() const override { return game::live_pages(); }
+    std::vector<nico::Row> rows(int page) const override { return game::live_rows(page); }
+    nico::Prompt prompt() const override { return game::live_prompt(); }
+    void ask(const nico::Ask& what) override { game::live_ask(what); }
+    std::vector<nico::Menu::Key> in_menu(bool in_front) override { return stopped_ ? std::vector<nico::Menu::Key>{} : game::live_in_menu(in_front); }
 
     bool frame(nico::PackUse use, nico::Frame& out) override {
         if (!started_ || !game::live_shown()) return false;

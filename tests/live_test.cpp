@@ -72,6 +72,26 @@ bool live_set(const std::string& id, int value) {
     g_loud = value;
     return true;
 }
+// A page of its own once it has the devices: a row, and what it was last asked
+static nico::Ask g_asked;
+static int g_menu_reads = 0;
+std::vector<std::string> live_pages() { return g_devices_given ? std::vector<std::string>{"Wheel"} : std::vector<std::string>{}; }
+std::vector<nico::Row> live_rows(int page) {
+    nico::Row r;
+    r.label = "STEERING", r.value = "AXIS " + std::to_string(page);
+    return {r};
+}
+nico::Prompt live_prompt() {
+    nico::Prompt p;
+    p.on = g_asked.what == nico::Ask::What::Change && g_asked.by != 0;
+    p.title = "STEERING";
+    return p;
+}
+void live_ask(const nico::Ask& what) { g_asked = what; }
+std::vector<nico::Menu::Key> live_in_menu(bool in_front) {
+    g_menu_reads++;
+    return in_front ? std::vector<nico::Menu::Key>{nico::Menu::Key::Down} : std::vector<nico::Menu::Key>{};
+}
 void live_stop() { g_stops++; }
 }   // namespace game
 
@@ -108,7 +128,8 @@ int live_test_main() {
     CHECK(live->set("volume", 8) && live->settings()[0].value == 8 && !live->set("volume", 11) && !live->set("music", 3) && live->settings()[0].value == 8);
     const std::function<bool(int)> held = [](int vk) { return vk == '5'; };
 
-    // Not started: no frame, and nothing reaches the game
+    // Not started: no frame, and nothing reaches the game but the devices,
+    // which a menu's pages of the game's own are about
     nico::Frame f;
     f.number = 42;
     publish(test_frame().state(7));
@@ -116,9 +137,19 @@ int live_test_main() {
     live->hold(true);
     live->controls(&held);
     NoDevices devices;
+    CHECK(live->pages().empty());
     live->devices(&devices);
     live->stop();
-    CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 0);
+    CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 1 && g_devices_given == &devices);
+    // Those pages are the game's to say: their names, their rows, its window, what is asked of it and what its devices say to a menu
+    CHECK(live->pages() == std::vector<std::string>{"Wheel"});
+    CHECK(live->rows(3).size() == 1 && live->rows(3)[0].label == "STEERING" && live->rows(3)[0].value == "AXIS 3");
+    CHECK(!live->prompt().on);
+    live->ask({nico::Ask::What::Change, 0, 4, -1});
+    CHECK((game::g_asked == nico::Ask{nico::Ask::What::Change, 0, 4, -1}) && live->prompt().on && live->prompt().title == "STEERING");
+    live->ask({nico::Ask::What::Stop, 0, 0, 0});
+    CHECK(!live->prompt().on);
+    CHECK(live->in_menu(true) == std::vector<nico::Menu::Key>{nico::Menu::Key::Down} && live->in_menu(false).empty() && game::g_menu_reads == 2);
     publish(nullptr);
 
     // A game that cannot start says why, and is still not started
@@ -254,15 +285,15 @@ int live_test_main() {
     live->hold(true);
     live->hold(false);
     live->devices(&devices);
-    CHECK(g_devices_calls == 1 && g_devices_given == &devices);
+    CHECK(g_devices_calls == 2 && g_devices_given == &devices);
     live->controls(&held);
     live->controls(nullptr);
     CHECK(g_holds == 1 && g_lets_go == 1 && g_keys_given == 1 && g_keys_taken == 1);
     live->stop();
     live->stop();
     CHECK(g_stops == 1);
-    live->devices(nullptr);   // (stopped: the game is not told any more)
-    CHECK(g_devices_calls == 1);
+    live->devices(nullptr);   // (stopped: the game is not told any more, and its devices are not read for a menu)
+    CHECK(g_devices_calls == 2 && live->in_menu(true).empty() && game::g_menu_reads == 2);
     publish(nullptr);
     if (g_failed) return 1;
     printf("live: a game's frames as it publishes them, its 2D layers, a pack's letters in them and its texture memory all as expected\n");

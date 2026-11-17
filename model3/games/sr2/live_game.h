@@ -32,6 +32,13 @@ std::vector<std::string> live_keys();
 // the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();
 bool live_set(const std::string& id, int value);
+// The pages of a menu the game keeps by itself (nico::Live::pages, rows,
+// prompt, ask, in_menu): the steering wheel's, once the devices were given
+std::vector<std::string> live_pages();
+std::vector<nico::Row> live_rows(int page);
+nico::Prompt live_prompt();
+void live_ask(const nico::Ask& what);
+std::vector<nico::Menu::Key> live_in_menu(bool in_front);
 // The game's thread parked, the sound stopped, the cabinet's memory written
 void live_stop();
 

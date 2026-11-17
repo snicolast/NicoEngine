@@ -379,7 +379,12 @@ private:
     void toggle_menu();
     bool menu_key(WPARAM vk, bool repeat);
     void menu_done();
+    void menu_game();
+    void drop_spare();
     void draw_menu();
+    void draw_own_page(int x0, int y0, int w, int h, int font);
+    void draw_prompt(int x0, int y0, int w, int h, int font);
+    std::vector<std::string> wrapped(const std::string& text, int width);
     std::string width_line() const;
     void tell_wide(bool rebuild = true);
     void poll(float dt);
@@ -596,6 +601,9 @@ void Viewer::toggle_menu() {
     }
     if (!game_) return;
     end_move();
+    // (the game's own pages are about its devices: it has them from now on, started or not)
+    nico::Live* live = game_live();
+    if (live) live->devices(&devices_);
     menu_.open(all_settings(), {{VK_F1, "opens this menu"},
                                 {VK_F5, "holds the game"},
                                 {VK_ESCAPE, "holds the game"},
@@ -604,7 +612,8 @@ void Viewer::toggle_menu() {
                                 {VK_F11, "is full screen"},
                                 {VK_F12, "takes a shot"},
                                 {'M', "turns the Mod on and off"},
-                                {'T', "turns the pack on and off"}});
+                                {'T', "turns the pack on and off"}},
+               live ? live->pages() : std::vector<std::string>{});
     if (playing_) {
         live_->hold(true);
         live_->controls(nullptr);
@@ -646,6 +655,7 @@ bool Viewer::menu_key(WPARAM vk, bool repeat) {
 // After the menu was given a key or the pad: what it changed is set and kept
 // in the file, and once it is closed the game goes on
 void Viewer::menu_done() {
+    menu_game();
     for (const std::string& id : menu_.take_changed())
         for (const nico::Setting& s : menu_.settings()) {
             if (s.id != id) continue;
@@ -654,6 +664,28 @@ void Viewer::menu_done() {
         }
     if (!menu_.is_open() && playing_) live_->hold(false);
     panel_dirty_ = true;
+}
+
+// The game's own pages of the menu: what the menu asked goes to the game, and
+// the page in hand is read from it again (its rows, its window)
+void Viewer::menu_game() {
+    nico::Live* live = game_live();
+    if (!live) return;
+    for (const nico::Ask& what : menu_.take_asks()) live->ask(what);
+    const int page = menu_.own();
+    if (menu_.shows(page >= 0 ? live->rows(page) : std::vector<nico::Row>{}, page >= 0 ? live->prompt() : nico::Prompt{})) panel_dirty_ = true;
+}
+
+// A game that never started and had the devices for the menu lets them go
+void Viewer::drop_spare() {
+    if (!spare_live_) return;
+    if (menu_.is_open()) {
+        menu_.close();
+        menu_game();                  // (its window over the menu goes with it...
+        spare_live_->in_menu(false);   // ...and whatever that window had a device doing)
+    }
+    spare_live_->devices(nullptr);
+    spare_live_.reset();
 }
 
 // The game whose folder this is becomes the one the viewer works with: its
@@ -679,8 +711,8 @@ bool Viewer::use_game(const std::string& folder) {
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     pack_ = nico::PackUse::all();
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
-    spare_live_.reset();
-    if (menu_.is_open()) menu_.close();
+    drop_spare();
+    if (menu_.is_open()) menu_.close(), menu_game();
     load_settings();
     load_mod();
     fflush(stdout);
@@ -1422,7 +1454,14 @@ void Viewer::draw_menu() {
     const uint32_t TITLE = 0xFFB040, INK = 0xD8DCE0, DIM = 0x8A9099, WARN = 0xFF7060, GOOD = 0x78D890;
     const int lh = panel_.line_height() + font / 4, pad = font;
     const std::vector<int> rows = menu_.listed();
-    const int w = std::min(client_w_, 50 * font), h = std::min(client_h_, (int(rows.size()) + 9) * lh + 2 * pad);
+    const bool own = menu_.own() >= 0;
+    // (a page of the game's own: its rows under their headings, and room for a longer line about the chosen one)
+    int lines = int(rows.size()) + 9;
+    if (own) {
+        lines = int(menu_.rows().size()) + 11;
+        for (size_t i = 0; i < menu_.rows().size(); i++) lines += i == 0 || menu_.rows()[i].group != menu_.rows()[i - 1].group;
+    }
+    const int w = std::min(client_w_, 50 * font), h = std::min(client_h_, lines * lh + 2 * pad);
     const int x0 = (client_w_ - w) / 2, y0 = (client_h_ - h) / 2;
     panel_.box(x0, y0, w, h);   // (the picture stays in sight around it: what a switch does to it shows)
     int y = y0 + pad;
@@ -1435,6 +1474,12 @@ void Viewer::draw_menu() {
         x += panel_.text_width(name) + font / 2;
     }
     y += lh + lh / 2;
+    if (own) {
+        draw_own_page(x0, y, w, y0 + h - y, font);
+        if (menu_.prompt().on) draw_prompt(x0, y0, w, h, font);
+        if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
+        return;
+    }
     // (a page taller than the window: the rows about the chosen one)
     const int fit = std::max(1, (y0 + h - pad - 5 * lh - y) / lh);
     int first = 0;
@@ -1463,6 +1508,144 @@ void Viewer::draw_menu() {
     y += lh;
     panel_.text(x0 + pad, y, "Q E: page   Esc: close   Pad: cross, A, B back, X as at first, LB RB page", DIM);
     if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
+}
+
+// A text in lines no wider than `width` pixels, broken at its spaces
+std::vector<std::string> Viewer::wrapped(const std::string& text, int width) {
+    std::vector<std::string> out;
+    std::string line;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find(' ', at);
+        if (end == std::string::npos) end = text.size();
+        const std::string word = text.substr(at, end - at);
+        at = end + 1;
+        if (word.empty()) continue;
+        if (!line.empty() && panel_.text_width(line + " " + word) > width) {
+            out.push_back(line);
+            line.clear();
+        }
+        line += (line.empty() ? "" : " ") + word;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+
+// A bar of `cells` letters for a value from 0 to 1, and one with a mark for a turn from -1 to 1
+static std::string bar(float value, int cells) {
+    const int full = std::clamp(int(std::lround(value * float(cells))), 0, cells);
+    return "[" + std::string(size_t(full), '#') + std::string(size_t(cells - full), '.') + "]";
+}
+static std::string turn_bar(float value, int cells) {
+    std::string out(size_t(cells), '-');
+    out[size_t(cells / 2)] = '|';
+    out[size_t(std::clamp(int(std::lround((value + 1) * 0.5f * float(cells - 1))), 0, cells - 1))] = 'O';
+    return "[" + out + "]";
+}
+
+// A page of the menu that the game keeps by itself, from `y0` down to the
+// box's end: its rows under their headings, each with its value and what its
+// control reads now, the game's line about the chosen one and the keys
+void Viewer::draw_own_page(int x0, int y0, int w, int h, int font) {
+    const uint32_t TITLE = 0xFFB040, INK = 0xD8DCE0, DIM = 0x8A9099, GOOD = 0x78D890;
+    const int lh = panel_.line_height() + font / 4, pad = font;
+    const std::vector<nico::Row>& rows = menu_.rows();
+    int y = y0;
+    if (rows.empty()) {
+        panel_.text(x0 + pad, y, "The game has nothing to list here", DIM);
+        return;
+    }
+    // What there is to write, a line each: a heading (-1) or a row
+    std::vector<int> lines;
+    int chosen_line = 0;
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (i == 0 || rows[i].group != rows[i - 1].group) lines.push_back(-1 - int(i));
+        if (int(i) == menu_.row()) chosen_line = int(lines.size());
+        lines.push_back(int(i));
+    }
+    // (taller than the window: the lines about the chosen one)
+    const int fit = std::max(1, (y0 + h - pad - 7 * lh - y) / lh);
+    const int first = std::clamp(chosen_line - fit / 2, 0, std::max(0, int(lines.size()) - fit));
+    const int meter_w = panel_.text_width(bar(0, 11));
+    for (int i = first; i < int(lines.size()) && i < first + fit; i++, y += lh) {
+        if (lines[size_t(i)] < 0) {
+            panel_.text(x0 + pad, y, rows[size_t(-1 - lines[size_t(i)])].group, DIM);
+            continue;
+        }
+        const nico::Row& r = rows[size_t(lines[size_t(i)])];
+        const bool is = lines[size_t(i)] == menu_.row();
+        if (is) panel_.text(x0 + pad, y, ">", TITLE);
+        panel_.text(x0 + pad + font, y, r.label, is ? TITLE : INK);
+        panel_.text(x0 + w * 2 / 5, y, is && r.fill >= 0 ? "<  " + r.value + "  >" : r.value, is ? TITLE : INK);
+        std::string meter;
+        if (r.meter == nico::Row::Meter::Turn) meter = turn_bar(r.live, 11);
+        else if (r.meter == nico::Row::Meter::Travel) meter = bar(r.live, 11);
+        else if (r.meter == nico::Row::Meter::Button) meter = r.live > 0.5f ? "[held]" : "";
+        else if (r.fill >= 0) meter = bar(r.fill, 11);
+        if (!meter.empty()) panel_.text(x0 + w - pad - meter_w, y, meter, r.meter != nico::Row::Meter::None && std::fabs(r.live) > 0.02f ? GOOD : DIM);
+    }
+    y = y0 + h - pad - 6 * lh;
+    if (menu_.row() >= 0) {
+        std::vector<std::string> hint = wrapped(rows[size_t(menu_.row())].hint, w - 2 * pad);
+        for (size_t i = 0; i < hint.size() && i < 3; i++) panel_.text(x0 + pad, y + int(i) * lh, hint[i], INK);
+    }
+    y += 3 * lh + lh / 2;
+    panel_.text(x0 + pad, y, "Up Down: choose   Enter: set it   Left Right: change   Delete: none", DIM);
+    y += lh;
+    panel_.text(x0 + pad, y, "Q E: page   Esc: close   Pad: cross, A, B, X none, LB RB   Wheel: hat, paddles", DIM);
+}
+
+// The window the game has over its page while it wants something of the
+// player: what it is about, what to do, how far it got, and its choices
+void Viewer::draw_prompt(int x0, int y0, int w, int h, int font) {
+    const uint32_t TITLE = 0xFFB040, INK = 0xD8DCE0, DIM = 0x8A9099, WARN = 0xFF7060, GOOD = 0x78D890;
+    const int lh = panel_.line_height() + font / 4, pad = font;
+    const nico::Prompt& p = menu_.prompt();
+    const int bw = std::min(w - 2 * pad, 44 * font), inner = bw - 2 * pad;
+    const std::vector<std::string> hint = wrapped(p.hint, inner), note = wrapped(p.note, inner);
+    const bool moves = p.done.empty() && (p.progress > 0 || !p.moving.empty());
+    int lines = 5 + int(p.lines.size()) + int(hint.size()) + 3;
+    lines += moves ? 2 : 0;
+    lines += p.time_left >= 0 ? 1 : 0;
+    lines += p.done.empty() ? 0 : 1 + int(note.size());
+    const int bh = std::min(h, lines * lh + 2 * pad);
+    const int bx = x0 + (w - bw) / 2, by = y0 + (h - bh) / 2;
+    panel_.box(bx, by, bw, bh);
+    panel_.box(bx, by, bw, bh);   // (twice: the page under it is hardly seen)
+    int y = by + pad;
+    const int x = bx + pad;
+    panel_.text(x, y, p.kicker + (p.steps > 0 ? strf("   step %d of %d", p.step, p.steps) : std::string()), DIM);
+    y += lh;
+    panel_.text(x, y, p.title, TITLE);
+    y += lh + lh / 2;
+    panel_.text(x, y, p.action, INK);
+    y += lh + lh / 2;
+    if (moves) {
+        panel_.text(x, y, bar(p.progress, 30), GOOD);
+        y += lh;
+        panel_.text(x, y, p.moving, DIM);
+        y += lh;
+    }
+    if (p.time_left >= 0) {
+        panel_.text(x, y, "time left " + bar(p.time_left, 20), DIM);
+        y += lh;
+    }
+    if (!p.done.empty()) {
+        panel_.text(x, y, p.done, GOOD);
+        y += lh;
+        for (const std::string& l : note) panel_.text(x, y, l, WARN), y += lh;
+    }
+    for (const std::string& l : p.lines) panel_.text(x, y, l, INK), y += lh;
+    for (const std::string& l : hint) panel_.text(x, y, l, DIM), y += lh;
+    y = by + bh - pad - 2 * lh - lh / 2;
+    int cx = x;
+    for (size_t i = 0; i < p.choices.size(); i++) {
+        const bool is = int(i) == menu_.choice();
+        const std::string name = (is ? "[ " : "  ") + p.choices[i] + (is ? " ]" : "  ");
+        panel_.text(cx, y, name, is ? TITLE : DIM);
+        cx += panel_.text_width(name) + font / 2;
+    }
+    y += lh + lh / 2;
+    panel_.text(x, y, p.choices.empty() ? "Esc: stop" : p.choices.size() > 1 ? "Left Right: choose   Enter: answer   Esc: stop" : "Enter: answer   Esc: stop", DIM);
 }
 
 void Viewer::draw_panel() {
@@ -1709,20 +1892,26 @@ int Viewer::run(const Args& args) {
         for (int i = 0; i < nico::Devices::PADS; i++) pads |= int(devices_.pad(i).connected) << i;
         if (pads != pads_) pads_ = pads, panel_dirty_ = true;   // (the panel names the pads plugged in)
         // The menu: any pad drives it, and both sticks pressed open it
+        // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
         if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open()) {
-            const int chosen = menu_.chosen(), page = menu_.page();
+            const int chosen = menu_.chosen(), page = menu_.page(), row = menu_.row(), choice = menu_.choice();
             const bool listening = menu_.listening();
             const std::string note = menu_.note();
             menu_.pad(pad);
+            if (nico::Live* live = game_live())
+                for (const nico::Menu::Key k : live->in_menu(in_front)) menu_.key(k);
             menu_.wait(dt);
-            if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || listening != menu_.listening() || note != menu_.note()) menu_done();
+            if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || row != menu_.row() || choice != menu_.choice() ||
+                listening != menu_.listening() || note != menu_.note())
+                menu_done();
+            else menu_game();
         } else if (pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
                    (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
             toggle_menu();
         }
-        if (playing_) {
+        if (playing_ && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
             const std::function<bool(int)> held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-            live_->controls(in_front && !menu_.is_open() ? &held : nullptr);
+            live_->controls(in_front ? &held : nullptr);
         }
         if (live_frame_) take_live_frame();
         const bool was_free = cam_.moved();
@@ -1741,6 +1930,7 @@ int Viewer::run(const Args& args) {
     // A game that ran is parked first: its sound stops, what it keeps is written
     const bool ran = live_ != nullptr;
     if (log_) fclose(log_), log_ = nullptr;
+    drop_spare();
     if (ran) live_->stop();
     devices_.shutdown();
     if (ui_ok_) ui_.shutdown();

@@ -1,14 +1,16 @@
 // NicoViewer: the capture viewer, first milestone of Nico Engine.
 //
-// Opens a debug snapshot of Sega Rally 2 (F9 in the game:
+// Opens a debug snapshot of a game (F9 in the game:
 // out/snap/snap_<frame>.bin) and shows it with the game's own scene builder
 // and renderer, from a camera that moves freely: fly around the frame, see it
 // untextured or as a wire frame, click a model to learn where it comes from
 // and which textures it uses, and export those textures under the names a
 // texture pack expects.
 //
-// It is built with the game's renderer, read from a checkout of
-// SegaRally2Native (CMakeLists.txt), and links none of the recompiled code.
+// One program per game for now (NicoViewer-SR2, NicoViewer-SWT): this code
+// is compiled once against each game's renderer, read from a checkout of the
+// game (CMakeLists.txt), and links none of the recompiled code. What differs
+// from one game to the next is in viewer/games/<game>/.
 // It works in the game's folder: that is where the snapshots are, and
 // data/vrom.bin (the models kept in ROM), which it needs as the game does.
 // What it writes (screenshots, exported textures) goes to the game's out/
@@ -38,8 +40,9 @@
 #include "textures.h"
 #include "view_math.h"
 
+#include "game_window.h"   // the game this is built for: viewer/games/<game>/
+
 #include "image_io.h"
-#include "r3d_dust.h"
 #include "r3d_renderer.h"
 #include "r3d_scene.h"
 #include "r3d_state.h"
@@ -64,16 +67,18 @@ struct Args {
     bool help = false;
 };
 
-const char* const USAGE =
-    "NicoViewer [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
-    "\n"
-    "  snapshot.bin    a snapshot saved by the game with F9 (out\\snap\\snap_<frame>.bin).\n"
-    "                  Without it: the newest one in the game's out\\snap, or a file dialog\n"
-    "  --game DIR      the folder of Sega Rally 2 Native (default: the one build_viewer.bat\n"
-    "                  was given, or SegaRally2Native next to this program's folder)\n"
-    "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
-    "  --textures DIR  the texture pack to look replacements up in (default: the game's textures)\n"
-    "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n";
+std::string usage() {
+    std::string name = game::NAME, repo = game::REPO;
+    return std::string(game::EXE) + " [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
+           "\n"
+           "  snapshot.bin    a snapshot saved by the game with F9 (out\\snap\\snap_<frame>.bin).\n"
+           "                  Without it: the newest one in the game's out\\snap, or a file dialog\n"
+           "  --game DIR      the folder of " + name + " Native (default: the one build_viewer.bat\n"
+           "                  found, or " + repo + " next to this program's folder)\n"
+           "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
+           "  --textures DIR  the texture pack to look replacements up in (default: the game's textures)\n"
+           "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n";
+}
 
 bool file_exists(const std::string& path) {
     DWORD a = GetFileAttributesA(path.c_str());
@@ -119,21 +124,21 @@ std::string full_path(const std::string& path) {
     return n > 0 && n < MAX_PATH ? std::string(full, n) : path;
 }
 
-// The game's folder: the one given, the current one or the program's when
-// the game is there, the one build_viewer.bat wrote down (viewer_game.txt
-// next to the program) or SegaRally2Native beside the program's folder. ""
-// when none of them has the game
+// The game's folder: the one given, the one build_viewer.bat wrote down
+// (viewer_game_<game>.txt next to the program), the game's usual folder
+// beside the program's, or the current one or the program's when a game is
+// there. "" when none of them has the game
 std::string game_folder(const std::string& given) {
     auto is_game = [](const std::string& dir) { return file_exists(dir + "/data/vrom.bin") || dir_exists(dir + "/out/snap"); };
     if (!given.empty()) return given;
     std::string here = exe_folder(), noted;
-    if (FILE* f = fopen((here + "viewer_game.txt").c_str(), "r")) {
+    if (FILE* f = fopen((here + "viewer_game_" + game::ID + ".txt").c_str(), "r")) {
         char line[MAX_PATH] = "";
         if (fgets(line, sizeof(line), f)) noted = line;
         fclose(f);
         while (!noted.empty() && (noted.back() == '\n' || noted.back() == '\r' || noted.back() == ' ')) noted.pop_back();
     }
-    for (const std::string& dir : {std::string("."), here + ".", noted, here + "..\\SegaRally2Native"})
+    for (const std::string& dir : {noted, here + "..\\" + game::REPO, std::string("."), here + "."})
         if (!dir.empty() && is_game(dir)) return dir;
     return "";
 }
@@ -297,8 +302,7 @@ private:
 };
 
 ViewLayout Viewer::layout() const {
-    ScreenLayout s = compute_layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)), MAX_ASPECT, 1.0f);
-    return {s.view_w, s.scale, s.px_aspect, s.ox, s.oy, s.game_x0};
+    return game::layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)), MAX_ASPECT);
 }
 
 const R3DInstance* Viewer::selected() const {
@@ -313,6 +317,7 @@ const R3DInstance* Viewer::selected() const {
 // time: it keeps the previous frame to tell what moved, and there is none)
 void Viewer::build_scene() {
     builder_ = std::make_unique<R3DSceneBuilder>();
+    game::setup_builder(*builder_);
     builder_->set_vrom(vrom_.data(), vrom_.size());
     builder_->set_texture_pack(use_pack_ ? &pack_ : nullptr, &ram_);
     builder_->build(*capture_.state, base_);
@@ -360,8 +365,8 @@ bool Viewer::open(const std::string& path) {
     build_scene();
     compose_layers();
     apply_layers();
-    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + base_name(path)).c_str());
-    size_t culled = base_.backs.size() / 3;
+    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game::NAME + " - " + base_name(path)).c_str());
+    size_t culled = game::backs(base_).size() / 3;
     say(strf("%s: frame %llu, %zu viewports, %zu models, %zu polygons (%zu triangles drawn, %zu culled)",
                base_name(path).c_str(), (unsigned long long)capture_.state->frame, base_.viewports.size(), models_,
                base_.polygons, base_.vertices.size() / 3, culled));
@@ -411,7 +416,7 @@ void Viewer::select(const ViewPick& pick) {
 void Viewer::focus() {
     const R3DInstance* in = selected();
     if (!in) return say("Click a model first", true);
-    if (!follows_[size_t(opt_.sel_viewport)]) return say("That model is drawn over the picture: the camera does not move it", true);
+    if (follows_[size_t(opt_.sel_viewport)] != 1) return say("That model is not part of the world: the camera cannot go to it", true);
     take_camera();
     float away = std::max(bounds_.radius * 2.5f, 2.0f);
     for (int i = 0; i < 3; i++) cam_.pos[i] = bounds_.centre[i] + cam_.rot[6 + i] * away;
@@ -502,7 +507,7 @@ void Viewer::click(int x, int y) {
 // of the picture. false with nothing there (the sky): as far as the last time
 bool Viewer::find_interest() {
     const float NEAREST = 0.5f, FARTHEST = 5000.0f;
-    if (selected() && follows_[size_t(opt_.sel_viewport)]) {
+    if (selected() && follows_[size_t(opt_.sel_viewport)] == 1) {
         float c[3];
         cam_.to_view(bounds_.centre, c);
         if (c[2] < 0 && std::hypot(c[0], c[1]) <= std::max(bounds_.radius, 0.5f)) {
@@ -687,7 +692,7 @@ void Viewer::draw_panel() {
     };
 
     line("NICO ENGINE  capture viewer", TITLE);
-    line(strf("Sega Rally 2  %s", base_name(capture_.path).c_str()));
+    line(strf("%s  %s", game::NAME, base_name(capture_.path).c_str()));
     line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.frame,
                 base_.viewports.size(), models_, base_.polygons),
          DIM);
@@ -695,7 +700,7 @@ void Viewer::draw_panel() {
     y += lh / 2;
     setting("View", opt_.mode == ViewMode::Normal ? "as the game draws it" : opt_.mode == ViewMode::Flat ? "no textures" : "wire frame",
             "1 2 3");
-    setting("Culled faces", opt_.backs ? "shown" : "hidden", "B");
+    setting("Culled faces", !game::HAS_BACKS ? "not kept by this game" : opt_.backs ? "shown" : "hidden", game::HAS_BACKS ? "B" : "");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", show_backdrop_ ? "shown" : "hidden", "K");
     setting("Texture pack", !pack_.active() ? "none" : use_pack_ ? "on" : "off", "T");
@@ -784,7 +789,7 @@ int Viewer::run(const Args& args) {
     if (path.empty()) path = newest_snapshot(find_beside("out/snap", dir_exists));
     if (path.empty()) path = ask_for_capture(nullptr);
     if (path.empty()) {
-        report(std::string("No snapshot to open. In the game, F9 saves the frame on screen to out\\snap.\n\n") + USAGE, true);
+        report(std::string("No snapshot to open. In the game, F9 saves the frame on screen to out\\snap.\n\n") + usage(), true);
         return 1;
     }
 
@@ -799,30 +804,8 @@ int Viewer::run(const Args& args) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
     }
-    // The picture as the arcade board drew it: none of the game's extra
-    // effects, which follow the game's camera from frame to frame
-    renderer_.set_max_aspect(MAX_ASPECT);
-    renderer_.set_pixel_aspect(1.0f);
-    renderer_.set_smooth_2d(true);
-    renderer_.set_hud_edges(false);
-    renderer_.set_hud_band(false);
-    renderer_.set_distance_haze(0);
-    renderer_.set_bloom(0);
-    renderer_.set_picture(1, 1);
-    renderer_.set_ambient_occlusion(0);
-    renderer_.set_sun(false);
-    renderer_.set_shadows(0);
-    renderer_.set_ray_tracing(0);
-    renderer_.set_soft_particles(false);
-    renderer_.set_hdr(false);
-    renderer_.set_reflections(false);
-    renderer_.set_global_illumination(0);
-    renderer_.set_sharpen(0);
-    renderer_.set_interpolation(1.0f);
-    renderer_.set_back_shift(0.0f);
-    r3d_set_sr2_dust(false);   // (its particles live from frame to frame: the game's own dust is drawn)
-    pack_.init(textures_dir_, "", "");
-    pack_.set_max_slots(renderer_.texture_slots());
+    game::setup_renderer(renderer_, MAX_ASPECT);
+    game::setup_pack(pack_, textures_dir_, renderer_);
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), pack_.active() ? "found" : "none");
     ui_ok_ = ui_.init(presenter_);
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
@@ -928,21 +911,21 @@ int main(int argc, char** argv) {
     Args args;
     std::string error;
     if (!parse_args(argc, argv, args, error)) {
-        fprintf(stderr, "%s\n\n%s", error.c_str(), USAGE);
+        fprintf(stderr, "%s\n\n%s", error.c_str(), usage().c_str());
         return 2;
     }
     if (args.help) {
-        printf("%s", USAGE);
+        printf("%s", usage().c_str());
         return 0;
     }
     // Everything from here on is read and written in the game's folder
     args.capture = full_path(args.capture);
     args.data_dir = full_path(args.data_dir);
     args.textures_dir = full_path(args.textures_dir);
-    std::string game = game_folder(args.game_dir);
-    if (game.empty() || !SetCurrentDirectoryA(game.c_str())) {
-        report("Sega Rally 2 Native not found" + (game.empty() ? std::string() : " in " + game) +
-                   ". Give its folder with --game, or to build_viewer.bat.\n\n" + USAGE,
+    std::string folder = game_folder(args.game_dir);
+    if (folder.empty() || !SetCurrentDirectoryA(folder.c_str())) {
+        report(std::string(game::NAME) + " Native not found" + (folder.empty() ? std::string() : " in " + folder) +
+                   ". Give its folder with --game, or to build_viewer.bat.\n\n" + usage(),
                true);
         return 1;
     }

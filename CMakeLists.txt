@@ -22,19 +22,20 @@ if(WIN32 AND NOT MSVC)
 endif()
 
 # The engine has no renderer of its own yet. Until it is taken out of the
-# games (the plan's phase 1), the viewer is built with Sega Rally 2's scene
-# builder and Vulkan renderer, read from a checkout of that game and compiled
-# as they are: nothing of the game is copied into this repository.
+# games, the viewer is built with each game's own scene builder and Vulkan
+# renderer, read from a checkout of that game and compiled as they are:
+# nothing of a game is copied into this repository. One viewer per game that
+# is found, from the same code (viewer/), with what differs from game to game
+# in viewer/games/<game>/.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
-file(TO_CMAKE_PATH "${SR2_DIR}" SR2_DIR)
-get_filename_component(SR2_DIR "${SR2_DIR}" ABSOLUTE)
-if(NOT EXISTS ${SR2_DIR}/src/video/r3d_renderer.cpp)
-    message(FATAL_ERROR "SegaRally2Native not found in ${SR2_DIR}: give its folder with -DSR2_DIR=...")
+set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
+option(NICO_TESTS "Build the unit tests" ON)
+if(NICO_TESTS)
+    enable_testing()
 endif()
-message(STATUS "Sega Rally 2's renderer: ${SR2_DIR}")
-set(SR2_VIDEO ${SR2_DIR}/src/video)
 
-# glslang compiles the GLSL shaders to SPIR-V during the build (no SDK needed)
+# glslang compiles the GLSL shaders to SPIR-V during the build (no SDK
+# needed): the copy of the first game found
 set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
 set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
 set(ENABLE_GLSLANG_BINARIES ON CACHE BOOL "" FORCE)
@@ -46,100 +47,147 @@ if(MSVC)
     # (glslang's precompiled header has the full path of pch.h in UTF-8)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif()
-add_subdirectory(${SR2_DIR}/third_party/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
 
-# The renderer's shaders, as the game's CMakeLists.txt builds them: each one,
-# and three again with the ray traced effects (the renderer's code names them
-# whether they are used or not)
-set(SHADER_DIR ${SR2_VIDEO}/shaders)
-set(SHADER_OUT ${CMAKE_BINARY_DIR}/shaders)
-file(GLOB SHADER_SOURCES ${SHADER_DIR}/*.vert ${SHADER_DIR}/*.frag ${SHADER_DIR}/*.comp)
-set(SHADER_HEADERS)
-foreach(src ${SHADER_SOURCES})
-    get_filename_component(name ${src} NAME)
-    string(REPLACE "." "_" var ${name})
-    set(out ${SHADER_OUT}/${name}.h)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_OUT}
-        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 --vn spv_${var} --depfile ${out}.d -o ${out} ${src}
-        DEPENDS ${src} glslang-standalone
-        DEPFILE ${out}.d
-        COMMENT "Shader ${name}")
-    list(APPEND SHADER_HEADERS ${out})
-endforeach()
-foreach(rt r3d.frag ao.frag r3d.vert)
-    string(REPLACE "." "_rt." name ${rt})
-    string(REPLACE "." "_" var ${name})
-    set(out ${SHADER_OUT}/${name}.h)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_OUT}
-        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 -DRAY_TRACING --vn spv_${var} --depfile ${out}.d -o ${out} ${SHADER_DIR}/${rt}
-        DEPENDS ${SHADER_DIR}/${rt} glslang-standalone
-        DEPFILE ${out}.d
-        COMMENT "Shader ${rt} (ray tracing)")
-    list(APPEND SHADER_HEADERS ${out})
-endforeach()
-add_custom_target(shaders DEPENDS ${SHADER_HEADERS})
+set(NICO_GAMES)
 
-# The capture viewer (viewer/, docs/VIEWER.md): a snapshot of the game seen
-# from a free camera. A console program: what it loads and what is selected
-# is also printed
-add_executable(NicoViewer
-    viewer/viewer_main.cpp
-    viewer/capture.cpp
-    viewer/panel.cpp
-    viewer/textures.cpp
-    viewer/view_math.cpp
-    ${SR2_VIDEO}/tilegen.cpp
-    ${SR2_VIDEO}/texture_pack.cpp
-    ${SR2_VIDEO}/pack2d.cpp
-    ${SR2_VIDEO}/sky_pack.cpp
-    ${SR2_VIDEO}/text_hd.cpp
-    ${SR2_VIDEO}/image_io.cpp
-    ${SR2_VIDEO}/dlss_stub.cpp
-    ${SR2_VIDEO}/vk_presenter.cpp
-    ${SR2_VIDEO}/ui_overlay.cpp
-    ${SR2_VIDEO}/r3d_state.cpp
-    ${SR2_VIDEO}/r3d_scene.cpp
-    ${SR2_VIDEO}/r3d_screen.cpp
-    ${SR2_VIDEO}/r3d_dust.cpp
-    ${SR2_VIDEO}/r3d_world.cpp
-    ${SR2_VIDEO}/r3d_renderer.cpp
-    ${SR2_VIDEO}/r3d_raytrace.cpp
-    ${SR2_DIR}/third_party/volk/volk.c
-)
-add_dependencies(NicoViewer shaders)
-target_include_directories(NicoViewer PRIVATE
-    ${SHADER_OUT}
-    viewer
-    ${SR2_VIDEO}
-    ${SR2_DIR}/third_party/vulkan-headers/include
-    ${SR2_DIR}/third_party/volk
-    ${SR2_DIR}/third_party/ngx/include
-)
-# volk loads vulkan-1.dll at runtime: the SDK is not needed
-target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoViewer PRIVATE winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
-if(MSVC)
-    target_compile_options(NicoViewer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
-    target_compile_definitions(NicoViewer PRIVATE _CRT_SECURE_NO_WARNINGS)
-elseif(WIN32)
-    # (the renderer's code as the game builds it)
-    target_compile_options(NicoViewer PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
-endif()
-
-# The viewer without its window (ctest): its own code and the game's scene builder
-option(NICO_TESTS "Build the unit tests" ON)
-if(NICO_TESTS)
-    add_executable(viewer_test tests/viewer_test.cpp viewer/capture.cpp viewer/textures.cpp viewer/view_math.cpp
-        ${SR2_VIDEO}/r3d_state.cpp ${SR2_VIDEO}/r3d_scene.cpp ${SR2_VIDEO}/r3d_screen.cpp ${SR2_VIDEO}/r3d_dust.cpp
-        ${SR2_VIDEO}/r3d_world.cpp ${SR2_VIDEO}/texture_pack.cpp ${SR2_VIDEO}/image_io.cpp)
-    target_include_directories(viewer_test PRIVATE viewer ${SR2_VIDEO})
-    target_link_libraries(viewer_test PRIVATE ole32 windowscodecs)
-    if(MSVC)
-        target_compile_options(viewer_test PRIVATE /W4 /utf-8)
-        target_compile_definitions(viewer_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+# nico_game(<id> <folder> SOURCES <the game's own files, from its src/video>...
+#           VARIANTS <shader>:<define>:<suffix>...)
+# The viewer for one game: NicoViewer-<ID>.exe and the test viewer_test_<id>.
+# VARIANTS: the shaders the game's renderer wants compiled a second time (as
+# the game's CMakeLists.txt does): r3d.frag:RAY_TRACING:rt is r3d_rt.frag.h
+function(nico_game id dir)
+    cmake_parse_arguments(G "" "" "SOURCES;VARIANTS" ${ARGN})
+    if("${dir}" STREQUAL "")   # (-DSR2_DIR= : without this game)
+        message(STATUS "Viewer for ${id}: not built (no folder given)")
+        return()
     endif()
-    enable_testing()
-    add_test(NAME viewer COMMAND viewer_test)
+    file(TO_CMAKE_PATH "${dir}" dir)
+    get_filename_component(dir "${dir}" ABSOLUTE)
+    if(NOT EXISTS ${dir}/src/video/r3d_renderer.cpp)
+        message(STATUS "Viewer for ${id}: not built (no game in ${dir})")
+        return()
+    endif()
+    message(STATUS "Viewer for ${id}: with the renderer of ${dir}")
+    string(TOUPPER ${id} ID)
+    set(video ${dir}/src/video)
+    set(adapter ${CMAKE_SOURCE_DIR}/viewer/games/${id})
+    if(NOT TARGET glslang-standalone)
+        add_subdirectory(${dir}/third_party/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
+    endif()
+
+    set(shader_dir ${video}/shaders)
+    set(shader_out ${CMAKE_BINARY_DIR}/shaders-${id})
+    file(GLOB shader_sources ${shader_dir}/*.vert ${shader_dir}/*.frag ${shader_dir}/*.comp)
+    set(shader_headers)
+    foreach(src ${shader_sources})
+        get_filename_component(name ${src} NAME)
+        string(REPLACE "." "_" var ${name})
+        set(out ${shader_out}/${name}.h)
+        add_custom_command(OUTPUT ${out}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
+            COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 --vn spv_${var} --depfile ${out}.d -o ${out} ${src}
+            DEPENDS ${src} glslang-standalone
+            DEPFILE ${out}.d
+            COMMENT "Shader ${name} (${id})")
+        list(APPEND shader_headers ${out})
+    endforeach()
+    foreach(variant ${G_VARIANTS})
+        string(REPLACE ":" ";" parts ${variant})
+        list(GET parts 0 src)
+        list(GET parts 1 define)
+        list(GET parts 2 suffix)
+        string(REPLACE "." "_${suffix}." name ${src})
+        string(REPLACE "." "_" var ${name})
+        set(out ${shader_out}/${name}.h)
+        add_custom_command(OUTPUT ${out}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
+            COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 -D${define} --vn spv_${var} --depfile ${out}.d -o ${out} ${shader_dir}/${src}
+            DEPENDS ${shader_dir}/${src} glslang-standalone
+            DEPFILE ${out}.d
+            COMMENT "Shader ${src} (${id}, ${define})")
+        list(APPEND shader_headers ${out})
+    endforeach()
+    add_custom_target(shaders-${id} DEPENDS ${shader_headers})
+
+    set(own)
+    foreach(f ${G_SOURCES})
+        list(APPEND own ${video}/${f})
+    endforeach()
+    # What the scene builder needs (the test has no more), then the renderer
+    set(scene_sources
+        viewer/capture.cpp
+        viewer/textures.cpp
+        viewer/view_math.cpp
+        ${video}/r3d_state.cpp
+        ${video}/r3d_scene.cpp
+        ${video}/r3d_screen.cpp
+        ${video}/r3d_world.cpp
+        ${video}/texture_pack.cpp
+        ${video}/image_io.cpp
+        ${own}
+    )
+    # A console program: what it loads and what is selected is also printed
+    set(exe NicoViewer-${ID})
+    add_executable(${exe}
+        viewer/viewer_main.cpp
+        viewer/panel.cpp
+        ${scene_sources}
+        ${video}/tilegen.cpp
+        ${video}/pack2d.cpp
+        ${video}/sky_pack.cpp
+        ${video}/text_hd.cpp
+        ${video}/dlss_stub.cpp
+        ${video}/vk_presenter.cpp
+        ${video}/ui_overlay.cpp
+        ${video}/r3d_renderer.cpp
+        ${video}/r3d_raytrace.cpp
+        ${dir}/third_party/volk/volk.c
+    )
+    add_dependencies(${exe} shaders-${id})
+    target_include_directories(${exe} PRIVATE
+        ${shader_out}
+        ${adapter}
+        viewer
+        ${video}
+        ${dir}/third_party/vulkan-headers/include
+        ${dir}/third_party/volk
+        ${dir}/third_party/ngx/include
+    )
+    # volk loads vulkan-1.dll at runtime: the SDK is not needed
+    target_compile_definitions(${exe} PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
+    target_link_libraries(${exe} PRIVATE winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+    if(MSVC)
+        target_compile_options(${exe} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
+        target_compile_definitions(${exe} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    elseif(WIN32)
+        # (the renderer's code as the game builds it)
+        target_compile_options(${exe} PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
+    endif()
+
+    # The viewer without its window: its own code and the game's scene builder
+    if(NICO_TESTS)
+        set(test viewer_test_${id})
+        add_executable(${test} tests/viewer_test.cpp ${scene_sources})
+        target_include_directories(${test} PRIVATE ${adapter} viewer ${video})
+        target_link_libraries(${test} PRIVATE ole32 windowscodecs)
+        if(MSVC)
+            target_compile_options(${test} PRIVATE /W4 /utf-8)
+            target_compile_definitions(${test} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        endif()
+        add_test(NAME viewer_${id} COMMAND ${test})
+    endif()
+    list(APPEND NICO_GAMES ${id})
+    set(NICO_GAMES ${NICO_GAMES} PARENT_SCOPE)
+endfunction()
+
+nico_game(sr2 "${SR2_DIR}"
+    SOURCES r3d_dust.cpp
+    VARIANTS r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.vert:RAY_TRACING:rt)
+nico_game(swt "${SWT_DIR}"
+    SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp
+    VARIANTS r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.frag:FEW_IMAGES:few compose.frag:FEW_IMAGES:few)
+
+if(NOT NICO_GAMES)
+    message(FATAL_ERROR "No game found. The viewer is built with a game's renderer: give the folder of SegaRally2Native "
+                        "(-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), or put them next to this one.")
 endif()

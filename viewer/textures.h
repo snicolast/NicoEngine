@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "r3d_scene.h"
+#include "game_scene.h"
 
 // A polygon texture word (R3DVertex::tex) taken apart
 struct TextureWord {

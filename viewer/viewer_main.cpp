@@ -7,6 +7,12 @@
 // and which textures it uses, and export those textures under the names a
 // texture pack expects.
 //
+// Between the builder and the renderer the frame is a Nico Frame, the
+// engine's own (frame/nico_frame.h): the camera, the view modes and the
+// selection work on that and know nothing of the game. The Model 3 adapter
+// (real3d_frame.h) makes it from the game's scene and, for now, turns what
+// is to be drawn back into one for the game's renderer.
+//
 // One program per game for now (NicoViewer-SR2, NicoViewer-SWT): this code
 // is compiled once against each game's renderer, read from a checkout of the
 // game (CMakeLists.txt), and links none of the recompiled code. What differs
@@ -36,9 +42,11 @@
 #include <vector>
 
 #include "capture.h"
+#include "free_view.h"
+#include "nico_frame.h"
 #include "panel.h"
+#include "real3d_frame.h"
 #include "textures.h"
-#include "view_math.h"
 
 #include "game_window.h"   // the game this is built for: viewer/games/<game>/
 
@@ -213,6 +221,17 @@ LRESULT CALLBACK alt_filter(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return CallWindowProcA(g_window_proc, hwnd, msg, wp, lp);
 }
 
+// What a view is to a camera that moves, as the console and the panel tell it
+const char* role_name(nico::View::Role role) {
+    switch (role) {
+    case nico::View::Role::World: return " (the game world)";
+    case nico::View::Role::WithWorld: return " (drawn with the world)";
+    case nico::View::Role::Backdrop: return " (far away: turns with the camera)";
+    case nico::View::Role::Overlay: break;
+    }
+    return "";
+}
+
 class Viewer {
 public:
     int run(const Args& args);
@@ -223,9 +242,9 @@ private:
     void compose_layers();
     void apply_layers();
     void refresh();
-    ViewLayout layout() const;
-    void select(const ViewPick& pick);
-    const R3DInstance* selected() const;
+    nico::Layout layout() const;
+    void select(const nico::Pick& pick);
+    const nico::Model* selected() const;
     void focus();
     void next_viewport();
     void export_textures();
@@ -233,7 +252,12 @@ private:
     void click(int x, int y);
     bool find_interest();
     bool take_camera();
-    const R3DViewport* world_viewport() const;
+    // A model the camera can go to: in the world's space, not far away or over the picture
+    bool in_world(const nico::Model& m) const {
+        nico::View::Role role = base_.views[m.view].role;
+        return role == nico::View::Role::World || role == nico::View::Role::WithWorld;
+    }
+    const nico::View* main_view() const;
     float pixel_size() const;
     void widen(float by);
     void poll(float dt);
@@ -259,14 +283,14 @@ private:
     bool use_pack_ = false;
 
     Capture capture_;
-    std::unique_ptr<R3DSceneBuilder> builder_;
-    // The frame as the game's camera saw it, as the free camera sees it, and
-    // what the renderer draws of that (the view mode, the selection)
-    R3DScene base_, moved_, shown_;
-    ViewBacks base_backs_, moved_backs_;   // the culled faces of base_ and moved_
-    std::vector<uint8_t> follows_;
+    // The frame as the game's builder left it, with the faces it culled
+    R3DScene scene_;
+    ViewBacks backs_;
+    // The same as a Nico Frame: as the game's camera saw it, as the free
+    // camera sees it, and what is drawn of that (the view mode, the selection)
+    nico::Frame base_, seen_, shown_;
+    R3DScene drawn_;   // shown_ for the game's renderer
     float up_[3] = {0, 1, 0};
-    size_t models_ = 0;
 
     // The 2D layers of the frame as composed, and as given to the renderer
     std::vector<uint32_t> back_full_ = std::vector<uint32_t>(BACK_W * SCREEN_H),
@@ -277,8 +301,8 @@ private:
                           sky_coords_ = std::vector<uint32_t>(TileGen::SKY_COORDS_W * TileGen::SKY_COORDS_H);
     bool show_backdrop_ = true;
 
-    ViewCamera cam_;
-    ViewOptions opt_;
+    nico::Camera cam_;
+    nico::Options opt_;
     float speed_ = 10.0f;   // units (metres) a second
     // What the mouse is doing to the camera while a button is held: looking
     // around (the right button), or Maya's three with Alt (left, middle, right)
@@ -294,7 +318,7 @@ private:
     std::chrono::steady_clock::time_point panel_drawn_{};
 
     std::vector<TextureUse> textures_;   // of the selected model
-    ViewBounds bounds_;
+    nico::Bounds bounds_;
     std::string status_;
     bool status_warning_ = false;
     int shots_ = 0;
@@ -302,33 +326,28 @@ private:
     bool ask_open_ = false;
 };
 
-ViewLayout Viewer::layout() const {
+nico::Layout Viewer::layout() const {
     return game::layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)), MAX_ASPECT);
 }
 
-const R3DInstance* Viewer::selected() const {
-    if (!builder_ || opt_.sel_viewport < 0 || size_t(opt_.sel_viewport) >= base_.viewports.size()) return nullptr;
-    const auto& lists = builder_->instances();
-    uint32_t list = base_.viewports[size_t(opt_.sel_viewport)].build_index;
-    if (list >= lists.size() || opt_.sel_instance < 0 || size_t(opt_.sel_instance) >= lists[list].size()) return nullptr;
-    return &lists[list][size_t(opt_.sel_instance)];
+const nico::Model* Viewer::selected() const {
+    return opt_.selected >= 0 && size_t(opt_.selected) < base_.models.size() ? &base_.models[size_t(opt_.selected)] : nullptr;
 }
 
 // The frame's scene, built as the game builds it (a builder of its own each
-// time: it keeps the previous frame to tell what moved, and there is none)
+// time: it keeps the previous frame to tell what moved, and there is none),
+// and from it the Nico Frame everything else here works on
 void Viewer::build_scene() {
-    builder_ = std::make_unique<R3DSceneBuilder>();
-    game::setup_builder(*builder_);
-    builder_->set_vrom(vrom_.data(), vrom_.size());
-    builder_->set_texture_pack(use_pack_ ? &pack_ : nullptr, &ram_);
-    builder_->build(*capture_.state, base_);
-    view_find_backs(*capture_.state, vrom_, use_pack_ ? &pack_ : nullptr, ram_, base_, builder_->instances(), base_backs_);
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    builder.set_vrom(vrom_.data(), vrom_.size());
+    builder.set_texture_pack(use_pack_ ? &pack_ : nullptr, &ram_);
+    builder.build(*capture_.state, scene_);
+    view_find_backs(*capture_.state, vrom_, use_pack_ ? &pack_ : nullptr, ram_, scene_, builder.instances(), backs_);
     std::vector<RgbaImage> images = pack_.take_new_images();
     if (!images.empty()) renderer_.add_replacements(images);
-    follows_ = view_follows(base_);
-    view_world_up(base_, up_);
-    models_ = 0;
-    for (const auto& list : builder_->instances()) models_ += list.size();
+    real3d_to_frame(scene_, backs_, builder.instances(), base_);
+    nico::world_up(base_, up_);
     scene_dirty_ = panel_dirty_ = true;
 }
 
@@ -361,54 +380,51 @@ bool Viewer::open(const std::string& path) {
     capture_ = std::move(c);
     ram_.load_all(capture_.texels);
     cam_.reset();
-    opt_.sel_viewport = opt_.sel_instance = -1;
+    opt_.selected = -1;
     opt_.solo = -1;
     textures_.clear();
     build_scene();
     compose_layers();
     apply_layers();
     SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game::NAME + " - " + base_name(path)).c_str());
-    size_t culled = base_backs_.vertices.size() / 3;
-    say(strf("%s: frame %llu, %zu viewports, %zu models, %zu polygons (%zu triangles drawn, %zu culled)",
-               base_name(path).c_str(), (unsigned long long)capture_.state->frame, base_.viewports.size(), models_,
-               base_.polygons, base_.vertices.size() / 3, culled));
-    for (size_t i = 0; i < base_.viewports.size(); i++) {
-        const R3DViewport& v = base_.viewports[i];
-        printf("  viewport %zu: priority %d, %.0fx%.0f at %.0f,%.0f, %u + %u triangles%s\n", i, v.priority, v.w, v.h, v.x,
-               v.y, v.opaque_count / 3, v.trans_count / 3,
-               v.world ? " (the game world)" : follows_[i] ? " (drawn with the world)" : "");
+    size_t drawn = 0, culled = 0;
+    for (const nico::View& v : base_.views) drawn += v.opaque.count + v.translucent.count, culled += v.culled.count;
+    say(strf("%s: frame %llu, %zu viewports, %zu models, %zu materials, %zu polygons (%zu triangles drawn, %zu culled)",
+               base_name(path).c_str(), (unsigned long long)base_.number, base_.views.size(), base_.models.size(),
+               base_.materials.size(), base_.polygons, drawn / 3, culled / 3));
+    for (size_t i = 0; i < base_.views.size(); i++) {
+        const nico::View& v = base_.views[i];
+        printf("  viewport %zu: priority %d, %.0fx%.0f at %.0f,%.0f, %u + %u triangles%s\n", i, v.layer, v.w, v.h, v.x, v.y,
+               v.opaque.count / 3, v.translucent.count / 3, role_name(v.role));
     }
     fflush(stdout);
     return true;
 }
 
 void Viewer::refresh() {
-    view_move(base_, base_backs_, cam_, follows_, moved_, moved_backs_);
-    view_display(moved_, moved_backs_, builder_->instances(), follows_, opt_, layout(), shown_);
-    renderer_.set_scene(&shown_);
+    nico::seen_from(base_, cam_, seen_);
+    nico::to_show(seen_, opt_, layout(), shown_);
+    real3d_to_scene(shown_, scene_, backs_, drawn_);
+    renderer_.set_scene(&drawn_);
     scene_dirty_ = false;
 }
 
-void Viewer::select(const ViewPick& pick) {
-    opt_.sel_viewport = opt_.sel_instance = -1;
+void Viewer::select(const nico::Pick& pick) {
+    opt_.selected = -1;
     textures_.clear();
     scene_dirty_ = panel_dirty_ = true;
     if (!pick.hit()) {
         status_.clear();
         return;
     }
-    if (pick.instance < 0) return say("That polygon belongs to no model", true);
-    opt_.sel_viewport = pick.viewport;
-    opt_.sel_instance = pick.instance;
-    const R3DViewport& v = base_.viewports[size_t(pick.viewport)];
-    const R3DInstance* in = selected();
-    if (!in) return;
-    ViewSpan culled = base_backs_.of_model(size_t(pick.viewport), v.build_index, size_t(pick.instance));
-    bounds_ = view_bounds(base_, v, *in, culled);
-    textures_ = model_textures(base_, v, *in, ram_, culled);
+    if (pick.model < 0) return say("That polygon belongs to no model", true);
+    opt_.selected = pick.model;
+    const nico::Model* m = selected();
+    if (!m) return;
+    bounds_ = nico::bounds_of(base_, *m);
+    textures_ = model_textures(base_, *m, ram_);
     for (TextureUse& t : textures_) t.in_pack = file_exists(textures_dir_ + "/" + texture_file_name(t.hash));
-    say(strf("Model 0x%06X in viewport %d: %u polygons, %zu textures", in->start, pick.viewport, in->polygons,
-               textures_.size()));
+    say(strf("Model 0x%06X in viewport %u: %u polygons, %zu textures", m->id, m->view, m->polygons, textures_.size()));
     for (const TextureUse& t : textures_)
         printf("  %s  %dx%d  format %u  at %d,%d  %u triangles%s\n", texture_file_name(t.hash).c_str(), t.word.w, t.word.h,
                t.word.format, t.word.x, t.word.y, t.triangles, t.in_pack ? "  (in the texture pack)" : "");
@@ -417,23 +433,23 @@ void Viewer::select(const ViewPick& pick) {
 
 // The camera in front of the selected model, turned as it is
 void Viewer::focus() {
-    const R3DInstance* in = selected();
-    if (!in) return say("Click a model first", true);
-    if (follows_[size_t(opt_.sel_viewport)] != 1) return say("That model is not part of the world: the camera cannot go to it", true);
+    const nico::Model* m = selected();
+    if (!m) return say("Click a model first", true);
+    if (!in_world(*m)) return say("That model is not part of the world: the camera cannot go to it", true);
     take_camera();
     float away = std::max(bounds_.radius * 2.5f, 2.0f);
     for (int i = 0; i < 3; i++) cam_.pos[i] = bounds_.centre[i] + cam_.rot[6 + i] * away;
     scene_dirty_ = panel_dirty_ = true;
 }
 
-// All the viewports, then each one that draws anything alone
+// All the viewports (the frame's views), then each one that draws anything alone
 void Viewer::next_viewport() {
-    int n = int(base_.viewports.size());
+    int n = int(base_.views.size());
     for (int step = 0; step <= n; step++) {
         opt_.solo = opt_.solo + 1 >= n ? -1 : opt_.solo + 1;
         if (opt_.solo < 0) break;
-        const R3DViewport& v = base_.viewports[size_t(opt_.solo)];
-        if (v.opaque_count + v.trans_count > 0 && (opt_.overlays || follows_[size_t(opt_.solo)])) break;
+        const nico::View& v = base_.views[size_t(opt_.solo)];
+        if (v.opaque.count + v.translucent.count > 0 && opt_.shows(base_, size_t(opt_.solo))) break;
     }
     scene_dirty_ = panel_dirty_ = true;
 }
@@ -454,13 +470,13 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     bool lens_key = vk == VK_OEM_PLUS || vk == VK_ADD || vk == VK_OEM_MINUS || vk == VK_SUBTRACT;
     if (repeat && !lens_key) return vk != VK_ESCAPE && vk != VK_F11;
     switch (vk) {
-    case '1': opt_.mode = ViewMode::Normal; break;
-    case '2': opt_.mode = ViewMode::Flat; break;
-    case '3': opt_.mode = ViewMode::Wire; break;
-    case 'B': opt_.backs = !opt_.backs; break;
+    case '1': opt_.mode = nico::Shading::Normal; break;
+    case '2': opt_.mode = nico::Shading::Flat; break;
+    case '3': opt_.mode = nico::Shading::Wire; break;
+    case 'B': opt_.culled = !opt_.culled; break;
     case 'H':
         opt_.overlays = !opt_.overlays;
-        if (opt_.solo >= 0 && !opt_.shows(size_t(opt_.solo), follows_)) opt_.solo = -1;
+        if (opt_.solo >= 0 && !opt_.shows(base_, size_t(opt_.solo))) opt_.solo = -1;
         apply_layers();
         break;
     case 'K':
@@ -485,14 +501,14 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case VK_TAB: show_panel_ = !show_panel_; break;
     case VK_F12: {
         CreateDirectoryA("out", nullptr);
-        std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.frame, ++shots_);
+        std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
         presenter_.capture_next(path);
         say("Screenshot saved to " + path);
         break;
     }
     case VK_ESCAPE:
         if (!selected()) return false;   // nothing to let go of: the window closes
-        select(ViewPick{});
+        select(nico::Pick{});
         break;
     default: return false;
     }
@@ -502,7 +518,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
 
 void Viewer::click(int x, int y) {
     if (show_panel_ && x < panel_w_) return;
-    select(view_pick(moved_, moved_backs_, builder_->instances(), follows_, opt_, layout(), float(x), float(y)));
+    select(nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
 // How far ahead the camera's centre of interest is (interest_): the selected
@@ -510,7 +526,7 @@ void Viewer::click(int x, int y) {
 // of the picture. false with nothing there (the sky): as far as the last time
 bool Viewer::find_interest() {
     const float NEAREST = 0.5f, FARTHEST = 5000.0f;
-    if (selected() && follows_[size_t(opt_.sel_viewport)] == 1) {
+    if (selected() && in_world(*selected())) {
         float c[3];
         cam_.to_view(bounds_.centre, c);
         if (c[2] < 0 && std::hypot(c[0], c[1]) <= std::max(bounds_.radius, 0.5f)) {
@@ -518,11 +534,11 @@ bool Viewer::find_interest() {
             return true;
         }
     }
-    ViewOptions world = opt_;
-    world.overlays = false;   // (the HUD's viewports do not move with the camera)
-    ViewLayout lay = layout();
-    float x = lay.ox + lay.view_w * lay.scale * lay.px_aspect / 2, y = lay.oy + SCREEN_H * lay.scale / 2;
-    ViewPick pick = view_pick(moved_, moved_backs_, builder_->instances(), follows_, world, lay, x, y);
+    nico::Options world = opt_;
+    world.overlays = false;   // (the HUD's views do not move with the camera)
+    nico::Layout lay = layout();
+    float x = lay.ox + lay.view_w * lay.scale * lay.px_aspect / 2, y = lay.oy + seen_.screen_h * lay.scale / 2;
+    nico::Pick pick = nico::pick_at(seen_, world, lay, x, y);
     if (pick.hit()) interest_ = std::clamp(pick.distance, NEAREST, FARTHEST);
     return pick.hit();
 }
@@ -532,13 +548,13 @@ bool Viewer::find_interest() {
 // flown with, it shows next to no perspective (everything turns and slides as
 // one flat picture). A normal lens takes its place, and the camera goes
 // forward to where that lens shows what was in the middle of the picture as
-// large as it was. true when it did (moved_ is then a frame behind)
+// large as it was. true when it did (seen_ is then a frame behind)
 bool Viewer::take_camera() {
     if (cam_.moved()) return false;
-    const R3DViewport* v = world_viewport();
+    const nico::View* v = main_view();
     if (!v) return false;
     float across = 0, down = 0;
-    view_angles(*v, layout(), across, down);
+    nico::view_angles(seen_, *v, layout(), across, down);
     const float LONG = 0.3153f, NORMAL = 0.5206f;   // from top to bottom: under 35 degrees, and 55
     if (down <= 0 || down >= LONG) return false;
     cam_.lens = NORMAL / down;
@@ -552,19 +568,16 @@ bool Viewer::take_camera() {
     return true;
 }
 
-// The viewport the camera's own numbers are told from: the world's as the
-// free camera shows it, or the first one that follows it
-const R3DViewport* Viewer::world_viewport() const {
-    const R3DViewport* best = nullptr;
-    for (size_t i = 0; i < moved_.viewports.size() && i < follows_.size(); i++)
-        if (follows_[i] && (!best || moved_.viewports[i].world)) best = &moved_.viewports[i];
-    return best;
+// The view the camera's own numbers are told from, as the free camera shows it
+const nico::View* Viewer::main_view() const {
+    int i = nico::main_view(seen_);
+    return i < 0 ? nullptr : &seen_.views[size_t(i)];
 }
 
 // The size of a pixel of the window at distance 1 from the camera
 float Viewer::pixel_size() const {
-    const R3DViewport* v = world_viewport();
-    float size = v ? view_pixel_size(*v, layout()) : 0.0f;
+    const nico::View* v = main_view();
+    float size = v ? nico::pixel_size(*v, layout()) : 0.0f;
     return size > 0 ? size : 0.0015f;
 }
 
@@ -572,7 +585,7 @@ float Viewer::pixel_size() const {
 // top to bottom
 void Viewer::widen(float by) {
     float across = 0, down = 0;
-    if (const R3DViewport* v = world_viewport()) view_angles(*v, layout(), across, down);
+    if (const nico::View* v = main_view()) nico::view_angles(seen_, *v, layout(), across, down);
     float lens = cam_.lens * by;
     if (down > 0) lens = cam_.lens * std::clamp(down * by, 0.0437f, 2.747f) / down;
     cam_.lens = std::clamp(lens, 0.05f, 20.0f);
@@ -696,27 +709,27 @@ void Viewer::draw_panel() {
 
     line("NICO ENGINE  capture viewer", TITLE);
     line(strf("%s  %s", game::NAME, base_name(capture_.path).c_str()));
-    line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.frame,
-                base_.viewports.size(), models_, base_.polygons),
+    line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.number, base_.views.size(),
+                base_.models.size(), base_.polygons),
          DIM);
     if (vrom_.empty()) line("No vrom.bin: the models kept in ROM are missing", WARN);
     y += lh / 2;
-    setting("View", opt_.mode == ViewMode::Normal ? "as the game draws it" : opt_.mode == ViewMode::Flat ? "no textures" : "wire frame",
+    setting("View", opt_.mode == nico::Shading::Normal ? "as the game draws it" : opt_.mode == nico::Shading::Flat ? "no textures" : "wire frame",
             "1 2 3");
-    setting("Culled faces", opt_.backs ? "shown" : "hidden", "B");
+    setting("Culled faces", opt_.culled ? "shown" : "hidden", "B");
     setting("HUD", opt_.overlays ? "shown" : "hidden", "H");
     setting("2D backdrop", show_backdrop_ ? "shown" : "hidden", "K");
     setting("Texture pack", !pack_.active() ? "none" : use_pack_ ? "on" : "off", "T");
     if (opt_.solo < 0) {
         setting("Viewports", "all", "V");
     } else {
-        const R3DViewport& v = base_.viewports[size_t(opt_.solo)];
-        setting("Viewports", strf("only %d (priority %d%s)", opt_.solo, v.priority, v.world ? ", world" : ""), "V");
+        const nico::View& v = base_.views[size_t(opt_.solo)];
+        setting("Viewports", strf("only %d (priority %d%s)", opt_.solo, v.layer, v.role == nico::View::Role::World ? ", world" : ""), "V");
     }
     setting("Camera", cam_.moved() ? strf("free, %.0f m/s", speed_) : "the game's", "R");
-    if (const R3DViewport* v = world_viewport()) {
+    if (const nico::View* v = main_view()) {
         float across, down;
-        view_angles(*v, layout(), across, down);
+        nico::view_angles(seen_, *v, layout(), across, down);
         const float degrees = 2 * 57.29578f;
         setting("Field of view", strf("%.0f x %.0f deg%s", std::atan(across) * degrees, std::atan(down) * degrees,
                                       cam_.lens == 1 ? " (the game's)" : ""), "- +");
@@ -724,15 +737,13 @@ void Viewer::draw_panel() {
     y += lh / 2;
 
     const int bottom = client_h_ - pad - 6 * lh;   // the help and the status line below
-    if (const R3DInstance* in = selected()) {
-        const R3DViewport& v = base_.viewports[size_t(opt_.sel_viewport)];
+    if (const nico::Model* m = selected()) {
+        const nico::View& v = base_.views[m->view];
         line("SELECTED MODEL", TITLE);
-        line(strf("0x%06X  %s", in->start, in->start < 0x100000 ? "polygon RAM" : "VROM"));
-        line(strf("%u polygons, %u vertices, %.1f m across", in->polygons, bounds_.vertices, bounds_.radius * 2), DIM);
-        line(strf("viewport %d, priority %d%s", opt_.sel_viewport, v.priority,
-                    v.world ? " (the game world)" : follows_[size_t(opt_.sel_viewport)] ? " (drawn with the world)" : " (HUD)"),
-             DIM);
-        line(strf("instance %08X", in->key), DIM);
+        line(strf("0x%06X  %s", m->id, m->id < 0x100000 ? "polygon RAM" : "VROM"));
+        line(strf("%u polygons, %u vertices, %.1f m across", m->polygons, bounds_.vertices, bounds_.radius * 2), DIM);
+        line(strf("viewport %u, priority %d%s", m->view, v.layer, v.role == nico::View::Role::Overlay ? " (HUD)" : role_name(v.role)), DIM);
+        line(strf("instance %08X", m->key), DIM);
         y += lh / 2;
         line(textures_.empty() ? "No textures" : strf("TEXTURES (%zu)", textures_.size()), TITLE);
         const int thumb = 2 * lh + lh / 2;

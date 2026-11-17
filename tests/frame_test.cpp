@@ -1,0 +1,490 @@
+// Nico Frame and the tools that work on it (frame/), with no game at all: a
+// frame made by hand (a star far away, a world with two copies of a model, a
+// gauge of a HUD over it) looked at from the free camera, picked from and
+// shown in each view mode.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "free_view.h"
+#include "nico_frame.h"
+
+using namespace nico;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
+
+static bool close_to(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
+
+static void test_camera() {
+    Camera cam;
+    CHECK(!cam.moved());
+    const float up[3] = {0, 1, 0};
+    float p[3] = {1, 2, -3}, q[3];
+    cam.to_view(p, q);
+    CHECK(close_to(q[0], 1) && close_to(q[1], 2) && close_to(q[2], -3));
+    // Forward is -Z; right and up are +X and +Y
+    cam.move(up, 2, 3, 5);
+    CHECK(cam.moved() && close_to(cam.pos[0], 2) && close_to(cam.pos[1], 3) && close_to(cam.pos[2], -5));
+    cam.to_view(p, q);
+    CHECK(close_to(q[0], -1) && close_to(q[1], -1) && close_to(q[2], 2));
+    // A quarter turn to the left: what was to the left is now ahead
+    cam.reset();
+    cam.turn(up, 1.5707963f, 0);
+    float left[3] = {-10, 0, 0};
+    cam.to_view(left, q);
+    CHECK(close_to(q[0], 0) && close_to(q[1], 0) && close_to(q[2], -10));
+    // Looking up: what was above is now ahead
+    cam.reset();
+    cam.turn(up, 0, 1.5707963f);
+    float above[3] = {0, 10, 0};
+    cam.to_view(above, q);
+    CHECK(close_to(q[0], 0) && close_to(q[1], 0) && close_to(q[2], -10));
+    // An orbit keeps the point it turns about straight ahead and as far away
+    cam.reset();
+    cam.move(up, 1, 2, 3);
+    float pivot[3] = {1, 2, -3 - 7};
+    for (int i = 0; i < 300; i++) cam.orbit(up, 0.021f, i % 3 ? 0.004f : -0.011f, 7);
+    cam.to_view(pivot, q);
+    CHECK(close_to(q[0], 0, 1e-2f) && close_to(q[1], 0, 1e-2f) && close_to(q[2], -7, 1e-2f));
+    // Dragged to the right, the camera goes round to the left of what it looks at
+    cam.reset();
+    cam.orbit(up, -1.5707963f, 0, 5);
+    CHECK(close_to(cam.pos[0], -5) && close_to(cam.pos[1], 0) && close_to(cam.pos[2], -5));
+    // A track slides it along its own right and up, whatever the world's up is
+    cam.reset();
+    cam.turn(up, 0, 1.5707963f);   // looking straight up: its own up is now +Z
+    cam.track(2, 3);
+    CHECK(close_to(cam.pos[0], 2) && close_to(cam.pos[1], 0) && close_to(cam.pos[2], 3));
+    // Many small turns leave its axes square and of unit length
+    cam.reset();
+    for (int i = 0; i < 5000; i++) cam.turn(up, 0.013f, i % 2 ? 0.007f : -0.0065f);
+    for (int a = 0; a < 3; a++)
+        for (int b = 0; b < 3; b++) {
+            float d = cam.rot[a * 3] * cam.rot[b * 3] + cam.rot[a * 3 + 1] * cam.rot[b * 3 + 1] + cam.rot[a * 3 + 2] * cam.rot[b * 3 + 2];
+            CHECK(close_to(d, a == b ? 1.0f : 0.0f, 1e-4f));
+        }
+}
+
+// The frame. Its views, in the order they are drawn:
+//   0  a backdrop: one self-lit triangle 1000 units away, up and to the left
+//   1  the world, a square 90 degree view: two copies of a model 20 units
+//      ahead (B, drawn first, 6 units to the right of A). The model: a 2 x 2
+//      textured quad facing the camera and, below it, a triangle that faces
+//      away (culled). A has a pane of glass above it as well
+//   2  a gauge of the HUD in a corner of the screen: one triangle
+// Models: B, A, the gauge
+enum : uint32_t { TEXTURED, GLASS, PLAIN, STAR };   // its materials
+constexpr uint32_t STAR_AT = 0, B_QUAD = 3, A_QUAD = 9, A_GLASS = 15, B_BACK = 18, A_BACK = 21, GAUGE = 24, VERTICES = 27;
+constexpr int BACKDROP = 0, WORLD = 1, HUD = 2, MODEL_B = 0, MODEL_A = 1, MODEL_GAUGE = 2;
+
+static Frame test_frame() {
+    Frame f;
+    f.number = 42;
+    f.screen_w = 496, f.screen_h = 384;
+    f.polygons = 7;
+    f.materials = {{Material::Textured, 7}, {Material::Textured | Material::SeeThrough, 9}, {Material::OwnShade, 0}, {Material::SelfLit, 0}};
+    auto put = [&](float x, float y, float z, uint32_t material, uint32_t color = 0xFF808080u) {
+        Vertex v;
+        v.pos[0] = x, v.pos[1] = y, v.pos[2] = z;
+        v.color = color;
+        v.material = material;
+        v.source = uint32_t(f.vertices.size());
+        f.vertices.push_back(v);
+    };
+    auto triangle = [&](float x, float y, float z, float half, float rise, uint32_t material, uint32_t color = 0xFF808080u) {
+        put(x - half, y, z, material, color), put(x + half, y, z, material, color), put(x, y + rise, z, material, color);
+    };
+    auto quad = [&](float x) {
+        const float c[4][2] = {{x - 1, -1}, {x + 1, -1}, {x + 1, 1}, {x - 1, 1}};
+        for (int i : {0, 1, 2, 0, 2, 3}) put(c[i][0], c[i][1], -20, TEXTURED);
+    };
+    triangle(-800, 600, -1000, 100, 100, STAR);
+    quad(6);
+    quad(0);
+    triangle(0, 2, -20, 1, 1, GLASS, 0x80FFFFFFu);
+    triangle(6, -2, -20, 1, -1, PLAIN);
+    triangle(0, -2, -20, 1, -1, PLAIN);
+    triangle(0, -1.25f, -5, 1.25f, 2.5f, PLAIN);
+
+    View back;
+    back.role = View::Role::Backdrop;
+    back.layer = 0;
+    back.w = 496, back.h = 384;
+    back.lens[0] = 1, back.lens[1] = -496.0f / 384.0f;
+    back.opaque = {STAR_AT, 3};
+    back.source = 0;
+    View world = back;
+    world.role = View::Role::World;
+    world.layer = 1;
+    world.light[1] = 0.6f, world.light[2] = 0.8f;
+    world.eye[0] = 100, world.eye[1] = 5, world.eye[2] = 200;
+    world.opaque = {B_QUAD, 12};
+    world.translucent = {A_GLASS, 3};
+    world.culled = {B_BACK, 6};
+    world.source = 1;
+    View hud;
+    hud.layer = 2;
+    hud.x = 16, hud.y = 16, hud.w = 96, hud.h = 96;
+    hud.lens[0] = 2, hud.lens[1] = -2;
+    hud.opaque = {GAUGE, 3};
+    hud.source = 2;
+    f.views = {back, world, hud};
+
+    Model b;
+    b.view = WORLD;
+    b.id = 0x400, b.key = 1, b.polygons = 2;
+    b.origin[0] = 6, b.origin[2] = -20;
+    b.opaque = {B_QUAD, 6};
+    b.culled = {B_BACK, 3};
+    Model a = b;
+    a.key = 2, a.polygons = 3;
+    a.origin[0] = 0;
+    a.opaque = {A_QUAD, 6};
+    a.translucent = {A_GLASS, 3};
+    a.culled = {A_BACK, 3};
+    Model gauge;
+    gauge.view = HUD;
+    gauge.id = 0x500, gauge.polygons = 1;
+    gauge.origin[2] = -5;
+    gauge.opaque = {GAUGE, 3};
+    f.models = {b, a, gauge};
+    return f;
+}
+
+// Where a point of a view is drawn in the window: the lens as nico_frame.h
+// says, the widening of the full-width views as free_view.h says
+static void to_window(const Frame& f, const View& v, const Layout& lay, const float* p, float& x, float& y) {
+    bool full = f.full_width(v);
+    float widen = full ? lay.view_w / f.screen_w : 1.0f;
+    float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
+    float nx = (v.lens[0] / widen * p[0] + v.lens[2] / widen * p[2]) / -p[2], ny = (v.lens[1] * p[1] + v.lens[3] * p[2]) / -p[2];
+    x = lay.ox + (vx + (nx + 1) / 2 * vw) * lay.scale * lay.px_aspect;
+    y = lay.oy + (v.y + (ny + 1) / 2 * v.h) * lay.scale;
+}
+
+static size_t count_material(const Frame& f, uint32_t flag) {
+    size_t n = 0;
+    for (const Vertex& x : f.vertices) n += f.material(x).is(flag);
+    return n;
+}
+
+static void test_views() {
+    Frame f = test_frame();
+    CHECK(f.vertices.size() == VERTICES);
+    CHECK(f.full_width(f.views[WORLD]) && !f.full_width(f.views[HUD]));
+    CHECK(main_view(f) == WORLD);
+    float up[3];
+    world_up(f, up);
+    CHECK(up[0] == 0 && up[1] == 1 && up[2] == 0);
+    f.views[WORLD].world_axes[3] = 0, f.views[WORLD].world_axes[4] = 0, f.views[WORLD].world_axes[5] = 2;
+    world_up(f, up);
+    CHECK(close_to(up[0], 0) && close_to(up[1], 0) && close_to(up[2], 1));
+    // Without a world: straight up, and the first view that goes with the camera
+    f.views[WORLD].role = View::Role::WithWorld;
+    world_up(f, up);
+    CHECK(up[1] == 1 && main_view(f) == BACKDROP);
+    f.views[BACKDROP].role = f.views[WORLD].role = View::Role::Overlay;
+    CHECK(main_view(f) == -1);
+
+    f = test_frame();
+    Options opt;
+    CHECK(opt.shows(f, BACKDROP) && opt.shows(f, WORLD) && opt.shows(f, HUD) && !opt.shows(f, 3));
+    opt.overlays = false;
+    CHECK(opt.shows(f, BACKDROP) && opt.shows(f, WORLD) && !opt.shows(f, HUD));
+    opt.solo = WORLD;
+    CHECK(!opt.shows(f, BACKDROP) && opt.shows(f, WORLD));
+
+    Bounds whole = bounds_of(f, f.models[MODEL_A]), drawn = bounds_of(f, f.models[MODEL_A], false);
+    CHECK(whole.vertices == 12 && drawn.vertices == 9);
+    CHECK(close_to(whole.centre[0], 0) && close_to(whole.centre[2], -20) && whole.radius > 2.0f && whole.radius < 4.0f);
+}
+
+static void test_seen_from() {
+    const Frame base = test_frame();
+    const float up[3] = {0, 1, 0};
+    Frame seen;
+    Camera cam;
+    seen_from(base, cam, seen);
+    CHECK(seen.vertices.size() == VERTICES && seen.views.size() == 3 && seen.models.size() == 3 && seen.materials.size() == 4);
+    CHECK(seen.number == 42 && seen.polygons == 7 && seen.screen_w == 496);
+    for (size_t i = 0; i < VERTICES; i++) CHECK(memcmp(seen.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+
+    // 6 units to the right: B is straight ahead, the eye is that much farther
+    // along the world's x. The star is no nearer and the gauge is where it was
+    cam.move(up, 6, 0, 0);
+    seen_from(base, cam, seen);
+    CHECK(close_to(seen.vertices[B_QUAD].pos[0], -1) && close_to(seen.vertices[A_QUAD].pos[0], -7));
+    CHECK(close_to(seen.vertices[B_BACK].pos[0], -1) && close_to(seen.vertices[A_GLASS].pos[0], -7));
+    CHECK(close_to(seen.models[MODEL_B].origin[0], 0) && close_to(seen.models[MODEL_B].origin[2], -20));
+    CHECK(close_to(seen.views[WORLD].eye[0], 106) && close_to(seen.views[WORLD].eye[1], 5) && close_to(seen.views[WORLD].eye[2], 200));
+    CHECK(memcmp(seen.vertices[STAR_AT].pos, base.vertices[STAR_AT].pos, 12) == 0);
+    CHECK(memcmp(seen.vertices[GAUGE].pos, base.vertices[GAUGE].pos, 12) == 0);
+    CHECK(seen.models[MODEL_GAUGE].origin[2] == -5 && seen.views[BACKDROP].eye[0] == 0);
+
+    // Turned right round: the world and the star are behind, the light comes
+    // from the other side, the gauge has not moved
+    Camera round;
+    round.turn(up, 3.1415927f, 0);
+    seen_from(base, round, seen);
+    CHECK(close_to(seen.vertices[A_QUAD].pos[2], 20) && close_to(seen.vertices[STAR_AT].pos[2], 1000, 0.1f));
+    CHECK(close_to(seen.views[WORLD].light[2], -0.8f) && close_to(seen.views[WORLD].light[1], 0.6f));
+    CHECK(close_to(seen.views[WORLD].world_axes[0], -1) && close_to(seen.views[WORLD].world_axes[4], 1));
+    CHECK(close_to(seen.models[MODEL_A].axes[0], -1) && close_to(seen.models[MODEL_A].axes[8], -1));
+    CHECK(close_to(seen.vertices[A_QUAD].normal[2], -1));
+    CHECK(seen.vertices[GAUGE].pos[2] == -5 && seen.models[MODEL_GAUGE].axes[0] == 1);
+
+    // What only turns with the camera stays around it wherever the camera goes
+    Camera away;
+    away.move(up, 50, 10, -30);
+    away.turn(up, 0.3f, 0.1f);
+    seen_from(base, away, seen);
+    float turned[3];
+    away.rotate(base.vertices[STAR_AT].pos, turned);
+    const float* p = seen.vertices[STAR_AT].pos;
+    CHECK(close_to(p[0], turned[0], 0.01f) && close_to(p[1], turned[1], 0.01f) && close_to(p[2], turned[2], 0.01f));
+    away.to_view(base.vertices[A_QUAD].pos, turned);
+    p = seen.vertices[A_QUAD].pos;
+    CHECK(close_to(p[0], turned[0]) && close_to(p[1], turned[1]) && close_to(p[2], turned[2]));
+
+    // A lens twice as wide: the views that go with the camera show twice as
+    // much, a pixel covers twice as much, and nothing has moved
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Camera wide;
+    wide.lens = 2;
+    CHECK(wide.moved());
+    seen_from(base, wide, seen);
+    const View &v = base.views[WORLD], &w = seen.views[WORLD];
+    CHECK(close_to(w.lens[0], 0.5f) && close_to(seen.views[BACKDROP].lens[0], 0.5f) && seen.views[HUD].lens[0] == 2);
+    CHECK(close_to(pixel_size(w, lay), 2 * pixel_size(v, lay), 1e-6f));
+    float across, down, across2, down2, edge[3], edge2[3];
+    view_angles(base, v, lay, across, down);
+    view_angles(seen, w, lay, across2, down2);
+    CHECK(close_to(across, 1) && close_to(down, 384.0f / 496.0f) && close_to(across2, 2 * across) && close_to(down2, 2 * down));
+    CHECK(view_ray(base, v, lay, 496, 1, edge) && view_ray(seen, w, lay, 496, 1, edge2));
+    CHECK(close_to(edge2[1], 2 * edge[1]) && close_to(std::fabs(edge[1]), down, 0.01f));
+    for (size_t i = 0; i < VERTICES; i++) CHECK(memcmp(seen.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+    // (in a picture wider than the game's a full-width view shows more to the sides, and no more up and down)
+    Layout wider{384.0f * 16 / 9, 2.5f, 1, 0, 0, (384.0f * 16 / 9 - 496) / 2};
+    view_angles(base, v, wider, across2, down2);
+    CHECK(close_to(across2, across * wider.view_w / 496) && close_to(down2, down));
+}
+
+static void test_pick() {
+    const Frame base = test_frame();
+    const View& world = base.views[WORLD];
+    // A 4:3 window twice the game's screen
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    float dir[3];
+    CHECK(view_ray(base, world, lay, 496, 384, dir) && close_to(dir[0], 0) && close_to(dir[1], 0) && dir[2] == -1);
+    CHECK(!view_ray(base, world, lay, -5, 384, dir) && !view_ray(base, world, lay, 496, 800, dir));
+    CHECK(view_ray(base, base.views[HUD], lay, 128, 128, dir) && !view_ray(base, base.views[HUD], lay, 300, 128, dir));
+    // A pixel of the window, as the rays of two rows one apart tell it
+    float lower[3];
+    CHECK(view_ray(base, world, lay, 496, 300, dir) && view_ray(base, world, lay, 496, 301, lower));
+    CHECK(pixel_size(world, lay) > 0 && close_to(std::fabs(lower[1] - dir[1]), pixel_size(world, lay), 1e-6f));
+
+    float x, y;
+    to_window(base, world, lay, base.models[MODEL_A].origin, x, y);
+    CHECK(close_to(x, 496) && close_to(y, 384));
+    Pick pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.view == WORLD && pick.model == MODEL_A && pick.list == 0 && close_to(pick.distance, 20));
+    CHECK(pick.vertex >= A_QUAD && pick.vertex < A_QUAD + 6 && close_to(pick.point[2], -20));
+    to_window(base, world, lay, base.models[MODEL_B].origin, x, y);
+    pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_B && pick.list == 0);
+    // The triangle facing away, below A: there only with the culled faces shown
+    const float under_a[3] = {0, -2.3f, -20};
+    to_window(base, world, lay, under_a, x, y);
+    pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_A && pick.list == 2 && pick.vertex == A_BACK);
+    opt.culled = false;
+    CHECK(!pick_at(base, opt, lay, x, y).hit());
+    opt.culled = true;
+    // The glass above A, unless it has all but faded away
+    const float over_a[3] = {0, 2.3f, -20};
+    to_window(base, world, lay, over_a, x, y);
+    pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_A && pick.list == 1 && pick.vertex == A_GLASS);
+    {
+        Frame faded = base;
+        for (uint32_t i = A_GLASS; i < A_GLASS + 3; i++) faded.vertices[i].color = 0x08FFFFFFu;
+        CHECK(!pick_at(faded, opt, lay, x, y).hit());
+    }
+    // The gauge, in its own corner and through its own lens; without the
+    // HUD there is nothing behind it. The star belongs to no model
+    pick = pick_at(base, opt, lay, 128, 150);
+    CHECK(pick.hit() && pick.view == HUD && pick.model == MODEL_GAUGE && close_to(pick.distance, 5));
+    opt.overlays = false;
+    CHECK(!pick_at(base, opt, lay, 128, 150).hit());
+    opt.overlays = true;
+    const float star[3] = {-800, 633, -1000};
+    to_window(base, base.views[BACKDROP], lay, star, x, y);
+    pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.view == BACKDROP && pick.model == -1);
+    // A later layer covers an earlier one, however near that one's triangles are
+    {
+        Frame near_star = base;
+        for (uint32_t i = STAR_AT; i < STAR_AT + 3; i++) near_star.vertices[i].pos[2] = -2;
+        const float behind_a[3] = {0, 0, -2};
+        for (uint32_t i = STAR_AT; i < STAR_AT + 3; i++) near_star.vertices[i].pos[0] += 800, near_star.vertices[i].pos[1] -= 633;
+        to_window(base, world, lay, behind_a, x, y);
+        pick = pick_at(near_star, opt, lay, x, y);
+        CHECK(pick.hit() && pick.view == WORLD && pick.model == MODEL_A);
+        opt.solo = BACKDROP;
+        pick = pick_at(near_star, opt, lay, x, y);
+        CHECK(pick.hit() && pick.view == BACKDROP && close_to(pick.distance, 2));
+        opt.solo = -1;
+    }
+    CHECK(!pick_at(base, opt, lay, 900, 700).hit());
+    opt.solo = 5;   // a view that is not there: nothing is shown
+    CHECK(!pick_at(base, opt, lay, 496, 384).hit());
+    opt.solo = -1;
+
+    // From the free camera: B is where its ray says, in a 4:3 and in a 16:9 window
+    const float up[3] = {0, 1, 0};
+    Camera cam;
+    cam.move(up, 6, 0, 0);
+    Frame seen;
+    seen_from(base, cam, seen);
+    pick = pick_at(seen, opt, lay, 496, 384);
+    CHECK(pick.hit() && pick.model == MODEL_B && close_to(pick.distance, 20));
+    cam.turn(up, 0.2f, -0.1f);
+    cam.move(up, 0.5f, -0.25f, 3);
+    seen_from(base, cam, seen);
+    const float* a = seen.models[MODEL_A].origin;
+    to_window(seen, seen.views[WORLD], lay, a, x, y);
+    pick = pick_at(seen, opt, lay, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_A && close_to(pick.distance, -a[2], 1e-2f));
+    Layout wide{384.0f * 16 / 9, 2.5f, 1, 0, 0, (384.0f * 16 / 9 - 496) / 2};
+    to_window(seen, seen.views[WORLD], wide, a, x, y);
+    pick = pick_at(seen, opt, wide, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_A);
+    to_window(seen, seen.views[WORLD], wide, seen.models[MODEL_B].origin, x, y);
+    pick = pick_at(seen, opt, wide, x, y);
+    CHECK(pick.hit() && pick.model == MODEL_B);
+    // (the gauge keeps its place on the game's screen, in the middle of the wider picture)
+    pick = pick_at(seen, opt, wide, (wide.game_x0 + 64) * wide.scale, 75 * wide.scale);
+    CHECK(pick.hit() && pick.view == HUD);
+}
+
+static void test_to_show() {
+    const Frame base = test_frame();
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    Frame shown;
+    to_show(base, opt, lay, shown);
+    // Everything, the culled faces among the opaque ones of their view; the
+    // lists are view by view, each one's opaque then its translucent
+    CHECK(shown.vertices.size() == VERTICES && shown.views.size() == 3 && shown.models.empty() && shown.materials.size() == 4);
+    CHECK(shown.number == 42 && shown.polygons == 7 && shown.screen_h == 384);
+    const View& w = shown.views[WORLD];
+    CHECK(shown.views[BACKDROP].opaque.first == 0 && shown.views[BACKDROP].opaque.count == 3);
+    CHECK(w.opaque.first == 3 && w.opaque.count == 18 && w.translucent.first == 21 && w.translucent.count == 3 && w.culled.count == 0);
+    CHECK(shown.views[HUD].opaque.first == 24 && shown.views[HUD].opaque.count == 3 && shown.views[HUD].translucent.count == 0);
+    CHECK(shown.vertices[3 + 12].source == B_BACK && shown.vertices[21].source == A_GLASS);
+    CHECK(w.lens[1] == base.views[WORLD].lens[1] && w.layer == 1 && w.role == View::Role::World && w.source == 1);
+    CHECK(count_material(shown, Material::Mark) == 0);
+    opt.culled = false;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES - 6 && shown.views[WORLD].opaque.count == 12);
+    opt.culled = true;
+    opt.overlays = false;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES - 3 && shown.views.size() == 3 && shown.views[HUD].opaque.count == 0);
+    opt.overlays = true;
+
+    // A selected: its 12 vertices in the selection's colour over their own
+    // texture, and its outline (4 edges of the quad, 3 of each triangle; 6
+    // vertices an edge) drawn with the opaque ones
+    const size_t edges = 10, tinted = 12;
+    opt.selected = MODEL_A;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES + edges * 6);
+    CHECK(shown.views[WORLD].opaque.count == 18 + edges * 6 && shown.views[WORLD].translucent.count == 3);
+    CHECK(count_material(shown, Material::Mark) == tinted + edges * 6);
+    for (const Vertex& x : shown.vertices) {
+        const Material& m = shown.material(x);
+        bool of_a = x.source != NO_INDEX && (base.models[MODEL_A].opaque.has(x.source) || base.models[MODEL_A].translucent.has(x.source) ||
+                                         base.models[MODEL_A].culled.has(x.source));
+        CHECK(m.is(Material::Mark) == (of_a || x.source == NO_INDEX));
+        if (!m.is(Material::Mark)) {
+            CHECK(x.color == base.vertices[x.source].color && x.material == base.vertices[x.source].material);
+            continue;
+        }
+        CHECK(m.is(Material::SelfLit) && !m.is(Material::OwnShade));
+        if (x.source == NO_INDEX) {   // a line: plain colour
+            CHECK(!m.is(Material::Textured) && (x.color >> 24) == 0xFF);
+            continue;
+        }
+        const Material& was = base.material(base.vertices[x.source]);
+        CHECK(m.is(Material::Textured) == was.is(Material::Textured) && m.texture == was.texture);
+        CHECK((x.color & 0xFFFFFF) == 0x40B0FF && (x.color >> 24) == (base.vertices[x.source].color >> 24));
+    }
+    opt.selected = 7;   // a model that is not there: no selection
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES && count_material(shown, Material::Mark) == 0);
+    // The selected model with its culled faces hidden: 7 edges, 9 vertices
+    opt.selected = MODEL_A;
+    opt.culled = false;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES - 6 + 7 * 6 && count_material(shown, Material::Mark) == 9 + 7 * 6);
+    opt.culled = true;
+
+    // No textures: each material without its own, the rest of it as it was
+    opt.mode = Shading::Flat;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES + edges * 6 && count_material(shown, Material::Textured) == 0);
+    CHECK(count_material(shown, Material::SeeThrough) == 0 && count_material(shown, Material::Mark) == tinted + edges * 6);
+    CHECK(count_material(shown, Material::OwnShade) == 3 + 3);   // (B's culled triangle and the gauge)
+    for (size_t i = 0; i < 4; i++) CHECK(shown.materials[i] == base.materials[i]);
+    opt.selected = -1;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.vertices.size() == VERTICES && shown.materials.size() == 4 + 2 && count_material(shown, Material::Textured) == 0);
+
+    // The wire frame: every edge a thin quad, the lines 1.2 pixels of the window wide
+    opt.mode = Shading::Wire;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[BACKDROP].opaque.count == 3 * 6 && shown.views[HUD].opaque.count == 3 * 6);
+    CHECK(shown.views[WORLD].opaque.count == (2 * 4 + 3 * 3) * 6 && shown.views[WORLD].translucent.count == 0);
+    CHECK(shown.vertices.size() == (3 + 2 * 4 + 3 * 3 + 3) * 6);
+    CHECK(count_material(shown, Material::Mark) == shown.vertices.size() && count_material(shown, Material::Textured) == 0);
+    for (const Vertex& x : shown.vertices) CHECK(x.source == NO_INDEX);
+    {
+        // (the first edge of the world runs along the bottom of B's quad)
+        float x0, y0, x1, y1;
+        uint32_t first = shown.views[WORLD].opaque.first;
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[first].pos, x0, y0);
+        to_window(shown, shown.views[WORLD], lay, shown.vertices[first + 1].pos, x1, y1);
+        CHECK(close_to(std::hypot(x1 - x0, y1 - y0), 1.2f, 0.05f));
+    }
+    opt.selected = MODEL_B;   // its outline over the rest: 4 + 3 edges more
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[WORLD].opaque.count == (2 * 4 + 3 * 3 + 7) * 6);
+    opt.selected = -1;
+    // An edge that goes behind the eye is cut in front of it; one wholly behind is left out
+    {
+        Frame through = base;
+        through.vertices[GAUGE].pos[2] = 3;
+        through.vertices[GAUGE + 1].pos[2] = 3;
+        opt.solo = HUD;
+        to_show(through, opt, lay, shown);
+        CHECK(shown.vertices.size() == 2 * 6);
+        for (const Vertex& x : shown.vertices) CHECK(x.pos[2] < 0);
+    }
+    opt.solo = 5;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views.size() == 3 && shown.vertices.empty() && shown.views[WORLD].opaque.count == 0);
+}
+
+int main() {
+    test_camera();
+    test_views();
+    test_seen_from();
+    test_pick();
+    test_to_show();
+    if (g_failed) return 1;
+    printf("frame: camera, views, picking and view modes all as expected\n");
+    return 0;
+}

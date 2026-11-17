@@ -46,7 +46,7 @@ inline void setup_builder(R3DSceneBuilder&) {
     r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)
 }
 
-// A viewport the common rule (view_follows) would leave where the game drew
+// A viewport the common rule (real3d_to_frame) would leave where the game drew
 // it: 1 if it is part of the world all the same, 2 if it only turns with the
 // camera (something infinitely far away), 0 for the common rule
 inline int follows(const R3DViewport&) { return 0; }

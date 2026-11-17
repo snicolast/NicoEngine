@@ -6,12 +6,12 @@
 #include "r3d_renderer.h"
 #include "texture_pack.h"
 
-#include "view_math.h"
+#include "free_view.h"
 
 namespace game {
 
 // Where the 3D view is in a window of this size
-inline ViewLayout layout(float win_w, float win_h, float max_aspect) {
+inline nico::Layout layout(float win_w, float win_h, float max_aspect) {
     ScreenLayout s = compute_layout(win_w, win_h, max_aspect, 1.0f);
     return {s.view_w, s.scale, s.px_aspect, s.ox, s.oy, s.game_x0};
 }

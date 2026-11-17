@@ -21,6 +21,9 @@ if(WIN32 AND NOT MSVC)
     add_link_options(-static)
 endif()
 
+# The engine's own code is frame/: Nico Frame, the frame of a game as the
+# engine holds it, and the tools that work on it. It is compiled with no game.
+#
 # The engine has no renderer of its own yet. Until it is taken out of the
 # games, the viewer is built with each game's own scene builder and Vulkan
 # renderer, read from a checkout of that game and compiled as they are:
@@ -115,10 +118,11 @@ function(nico_game id dir)
     endforeach()
     # What the scene builder needs (the test has no more), then the renderer
     set(scene_sources
+        frame/free_view.cpp
         viewer/capture.cpp
+        viewer/real3d_frame.cpp
         viewer/textures.cpp
         viewer/view_backs.cpp
-        viewer/view_math.cpp
         ${video}/r3d_state.cpp
         ${video}/r3d_scene.cpp
         ${video}/r3d_screen.cpp
@@ -149,6 +153,7 @@ function(nico_game id dir)
         ${shader_out}
         ${adapter}
         viewer
+        frame
         ${video}
         ${dir}/third_party/vulkan-headers/include
         ${dir}/third_party/volk
@@ -169,7 +174,7 @@ function(nico_game id dir)
     if(NICO_TESTS)
         set(test viewer_test_${id})
         add_executable(${test} tests/viewer_test.cpp ${scene_sources})
-        target_include_directories(${test} PRIVATE ${adapter} viewer ${video})
+        target_include_directories(${test} PRIVATE ${adapter} viewer frame ${video})
         target_link_libraries(${test} PRIVATE ole32 windowscodecs)
         if(MSVC)
             target_compile_options(${test} PRIVATE /W4 /utf-8)
@@ -187,6 +192,16 @@ nico_game(sr2 "${SR2_DIR}"
 nico_game(swt "${SWT_DIR}"
     SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp
     VARIANTS r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.frag:FEW_IMAGES:few compose.frag:FEW_IMAGES:few)
+
+# Nico Frame and its tools by themselves: no game is compiled in
+if(NICO_TESTS)
+    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp)
+    target_include_directories(frame_test PRIVATE frame)
+    if(MSVC)
+        target_compile_options(frame_test PRIVATE /W4 /utf-8)
+    endif()
+    add_test(NAME frame COMMAND frame_test)
+endif()
 
 if(NOT NICO_GAMES)
     message(FATAL_ERROR "No game found. The viewer is built with a game's renderer: give the folder of SegaRally2Native "

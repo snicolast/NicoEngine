@@ -1,7 +1,8 @@
 // The culled faces of a frame: the one-sided polygons the game's back-face
 // test leaves out, about half of every closed model. The game never draws
 // them, so a camera that leaves the game's own would see every model open on
-// its far side. The viewer keeps them next to the scene and draws them too.
+// its far side. The viewer keeps them next to the scene; the Model 3 adapter
+// (real3d_frame.h) puts them in the frame, as each view's culled faces.
 //
 // Opaque ones only: a translucent face that was left out is not kept.
 #pragma once
@@ -11,12 +12,6 @@
 #include <vector>
 
 #include "r3d_scene.h"   // the game's the viewer is built for
-
-// Some vertices in a row, three to a triangle
-struct ViewSpan {
-    const R3DVertex* first = nullptr;
-    size_t count = 0;
-};
 
 struct ViewBacks {
     std::vector<R3DVertex> vertices;   // viewport by viewport, model by model, as the scene's own lists
@@ -32,14 +27,6 @@ struct ViewBacks {
     const uint32_t* model(uint32_t build_index, size_t instance) const {
         static const uint32_t none[2] = {0, 0};
         return build_index < models.size() && instance < models[build_index].size() ? models[build_index][instance].data() : none;
-    }
-    // The culled faces of one model of the scene's viewport `i`
-    ViewSpan of_model(size_t i, uint32_t build_index, size_t instance) const {
-        Range v = viewport(i);
-        const uint32_t* r = model(build_index, instance);
-        size_t from = std::min<size_t>(r[0], v.count), to = std::min<size_t>(r[1], v.count);
-        if (to <= from || v.first + to > vertices.size()) return {};
-        return {vertices.data() + v.first + from, to - from};
     }
     void clear() {
         vertices.clear();

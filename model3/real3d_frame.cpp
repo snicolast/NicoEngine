@@ -18,7 +18,7 @@ constexpr struct {
     {R3D_MIRROR_U, Material::MirrorU},     {R3D_MIRROR_V, Material::MirrorV},  {R3D_LUMINOUS, Material::SelfLit},
     {R3D_FIXED_SHADE, Material::OwnShade}, {R3D_SPECULAR, Material::Shiny},    {R3D_SMOOTH_U, Material::SmoothU},
     {R3D_SMOOTH_V, Material::SmoothV},     {R3D_INVERT_RGB, Material::Negative}, {R3D_TRANSLATOR, Material::Bright},
-    {R3D_WORLD, Material::InWorld},        {R3D_ACTOR, Material::Actor},       {R3D_NO_SHADOW, Material::NoShadow},
+    {R3D_WORLD, Material::InWorld},        {R3D_ACTOR, Material::Actor},
 };
 
 Material material_of(const R3DVertex& x) {

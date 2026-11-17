@@ -246,13 +246,15 @@ static size_t count_flag(const ::R3DScene& s, uint32_t flag) {
 }
 
 // A game's polygon flags as the engine's renderer gets them: those every
-// game of the board has, bit for bit; of the marks, the world's, an actor's
-// and the one that keeps shadows off; and Sega Rally 2's cars. The rest is
-// the game's own renderer's (bit 17 is an explosion in Star Wars Trilogy,
-// bit 22 its sand)
+// game of the board has, bit for bit; of the marks, the world's and an
+// actor's; the one that keeps shadows off, where the game has it (The Lost
+// World has not); and Sega Rally 2's cars. The rest is the game's own
+// renderer's (bit 17 is an explosion in Star Wars Trilogy and a drop of rain
+// in The Lost World, bit 22 the first one's sand, the top byte how far some
+// scenery of the second has faded in)
 static uint32_t engine_flags(uint32_t flags) {
-    const bool sr2 = strcmp(game::ID, "sr2") == 0;
-    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18 | 1u << 20)) | (sr2 ? flags & (1u << 17) : 0u);
+    const bool sr2 = strcmp(game::ID, "sr2") == 0, lw = strcmp(game::ID, "lw") == 0;
+    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18)) | (lw ? 0u : flags & (1u << 20)) | (sr2 ? flags & (1u << 17) : 0u);
 }
 // A vertex the engine's renderer is given against the game's it was made from, but for where it is
 static bool same_surface(const ::R3DVertex& d, const R3DVertex& from) {
@@ -316,9 +318,9 @@ static void test_scene() {
     CHECK(tex == (TEX_X | TEX_Y << 11));
 
     // (all a renderer wants of a vertex has to go through the frame: some of
-    // it on the quads, as a game's builder would leave it, with two marks
-    // that are not every game's, bits 17 and 22)
-    const uint32_t OWN_FLAGS = R3D_WORLD | R3D_NO_SHADOW | R3D_SMOOTH_U | R3D_INVERT_RGB | 2u << R3D_SHININESS_SHIFT | 1u << 17 | 1u << 22;
+    // it on the quads, as a game's builder would leave it, with the marks
+    // that are not every game's: bits 17, 20 and 22 and the top byte)
+    const uint32_t OWN_FLAGS = R3D_WORLD | R3D_SMOOTH_U | R3D_INVERT_RGB | 2u << R3D_SHININESS_SHIFT | 1u << 17 | 1u << 20 | 1u << 22 | 0x5Au << 24;
     for (R3DVertex& x : base.vertices) {
         x.flags |= OWN_FLAGS;
         x.fog = 0.25f, x.spec = 0.5f, x.shade = 0.75f, x.replace = 3;
@@ -370,7 +372,8 @@ static void test_scene() {
         const nico::Material& m = frame.material(x);
         CHECK(m.is(nico::Material::Textured) == (i < 12) && m.texture == from.tex && !m.is(nico::Material::Mark));
         CHECK(m.replacement == from.replace && m.fog == from.fog && m.specular == from.spec && m.shininess == (i < 12 ? 2 : 0));
-        CHECK(m.is(nico::Material::InWorld) == (i < 12) && m.is(nico::Material::NoShadow) == (i < 12) && !m.is(nico::Material::Actor));
+        CHECK(m.is(nico::Material::InWorld) == (i < 12) && !m.is(nico::Material::Actor));
+        CHECK(m.is(nico::Material::NoShadow) == (i < 12 && strcmp(game::ID, "lw") != 0));
         CHECK(m.is(nico::Material::SmoothU) == (i < 12) && !m.is(nico::Material::SmoothV) && m.is(nico::Material::Negative) == (i < 12));
         CHECK(m.is(nico::Material::Bodywork) == (i < 12 && strcmp(game::ID, "sr2") == 0));
         CHECK(x.material == (i < 12 ? frame.vertices[0].material : frame.vertices[12].material));

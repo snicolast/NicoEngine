@@ -11,6 +11,7 @@ It is one program, `NicoViewer.exe`, for every game it was built with:
 |---|---|
 | Sega Rally 2 | [SegaRally2Native](https://github.com/snicolast/SegaRally2Native) |
 | Star Wars Trilogy | [StarWarsTrilogyNative](https://github.com/snicolast/StarWarsTrilogyNative) |
+| The Lost World | [LostWorldNative](https://github.com/snicolast/LostWorldNative) |
 
 It is the first piece of Nico Engine, and it is made of the engine's three
 parts:
@@ -24,7 +25,7 @@ parts:
 The viewer itself (`viewer/`) knows no game. The adapter is the only part
 that does, and it does not read a game's frames all by itself yet: it is
 compiled together with each game's own scene builder, tile generator and
-texture pack, as they are in a checkout of that game. So that the two games'
+texture pack, as they are in a checkout of that game. So that the games'
 builders, which have the same names, fit in one program, each game's sources
 are compiled inside a namespace of their own (`nico_wrap` in
 `CMakeLists.txt`). What differs from one game to another (whether its scene
@@ -43,15 +44,15 @@ extracts `data\vrom.bin`, the models, from your ROM), and its tools (Visual
 Studio 2022 with the C++ tools; the game's `install.bat` installs them). One
 game is enough: the viewer is built with every game that is found.
 
-    build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative
+    build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
 
 The folders can be given in any order (the script tells the games apart). A
-game that is not given is looked for in the `SR2_DIR` or `SWT_DIR` environment
+game that is not given is looked for in the `SR2_DIR`, `SWT_DIR` or `LW_DIR` environment
 variable, then next to this repository's folder (`..\SegaRally2Native`,
-`..\StarWarsTrilogyNative`). The first build takes a few minutes (the shader
+`..\StarWarsTrilogyNative`, `..\LostWorldNative`). The first build takes a few minutes (the shader
 compiler is built too). The result is `NicoViewer.exe` in this folder. The
 script notes where each game is in `viewer_game_sr2.txt` and
-`viewer_game_swt.txt`, for the viewer.
+`viewer_game_swt.txt` and so on, for the viewer.
 
 With the games in their usual folders next to this one, no folder has to be
 given:
@@ -60,7 +61,7 @@ given:
 
 By hand:
 
-    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=D:\code\SegaRally2Native -DSWT_DIR=D:\code\StarWarsTrilogyNative
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=D:\code\SegaRally2Native -DSWT_DIR=D:\code\StarWarsTrilogyNative -DLW_DIR=D:\code\LostWorldNative
     cmake --build build
 
 The libraries the renderer needs (glslang, volk, the Vulkan headers) are
@@ -72,7 +73,7 @@ still the first game's copies (`third_party`).
    saved to the game's `out\snap\snap_<frame>.bin`.
 2. Run `NicoViewer.exe`. It opens the newest snapshot of the games it knows
    where to find; a snapshot can also be dragged onto it or given as an
-   argument, and **O** opens another, of either game.
+   argument, and **O** opens another, of any of the games.
 
 A snapshot does not say which game it is from. The viewer tells by where the
 file is: the game whose folder it is in (a snapshot is saved in its game's
@@ -159,10 +160,10 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
 - **The faces behind.** The game's back-face test leaves out about half of
   every closed model. The viewer has the opaque ones and shows them (B), so
   models are whole from any side. Sega Rally 2's scene builder keeps them
-  itself. Star Wars Trilogy's does not, so the viewer builds the frame a
+  itself. Star Wars Trilogy's and The Lost World's do not, so the viewer builds the frame a
   second time with every polygon two-sided and takes what the first build
   left out; a model the two builds do not agree on stays open at the back.
-  Translucent faces that were left out are not kept in either game.
+  Translucent faces that were left out are not kept in any of the games.
 - **The HUD's 3D parts stay put.** The viewports the game draws over the
   picture (the gauges, the countdown) do not follow the free camera; H hides
   them. The world and the player's car do. In Star Wars Trilogy the
@@ -189,6 +190,11 @@ touches:
 - the Death Star has no lit and dark side of its own;
 - Vader has no gloss, the desert no ripples, the lightsabres no glow;
 - the trench does not fade into the dark.
+
+The Lost World is drawn by the same renderer too. What its own renderer adds
+to the arcade's picture (its rain, its weather and its skies) was never part
+of a snapshot; the scenery that its builder marks as still fading in from the
+distance is drawn whole, and the black bars of its cinematics are left in.
 
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars

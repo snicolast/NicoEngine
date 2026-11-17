@@ -1,10 +1,11 @@
 @echo off
 rem Builds NicoViewer.exe, the capture viewer (docs\VIEWER.md), with MSVC. It
 rem is one program for every game that is found: Sega Rally 2, Star Wars
-rem Trilogy.
-rem Usage: build_viewer.bat [folder of a game] [folder of another game]
-rem A game not given is looked for in SR2_DIR / SWT_DIR, then next to this
-rem folder (..\SegaRally2Native, ..\StarWarsTrilogyNative).
+rem Trilogy, The Lost World.
+rem Usage: build_viewer.bat [folder of a game] [folder of another game] ...
+rem A game not given is looked for in SR2_DIR / SWT_DIR / LW_DIR, then next to
+rem this folder (..\SegaRally2Native, ..\StarWarsTrilogyNative,
+rem ..\LostWorldNative).
 rem The renderer is the engine's own (render\). What reads a game's snapshot
 rem is still compiled from that game's sources, so the game has to be there,
 rem built once with its own build.bat. The tools are the game's too (Visual
@@ -20,6 +21,7 @@ for %%a in (%cmdcmdline%) do if /i "%%~a"=="/c" set PAUSE_AT_END=1
 rem Which game a folder holds is read from its sources (:which_game)
 set "SR2="
 set "SWT="
+set "LW="
 :next_arg
 if "%~1"=="" goto args_done
 call :which_game "%~f1"
@@ -29,17 +31,22 @@ goto next_arg
 :args_done
 if not defined SR2 if defined SR2_DIR call :which_game "%SR2_DIR%"
 if not defined SWT if defined SWT_DIR call :which_game "%SWT_DIR%"
+if not defined LW if defined LW_DIR call :which_game "%LW_DIR%"
 if not defined SR2 call :which_game "%~dp0..\SegaRally2Native"
 if not defined SWT call :which_game "%~dp0..\StarWarsTrilogyNative"
-if not defined SR2 if not defined SWT goto no_game
+if not defined LW call :which_game "%~dp0..\LostWorldNative"
+if not defined SR2 if not defined SWT if not defined LW goto no_game
 if defined SR2 echo Sega Rally 2:      "%SR2%"
 if not defined SR2 echo Sega Rally 2:      not found, the viewer is built without it
 if defined SWT echo Star Wars Trilogy: "%SWT%"
 if not defined SWT echo Star Wars Trilogy: not found, the viewer is built without it
+if defined LW echo The Lost World:    "%LW%"
+if not defined LW echo The Lost World:    not found, the viewer is built without it
 
 rem The build tools: those of the first game found (they are the same)
 set "GAME=%SR2%"
 if not defined GAME set "GAME=%SWT%"
+if not defined GAME set "GAME=%LW%"
 if not exist "%GAME%\tools\find_vs.bat" goto no_tools
 
 call "%GAME%\tools\find_vs.bat"
@@ -65,21 +72,24 @@ echo The CMake of Visual Studio is too old, using "%CMAKE%"
 :cmake_ok
 echo [2/2] Building ^(the first time takes a few minutes: the shader compiler is built too^)
 rem (a game that was not found is given as an empty folder: CMake leaves it out)
-"%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" || goto fail
+"%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" "-DLW_DIR=%LW%" || goto fail
 "%CMAKE%" --build build --target NicoViewer || goto fail
 copy /y build\NicoViewer.exe NicoViewer.exe >nul || goto fail
 rem Where each game is, for the viewer: it works in the folder of the game a
 rem snapshot is from (a game left out this time: no file of an earlier build)
 if exist viewer_game_sr2.txt del viewer_game_sr2.txt
 if exist viewer_game_swt.txt del viewer_game_swt.txt
+if exist viewer_game_lw.txt del viewer_game_lw.txt
 if defined SR2 >viewer_game_sr2.txt echo(%SR2%
 if defined SWT >viewer_game_swt.txt echo(%SWT%
+if defined LW >viewer_game_lw.txt echo(%LW%
 echo.
 echo Done: NicoViewer.exe, with
 if defined SR2 echo   Sega Rally 2
 if defined SWT echo   Star Wars Trilogy
+if defined LW echo   The Lost World
 echo Press F9 in a game to save a snapshot, then run NicoViewer.exe: it opens
-echo the newest one, of either game. O opens another.
+echo the newest one, of any of them. O opens another.
 if defined PAUSE_AT_END pause
 exit /b 0
 
@@ -90,17 +100,21 @@ if defined PAUSE_AT_END pause
 exit /b 1
 
 :which_game
-rem Sets SR2 or SWT to the folder %1 if it is that game's (the first one given
-rem stays); fails if it is neither
+rem Sets SR2, SWT or LW to the folder %1 if it is that game's (the first one
+rem given stays); fails if it is none of them
 if not exist "%~1\src\video\r3d_renderer.cpp" exit /b 1
 if exist "%~1\src\video\r3d_dust.cpp" goto is_sr2
 if exist "%~1\src\video\r3d_explosions.cpp" goto is_swt
+if exist "%~1\src\video\r3d_rain.cpp" goto is_lw
 exit /b 1
 :is_sr2
 if not defined SR2 set "SR2=%~f1"
 exit /b 0
 :is_swt
 if not defined SWT set "SWT=%~f1"
+exit /b 0
+:is_lw
+if not defined LW set "LW=%~f1"
 exit /b 0
 
 :try_cmake
@@ -115,12 +129,13 @@ echo Update Visual Studio ^(Visual Studio Installer, Update button^) or run the 
 goto fail
 
 :not_a_game
-echo "%~f1" is not the folder of Sega Rally 2 Native or of Star Wars Trilogy Native.
+echo "%~f1" is not the folder of Sega Rally 2 Native, Star Wars Trilogy Native or Lost World Native.
 goto fail
 :no_game
-echo No game found. Give the folder of Sega Rally 2 Native, of Star Wars Trilogy Native or both:
-echo   build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative
-echo ^(or set SR2_DIR and SWT_DIR, or keep the games next to this folder^).
+echo No game found. Give the folders of the games there are, of Sega Rally 2 Native,
+echo Star Wars Trilogy Native and Lost World Native:
+echo   build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
+echo ^(or set SR2_DIR, SWT_DIR and LW_DIR, or keep the games next to this folder^).
 goto fail
 :no_tools
 echo "%GAME%\tools\find_vs.bat" is missing: is that folder a whole checkout of the game?

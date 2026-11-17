@@ -26,10 +26,10 @@
 #include "eeprom.h"
 #include "inputs.h"
 #include "live_drive.h"
+#include "live_wheel.h"
 #include "options.h"
 #include "ppc_rt.h"
 #include "runtime.h"   // (and with it the game's sound: src/audio)
-#include "wheel.h"
 
 extern Options g_opt;   // live_host.cpp: the cabinet as its EEPROM says
 
@@ -49,19 +49,39 @@ constexpr bool STANDIN = true;
 constexpr bool STANDIN = false;
 #endif
 
-// The engine's devices, and the game's own wheel code as the one they tell of the joysticks
+// The engine's devices (the wheel among them is the game's own code's: live_wheel.h)
 nico::Devices* g_devices = nullptr;
-bool g_wheels_on = false;
-class Wheels final : public nico::Joysticks {
-public:
-    void added(uint32_t id) override { wheels_added(id); }
-    void removed(uint32_t id) override { wheels_removed(id); }
-    bool owns(uint32_t id) const override { return wheel_is_ours(id); }
-} g_wheels;
 
 Driver g_driver;
-// A pad's vibration at the game's own default strength (its OPTIONS, VIBRATION: MEDIUM)
-constexpr float VIBRATION = 0.75f;
+// A pad's vibration, as the game's own OPTIONS have it: off, low, medium (as
+// it starts) or high, and the motors in the triggers at a share of that
+constexpr float VIBRATION[4] = {0.0f, 0.45f, 0.75f, 1.0f};
+int g_vibration = 2, g_trigger_percent = 100;
+// The sound boards' gains, 0..10: 5 is the cabinet's own
+int g_volume = 5, g_music = 5;
+
+// The settings that are not the driver's own, with where each value is kept
+template <class F>
+void each_setting(F&& f) {
+    using nico::Setting;
+    auto level = [](const char* id, const char* group, const char* label, int value, int initial, int most, int step, const char* unit, const char* hint) {
+        Setting s;
+        s.id = id, s.group = group, s.label = label, s.kind = Setting::Kind::Level, s.value = value, s.initial = initial;
+        s.least = 0, s.most = most, s.step = step, s.unit = unit, s.hint = hint;
+        return s;
+    };
+    f(level("volume", "Sound", "Sound", g_volume, 5, 10, 1, "", "The engine, the co-driver and the rest: 5 is as loud as the cabinet"), &g_volume);
+    f(level("music", "Sound", "Music", g_music, 5, 10, 1, "", "The music board: 5 is as loud as the cabinet"), &g_music);
+    Setting vibration;
+    vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
+    vibration.choices = {"Off", "Low", "Medium", "High"};
+    vibration.value = g_vibration, vibration.initial = 2;
+    vibration.hint = "What the car feels, on the pad that drives";
+    f(std::move(vibration), &g_vibration);
+    f(level("pad_trigger_vibration", "Pad", "Trigger vibration", g_trigger_percent, 100, 100, 10, "%",
+            "The triggers' own motors, at a share of the vibration's strength"),
+      &g_trigger_percent);
+}
 
 }   // namespace
 
@@ -91,12 +111,12 @@ bool live_start(const std::string& data_dir, const std::string& save_dir, std::s
     }
     printf("ROM: %s\n", data_dir.c_str());
 
-    // The sound board and the music board, with the game's own defaults
+    // The sound board and the music board, with the game's own defaults (how loud: as set, live_set)
     g_sound.init(std::move(program), std::move(samples), &g_audio);
     if (g_sound.init_dsb(std::move(dsb_program), std::move(dsb_mpeg))) printf("[sound] music board ready\n");
     else printf("[sound] no music board (dsb_program / dsb_mpeg missing)\n");
-    g_sound.set_volume(g_opt.volume);
-    g_sound.set_music_gain(g_opt.music);
+    g_sound.set_volume(float(g_volume));
+    g_sound.set_music_gain(float(g_music));
     Scsp::set_cubic(g_opt.cubic_samples);
     g_sound.set_rear_boost(g_opt.rear_boost);
     g_audio.set_speakers(AudioStream::Speakers(g_opt.speakers));
@@ -144,17 +164,8 @@ bool live_shown() { return !g_boot_skip; }
 // is read by the game's own code (its src/runtime/wheel.cpp, compiled as it
 // is), which is told of the joysticks by the engine's devices
 void live_devices(nico::Devices* all) {
-    if (g_devices == all) return;
-    if (g_devices && g_wheels_on) {
-        g_devices->joysticks(nullptr);
-        wheels_shutdown();
-        g_wheels_on = false;
-    }
     g_devices = all;
-    if (all && all->joysticks(&g_wheels)) {
-        wheels_init();
-        g_wheels_on = true;
-    }
+    wheel_devices(all);
 }
 
 // The cabinet's controls (live_drive.h has what does what), and what the
@@ -163,17 +174,7 @@ void live_devices(nico::Devices* all) {
 // vibration, as in the game's own window
 void live_controls(const std::function<bool(int)>* held) {
     const bool driving = held != nullptr;
-    WheelNow wheel;
-    if (g_wheels_on) {
-        std::vector<PadKey> menu;   // (what the wheel's buttons say to a menu: there is none here)
-        wheels_poll(driving, false, menu);
-        const WheelState& w = wheel_state();
-        wheel.connected = w.connected;
-        wheel.steer = w.steer, wheel.gas = w.gas, wheel.brake = w.brake;
-        wheel.view = w.view, wheel.handbrake = w.handbrake;
-        wheel.shift_up = w.shift_up, wheel.shift_down = w.shift_down, wheel.coin = w.coin, wheel.start = w.start;
-        wheel.gear = w.gear;
-    }
+    const WheelNow wheel = wheel_drive(driving);
     const Drive& d = g_driver.step(held, driving ? g_devices : nullptr, wheel, g_car_select, qpc_seconds());
     Inputs& in = g_inputs;
     in.coin[0] = d.coin[0], in.coin[1] = d.coin[1];
@@ -188,17 +189,57 @@ void live_controls(const std::function<bool(int)>* held) {
     // The shakes of the force feedback and what the triggers feel, since they were last taken
     const float shake = std::min(1.0f, g_ffb_shake.exchange(0.0f) * 2.5f);
     const float left = g_trigger_rumble[0].exchange(0.0f), right = g_trigger_rumble[1].exchange(0.0f);
-    if (d.pad >= 0 && g_devices) {
-        if (shake > 0.08f) g_devices->rumble(d.pad, VIBRATION * shake, VIBRATION * 0.6f * shake, 60);
-        if (left > 0.05f || right > 0.05f) g_devices->rumble_triggers(d.pad, VIBRATION * left, VIBRATION * right, 60);
+    const float strength = VIBRATION[std::clamp(g_vibration, 0, 3)], triggers = strength * float(g_trigger_percent) / 100.0f;
+    if (d.pad >= 0 && g_devices && strength > 0) {
+        if (shake > 0.08f) g_devices->rumble(d.pad, strength * shake, strength * 0.6f * shake, 60);
+        if (triggers * left > 0.05f || triggers * right > 0.05f) g_devices->rumble_triggers(d.pad, triggers * left, triggers * right, 60);
     }
 }
 
 std::vector<std::string> live_keys() {
-    return {"5: coin   1: START   F2: TEST   F3: SERVICE", "Arrows: steer, accelerate, brake",
-            "A Z: shift up, down   V: view   Space: hand brake",
-            "Pad: left stick, RT LT (or A B), RB LB shift,", "  Y view, X hand brake, BACK coin, START",
-            "Wheel: as set up in the game (save\\wheel.ini)"};
+    std::vector<std::string> lines = g_driver.lines();
+    lines.push_back("Wheel: as set up in the options or in the game (save\\wheel.ini)");
+    return lines;
+}
+
+// The wheel's page of a menu, the only one the game keeps by itself (live_wheel.h)
+std::vector<std::string> live_pages() { return wheel_page_on() ? std::vector<std::string>{WHEEL_PAGE} : std::vector<std::string>{}; }
+
+std::vector<nico::Row> live_rows(int page) { return page == 0 ? wheel_page() : std::vector<nico::Row>{}; }
+
+nico::Prompt live_prompt() { return wheel_page_prompt(); }
+
+void live_ask(const nico::Ask& what) {
+    if (what.page == 0) wheel_page_ask(what);
+}
+
+std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(in_front); }
+
+// The sound first, then the keyboard's page and the pad's, its vibration before its buttons
+std::vector<nico::Setting> live_settings() {
+    std::vector<nico::Setting> out, pad;
+    each_setting([&](nico::Setting s, const int*) { (s.group == "Pad" ? pad : out).push_back(std::move(s)); });
+    for (nico::Setting& s : g_driver.settings()) {
+        if (s.group == "Pad" && !pad.empty()) {
+            for (nico::Setting& p : pad) out.push_back(std::move(p));
+            pad.clear();
+        }
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+bool live_set(const std::string& id, int value) {
+    if (g_driver.set(id, value)) return true;
+    bool done = false;
+    each_setting([&](const nico::Setting& s, int* where) {
+        if (s.id != id || !s.takes(value)) return;
+        *where = value;
+        done = true;
+        if (id == "volume") g_sound.set_volume(float(value));
+        if (id == "music") g_sound.set_music_gain(float(value));
+    });
+    return done;
 }
 
 void live_stop() {

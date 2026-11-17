@@ -12,12 +12,18 @@
 //   Gamepad   the left stick steers, RT and LT are the accelerator and the
 //             brake (A and B too), RB and LB shift up and down, Y is VIEW
 //             CHANGE, X the hand brake, BACK a coin and START is START. The
-//             first pad plugged in drives; BACK and START work on any
+//             first pad plugged in drives; a coin and START work on any
 //   Wheel     as the game's own code reads it (its wheel.cpp, WheelNow below)
+//
+// Those are the keys and the buttons until a player gives the controls
+// others (Controls, and the settings a menu lists them as).
 #pragma once
 #include <functional>
+#include <string>
+#include <vector>
 
 #include "controls.h"
+#include "settings.h"
 
 namespace game {
 
@@ -43,8 +49,31 @@ struct Drive {
     int pad = -1;                            // the pad that drives (what the car feels goes to it), -1: none
 };
 
+// Which key and which of a pad's buttons or triggers each control is. A key
+// is a Windows virtual-key code, 0: none; a pad's input a nico::Pad::Input,
+// -1: none. The second coin and START, TEST and SERVICE are always 6, 2, F2
+// and F3
+struct Controls {
+    enum Action { Left, Right, Accelerate, Brake, ShiftUp, ShiftDown, View, HandBrake, Coin, Start, ACTIONS };
+    int key[ACTIONS] = {0x25, 0x27, 0x26, 0x28, 'A', 'Z', 'V', 0x20, '5', '1'};
+    // (a pad steers with a stick or its cross, not with two buttons)
+    int pad[ACTIONS] = {-1, -1, nico::Pad::RightTrigger, nico::Pad::LeftTrigger, nico::Pad::RightShoulder, nico::Pad::LeftShoulder,
+                        nico::Pad::North, nico::Pad::West, nico::Pad::Back, nico::Pad::Start};
+    int pad_also[2] = {nico::Pad::South, nico::Pad::East};   // the accelerator and the brake, on a second one each
+    int steering = 0;                                        // a pad's: 0 the left stick, 1 the right one, 2 the cross
+};
+
 class Driver {
 public:
+    Controls controls;
+    // The controls as a menu's settings (pages "Keyboard" and "Pad"), with
+    // the values they have now; and one of them set by its id. false: no
+    // such setting, one that is always the same, or not a value of it
+    std::vector<nico::Setting> settings() const;
+    bool set(const std::string& id, int value);
+    // What the keys and a pad do, a line each, as they are now
+    std::vector<std::string> lines() const;
+
     // The controls now. `keys` tells whether a key (a Windows virtual-key
     // code) is down; nullptr: the window is behind another or the game is
     // held, and nothing is (the pads and the wheel neither). `devices`: the
@@ -59,6 +88,7 @@ private:
     double last_ = -1;
     float steer_ = 0;                 // the keyboard's wheel, -1..1
     bool up_was_ = false, down_was_ = false;
+    bool pulled_was_[nico::Devices::PADS][2] = {};   // each pad's triggers, pulled past half
     // SELECT CAR on the arrows: a car a press
     int last_dir_ = 0, held_ = 128, held_car_ = 0;
     double held_until_ = 0, repeat_at_ = 0;

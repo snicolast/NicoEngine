@@ -544,7 +544,7 @@ static void test_source() {
     if (!source) return;
     nico::Frame f;
     f.number = 9;
-    source->frame(false, f);   // nothing open yet: an empty frame
+    source->frame({}, f);   // nothing open yet: an empty frame
     CHECK(f.number == 0 && f.views.empty() && !f.texels);
 
     std::mt19937 rng(11);
@@ -561,7 +561,7 @@ static void test_source() {
     CHECK(!source->open("adapter_test_no_such_file.bin", error) && !error.empty());
     CHECK(source->open(path, error));
     remove(path);
-    source->frame(false, f);
+    source->frame({}, f);
     CHECK(f.number == 4242 && f.views.size() == 1 && f.models.size() == 2 && f.vertices.size() == 18 && f.polygons == 4);
     CHECK(f.texels && f.texels->w == 2048 && f.texels->h == 2048 && f.texels->data == c.texels);
     CHECK(f.behind && f.behind->w == uint32_t(BACK_W) && f.behind->h == uint32_t(SCREEN_H) && f.behind->pixels.size() == size_t(BACK_W) * SCREEN_H);
@@ -569,7 +569,7 @@ static void test_source() {
     CHECK(source->take_images().empty());
     // The same snapshot again: the same frame, and the same pictures, not copies
     nico::Frame again;
-    source->frame(true, again);   // (with a pack that is not there)
+    source->frame(nico::PackUse::all(), again);   // (with a pack that is not there)
     CHECK(again.vertices.size() == f.vertices.size() && again.behind == f.behind && again.over == f.over && again.texels == f.texels);
     for (size_t i = 0; i < f.vertices.size() && i < again.vertices.size(); i++)
         CHECK(memcmp(f.vertices[i].pos, again.vertices[i].pos, 12) == 0 && f.vertices[i].material == again.vertices[i].material);
@@ -588,7 +588,7 @@ static void test_source() {
     }
     // A snapshot that cannot be read leaves the one that was open
     CHECK(!source->open("adapter_test_no_such_file.bin", error));
-    source->frame(false, again);
+    source->frame({}, again);
     CHECK(again.number == 4242 && again.vertices.size() == 18);
 }
 
@@ -612,11 +612,11 @@ static void test_wide() {
     remove(path);
     if (!source) return;
     nico::Frame as_is, wide, back;
-    source->frame(false, as_is);
+    source->frame({}, as_is);
     source->wide(1.5f);
-    source->frame(false, wide);
+    source->frame({}, wide);
     source->wide(1.0f);
-    source->frame(false, back);
+    source->frame({}, back);
     CHECK(as_is.views.size() == 1 && as_is.views[0].opaque.count == 6 && wide.vertices.size() == as_is.vertices.size());
     if (as_is.views.size() != 1 || wide.vertices.size() != as_is.vertices.size() || back.vertices.size() != as_is.vertices.size()) return;
     CHECK(as_is.views[0].role != nico::View::Role::World && as_is.full_width(as_is.views[0]));
@@ -637,9 +637,9 @@ static void test_wide() {
     CHECK(save_capture(path, c));
     CHECK(source->open(path, error));
     remove(path);
-    source->frame(false, as_is);
+    source->frame({}, as_is);
     source->wide(1.5f);
-    source->frame(false, wide);
+    source->frame({}, wide);
     CHECK(as_is.vertices.size() == 18 && wide.vertices.size() == 18);
     for (size_t i = 0; i < as_is.vertices.size() && i < wide.vertices.size(); i++)
         CHECK(memcmp(as_is.vertices[i].pos, wide.vertices[i].pos, 12) == 0);
@@ -915,20 +915,49 @@ static void test_sharp() {
     c.vram = test_vram();
     memset(&c.vram[32 * 32], 0x12, 32);
     set_cell(c.vram, 10, 5, 0x10);
+    // (and a picture for the model's texture: the pack's other half)
+    auto memory = std::make_shared<nico::Texels>();
+    memory->w = memory->h = 2048;
+    memory->data = c.texels;
+    std::vector<uint8_t> decoded;
+    const uint64_t hash = nico::real3d::decode_texture(TEX_X | TEX_Y << 11, *memory, decoded);
+    const std::vector<uint8_t> paint(size_t(8) * 8 * 4, 200);
+    CHECK(png_save((dir / nico::real3d::texture_file_name(hash)).string(), 8, 8, paint.data()));
     const char* path = "adapter_test_sharp.bin";
     std::string error;
     CHECK(save_capture(path, c) && source && source->set_texture_pack(dir.string(), 64) && source->open(path, error));
     remove(path);
+    auto replaced = [](const nico::Frame& frame) {
+        size_t n = 0;
+        for (const nico::Material& m : frame.materials) n += m.replacement != 0;
+        return n;
+    };
+    const size_t cell = size_t(40) * SCREEN_W + 80;
     nico::Frame with, without;
-    source->frame(false, without);
-    CHECK(without.letters.empty() && without.over && without.over->pixels[size_t(40) * SCREEN_W + 80] == RED && source->take_images().empty());
-    source->frame(true, with);
-    CHECK(with.letters.size() == 1 && with.over && with.over != without.over && with.over->pixels[size_t(40) * SCREEN_W + 80] == 0);
+    source->frame({}, without);
+    CHECK(without.letters.empty() && without.over && without.over->pixels[cell] == RED && replaced(without) == 0 && source->take_images().empty());
+    // Each half of the pack by itself: its textures leave the 2D the board's, its 2D leaves the textures the game's
+    nico::Frame half;
+    source->frame({.textures = true}, half);
+    CHECK(half.letters.empty() && half.placed.empty() && half.over == without.over);
+    images = source->take_images();
+#ifdef _WIN32   // (the game's texture pack reads its folder with Windows' own calls)
+    CHECK(replaced(half) >= 1 && !images.empty() && images[0].use == nico::Image::Use::Texture && images[0].w == 8 && images[0].h == 8);
+#else
+    CHECK(replaced(half) == 0 && images.empty());
+#endif
+    for (const nico::Image& image : images) CHECK(image.use == nico::Image::Use::Texture);
+    const size_t painted = replaced(half);
+    source->frame({.screen = true}, half);
+    CHECK(half.letters.size() == 1 && half.over != without.over && half.over->pixels[cell] == 0 && replaced(half) == 0);
     images = source->take_images();
     CHECK(images.size() == 1 && images[0].use == nico::Image::Use::Letters);
-    source->frame(true, without);   // (the same again: the same pictures, not drawn again)
+    source->frame(nico::PackUse::all(), with);
+    CHECK(with.letters.size() == 1 && with.over && with.over != without.over && with.over->pixels[cell] == 0 && replaced(with) == painted);
+    CHECK(source->take_images().empty());   // (both handed over already)
+    source->frame(nico::PackUse::all(), without);   // (the same again: the same pictures, not drawn again)
     CHECK(without.over == with.over && without.letters == with.letters);
-    source->frame(false, without);
+    source->frame({}, without);
     CHECK(without.letters.empty() && without.over->pixels[size_t(40) * SCREEN_W + 80] == RED);
     fs::remove_all(dir, ignored);
 }

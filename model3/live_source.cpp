@@ -61,7 +61,7 @@ public:
     }
 
     void devices(nico::Devices* all) override {
-        if (started_ && !stopped_) game::live_devices(all);
+        if (!stopped_) game::live_devices(all);   // (before the game starts too: a menu's pages about them)
     }
 
     void controls(const std::function<bool(int)>* held) override {
@@ -71,8 +71,15 @@ public:
     void wide(float by) override { wide_ = by; }
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
+    std::vector<nico::Setting> settings() const override { return game::live_settings(); }
+    bool set(const std::string& id, int value) override { return game::live_set(id, value); }
+    std::vector<std::string> pages() const override { return game::live_pages(); }
+    std::vector<nico::Row> rows(int page) const override { return game::live_rows(page); }
+    nico::Prompt prompt() const override { return game::live_prompt(); }
+    void ask(const nico::Ask& what) override { game::live_ask(what); }
+    std::vector<nico::Menu::Key> in_menu(bool in_front) override { return stopped_ ? std::vector<nico::Menu::Key>{} : game::live_in_menu(in_front); }
 
-    bool frame(bool with_pack, nico::Frame& out) override {
+    bool frame(nico::PackUse use, nico::Frame& out) override {
         if (!started_ || !game::live_shown()) return false;
         std::shared_ptr<const R3DFrameState> state;
         {
@@ -92,10 +99,10 @@ public:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ && state == state_ && with_pack == with_pack_ && wide_ == made_wide_)
+        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
-        const bool sharp = with_pack && screen_.active();
+        const bool sharp = use.screen && screen_.active();
         if ((new_layers || sharp != sharp_) && vram_.size() >= TILEGEN_SIZE) {
             screen_.compose(vram_.data(), sharp, layers_);
             composed_ = true;
@@ -111,7 +118,7 @@ public:
         out.clear();
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
         if (state) {
-            TexturePack* pack = with_pack && pack_.active() ? &pack_ : nullptr;
+            TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
             builder_.set_texture_pack(pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
             builder_.build(*state, scene_);
@@ -122,7 +129,7 @@ public:
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
         made_wide_ = wide_;
         state_ = std::move(state);
-        with_pack_ = with_pack;
+        use_ = use;
         made_ = true;
         return true;
     }
@@ -146,7 +153,8 @@ public:
     }
 
 private:
-    bool started_ = false, stopped_ = false, made_ = false, with_pack_ = false;
+    bool started_ = false, stopped_ = false, made_ = false;
+    nico::PackUse use_;
     float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)

@@ -62,7 +62,10 @@ enum class Shading { Normal, Flat, Wire };
 
 struct Options {
     Shading mode = Shading::Normal;
-    bool culled = true;      // also the faces the game's back-face test left out (View::culled)
+    // Also the faces the game's back-face test left out (View::culled): each
+    // one once the camera is in front of it, so none from the game's own
+    // camera, where the picture is the game's. In wire frame, all of them
+    bool culled = true;
     bool overlays = true;    // also the views that do not follow the camera, and the picture over them (Frame::over)
     bool behind = true;      // also the picture behind the views (Frame::behind)
     int solo = -1;           // only this view, -1: all

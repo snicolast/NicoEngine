@@ -170,7 +170,11 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
   the game draws as a dome around its own camera stays where that camera was.
 - **The faces behind.** The game's back-face test leaves out about half of
   every closed model. The viewer has the opaque ones and shows them (B), so
-  models are whole from any side. Sega Rally 2's scene builder keeps them
+  models are whole from any side. Each is drawn once the camera is in front
+  of it: from the game's own camera none is, and the picture is the game's
+  (a card with a picture on one side and a plain back on the other shows its
+  picture, as in the game, and its back from behind). In wire frame all of
+  them are drawn, in grey. Sega Rally 2's scene builder keeps them
   itself. Star Wars Trilogy's and The Lost World's do not, so the viewer builds the frame a
   second time with every polygon two-sided and takes what the first build
   left out; a model the two builds do not agree on stays open at the back.

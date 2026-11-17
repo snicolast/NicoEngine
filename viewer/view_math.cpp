@@ -47,9 +47,16 @@ float pixel_slope(const R3DViewport& v, const ViewLayout& lay) {
 }
 
 constexpr float WIRE_NEAR = 0.02f;
+// A colour of the viewer's own (the lines, the selected model) as it has to
+// be given to the game's renderer to come out as written here: the renderer
+// may brighten what is self-lit (game::LUMINOUS_GAIN)
+constexpr uint32_t self_lit(uint32_t rgba) {
+    auto channel = [](uint32_t c) { return uint32_t(float(c & 255u) / game::LUMINOUS_GAIN + 0.5f); };
+    return (rgba & 0xFF000000u) | channel(rgba >> 16) << 16 | channel(rgba >> 8) << 8 | channel(rgba);
+}
 // RGBA8, R in the low byte (R3DVertex::color)
-constexpr uint32_t WIRE_OPAQUE = 0xFFD8D8D8u, WIRE_TRANS = 0xFFE8C060u, WIRE_BACK = 0xFF707070u,
-                   WIRE_SELECTED = 0xFF30D8FFu, TINT_SELECTED = 0x0040B0FFu;
+constexpr uint32_t WIRE_OPAQUE = self_lit(0xFFD8D8D8u), WIRE_TRANS = self_lit(0xFFE8C060u), WIRE_BACK = self_lit(0xFF707070u),
+                   WIRE_SELECTED = self_lit(0xFF30D8FFu), TINT_SELECTED = self_lit(0x0040B0FFu);
 
 // One edge as a thin quad turned to the eye, self-lit and untextured: `half`
 // its half width in window pixels

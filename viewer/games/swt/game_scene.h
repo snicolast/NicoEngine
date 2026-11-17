@@ -34,6 +34,12 @@ inline const uint32_t* instance_backs(const R3DInstance&) {
     return none;
 }
 
+// This game's renderer draws a self-lit polygon half as bright again
+// (r3d.frag: lasers, engines), so the viewer's own colours are given darker
+// by as much: the selected model's tint burned out to plain yellow, the same
+// as its outline
+constexpr float LUMINOUS_GAIN = 1.5f;
+
 // The builder as the viewer wants it: the frame as the arcade board drew it
 inline void setup_builder(R3DSceneBuilder& b) {
     b.set_hud_edges(false);

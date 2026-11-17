@@ -269,7 +269,25 @@ static void test_textures() {
     CHECK(model_textures(f, gauge).empty());   // (not textured)
 }
 
+// A frame with nothing drawn in it (a game that runs, before its first
+// picture): a scene with nothing in it, and layers that show nothing
+static void test_empty() {
+    Frame f;
+    R3DScene scene;
+    scene.vertices.resize(3);
+    scene.viewports.resize(1);
+    scene.polygons = 9;
+    frame_to_scene(f, scene);
+    CHECK(scene.vertices.empty() && scene.viewports.empty() && scene.backs.empty() && scene.polygons == 0 && scene.frame == 0);
+    std::vector<uint32_t> back, front;
+    fit_behind(nullptr, 0xFF010203u, back);
+    fit_over(nullptr, front);
+    CHECK(back.size() == size_t(BACK_W) * SCREEN_H && back.front() == 0xFF010203u && back.back() == 0xFF010203u);
+    CHECK(front.size() == size_t(SCREEN_W) * SCREEN_H && front.front() == 0 && front.back() == 0);
+}
+
 int main() {
+    test_empty();
     test_scene();
     test_layers();
     test_textures();

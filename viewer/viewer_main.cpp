@@ -18,6 +18,12 @@
 // data/vrom.bin is (the models kept in ROM), which it needs as the game
 // does; what it writes (screenshots, exported textures) goes to the game's
 // out/ too: nothing taken from a ROM is left in this repository.
+//
+// F5 runs the game itself (nico::Live, frame/source.h), in a build that has
+// that game's program: the same window shows the frames as the game makes
+// them, and the keyboard is the cabinet's. F5 again holds the game: the
+// frame it stopped on is then a frame like a snapshot's, for all the tools
+// above. docs/LIVE.md.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -34,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -61,16 +68,20 @@ struct Args {
     std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
     std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
     int msaa = 4;
+    bool play = false;                    // run the game at once
     bool help = false;
 };
 
 std::string usage() {
     std::string games;
-    for (const nico::Game* g : nico_games()) games += std::string(games.empty() ? "" : ", ") + g->name;
-    return "NicoViewer [snapshot.bin] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
+    for (const nico::Game* g : nico_games())
+        games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
+    return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--msaa N]\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the games that are found, or a file dialog\n"
+           "  --play          run the game itself at once, as F5 does (the snapshot's game; with no\n"
+           "                  snapshot, the first game found that this build can run)\n"
            "  --game DIR      the folder of the game the snapshot is from, for one kept outside that\n"
            "                  game's own folder (default: the folder the snapshot is in)\n"
            "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
@@ -290,6 +301,9 @@ private:
     bool open(const std::string& path);
     bool use_game(const std::string& folder);
     void build_scene();
+    void play();
+    void take_live_frame();
+    void set_title();
     void refresh();
     nico::Layout layout() const;
     void select(const nico::Pick& pick);
@@ -364,6 +378,14 @@ private:
     std::string pending_open_;   // a file to open once the frame in hand is done
     bool ask_open_ = false;
     CaptureDialog dialog_;       // the file dialog of the O key, while it is open
+
+    // The game itself, once F5 has started it (it runs until the program
+    // ends): going, with the keyboard the cabinet's, or held. live_frame_:
+    // the frame in hand is the game's (not a snapshot opened while it is held)
+    std::unique_ptr<nico::Live> live_;
+    std::string live_dir_;   // its folder, the current one for as long as it runs
+    bool playing_ = false, live_frame_ = false;
+    bool live_seen_ = false;   // it has shown a frame (it goes through its power-on tests unseen first)
 };
 
 nico::Layout Viewer::layout() const {
@@ -377,6 +399,7 @@ const nico::Model* Viewer::selected() const {
 // The snapshot's frame, made by the game's adapter, with the pictures of the
 // texture pack it names
 void Viewer::build_scene() {
+    if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
     source_->frame(use_pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(images);
@@ -410,12 +433,84 @@ bool Viewer::use_game(const std::string& folder) {
     return true;
 }
 
+// The window's title: the game, and the snapshot or what the game is doing
+void Viewer::set_title() {
+    std::string what = live_frame_ ? (playing_ ? "running" : "held") : base_name(capture_path_);
+    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
+}
+
+// The newest frame of the running game, if it made one, in the place of the one in hand
+void Viewer::take_live_frame() {
+    if (!live_ || !live_->frame(use_pack_, base_)) return;
+    if (!live_seen_) panel_dirty_ = true;
+    live_seen_ = true;
+    std::vector<nico::Image> images = live_->take_images();
+    if (!images.empty()) renderer_.add_images(images);
+    nico::world_up(base_, up_);
+    scene_dirty_ = true;
+    if (!playing_) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
+}
+
+// F5: the game starts (the first time), or is held, or goes on. Going, it is
+// seen through its own camera and the keyboard is its controls; held, the
+// frame it stopped on is the viewer's
+void Viewer::play() {
+    if (!live_) {
+        std::unique_ptr<nico::Live> live = nico_live(game_);
+        if (!live) {
+            say(strf("This build cannot run %s: it has no program of that game (docs/LIVE.md)", game_->name), true);
+            return;
+        }
+        live->set_texture_pack(textures_dir_, renderer_.image_slots());
+        // What the game keeps goes to a folder of the engine's own inside the
+        // game's save folder: the game's own program keeps its settings and records
+        CreateDirectoryA("save", nullptr);
+        std::string error;
+        if (!live->start(full_path(args_.data_dir.empty() ? "data" : args_.data_dir), full_path("save/nico_engine"), error)) {
+            report(std::string("Cannot run ") + game_->name + ":\n" + error, true);
+            return;
+        }
+        live_ = std::move(live);
+        live_dir_ = game_dir_;
+        printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
+        // (nothing of the snapshot stays on screen while the game gets to its first picture)
+        const float w = base_.screen_w, h = base_.screen_h;
+        base_.clear();
+        base_.screen_w = w, base_.screen_h = h;
+    }
+    playing_ = !playing_;
+    live_->hold(!playing_);
+    if (playing_) {
+        live_frame_ = true;
+        cam_.reset();
+        opt_.selected = -1;
+        opt_.solo = -1;
+        textures_.clear();
+        if (drag_ != Drag::None) presenter_.set_cursor_visible(true);
+        drag_ = Drag::None;
+        wheel_ = 0;
+        status_.clear();
+        printf("%s goes on\n", game_->name);
+    } else {
+        live_->controls(nullptr);
+        say(strf("%s held at frame %llu: F5 goes on", game_->name, (unsigned long long)base_.number));
+    }
+    fflush(stdout);
+    set_title();
+    scene_dirty_ = panel_dirty_ = true;
+}
+
 bool Viewer::open(const std::string& given) {
     const std::string path = full_path(given);
     // Which game it is from: the one whose folder it is in, or the one told
     // with --game, or else the one in hand
     std::string folder = game_folder_of(path);
     if (folder.empty()) folder = args_.game_dir;
+    // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
+    if (live_ && !folder.empty() && _stricmp(full_path(folder).c_str(), live_dir_.c_str()) != 0) {
+        say(strf("%s is running: close the viewer to open another game's snapshot", game_->name), true);
+        return false;
+    }
     if (folder.empty() && !source_) {
         report("Cannot tell which game " + base_name(path) + " is from: a snapshot does not say.\n"
                "Open it from the game's own out\\snap folder, or give the game's folder with --game.", true);
@@ -435,12 +530,13 @@ bool Viewer::open(const std::string& given) {
         return false;
     }
     capture_path_ = path;
+    live_frame_ = false;   // (the game, if it runs, stays held: F5 goes back to it)
     cam_.reset();
     opt_.selected = -1;
     opt_.solo = -1;
     textures_.clear();
     build_scene();
-    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + " - " + base_name(path)).c_str());
+    set_title();
     size_t drawn = 0, culled = 0;
     for (const nico::View& v : base_.views) drawn += v.opaque.count + v.translucent.count, culled += v.culled.count;
     say(strf("%s: frame %llu, %zu viewports, %zu models, %zu materials, %zu polygons (%zu triangles drawn, %zu culled)",
@@ -520,6 +616,19 @@ void Viewer::export_textures() {
 
 // true: the key was the viewer's (Esc otherwise closes the window, F11 goes full screen)
 bool Viewer::key(WPARAM vk, bool repeat) {
+    // The game going: the keyboard is the cabinet's (the main loop reads it).
+    // The viewer keeps F5 and Esc, which hold the game, the panel, the shot
+    // and F11's full screen
+    if (playing_) {
+        if (repeat) return vk != VK_F11;
+        if (vk == VK_F5 || vk == VK_ESCAPE) play();
+        if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
+        if (vk == VK_F12) {
+            CreateDirectoryA("out", nullptr);
+            presenter_.capture_next(strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_));
+        }
+        return vk != VK_F11;
+    }
     bool lens_key = vk == VK_OEM_PLUS || vk == VK_ADD || vk == VK_OEM_MINUS || vk == VK_SUBTRACT;
     if (repeat && !lens_key) return vk != VK_ESCAPE && vk != VK_F11;
     switch (vk) {
@@ -547,6 +656,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case 'F': focus(); break;
     case 'X': export_textures(); break;
     case 'O': ask_open_ = true; break;
+    case VK_F5: play(); break;
     case VK_TAB: show_panel_ = !show_panel_; break;
     case VK_F12: {
         CreateDirectoryA("out", nullptr);
@@ -568,7 +678,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
 // A click in the picture selects the model under it; with Ctrl it lets go of
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
-    if (show_panel_ && x < panel_w_) return;
+    if (playing_ || (show_panel_ && x < panel_w_)) return;
     select(let_go ? nico::Pick{} : nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
@@ -759,7 +869,22 @@ void Viewer::draw_panel() {
     };
 
     line("NICO ENGINE  capture viewer", TITLE);
-    line(strf("%s  %s", game_->name, base_name(capture_path_).c_str()));
+    if (playing_) {   // the game going: what the keys are, and nothing of a frame that is gone at once
+        line(strf("%s  running in the engine", game_->name));
+        if (!live_seen_) line("Starting: its power-on tests go by unseen...", GOOD);
+        y += lh / 2;
+        line("THE CABINET'S CONTROLS", TITLE);
+        for (const std::string& keys : live_->keys()) line(keys, DIM);
+        y += lh / 2;
+        line("F5, Esc: hold the game", INK);
+        line("Held, the frame it stopped on is the viewer's:", DIM);
+        line("fly around it, click its models, see its textures", DIM);
+        y += lh / 2;
+        line("Tab: panel   F11: full screen   F12: shot", DIM);
+        if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
+        return;
+    }
+    line(strf("%s  %s", game_->name, live_frame_ ? "held (F5 goes on)" : base_name(capture_path_).c_str()));
     line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.number, base_.views.size(),
                 base_.models.size(), base_.polygons),
          DIM);
@@ -787,7 +912,7 @@ void Viewer::draw_panel() {
     }
     y += lh / 2;
 
-    const int bottom = client_h_ - pad - 6 * lh;   // the help and the status line below
+    const int bottom = client_h_ - pad - 7 * lh;   // the help and the status line below
     if (const nico::Model* m = selected()) {
         const nico::View& v = base_.views[m->view];
         line("SELECTED MODEL", TITLE);
@@ -823,6 +948,7 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
+    line(live_ ? (live_frame_ ? "F5: the game goes on" : "F5: back to the game") : nico_can_run(game_) ? "F5: run the game" : "", live_ ? INK : DIM);
     if (!status_.empty()) {
         // (what does not fit is in the console)
         std::string s = status_;
@@ -842,8 +968,13 @@ int Viewer::run(const Args& args) {
     for (const std::string& dir : folders) snaps.push_back(dir + "\\out\\snap");
     std::string path = args.capture;
     if (path.empty()) path = newest_snapshot(snaps);
-    if (path.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
-    if (path.empty()) {
+    // --play wants no snapshot: the game is run from its folder
+    std::string play_dir;
+    if (path.empty() && args.play)
+        for (const std::string& dir : folders)
+            if (const nico::Game* g = game_in(dir); g && nico_can_run(g) && play_dir.empty()) play_dir = dir;
+    if (path.empty() && play_dir.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
+    if (path.empty() && play_dir.empty()) {
         report(std::string("No snapshot to open. In a game, F9 saves the frame on screen to its out\\snap.\n\n") + usage(), true);
         return 1;
     }
@@ -863,7 +994,10 @@ int Viewer::run(const Args& args) {
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
     presenter_.set_cursor_visible(true);
 
-    if (!open(path)) return 1;
+    if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;
+    if (path.empty()) set_title();
+    if (args.play) play();
+    if (path.empty() && !live_) return 1;   // (no snapshot and no game: nothing to show)
 
     presenter_.input_hook = [this](UINT msg, WPARAM wp, LPARAM lp) -> bool {
         switch (msg) {
@@ -873,7 +1007,7 @@ int Viewer::run(const Args& args) {
             if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
-            wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
+            if (!playing_) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
             return true;
         }
         return false;
@@ -905,8 +1039,16 @@ int Viewer::run(const Args& args) {
             client_w_ = rc.right, client_h_ = rc.bottom;
             scene_dirty_ = panel_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
         }
+        // The game going: the keyboard is its controls while the window is in
+        // front, and each frame it makes takes the place of the one before.
+        // Held, the frame it stopped on comes once more (the last it made)
+        if (playing_) {
+            const std::function<bool(int)> held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+            live_->controls(GetForegroundWindow() == presenter_.hwnd() ? &held : nullptr);
+        }
+        if (live_frame_) take_live_frame();
         const bool was_free = cam_.moved();
-        poll(dt);
+        if (!playing_) poll(dt);
         if (cam_.moved() != was_free) panel_dirty_ = true;
         if (scene_dirty_) refresh();
         // (redrawn a few times a second at most: it is a picture of the whole window)
@@ -917,9 +1059,16 @@ int Viewer::run(const Args& args) {
             if (ui_ok_) ui_.record(cmd, view, extent);
         });
     }
+    // A game that ran is parked first: its sound stops, what it keeps is written
+    const bool ran = live_ != nullptr;
+    if (ran) live_->stop();
     if (ui_ok_) ui_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();
+    if (ran) {   // (its thread cannot be ended, only left behind: no way out through main's own)
+        fflush(stdout);
+        ExitProcess(0);
+    }
     return 0;
 }
 
@@ -936,6 +1085,8 @@ bool parse_args(int argc, char** argv, Args& args, std::string& error) {
         };
         if (a == "--help" || a == "-h" || a == "/?") {
             args.help = true;
+        } else if (a == "--play") {
+            args.play = true;
         } else if (a == "--game") {
             if (!value(args.game_dir)) return false;
         } else if (a == "--data") {

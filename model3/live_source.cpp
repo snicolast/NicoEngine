@@ -66,6 +66,8 @@ public:
         if (started_) game::live_controls(held);
     }
 
+    void wide(float by) override { wide_ = by; }
+
     std::vector<std::string> keys() const override { return game::live_keys(); }
 
     bool frame(bool with_pack, nico::Frame& out) override {
@@ -88,7 +90,8 @@ public:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ && state == state_ && with_pack == with_pack_) return false;
+        if (!new_layers && !new_texels && made_ && state == state_ && with_pack == with_pack_ && wide_ == made_wide_)
+            return false;
         if (new_layers && vram_.size() >= TILEGEN_SIZE) {
             auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
             behind->w = BACK_W, over->w = SCREEN_W;
@@ -111,6 +114,7 @@ public:
         if (state) {
             TexturePack* pack = with_pack && pack_.active() ? &pack_ : nullptr;
             builder_.set_texture_pack(pack, &g_texture_ram);
+            game::set_wide(builder_, wide_);
             builder_.build(*state, scene_);
             view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out);
@@ -118,6 +122,8 @@ public:
         out.behind = behind_;
         out.over = over_;
         out.texels = texels_;
+        if (state) screen_bands(scene_, out);
+        made_wide_ = wide_;
         state_ = std::move(state);
         with_pack_ = with_pack;
         made_ = true;
@@ -143,6 +149,7 @@ public:
 
 private:
     bool started_ = false, stopped_ = false, made_ = false, with_pack_ = false;
+    float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;

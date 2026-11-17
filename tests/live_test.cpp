@@ -137,6 +137,13 @@ int live_test_main() {
     CHECK(live->frame(true, again) && again.number == 4242 && again.vertices.size() == 18 && again.behind == first.behind);
     CHECK(!live->frame(true, again));
     CHECK(live->frame(false, again) && !live->frame(false, again));
+    // ... or for a picture of another width: made again, once
+    live->wide(1.5f);
+    CHECK(live->frame(false, again) && again.number == 4242 && again.vertices.size() == 18 && again.bands.empty());
+    live->wide(1.5f);
+    CHECK(!live->frame(false, again));
+    live->wide(1.0f);
+    CHECK(live->frame(false, again) && !live->frame(false, again));
 
     // A vblank with nothing new in 3D (the game draws at half the rate, or
     // only its 2D): new layers, the same 3D

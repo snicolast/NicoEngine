@@ -28,7 +28,8 @@ void turn3(const float* axis, float angle, float* v) {
 
 // A view's place in the picture and the x terms of its lens as it is drawn
 // there: the full-width views take the whole widened picture, the others
-// keep their place on the game's screen
+// keep their place on the game's screen, or go out with the side of the
+// screen they belong to (Frame::side_of)
 struct Place {
     float x, w;     // the screen's pixels inside the picture
     float l0, l2;   // lens[0], lens[2]
@@ -36,7 +37,7 @@ struct Place {
 Place place_of(const Frame& f, const View& v, const Layout& lay) {
     float widen = f.screen_w > 0 ? lay.view_w / f.screen_w : 1.0f;
     if (f.full_width(v) && widen > 0) return {0.0f, lay.view_w, v.lens[0] / widen, v.lens[2] / widen};
-    return {v.x + lay.game_x0, v.w, v.lens[0], v.lens[2]};
+    return {v.x + lay.game_x0 + float(f.side_of(v)) * lay.side_x, v.w, v.lens[0], v.lens[2]};
 }
 
 // How much of the view a window pixel covers at a unit from the eye (the lines' width)
@@ -330,6 +331,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.views = base.views;
     out.models = base.models;
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
+    out.bands = base.bands;
     for (View& v : out.views) {
         if (!v.follows()) continue;
         // (around: what only turns with the camera stays around it, wherever it goes)
@@ -375,6 +377,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.behind = opt.behind ? seen.behind : nullptr;
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
+    out.bands = seen.bands;
     Derived derived(out.materials);
     const Model* picked = opt.selected >= 0 && size_t(opt.selected) < seen.models.size() ? &seen.models[size_t(opt.selected)] : nullptr;
     for (size_t i = 0; i < seen.views.size(); i++) {

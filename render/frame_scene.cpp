@@ -30,6 +30,34 @@ uint32_t r3d_flags(const Material& m) {
 
 }   // namespace
 
+bool bands_to_splits(const Frame& frame, int splits[3]) {
+    // (the shader's rows: R3DRenderer::SR2_HUD_TOP_ROWS, SR2_HUD_LEFT_ROWS, SR2_HUD_BOTTOM_ROW)
+    constexpr float TOP = 128, LEFT = 200, BOTTOM = 264;
+    const float wide = frame.screen_w, tall = frame.screen_h;
+    int s[3] = {0, 0, 0};
+    float below = 0;   // where the band under the top one parts
+    bool known = wide == float(SCREEN_W) && tall == float(SCREEN_H);
+    for (const Band& b : frame.bands) {
+        const bool to_right = b.right < wide;
+        if (b.left < 0 || b.right < b.left || b.right > wide) {
+            known = false;
+        } else if (b.y0 == 0 && b.y1 == TOP) {
+            s[0] = int(b.left);
+            s[1] = to_right ? int(b.right) : 0;
+        } else if (b.y0 == TOP && b.y1 == LEFT && !to_right) {
+            below = b.left;
+        } else if (b.y0 == BOTTOM && b.y1 == tall && b.left == b.right) {
+            s[2] = int(b.left);
+        } else {
+            known = false;
+        }
+    }
+    // (rows 128 to 199 have no column of their own in the shader)
+    known = known && int(below) == s[0] && (s[0] > 0 || s[1] > 0 || s[2] > 0);
+    for (int k = 0; k < 3; k++) splits[k] = known ? s[k] : 0;
+    return known;
+}
+
 void frame_to_scene(const Frame& frame, R3DScene& out) {
     out.frame = frame.number;
     out.polygons = frame.polygons;
@@ -58,6 +86,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out) {
         memcpy(x.prev, v.pos, sizeof(x.prev));
     }
 
+    int splits[3];
+    const bool sides = bands_to_splits(frame, splits);
     out.viewports.resize(frame.views.size());
     for (size_t i = 0; i < frame.views.size(); i++) {
         const View& view = frame.views[i];
@@ -65,6 +95,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out) {
         v = R3DViewport{};
         v.priority = view.layer;
         v.x = view.x, v.y = view.y, v.w = view.w, v.h = view.h;
+        v.side = sides ? frame.side_of(view) : 0;
         // (the rest of the projection is the same for every view: the eye at
         // the origin, a near plane a millimetre away, no far one)
         memset(v.proj, 0, sizeof(v.proj));

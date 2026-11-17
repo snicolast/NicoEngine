@@ -44,6 +44,11 @@ inline int follows(const R3DViewport&) { return 0; }
 // (no viewport's models are moved once their faces are culled)
 inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0; }
 
+// A picture wider than the game's: nothing is made wider, and nothing of the
+// screen goes out to its sides yet (games/sr2/game_scene.h has what these are)
+inline void set_wide(R3DSceneBuilder&, float) {}
+inline void bands(const R3DScene&, const nico::Picture*, std::vector<nico::Band>& out) { out.clear(); }
+
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
     pack.init(dir, "");

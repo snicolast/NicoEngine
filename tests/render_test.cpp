@@ -286,12 +286,67 @@ static void test_empty() {
     CHECK(front.size() == size_t(SCREEN_W) * SCREEN_H && front.front() == 0 && front.back() == 0);
 }
 
+// A frame's bands of the screen as the shader's three splits, and the views that go out with them
+static void test_bands() {
+    Frame f = test_frame();
+    int s[3] = {7, 7, 7};
+    CHECK(!bands_to_splits(f, s) && s[0] == 0 && s[1] == 0 && s[2] == 0);
+    R3DScene scene;
+    frame_to_scene(f, scene);
+    CHECK(scene.viewports[0].side == 0 && scene.viewports[1].side == 0);
+
+    // A race's HUD: both ends on top, the left one further down, the bottom in two halves
+    f.bands = {{0, 128, 150, 300}, {128, 200, 150, 496}, {264, 384, 240, 240}};
+    CHECK(bands_to_splits(f, s) && s[0] == 150 && s[1] == 300 && s[2] == 240);
+    frame_to_scene(f, scene);
+    CHECK(scene.viewports[0].side == 0 && scene.viewports[1].side == -1);   // (the gauge: 16, 300, 96 x 64)
+    f.views[1].x = 380;
+    frame_to_scene(f, scene);
+    CHECK(scene.viewports[1].side == 1);
+    f.views[1].x = 200;
+    frame_to_scene(f, scene);
+    CHECK(scene.viewports[1].side == 0);
+    f.views[1].x = 16;
+    // (in any order; a band with nothing to part is none)
+    f.bands = {{264, 384, 240, 240}, {128, 200, 150, 496}, {0, 128, 150, 496}};
+    CHECK(bands_to_splits(f, s) && s[0] == 150 && s[1] == 0 && s[2] == 240);
+    f.bands = {{264, 384, 240, 240}};
+    CHECK(bands_to_splits(f, s) && s[0] == 0 && s[1] == 0 && s[2] == 240);
+    f.bands = {{0, 128, 0, 300}};
+    CHECK(bands_to_splits(f, s) && s[0] == 0 && s[1] == 300 && s[2] == 0);
+    f.bands = {{0, 128, 0, 496}};
+    CHECK(!bands_to_splits(f, s));
+
+    // What the shader cannot do: nothing goes out, the views neither
+    const std::vector<Band> not_these[] = {
+        {{0, 128, 150, 300}},                                    // the left end stops at row 128
+        {{0, 128, 150, 300}, {128, 200, 160, 496}},              // ... or parts elsewhere below it
+        {{128, 200, 150, 496}},                                  // ... or is only below
+        {{0, 128, 150, 300}, {128, 200, 150, 400}},              // a right end below the top band
+        {{0, 100, 150, 300}, {128, 200, 150, 496}},              // other rows
+        {{264, 384, 200, 300}},                                  // a bottom band with a middle
+        {{200, 264, 100, 400}},                                  // a band the shader has none for
+        {{0, 128, 300, 150}, {128, 200, 300, 496}},              // ends that cross
+    };
+    for (const auto& bands : not_these) {
+        f.bands = bands;
+        CHECK(!bands_to_splits(f, s) && s[0] == 0 && s[1] == 0 && s[2] == 0);
+        frame_to_scene(f, scene);
+        CHECK(scene.viewports[1].side == 0);
+    }
+    // (a screen that is not the renderer's)
+    f.bands = {{264, 384, 240, 240}};
+    f.screen_w = 640;
+    CHECK(!bands_to_splits(f, s));
+}
+
 int main() {
     test_empty();
     test_scene();
+    test_bands();
     test_layers();
     test_textures();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, its pictures as the 2D layers and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, its bands of the screen, its pictures as the 2D layers and its textures all as expected\n");
     return 0;
 }

@@ -26,6 +26,7 @@ A frame is a list of triangles, grouped twice over.
 | **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny (and how much), how much fog it takes, and what it is part of where the adapter knows (the world, a car's bodywork, an actor). Every vertex names one. |
 | **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material and its `source`. |
 | **Pictures** | What the board drew that is not triangles: one picture **behind** the views and one **over** them (the Model 3's tile layers: backdrops, text, the 2D of a HUD). |
+| **Bands** | What of the screen belongs to its sides: a band of rows whose left end and right end go out with the sides in a picture wider than the game's, what is between them staying in the middle (a race's times at the top left, its position at the top right). What the picture over the views has in an end goes out, and so do the views that are in it. Which bands, if any, is the game's rule, told by its adapter. |
 | **Texels** | The board's texture memory as it was in that frame. |
 
 Each view has three lists: the opaque triangles, the translucent ones, and

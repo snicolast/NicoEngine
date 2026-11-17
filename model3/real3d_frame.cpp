@@ -175,3 +175,5 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         }
     }
 }
+
+void screen_bands(const R3DScene& scene, nico::Frame& out) { game::bands(scene, out.over.get(), out.bands); }

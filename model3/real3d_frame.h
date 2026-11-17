@@ -27,3 +27,8 @@
 // The frame's pictures and texture memory are not the scene's: they stay as they are
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
                      nico::Frame& out);
+
+// What of the screen goes out to its sides in a picture wider than the
+// game's (Frame::bands), the game's rule (game::bands): once the frame has
+// its pictures
+void screen_bands(const R3DScene& scene, nico::Frame& out);

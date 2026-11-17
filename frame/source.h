@@ -30,6 +30,10 @@ public:
     virtual bool set_texture_pack(const std::string& dir, uint32_t slots) = 0;
     // A snapshot file. false with the reason in `error`, and the one that was open stays
     virtual bool open(const std::string& path, std::string& error) = 0;
+    // How much wider than the game's screen the picture is shown (1: as
+    // wide), for the frames made from now on: what a game draws over its
+    // whole screen (a fade) is made that wide
+    virtual void wide(float by) = 0;
     // The frame of the open snapshot; with_pack: its materials name the
     // pack's pictures (Material::replacement), handed over by take_images
     virtual void frame(bool with_pack, Frame& out) = 0;
@@ -64,6 +68,8 @@ public:
     // are taken as they are. nullptr: nothing is held on the keyboard or on
     // a device (the window is behind another, the game is held)
     virtual void controls(const std::function<bool(int)>* held) = 0;
+    // As Source's
+    virtual void wide(float by) = 0;
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // The newest frame, if there is one the last call did not give (or the

@@ -220,6 +220,36 @@ static void test_views() {
     opt.solo = WORLD;
     CHECK(!opt.shows(f, BACKDROP) && opt.shows(f, WORLD));
 
+    // The side of the screen a view goes out with in a wider picture: the one
+    // an end of the band its middle row is in holds it whole
+    CHECK(f.side_of(f.views[HUD]) == 0 && f.side_of(f.views[WORLD]) == 0);
+    f.bands = {{0, 128, 140, 300}, {128, 200, 140, 496}, {264, 384, 250, 250}};
+    View gauge = f.views[HUD];   // (16, 16, 96 x 96)
+    CHECK(f.side_of(gauge) == -1 && f.side_of(f.views[WORLD]) == 0 && f.side_of(f.views[BACKDROP]) == 0);
+    gauge.x = 60;   // (across where the band parts)
+    CHECK(f.side_of(gauge) == 0);
+    gauge.x = 300;
+    CHECK(f.side_of(gauge) == 1);
+    gauge.x = 299;
+    CHECK(f.side_of(gauge) == 0);
+    gauge.y = 100;   // (its middle row in the band below, which has no right end)
+    gauge.x = 300;
+    CHECK(f.side_of(gauge) == 0);
+    gauge.x = 16;
+    CHECK(f.side_of(gauge) == -1);
+    gauge.y = 180;   // (between two bands)
+    CHECK(f.side_of(gauge) == 0);
+    gauge.y = 280;
+    CHECK(f.side_of(gauge) == -1);
+    gauge.x = 250;
+    CHECK(f.side_of(gauge) == 1);
+    f.bands = {{0, 128, 0, 300}};   // (nothing goes left)
+    CHECK(f.side_of(f.views[HUD]) == 0);
+    // A view that takes the screen's whole width is made wider, and goes with no side
+    f.bands = {{0, 384, 496, 496}};
+    CHECK(f.side_of(f.views[HUD]) == -1 && f.side_of(f.views[WORLD]) == 0 && f.side_of(f.views[BACKDROP]) == 0);
+    f.bands.clear();
+
     Bounds whole = bounds_of(f, f.models[MODEL_A]), drawn = bounds_of(f, f.models[MODEL_A], false);
     CHECK(whole.vertices == 12 && drawn.vertices == 9);
     CHECK(close_to(whole.centre[0], 0) && close_to(whole.centre[2], -20) && whole.radius > 2.0f && whole.radius < 4.0f);
@@ -427,6 +457,21 @@ static void test_pick() {
     // (the gauge keeps its place on the game's screen, in the middle of the wider picture)
     pick = pick_at(seen, opt, wide, (wide.game_x0 + 64) * wide.scale, 75 * wide.scale);
     CHECK(pick.hit() && pick.view == HUD);
+    // In an end of a band of the screen it goes out with that side, as far as the layout says
+    wide.side_x = 40;
+    pick = pick_at(seen, opt, wide, (wide.game_x0 + 64) * wide.scale, 75 * wide.scale);
+    CHECK(pick.hit() && pick.view == HUD);   // (no bands: where it was)
+    seen.bands = {{0, 128, 140, 300}};
+    pick = pick_at(seen, opt, wide, (wide.game_x0 + 64 - 40) * wide.scale, 75 * wide.scale);
+    CHECK(pick.hit() && pick.view == HUD);
+    float ray[3], moved[3];
+    // (its rectangle, 16 to 112 across, is 40 further left)
+    CHECK(view_ray(seen, seen.views[HUD], wide, (wide.game_x0 + 16 - 40 + 2) * wide.scale, 75 * wide.scale, ray));
+    CHECK(!view_ray(seen, seen.views[HUD], wide, (wide.game_x0 + 112 - 2) * wide.scale, 75 * wide.scale, ray));
+    CHECK(view_ray(seen, seen.views[HUD], wide, (wide.game_x0 + 64 - 40) * wide.scale, 64 * wide.scale, moved));
+    seen.bands.clear();
+    CHECK(view_ray(seen, seen.views[HUD], wide, (wide.game_x0 + 64) * wide.scale, 64 * wide.scale, ray));
+    CHECK(close_to(ray[0], moved[0]) && close_to(ray[1], moved[1]));
 }
 
 static void test_to_show() {
@@ -639,17 +684,22 @@ static void test_pictures() {
     auto texels = std::make_shared<Texels>();
     texels->w = 2, texels->h = 1, texels->data = {0x1234, 0x8000};
     base.behind = behind, base.over = over, base.texels = texels;
+    base.bands = {{0, 128, 140, 300}, {264, 384, 250, 250}};   // (what of the screen goes out to its sides: as the pictures)
+    auto same_bands = [&](const Frame& f) {
+        return f.bands.size() == 2 && f.bands[0].y1 == 128 && f.bands[0].left == 140 && f.bands[0].right == 300 && f.bands[1].y0 == 264 &&
+               f.bands[1].left == 250;
+    };
     Camera cam;
     const float up[3] = {0, 1, 0};
     cam.turn(up, 0.4f, 0.1f);
     cam.lens = 1.5f;
     Frame seen, shown;
     seen_from(base, cam, seen);
-    CHECK(seen.behind == behind && seen.over == over && seen.texels == texels);
+    CHECK(seen.behind == behind && seen.over == over && seen.texels == texels && same_bands(seen));
     Layout lay{496, 2, 1, 0, 0, 0};
     Options opt;
     to_show(seen, opt, lay, shown);
-    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels);
+    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels && same_bands(shown));
     // The picture behind is an option of its own: the views stay
     opt.behind = false;
     to_show(seen, opt, lay, shown);
@@ -664,7 +714,9 @@ static void test_pictures() {
     CHECK(shown.behind == behind && shown.over == over && shown.texels == texels);
     // A frame with none of them: none
     to_show(test_frame(), Options{}, lay, shown);
-    CHECK(!shown.behind && !shown.over && !shown.texels);
+    CHECK(!shown.behind && !shown.over && !shown.texels && shown.bands.empty());
+    seen_from(test_frame(), cam, seen);
+    CHECK(seen.bands.empty());
 
     // What a view is lit and fogged with is the view's own: it stays, only
     // the light's direction turns with the camera

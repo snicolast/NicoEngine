@@ -31,6 +31,11 @@ public:
     void add_images(const std::vector<Image>& images) { r3d_.add_replacements(images); }
     uint32_t image_slots() const { return r3d_.texture_slots(); }   // how many it can keep
 
+    // How wide the picture may get from now on (init's max_aspect)
+    void set_max_aspect(float max_aspect) {
+        max_aspect_ = max_aspect;
+        r3d_.set_max_aspect(max_aspect);
+    }
     // Where the picture is in a window of this size
     Layout layout(float win_w, float win_h) const;
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record(cmd, target, extent); }

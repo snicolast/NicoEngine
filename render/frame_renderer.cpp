@@ -16,7 +16,8 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     r3d_.set_max_aspect(max_aspect);
     r3d_.set_pixel_aspect(1.0f);
     r3d_.set_smooth_2d(true);
-    r3d_.set_hud_edges(false);
+    // (the ends of a frame's bands go out to the sides: show)
+    r3d_.set_hud_edges(true);
     r3d_.set_hud_band(false);
     r3d_.set_distance_haze(0);
     r3d_.set_bloom(0);
@@ -43,6 +44,9 @@ void Renderer::shutdown() { r3d_.shutdown(); }
 void Renderer::show(const Frame& frame) {
     frame_to_scene(frame, scene_);
     r3d_.set_scene(&scene_);
+    int splits[3];
+    r3d_.set_hud_band(bands_to_splits(frame, splits));
+    r3d_.set_sr2_hud_splits(splits);
     if (frame.texels != texels_) {
         texels_ = frame.texels;
         if (texels_ && texels_->w == TEXTURE_SIDE && texels_->h == TEXTURE_SIDE &&
@@ -62,7 +66,7 @@ void Renderer::show(const Frame& frame) {
 
 Layout Renderer::layout(float win_w, float win_h) const {
     ScreenLayout s = compute_layout(win_w, win_h, max_aspect_, 1.0f);
-    return {s.view_w, s.scale, s.px_aspect, s.ox, s.oy, s.game_x0};
+    return {s.view_w, s.scale, s.px_aspect, s.ox, s.oy, s.game_x0, s.hud_x};
 }
 
 }   // namespace nico

@@ -602,6 +602,10 @@ if(NICO_TESTS)
     add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp)
     target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_drive COMMAND sr2_drive_test)
+    # What of Sega Rally 2's race HUD goes out to the corners of a wider picture: no game
+    add_executable(sr2_hud_test tests/sr2_hud_test.cpp)
+    target_include_directories(sr2_hud_test PRIVATE frame model3/games/sr2)
+    add_test(NAME sr2_hud COMMAND sr2_hud_test)
     # A frame as the renderer takes it, and its textures: no game, no window
     add_executable(render_test tests/render_test.cpp render/frame_scene.cpp render/real3d_textures.cpp)
     target_include_directories(render_test PRIVATE frame render)

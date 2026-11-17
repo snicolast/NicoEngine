@@ -1604,17 +1604,9 @@ void R3DRenderer::record_world(const Frame& f) {
                     // view, same vertical one); smaller ones keep their 4:3 place
                     bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
                     float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
-                    // A small viewport of the HUD (the rev counter's needle)
-                    // goes with its corner of the 2D HUD
-                    if (!full && sr2_on) {
-                        const int* s = sr2_split_;
-                        bool top = v.y + v.h <= SR2_HUD_TOP_ROWS, bottom = v.y >= SR2_HUD_BOTTOM_ROW - 8;
-                        bool top_left = v.y + v.h <= SR2_HUD_LEFT_ROWS;
-                        if ((top_left && v.x + v.w <= s[0]) || (bottom && s[2] > 0 && v.x + v.w <= s[2]))
-                            vx = v.x + lay.game_x0 - lay.hud_x;
-                        else if ((top && s[1] > 0 && v.x >= s[1]) || (bottom && s[2] > 0 && v.x >= s[2]))
-                            vx = v.x + lay.game_x0 + lay.hud_x;
-                    }
+                    // A small viewport of the HUD (a rev counter's needle)
+                    // goes with its side of the 2D HUD
+                    if (!full && sr2_on) vx += float(v.side) * lay.hud_x;
                     VkViewport viewport{vx * sx + jitter_x, v.y * sy + jitter_y, vw * sx, v.h * sy, 0.0f, 1.0f};
                     vkCmdSetViewport(cmd, 0, 1, &viewport);
                     int32_t x0 = std::max(0, int32_t(vx * sx)), y0 = std::max(0, int32_t(v.y * sy));
@@ -1858,15 +1850,12 @@ void R3DRenderer::record_dlaa(const Frame& f) {
 }
 
 // The composition's push constants for this frame
-// The race HUD goes to the corners while its rev counter is on
-// screen: the needle is 3D, in a small viewport at the bottom left (16, 272,
-// 96 x 96), under the 2D dial. The selects, the stage intro and the results
-// have none, so they stay as they are
+// The HUD goes to the corners of a widescreen window while whoever gives the
+// frames says it has ends that do (set_hud_band) and where they part
+// (set_sr2_hud_splits): which screens of a game have such a HUD is not the
+// renderer's to tell
 bool R3DRenderer::sr2_hud_on() const {
-    if (!hud_edges_ || !hud_band_ || !scene_) return false;
-    return std::any_of(scene_->viewports.begin(), scene_->viewports.end(), [](const R3DViewport& v) {
-        return v.x < 40.0f && v.y >= 240.0f && v.w <= 128.0f && v.h <= 128.0f && v.opaque_count + v.trans_count > 0;
-    });
+    return hud_edges_ && hud_band_ && (sr2_split_[0] > 0 || sr2_split_[1] > 0 || sr2_split_[2] > 0);
 }
 
 // Sega Rally 2: between a stage's START!! card and the race the game shows,

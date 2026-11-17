@@ -70,6 +70,10 @@ struct Options {
     bool behind = true;      // also the picture behind the views (Frame::behind)
     int solo = -1;           // only this view, -1: all
     int selected = -1;       // the selected model (index in Frame::models), -1: none
+    // The other copies of the selected model (the models of its Model::id,
+    // in any view) are lit as well, in a weaker colour than the selected
+    // one: what a tool's change to every copy of the model is to
+    bool copies = false;
     // The models a tool has hidden (Model::hidden) leave a trace: their
     // edges, in a colour of their own, and a click picks them. Off: nothing
     // of them is drawn or picked

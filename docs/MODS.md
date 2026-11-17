@@ -50,6 +50,12 @@ axes, so two copies turned different ways move different ways. A copy can
 have both: it is hidden if either hides it, and moved by the two. The panel
 says how many copies the frame in hand has and which of the two **C** is at.
 
+What is lit says it too. With an edit to the copy alone, only the selected
+copy is lit. With an edit to every copy, all the copies in the frame are:
+the one you clicked as before, the others in a paler colour and with a
+thinner outline. So what a change is about to touch is seen before it is
+made.
+
 **How one copy is told.** A frame names a model by what it is (on the Model
 3, the address of its polygons), which is the same in every frame. It has no
 name that lasts for one copy: the game sends each frame anew, and where its

@@ -62,13 +62,14 @@ std::vector<uint8_t> view_follows(const R3DScene& scene);
 
 // `base` as `cam` sees it: the vertices, the culled faces, the lights and the
 // projection of the viewports that follow
-void view_move(const R3DScene& base, const ViewCamera& cam, const std::vector<uint8_t>& follows, R3DScene& out);
+void view_move(const R3DScene& base, const ViewBacks& base_backs, const ViewCamera& cam, const std::vector<uint8_t>& follows,
+               R3DScene& out, ViewBacks& out_backs);
 
 enum class ViewMode { Normal, Flat, Wire };
 
 struct ViewOptions {
     ViewMode mode = ViewMode::Normal;
-    bool backs = true;       // also the faces the game's back-face test left out (game::backs), where the game keeps them
+    bool backs = true;       // also the faces the game's back-face test left out (view_backs.h)
     bool overlays = true;    // also the viewports that do not follow the camera
     int solo = -1;           // only this viewport (index in the scene's list), -1: all
     int sel_viewport = -1;   // the selected model: its viewport (index in the scene's list)...
@@ -80,14 +81,14 @@ struct ViewOptions {
     }
 };
 
-// What the renderer is given: `moved` (view_move's) with the options applied
-void view_display(const R3DScene& moved, const std::vector<std::vector<R3DInstance>>& instances,
+// What the renderer is given: `moved` and its culled faces (view_move's) with the options applied
+void view_display(const R3DScene& moved, const ViewBacks& culled, const std::vector<std::vector<R3DInstance>>& instances,
                   const std::vector<uint8_t>& follows, const ViewOptions& opt, const ViewLayout& lay, R3DScene& out);
 
 struct ViewPick {
     int viewport = -1;     // index in the scene's viewports, -1: nothing there
     int instance = -1;     // index in instances[build_index], -1: a polygon of no known model
-    int list = 0;          // 0 opaque, 1 translucent, 2 culled faces (R3DScene::backs)
+    int list = 0;          // 0 opaque, 1 translucent, 2 culled faces (ViewBacks)
     uint32_t vertex = 0;   // the triangle's first vertex in that list
     float distance = 0;    // along the view axis
     float point[3] = {0, 0, 0};
@@ -109,14 +110,15 @@ float view_pixel_size(const R3DViewport& v, const ViewLayout& lay);
 
 // The nearest polygon under a point of the window, as the picture shows it: a
 // later priority covers the earlier ones
-ViewPick view_pick(const R3DScene& moved, const std::vector<std::vector<R3DInstance>>& instances,
+ViewPick view_pick(const R3DScene& moved, const ViewBacks& culled, const std::vector<std::vector<R3DInstance>>& instances,
                    const std::vector<uint8_t>& follows, const ViewOptions& opt, const ViewLayout& lay, float win_x,
                    float win_y);
 
-// A model's vertices: their middle and how far the farthest is from it
+// A model's vertices (`culled`: its culled faces, ViewBacks::of_model): their
+// middle and how far the farthest is from it
 struct ViewBounds {
     float centre[3] = {0, 0, 0};
     float radius = 0;
     uint32_t vertices = 0;
 };
-ViewBounds view_bounds(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in);
+ViewBounds view_bounds(const R3DScene& scene, const R3DViewport& v, const R3DInstance& in, ViewSpan culled = {});

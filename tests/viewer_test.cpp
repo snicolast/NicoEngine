@@ -65,13 +65,15 @@ static uint32_t normal(float v) { return uint32_t(int32_t(std::lround(v * 419430
 
 constexpr uint32_t VIEWPORT = 0x800000, MATRICES = 0x100, LODS = 0x200, NODE_A = 0x300, NODE_B = 0x340, MODEL = 0x400;
 constexpr uint32_t TEX_X = 32, TEX_Y = 64;
+constexpr uint32_t VROM_MODEL = 0x100000 + 0x123, VROM_WORDS = 0x400;   // the same model kept in ROM
 
 // One viewport over the whole screen with a square 90 degree view; two nodes,
 // each placing the same model 20 units ahead (B 6 units to the right of A).
 // The model: a 2 x 2 textured quad facing the camera and, below it, a
-// triangle facing away (one-sided: the back-face test leaves it out).
+// triangle facing away (one-sided: the back-face test leaves it out). The
+// model is in polygon RAM, or in `vrom` at `model`.
 // Real3D axes: x ahead, y to the right, z down (docs/real3d_spec.md 4.2)
-static Memory test_frame() {
+static Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nullptr) {
     Memory m;
     m.cull(VIEWPORT + 0x00, 0);            // priority 0
     m.cull(VIEWPORT + 0x01, 0x01000000);   // no next viewport
@@ -96,38 +98,43 @@ static Memory test_frame() {
         m.cullf(addr + 4, 20.0f);
         m.cullf(addr + 5, right);
         m.cullf(addr + 6, 0.0f);
-        m.cull(addr + 7, 0x01000000 | MODEL);
+        m.cull(addr + 7, 0x01000000 | model);
         m.cull(addr + 8, sibling);
     };
     node(NODE_A, 0.0f, NODE_B);
     node(NODE_B, 6.0f, 0);
-    uint32_t p = MODEL;
+    // (the model's words: in polygon RAM, or in a VROM of VROM_WORDS)
+    uint32_t p = model;
+    auto put = [&](uint32_t word) {
+        if (vrom) memcpy(vrom->data() + size_t(p++ & (VROM_WORDS - 1)) * 4, &word, 4);
+        else m.poly(p++, word);
+    };
     auto vertex = [&](float x, float y, float z, uint32_t u, uint32_t v) {
-        m.poly(p++, coord(x));
-        m.poly(p++, coord(y));
-        m.poly(p++, coord(z));
-        m.poly(p++, u << 16 | v);
+        put(coord(x));
+        put(coord(y));
+        put(coord(z));
+        put(u << 16 | v);
     };
     // The quad: its normal towards the camera, colour in the header, a 32 x 32 texture
-    m.poly(p++, 0x40);
-    m.poly(p++, normal(-1.0f) | 0x02);
-    m.poly(p++, 0);
-    m.poly(p++, 0);
-    m.poly(p++, 0xFF804000);
-    m.poly(p++, 0x80 | (TEX_Y / 32));
-    m.poly(p++, 0x800000 | 0x400);
+    put(0x40);
+    put(normal(-1.0f) | 0x02);
+    put(0);
+    put(0);
+    put(0xFF804000);
+    put(0x80 | (TEX_Y / 32));
+    put(0x800000 | 0x400);
     vertex(0, -1, -1, 0, 0);
     vertex(0, 1, -1, 256, 0);
     vertex(0, 1, 1, 256, 256);
     vertex(0, -1, 1, 0, 256);
     // The triangle: its normal away from the camera, untextured, the last polygon
-    m.poly(p++, 0);
-    m.poly(p++, normal(1.0f) | 0x02 | 0x04);
-    m.poly(p++, 0);
-    m.poly(p++, 0);
-    m.poly(p++, 0x20FF2000);
-    m.poly(p++, 0);
-    m.poly(p++, 0x800000);
+    put(0);
+    put(normal(1.0f) | 0x02 | 0x04);
+    put(0);
+    put(0);
+    put(0x20FF2000);
+    put(0);
+    put(0x800000);
     vertex(0, -1, 2, 0, 0);
     vertex(0, 1, 2, 0, 0);
     vertex(0, 0, 3, 0, 0);
@@ -277,10 +284,6 @@ static size_t count_flag(const R3DScene& s, uint32_t flag) {
     return n;
 }
 
-// Whether this game's builder keeps the polygons its back-face test leaves
-// out (game_scene.h): where it does not, the triangle facing away is not there
-constexpr bool BACKS = game::HAS_BACKS;
-
 static void test_scene() {
     Memory m = test_frame();
     auto state = m.state(42);
@@ -298,12 +301,10 @@ static void test_scene() {
     // What the viewer relies on: the builder's lists and its record of each model
     CHECK(base.viewports.size() == 1);
     CHECK(base.polygons == 4);
-    const size_t n_backs = BACKS ? 6 : 0;
-    CHECK(base.vertices.size() == 12 && game::backs(base).size() == n_backs);
-    if (base.viewports.size() != 1 || base.vertices.size() != 12 || game::backs(base).size() != n_backs) return;
+    CHECK(base.vertices.size() == 12);
+    if (base.viewports.size() != 1 || base.vertices.size() != 12) return;
     const R3DViewport& v = base.viewports[0];
     CHECK(v.opaque_first == 0 && v.opaque_count == 12 && v.trans_count == 0);
-    CHECK(game::back_first(v) == 0 && game::back_count(v) == n_backs);
     CHECK(close_to(v.w, 496) && close_to(v.h, 384) && close_to(v.proj[0], 1) && close_to(v.proj[8], 0) && close_to(v.proj[9], 0));
     const auto& instances = builder.instances();
     CHECK(instances.size() == 1 && v.build_index == 0);
@@ -315,10 +316,27 @@ static void test_scene() {
     const R3DInstance &b = instances[0][0], &a = instances[0][1];
     CHECK(a.start == MODEL && b.start == MODEL && a.polygons == 2 && a.key != b.key);
     CHECK(b.opaque[0] == 0 && b.opaque[1] == 6 && a.opaque[0] == 6 && a.opaque[1] == 12);
-    if (BACKS) {
-        const uint32_t *bb = game::instance_backs(b), *ab = game::instance_backs(a);
+    // The culled faces: each copy's triangle facing away, kept by the game's
+    // builder or found by the viewer (view_backs.h), with nothing changed in
+    // the frame or in the VROM they were read from
+    std::vector<uint8_t> vrom(256, 0x5A);
+    const std::vector<uint8_t> vrom_before = vrom;
+    const R3DPage model_page = *state->pages.at(0x9800);
+    ViewBacks backs;
+    view_find_backs(*state, vrom, nullptr, ram, base, instances, backs);
+    CHECK(vrom == vrom_before && *state->pages.at(0x9800) == model_page);
+    CHECK(backs.vertices.size() == 6 && backs.viewports.size() == 1 && backs.viewport(0).first == 0 && backs.viewport(0).count == 6);
+    if (backs.vertices.size() != 6) return;
+    {
+        const uint32_t *bb = backs.model(0, 0), *ab = backs.model(0, 1);
         CHECK(bb[0] == 0 && bb[1] == 3 && ab[0] == 3 && ab[1] == 6);
+        CHECK(backs.model(0, 2)[1] == 0 && backs.model(3, 0)[1] == 0 && backs.viewport(1).count == 0);
+        ViewSpan span = backs.of_model(0, 0, 1);
+        CHECK(span.count == 3 && span.first == &backs.vertices[3] && backs.of_model(0, 0, 2).count == 0);
+        // (A's triangle: below its quad, 20 units ahead)
+        for (size_t i = 0; i < span.count; i++) CHECK(close_to(span.first[i].pos[2], -20) && span.first[i].pos[1] < -1.5f);
     }
+    const ViewSpan a_backs = backs.of_model(0, 0, 1);
     CHECK(close_to(a.origin[0], 0) && close_to(a.origin[1], 0) && close_to(a.origin[2], -20) && close_to(b.origin[0], 6));
     for (const R3DVertex& x : base.vertices) CHECK(close_to(x.pos[2], -20) && (x.flags & R3D_TEXTURED));
     const uint32_t tex = base.vertices[0].tex;
@@ -326,16 +344,19 @@ static void test_scene() {
 
     std::vector<uint8_t> follows = view_follows(base);
     CHECK(follows.size() == 1 && follows[0]);
-    ViewBounds bounds = view_bounds(base, v, a);
-    CHECK(bounds.vertices == (BACKS ? 9u : 6u) && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
+    CHECK(view_bounds(base, v, a).vertices == 6);
+    ViewBounds bounds = view_bounds(base, v, a, a_backs);
+    CHECK(bounds.vertices == 9 && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
 
     // Picking from the game's camera, in a 4:3 window twice the Model 3 screen
     ViewLayout lay{496, 2, 1, 0, 0, 0};
     ViewOptions opt;
     R3DScene moved, shown;
+    ViewBacks moved_backs;
     ViewCamera cam;
-    view_move(base, cam, follows, moved);
-    CHECK(moved.vertices.size() == 12 && game::backs(moved).size() == n_backs);
+    view_move(base, backs, cam, follows, moved, moved_backs);
+    CHECK(moved.vertices.size() == 12 && moved_backs.vertices.size() == 6);
+    for (size_t i = 0; i < 6; i++) CHECK(memcmp(moved_backs.vertices[i].pos, backs.vertices[i].pos, 12) == 0);
     for (size_t i = 0; i < moved.vertices.size(); i++) {
         CHECK(memcmp(moved.vertices[i].pos, base.vertices[i].pos, 12) == 0);
         CHECK(memcmp(moved.vertices[i].prev, moved.vertices[i].pos, 12) == 0);
@@ -355,7 +376,7 @@ static void test_scene() {
         wide.lens = 2;
         CHECK(wide.moved());
         R3DScene wider;
-        view_move(base, wide, follows, wider);
+        view_move(base, backs, wide, follows, wider, moved_backs);
         const R3DViewport& w = wider.viewports[0];
         CHECK(close_to(view_pixel_size(w, lay), 2 * view_pixel_size(v, lay), 1e-6f));
         float across, down, across2, down2, edge[3], edge2[3];
@@ -369,54 +390,53 @@ static void test_scene() {
     float x, y;
     to_window(v, lay, a.origin, x, y);
     CHECK(close_to(x, 496) && close_to(y, 384));
-    ViewPick pick = view_pick(moved, instances, follows, opt, lay, x, y);
+    ViewPick pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
     CHECK(pick.hit() && pick.viewport == 0 && pick.instance == 1 && pick.list == 0 && close_to(pick.distance, 20));
     to_window(v, lay, b.origin, x, y);
-    pick = view_pick(moved, instances, follows, opt, lay, x, y);
+    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
     CHECK(pick.hit() && pick.instance == 0 && pick.list == 0);
     // The triangle facing away, below A: there only with the culled faces shown
     const float under_a[3] = {0, -2.3f, -20};
     to_window(v, lay, under_a, x, y);
-    pick = view_pick(moved, instances, follows, opt, lay, x, y);
-    if (BACKS) CHECK(pick.hit() && pick.instance == 1 && pick.list == 2);
-    else CHECK(!pick.hit());
+    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
+    CHECK(pick.hit() && pick.instance == 1 && pick.list == 2);
     opt.backs = false;
-    CHECK(!view_pick(moved, instances, follows, opt, lay, x, y).hit());
+    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, x, y).hit());
     opt.backs = true;
-    CHECK(!view_pick(moved, instances, follows, opt, lay, 20, 20).hit());
+    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, 20, 20).hit());
     opt.solo = 3;   // a viewport that is not there: nothing is shown
     to_window(v, lay, a.origin, x, y);
-    CHECK(!view_pick(moved, instances, follows, opt, lay, x, y).hit());
+    CHECK(!view_pick(moved, moved_backs, instances, follows, opt, lay, x, y).hit());
     opt.solo = -1;
 
     // The camera 6 units to the right and turned a little: B is where its ray says
     float up[3];
     view_world_up(base, up);
     cam.move(up, 6, 0, 0);
-    view_move(base, cam, follows, moved);
-    pick = view_pick(moved, instances, follows, opt, lay, 496, 384);
+    view_move(base, backs, cam, follows, moved, moved_backs);
+    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, 496, 384);
     CHECK(pick.hit() && pick.instance == 0 && close_to(pick.distance, 20));
     cam.turn(up, 0.2f, -0.1f);
     cam.move(up, 0.5f, -0.25f, 3);
-    view_move(base, cam, follows, moved);
+    view_move(base, backs, cam, follows, moved, moved_backs);
     float seen[3];
     cam.to_view(a.origin, seen);
     to_window(v, lay, seen, x, y);
-    pick = view_pick(moved, instances, follows, opt, lay, x, y);
+    pick = view_pick(moved, moved_backs, instances, follows, opt, lay, x, y);
     CHECK(pick.hit() && pick.instance == 1 && close_to(pick.distance, -seen[2], 1e-2f));
     // ...and in a 16:9 window, where the renderer widens the full-screen viewports
     ViewLayout wide{384.0f * 16 / 9, 2.5f, 1, 0, 0, (384.0f * 16 / 9 - 496) / 2};
     to_window(v, wide, seen, x, y);
-    pick = view_pick(moved, instances, follows, opt, wide, x, y);
+    pick = view_pick(moved, moved_backs, instances, follows, opt, wide, x, y);
     CHECK(pick.hit() && pick.instance == 1);
     cam.to_view(b.origin, seen);
     to_window(v, wide, seen, x, y);
-    pick = view_pick(moved, instances, follows, opt, wide, x, y);
+    pick = view_pick(moved, moved_backs, instances, follows, opt, wide, x, y);
     CHECK(pick.hit() && pick.instance == 0);
     // The sun turns with the view: from the camera's own back axis it is straight behind
     ViewCamera round;
     round.turn(up, 3.1415927f, 0);
-    view_move(base, round, follows, moved);
+    view_move(base, backs, round, follows, moved, moved_backs);
     CHECK(close_to(moved.viewports[0].sun[2], -base.viewports[0].sun[2]) && close_to(moved.vertices[0].pos[2], 20));
     // What a game says only turns with the camera (a star field: game::follows)
     // stays around it wherever the camera goes: turned, never nearer or farther
@@ -424,7 +444,7 @@ static void test_scene() {
         ViewCamera away;
         away.move(up, 50, 10, -30);
         away.turn(up, 0.3f, 0.1f);
-        view_move(base, away, std::vector<uint8_t>(1, 2), moved);
+        view_move(base, backs, away, std::vector<uint8_t>(1, 2), moved, moved_backs);
         float turned[3];
         away.rotate(base.vertices[0].pos, turned);
         const float* p = moved.vertices[0].pos;
@@ -436,21 +456,21 @@ static void test_scene() {
 
     // What the renderer is given
     cam.reset();
-    view_move(base, cam, follows, moved);
-    view_display(moved, instances, follows, opt, lay, shown);
-    const size_t whole = 12 + n_backs;   // with the culled faces
-    CHECK(shown.viewports.size() == 1 && shown.vertices.size() == whole && game::backs(shown).empty());
+    view_move(base, backs, cam, follows, moved, moved_backs);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
+    const size_t whole = 18;   // with the culled faces
+    CHECK(shown.viewports.size() == 1 && shown.vertices.size() == whole);
     CHECK(shown.viewports[0].opaque_first == 0 && shown.viewports[0].opaque_count == whole && shown.viewports[0].trans_count == 0);
-    CHECK(game::back_count(shown.viewports[0]) == 0 && count_flag(shown, R3D_LUMINOUS) == 0);
+    CHECK(count_flag(shown, R3D_LUMINOUS) == 0);
     opt.backs = false;
-    view_display(moved, instances, follows, opt, lay, shown);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == 12 && shown.viewports[0].opaque_count == 12);
     opt.backs = true;
-    // A selected: its vertices tinted (9 with the triangle facing away), and
-    // its outline (4 edges of the quad, 3 of the triangle, 6 vertices each)
-    const size_t edges = BACKS ? 7 : 4, tinted = BACKS ? 9 : 6;
+    // A selected: its 9 vertices tinted, and its outline (4 edges of the
+    // quad, 3 of the triangle, 6 vertices each)
+    const size_t edges = 7, tinted = 9;
     opt.sel_viewport = 0, opt.sel_instance = 1;
-    view_display(moved, instances, follows, opt, lay, shown);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == whole + edges * 6 && shown.viewports[0].opaque_count == whole + edges * 6);
     CHECK(count_flag(shown, R3D_LUMINOUS) == tinted + edges * 6);
     for (size_t i = 0; i < 6; i++) CHECK(!(shown.vertices[i].flags & R3D_LUMINOUS) && (shown.vertices[6 + i].flags & R3D_LUMINOUS));
@@ -461,16 +481,16 @@ static void test_scene() {
         CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xB0, 1.0f) && close_to((c >> 16 & 255) * gain, 0x40, 1.0f));
     }
     opt.sel_instance = 7;   // a model that is not there: no selection
-    view_display(moved, instances, follows, opt, lay, shown);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_LUMINOUS) == 0);
     opt.sel_viewport = opt.sel_instance = -1;
     opt.mode = ViewMode::Flat;
-    view_display(moved, instances, follows, opt, lay, shown);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
     CHECK(shown.vertices.size() == whole && count_flag(shown, R3D_TEXTURED) == 0);
-    // The wire frame: 2 quads and (with the culled faces) 2 triangles, lines as wide as 1.2 pixels of the window
+    // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window
     opt.mode = ViewMode::Wire;
-    view_display(moved, instances, follows, opt, lay, shown);
-    CHECK(shown.vertices.size() == (2 * 4 + (BACKS ? 2 * 3 : 0)) * 6 && shown.viewports[0].opaque_count == shown.vertices.size());
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
+    CHECK(shown.vertices.size() == (2 * 4 + 2 * 3) * 6 && shown.viewports[0].opaque_count == shown.vertices.size());
     CHECK(count_flag(shown, R3D_LUMINOUS) == shown.vertices.size() && count_flag(shown, R3D_TEXTURED) == 0);
     {
         // (the first edge runs along the top of B's quad: its two sides 1.2 pixels apart)
@@ -480,14 +500,14 @@ static void test_scene() {
         CHECK(close_to(std::hypot(x1 - x0, y1 - y0), 1.2f, 0.05f));
     }
     opt.solo = 3;
-    view_display(moved, instances, follows, opt, lay, shown);
+    view_display(moved, moved_backs, instances, follows, opt, lay, shown);
     CHECK(shown.viewports.size() == 1 && shown.vertices.empty() && shown.viewports[0].opaque_count == 0);
     opt = ViewOptions{};
 
     // The model's textures
     TextureWord word = texture_word(tex);
     CHECK(word.x == int(TEX_X) && word.y == int(TEX_Y) && word.w == 32 && word.h == 32 && word.format == 0);
-    std::vector<TextureUse> uses = model_textures(base, v, a, ram);
+    std::vector<TextureUse> uses = model_textures(base, v, a, ram, a_backs);
     CHECK(uses.size() == 1);
     if (uses.size() == 1) {
         CHECK(uses[0].tex == tex && uses[0].triangles == 2 && uses[0].rgba.size() == 32 * 32 * 4);
@@ -519,11 +539,43 @@ static void test_scene() {
 #endif
 }
 
+// The culled faces of a model kept in ROM: found, and the VROM left as it was
+static void test_vrom_backs() {
+    std::vector<uint8_t> vrom(VROM_WORDS * 4, 0);
+    Memory m = test_frame(VROM_MODEL, &vrom);
+    auto state = m.state(43);
+    const std::vector<uint8_t> vrom_before = vrom;
+    R3DTextureRam ram;
+    ram.load_all(std::vector<uint16_t>(2048 * 2048));
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    builder.set_vrom(vrom.data(), vrom.size());
+    builder.set_texture_pack(nullptr, &ram);
+    R3DScene base;
+    builder.build(*state, base);
+    CHECK(base.viewports.size() == 1 && base.vertices.size() == 12);
+    CHECK(builder.instances().size() == 1 && builder.instances()[0].size() == 2 && builder.instances()[0][0].start == VROM_MODEL);
+    ViewBacks backs;
+    view_find_backs(*state, vrom, nullptr, ram, base, builder.instances(), backs);
+    CHECK(vrom == vrom_before);
+    CHECK(backs.vertices.size() == 6 && backs.of_model(0, 0, 0).count == 3 && backs.of_model(0, 0, 1).count == 3);
+    for (const R3DVertex& x : backs.vertices) CHECK(close_to(x.pos[2], -20) && x.pos[1] < -1.5f);
+    // Without the VROM the models are not there, and nothing is found or written
+    std::vector<uint8_t> none;
+    R3DSceneBuilder empty;
+    game::setup_builder(empty);
+    empty.set_texture_pack(nullptr, &ram);
+    empty.build(*state, base);
+    view_find_backs(*state, none, nullptr, ram, base, empty.instances(), backs);
+    CHECK(backs.vertices.empty() && none.empty() && backs.viewports.size() == base.viewports.size());
+}
+
 int main() {
     test_capture_file();
     test_camera();
     test_follows();
     test_scene();
+    test_vrom_backs();
     if (g_failed) return 1;
     printf("viewer: capture file, camera, picking, view modes and textures all as expected\n");
     return 0;

@@ -8,6 +8,8 @@
 #include "r3d_explosions.h"
 #include "r3d_scene.h"
 
+#include "view_backs.h"
+
 namespace game {
 
 constexpr const char* NAME = "Star Wars Trilogy";
@@ -16,23 +18,11 @@ constexpr const char* EXE = "NicoViewer-SWT";
 constexpr const char* REPO = "StarWarsTrilogyNative";
 
 // This game's builder does not keep the polygons its back-face test leaves
-// out: a model is shown as the game's camera saw it, open at the back
-constexpr bool HAS_BACKS = false;
-inline std::vector<R3DVertex>& backs(R3DScene&) {
-    static std::vector<R3DVertex> none;
-    return none;
-}
-inline const std::vector<R3DVertex>& backs(const R3DScene&) {
-    static const std::vector<R3DVertex> none;
-    return none;
-}
-inline uint32_t back_first(const R3DViewport&) { return 0; }
-inline uint32_t back_count(const R3DViewport&) { return 0; }
-inline void clear_backs(R3DViewport&) {}
-inline const uint32_t* instance_backs(const R3DInstance&) {
-    static const uint32_t none[2] = {0, 0};
-    return none;
-}
+// out: the viewer finds them itself, with a second build of the frame
+// (view_backs.h)
+constexpr bool KEEPS_BACKS = false;
+inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
+inline void clear_backs(R3DScene&) {}
 
 // This game's renderer draws a self-lit polygon half as bright again
 // (r3d.frag: lasers, engines), so the viewer's own colours are given darker

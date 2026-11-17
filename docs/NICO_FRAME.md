@@ -7,12 +7,13 @@ game ran on. It is the line between the two halves of the engine:
 
 An **adapter** knows one board and fills a frame from what that board drew.
 Everything after it reads the frame and knows nothing of the board. There is
-one adapter today, the Model 3's (`viewer/real3d_frame.h`), used by Sega
-Rally 2 and Star Wars Trilogy; a Model 2 game needs another adapter and
-nothing else.
+one adapter today, the Model 3's (`model3/`), used by Sega Rally 2 and Star
+Wars Trilogy; a Model 2 game needs another adapter.
 
 The types are in `frame/nico_frame.h`, and `frame/` compiles with no game at
-all (`tests/frame_test.cpp` runs it by itself).
+all (`tests/frame_test.cpp` runs it by itself). The renderer that draws a
+frame is in `render/` (`nico::Renderer`, `frame_renderer.h`), and knows no
+game either (`tests/render_test.cpp`).
 
 ## What a frame holds
 
@@ -20,10 +21,12 @@ A frame is a list of triangles, grouped twice over.
 
 | | |
 |---|---|
-| **View** | One of the pictures the board drew one over the other, each with its own lens and place on the screen: the world, the player's car, each gauge of the HUD. Its **role** says what a camera that leaves the game's does with it: `World`, `WithWorld` (moves with the world), `Backdrop` (infinitely far away: it turns, never nearer or farther) or `Overlay` (stays where the game drew it). |
+| **View** | One of the pictures the board drew one over the other, each with its own lens and place on the screen: the world, the player's car, each gauge of the HUD. Its **role** says what a camera that leaves the game's does with it: `World`, `WithWorld` (moves with the world), `Backdrop` (infinitely far away: it turns, never nearer or farther) or `Overlay` (stays where the game drew it). A view has its own light (direction, strength, ambient), its fog and its lamp (a spotlight: headlights). |
 | **Model** | A thing placed in a view: a run of that view's triangles, what it is (`id`), which copy (`key`), where it is and how it is turned. |
-| **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny. Every vertex names one. |
-| **Vertex** | Position, normal, texture coordinates, colour, its material and its `source`. |
+| **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny (and how much), how much fog it takes, and what it is part of where the adapter knows (the world, a car's bodywork, an actor). Every vertex names one. |
+| **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material and its `source`. |
+| **Pictures** | What the board drew that is not triangles: one picture **behind** the views and one **over** them (the Model 3's tile layers: backdrops, text, the 2D of a HUD). |
+| **Texels** | The board's texture memory as it was in that frame. |
 
 Each view has three lists: the opaque triangles, the translucent ones, and
 the **culled** ones, the faces turned away from the game's camera that the
@@ -41,16 +44,43 @@ what is drawn and how (`to_show`: the culled faces, the wire frame, the
 selected model in its own colour, as materials of the tools' own), and what a
 click picks (`pick_at`).
 
-## What it does not hold yet
+A tool that changes how a frame looks does it in the frame: the wire frame is
+triangles of a material of the tools' own (`Material::Mark`: drawn in the
+vertex's colour exactly as written), and a view mode without textures is the
+same materials without their textures. The renderer needs no modes.
 
-This is the first version. It holds what the tools use, not all that a
-renderer needs: fog, the highlight's strength, a view's ambient light and the
-marks each game puts on its vertices are not in it.
+## From a game to a frame
 
-The engine has no renderer yet, so what is to be drawn goes back to the
-game's own (`real3d_to_scene`). Each vertex remembers the one it was made
-from (`Vertex::source`), and the adapter takes the rest from there: a frame
-that nothing has touched comes back exactly as the scene it was made from
-(the per-game tests check it). When the renderer is taken out of the games
-and draws a frame directly, what it needs moves into the frame and the way
-back goes away.
+`frame/source.h` is how a program gets frames without knowing a game:
+
+| | |
+|---|---|
+| `nico::Source` | Something that gives frames: it loads a game's data, opens a snapshot and fills a `Frame` from it, as often as asked (with or without the texture pack). |
+| `nico::Game` | A game an adapter was built for: its name, the program that tells its folder, and how to make its `Source`. |
+
+The Model 3 adapter's source is `model3/snapshot_source.cpp`. It is compiled
+once for each game, with that game's own scene builder, and the build writes
+the list of games (`nico_games()`), which is all the viewer sees of them.
+
+## A frame is whole
+
+A frame holds all that is drawn of it: nothing has to be asked of the game
+again, and the renderer is given a frame and draws it (`Renderer::show`). A
+texture pack's pictures, which a material names by number
+(`Material::replacement`), are handed over once, apart from the frames
+(`Renderer::add_images`).
+
+Two things in it are still the board's own, as the Model 3 keeps them,
+because the renderer reads them that way for now: the texture memory
+(`Frame::texels`) and the word that says where a material's texture is in it
+(`Material::texture`). A Model 2 adapter will need them to become the
+engine's own: textures as pictures, a material naming one.
+
+Each vertex remembers the one it was made from (`Vertex::source`). Nothing
+needs it to draw any more; it is how a tool, or a test, follows a vertex
+through a copy of the frame.
+
+The marks a game's scene builder puts on its vertices for its own renderer
+alone reach a frame only where the engine has a word for them: Sega Rally 2's
+cars are `Material::Bodywork`; Star Wars Trilogy's explosions and sand have
+none yet.

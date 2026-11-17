@@ -3,19 +3,24 @@ A 3D Engine
 
 ## Where it is
 
-Early days. The first piece is the **capture viewer**: it opens a frame saved
-by a game (F9 in Sega Rally 2 Native or Star Wars Trilogy Native) and lets you
-fly around it, pick a model and see its textures. See
+Early days. What there is to run is the **capture viewer**, `NicoViewer.exe`:
+it opens a frame saved by a game (F9 in Sega Rally 2 Native or Star Wars
+Trilogy Native) and lets you fly around it, pick a model and see its textures.
+One program opens the snapshots of both games. See
 [docs/VIEWER.md](docs/VIEWER.md) for how to build and use it.
 
-The engine has no renderer of its own yet. The viewer is built once for each
-game, with that game's renderer read from its checkout on the same PC: nothing
-of a game, and nothing taken from a ROM, is kept in this repository. The
-viewer's code is the same for every game; what one game has and another has
-not is in `viewer/games/<game>/`.
+What is here:
 
-The first code that is the engine's alone is `frame/`: **Nico Frame**, one
-frame of a game as the engine holds it whatever board the game ran on, and the
-tools that work on it (the free camera, picking, the view modes). An adapter
-per board fills it; the viewer already works on it for both games. See
-[docs/NICO_FRAME.md](docs/NICO_FRAME.md).
+| | |
+|---|---|
+| `frame/` | **Nico Frame**: one frame of a game as the engine holds it, whatever board the game ran on, and the tools that work on it (the free camera, picking, the view modes). No game is compiled into it. See [docs/NICO_FRAME.md](docs/NICO_FRAME.md). |
+| `render/` | The engine's **renderer**: it draws a Nico Frame. It began as Sega Rally 2 Native's renderer; [render/README.md](render/README.md) says what came from where and what it cannot do yet. |
+| `model3/` | The **Model 3 adapter**: a game's snapshot made into Nico Frames. |
+| `viewer/` | The capture viewer. It knows no game: it asks an adapter for frames and gives them to the renderer. |
+
+The adapter does not read a game's frames all by itself yet. It is compiled
+together with each game's own scene builder, tile generator and texture pack,
+read from a checkout of that game on the same PC; what one game has and
+another has not is in `model3/games/<game>/`. Nothing of a game's scene
+builder is copied here, and nothing taken from a ROM is kept in this
+repository.

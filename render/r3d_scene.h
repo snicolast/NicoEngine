@@ -1,0 +1,93 @@
+// The scene the renderer draws: triangles already in view space (the camera
+// looks down -Z, Y up), grouped by viewport and pass.
+//
+// This is the form Sega Rally 2's scene builder left its frames in (see
+// README.md here). The engine fills it from a Nico Frame (frame_scene.h); a
+// game's own builder is no part of the engine.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+struct R3DVertex {
+    float pos[3];     // view space
+    float nrm[3];     // view space (divided by model scale)
+    float uv[2];      // normalised over the texture rectangle
+    uint32_t color;   // RGBA8 (R in the low byte), alpha includes LOD fade
+    uint32_t tex;     // x:11 | y:11 (page folded in) | wcode:3 | hcode:3 | format:4
+    uint32_t flags;   // R3D_* below
+    float shade;      // fixed shading value
+    float fog;        // per-polygon fog intensity
+    float spec;       // specular coefficient
+    uint32_t replace; // texture pack slot (0 = original texture)
+    float prev[3];    // view-space position in the previous frame (interpolation)
+};
+static_assert(sizeof(R3DVertex) == 72, "vertex layout is shared with the shaders");
+
+enum : uint32_t {
+    R3D_TEXTURED = 1 << 0,
+    R3D_ALPHA_TEST = 1 << 1,
+    R3D_MIRROR_U = 1 << 2,
+    R3D_MIRROR_V = 1 << 3,
+    R3D_SMOOTH_U = 1 << 4,
+    R3D_SMOOTH_V = 1 << 5,
+    R3D_LUMINOUS = 1 << 6,
+    R3D_FIXED_SHADE = 1 << 7,
+    R3D_SPECULAR = 1 << 8,
+    R3D_TEX_ALPHA = 1 << 9,
+    R3D_SHININESS_SHIFT = 10,   // 2 bits
+    R3D_INVERT_RGB = 1 << 12,
+    R3D_TRANSLATOR = 1 << 13,
+    R3D_WORLD = 1 << 16,       // part of the game world (the atmosphere applies)
+    R3D_CAR = 1 << 17,         // a car drawn in a viewport of its own: the player's, the rivals near it (clear coat, glass)
+    R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people
+    R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)
+    R3D_DUST = 1 << 23,        // DUST: ENHANCED: a particle drawn by r3d.frag's dust()
+};
+
+struct R3DViewport {
+    int priority = 0;
+    float x = 0, y = 0, w = 496, h = 384;   // native pixels, origin top-left
+    float proj[16];                          // column-major, Vulkan clip space, reverse Z
+    float sun[3] = {0, 0, 0};
+    float sun_intensity = 0, ambient = 0;
+    float fog_color[3] = {0, 0, 0};
+    float fog_density = 0, fog_start = 0, fog_ambient = 0;
+    // Scroll fog: the fog colour laid over the viewport before the 3D image,
+    // so it veils the 2D layers behind; scroll attenuation and
+    // spotlight-on-fog strength only decide whether it is drawn
+    float scroll_fog = 0, scroll_attenuation = 0, fog_attenuation = 0;
+    float spot_fog_color[3] = {0, 0, 0};
+    // Spotlight: extra light in an ellipse around a point of the screen, like
+    // a torch. Centre and radii as view-direction slopes (x / -z, y / -z) of
+    // this viewport's own projection, so the lobe keeps its place in the
+    // scene when the picture is widened
+    float spot_color[3] = {0, 0, 0};
+    float spot_center[2] = {0, 0}, spot_radius[2] = {1, 1};
+    float spot_start = 0, spot_extent = 0;
+    uint32_t opaque_first = 0, opaque_count = 0;
+    uint32_t trans_first = 0, trans_count = 0;
+    // Its solid one-sided polygons turned away from the camera, which are not
+    // drawn (R3DScene::backs): the traced sun shadows need the whole car
+    uint32_t back_first = 0, back_count = 0;
+    // Atmosphere: the viewport showing the game world gets its orientation
+    // and a camera position tracked from the scenery
+    bool world = false;
+    float world_axes[9] = {};   // world x, y (up), z axes in view space
+    float camera[3] = {};       // camera position in the tracked world frame
+    float ground = 0;           // world height of the ground around the camera
+    float scenery_far = 0;      // distance of the farthest scenery (most of it is nearer)
+};
+
+struct R3DScene {
+    std::vector<R3DVertex> vertices;
+    std::vector<R3DViewport> viewports;   // sorted by priority, then list order
+    // The polygons the back-face test left out (R3DViewport::back_first), as
+    // triangles, never drawn: the ray tracer takes the player's car's, whose
+    // shadow otherwise had holes where the sun's rays left the car through
+    // its sides turned away from the camera
+    std::vector<R3DVertex> backs;
+    uint64_t frame = 0;
+    size_t polygons = 0;
+    size_t moving = 0;   // vertices whose position changed since the previous frame
+};

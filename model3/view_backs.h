@@ -1,7 +1,7 @@
 // The culled faces of a frame: the one-sided polygons the game's back-face
 // test leaves out, about half of every closed model. The game never draws
 // them, so a camera that leaves the game's own would see every model open on
-// its far side. The viewer keeps them next to the scene; the Model 3 adapter
+// its far side. They are found next to the scene; the Model 3 adapter
 // (real3d_frame.h) puts them in the frame, as each view's culled faces.
 //
 // Opaque ones only: a translucent face that was left out is not kept.
@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "r3d_scene.h"   // the game's the viewer is built for
+#include "r3d_scene.h"   // the game's this is compiled with
 
 struct ViewBacks {
     std::vector<R3DVertex> vertices;   // viewport by viewport, model by model, as the scene's own lists

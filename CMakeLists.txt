@@ -21,15 +21,22 @@ if(WIN32 AND NOT MSVC)
     add_link_options(-static)
 endif()
 
-# The engine's own code is frame/: Nico Frame, the frame of a game as the
-# engine holds it, and the tools that work on it. It is compiled with no game.
+# What is here:
+#   frame/    Nico Frame, the frame of a game as the engine holds it, and the
+#             tools that work on it. Compiled with no game
+#   render/   the engine's renderer: it draws a Nico Frame
+#   model3/   the Model 3 adapter: a game's snapshot made into Nico Frames
+#   viewer/   NicoViewer, the capture viewer: one program for every game
 #
-# The engine has no renderer of its own yet. Until it is taken out of the
-# games, the viewer is built with each game's own scene builder and Vulkan
-# renderer, read from a checkout of that game and compiled as they are:
-# nothing of a game is copied into this repository. One viewer per game that
-# is found, from the same code (viewer/), with what differs from game to game
-# in viewer/games/<game>/.
+# The adapter does not read a game's frames by itself yet: it is compiled with
+# each game's own scene builder, tile generator and texture pack, read from a
+# checkout of that game and compiled as they are. Nothing of them is copied
+# here. So that several games' builders, which have the same names, fit in
+# one program, each game's sources are compiled inside a namespace of its own
+# (nico_wrap below).
+#
+# The libraries the renderer needs (glslang, volk, the Vulkan headers) are the
+# first game's copies too.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
 set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
 option(NICO_TESTS "Build the unit tests" ON)
@@ -37,8 +44,7 @@ if(NICO_TESTS)
     enable_testing()
 endif()
 
-# glslang compiles the GLSL shaders to SPIR-V during the build (no SDK
-# needed): the copy of the first game found
+# glslang compiles the GLSL shaders to SPIR-V during the build (no SDK needed)
 set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
 set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
 set(ENABLE_GLSLANG_BINARIES ON CACHE BOOL "" FORCE)
@@ -51,159 +57,275 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif()
 
-set(NICO_GAMES)
+set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render)
+set(NICO_GAMES)         # the games found, by id
+set(NICO_THIRD_PARTY)   # the first one's third_party
 
-# nico_game(<id> <folder> SOURCES <the game's own files, from its src/video>...
-#           VARIANTS <shader>:<define>:<suffix>...)
-# The viewer for one game: NicoViewer-<ID>.exe and the test viewer_test_<id>.
-# VARIANTS: the shaders the game's renderer wants compiled a second time (as
-# the game's CMakeLists.txt does): r3d.frag:RAY_TRACING:rt is r3d_rt.frag.h
-function(nico_game id dir)
-    cmake_parse_arguments(G "" "" "SOURCES;VARIANTS" ${ARGN})
+# nico_wrap(<out variable> <namespace> <folder for the generated files>
+#           SOURCES <file>... INCLUDE <folder>... [MAIN <function>])
+# For each source, a file that compiles it inside the namespace:
+#     #include <every system header it uses>
+#     #include "every header of the engine it uses"
+#     namespace <namespace> {
+#     #include "<the source>"
+#     }
+# The headers that are not to be inside the namespace are included first, so
+# that their own guards leave them out when the source asks for them: those
+# in <...>, and the engine's (frame/, render/), whose types are the same for
+# every game. They are found by reading the source and what it includes, as
+# the compiler would look for it (INCLUDE: the target's include folders).
+# Only the headers of that one source: Windows' define words (near, far) that
+# a source written without them may well use.
+# MAIN: the source's function to run as the program's main.
+function(nico_wrap out namespace folder)
+    cmake_parse_arguments(W "" "MAIN" "SOURCES;INCLUDE" ${ARGN})
+    set(result)
+    foreach(source ${W_SOURCES})
+        get_filename_component(source "${source}" ABSOLUTE)
+        set(todo "${source}")
+        set(seen)
+        set(system)
+        set(engine)
+        while(todo)
+            list(POP_FRONT todo file)
+            if(file IN_LIST seen)
+                continue()
+            endif()
+            list(APPEND seen "${file}")
+            get_filename_component(here "${file}" DIRECTORY)
+            file(STRINGS "${file}" lines REGEX "^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+[>\"]")
+            foreach(line ${lines})
+                if(line MATCHES "#[ \t]*include[ \t]*<([^>]+)>")
+                    list(APPEND system "${CMAKE_MATCH_1}")
+                elseif(line MATCHES "#[ \t]*include[ \t]*\"([^\"]+)\"")
+                    set(name "${CMAKE_MATCH_1}")
+                    foreach(dir "${here}" ${W_INCLUDE})
+                        if(EXISTS "${dir}/${name}")
+                            get_filename_component(found "${dir}/${name}" ABSOLUTE)
+                            get_filename_component(found_dir "${found}" DIRECTORY)
+                            if(found_dir IN_LIST NICO_ENGINE_DIRS AND NOT found IN_LIST engine)
+                                list(APPEND engine "${found}")
+                            endif()
+                            list(APPEND todo "${found}")
+                            break()
+                        endif()
+                    endforeach()
+                endif()
+            endforeach()
+        endwhile()
+        list(REMOVE_DUPLICATES system)
+        if("windows.h" IN_LIST system)   # (before the Windows headers that need it)
+            list(REMOVE_ITEM system "windows.h")
+            list(PREPEND system "windows.h")
+        endif()
+        set(text "// Made by CMakeLists.txt (nico_wrap): ${source} inside a namespace of its game's own.\n")
+        # (the engine's code never has Windows' min and max in its way)
+        string(APPEND text "#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n")
+        foreach(header ${system})
+            # (asked for under a condition in the source, perhaps: only where there is one)
+            string(APPEND text "#if __has_include(<${header}>)\n#include <${header}>\n#endif\n")
+        endforeach()
+        foreach(header ${engine})
+            string(APPEND text "#include \"${header}\"\n")
+        endforeach()
+        string(APPEND text "namespace ${namespace} {\n#include \"${source}\"\n}\n")
+        if(W_MAIN)
+            string(APPEND text "int main() { return ${namespace}::${W_MAIN}(); }\n")
+        endif()
+        get_filename_component(name "${source}" NAME)
+        set(wrapped "${folder}/${name}")
+        if(wrapped IN_LIST result)
+            message(FATAL_ERROR "nico_wrap: two sources named ${name}")
+        endif()
+        file(CONFIGURE OUTPUT "${wrapped}" CONTENT "${text}" @ONLY)
+        list(APPEND result "${wrapped}")
+    endforeach()
+    set(${out} ${result} PARENT_SCOPE)
+endfunction()
+
+# nico_model3_game(<id> <folder> SOURCES <the game's own files, from its src/video>...)
+# The Model 3 adapter for one game: the object library model3_<id>, in the
+# namespace nico_<id>, and its test adapter_test_<id>
+function(nico_model3_game id dir)
+    cmake_parse_arguments(G "" "" "SOURCES" ${ARGN})
     if("${dir}" STREQUAL "")   # (-DSR2_DIR= : without this game)
-        message(STATUS "Viewer for ${id}: not built (no folder given)")
+        message(STATUS "Adapter for ${id}: not built (no folder given)")
         return()
     endif()
     file(TO_CMAKE_PATH "${dir}" dir)
     get_filename_component(dir "${dir}" ABSOLUTE)
-    if(NOT EXISTS ${dir}/src/video/r3d_renderer.cpp)
-        message(STATUS "Viewer for ${id}: not built (no game in ${dir})")
+    if(NOT EXISTS ${dir}/src/video/r3d_scene.cpp)
+        message(STATUS "Adapter for ${id}: not built (no game in ${dir})")
         return()
     endif()
-    message(STATUS "Viewer for ${id}: with the renderer of ${dir}")
-    string(TOUPPER ${id} ID)
+    message(STATUS "Adapter for ${id}: with the scene builder of ${dir}")
     set(video ${dir}/src/video)
-    set(adapter ${CMAKE_SOURCE_DIR}/viewer/games/${id})
-    if(NOT TARGET glslang-standalone)
-        add_subdirectory(${dir}/third_party/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
-    endif()
-
-    set(shader_dir ${video}/shaders)
-    set(shader_out ${CMAKE_BINARY_DIR}/shaders-${id})
-    file(GLOB shader_sources ${shader_dir}/*.vert ${shader_dir}/*.frag ${shader_dir}/*.comp)
-    set(shader_headers)
-    foreach(src ${shader_sources})
-        get_filename_component(name ${src} NAME)
-        string(REPLACE "." "_" var ${name})
-        set(out ${shader_out}/${name}.h)
-        add_custom_command(OUTPUT ${out}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
-            COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 --vn spv_${var} --depfile ${out}.d -o ${out} ${src}
-            DEPENDS ${src} glslang-standalone
-            DEPFILE ${out}.d
-            COMMENT "Shader ${name} (${id})")
-        list(APPEND shader_headers ${out})
-    endforeach()
-    foreach(variant ${G_VARIANTS})
-        string(REPLACE ":" ";" parts ${variant})
-        list(GET parts 0 src)
-        list(GET parts 1 define)
-        list(GET parts 2 suffix)
-        string(REPLACE "." "_${suffix}." name ${src})
-        string(REPLACE "." "_" var ${name})
-        set(out ${shader_out}/${name}.h)
-        add_custom_command(OUTPUT ${out}
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
-            COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 -D${define} --vn spv_${var} --depfile ${out}.d -o ${out} ${shader_dir}/${src}
-            DEPENDS ${shader_dir}/${src} glslang-standalone
-            DEPFILE ${out}.d
-            COMMENT "Shader ${src} (${id}, ${define})")
-        list(APPEND shader_headers ${out})
-    endforeach()
-    add_custom_target(shaders-${id} DEPENDS ${shader_headers})
-
     set(own)
     foreach(f ${G_SOURCES})
         list(APPEND own ${video}/${f})
     endforeach()
-    # What the scene builder needs (the test has no more), then the renderer
-    set(scene_sources
-        frame/free_view.cpp
-        viewer/capture.cpp
-        viewer/real3d_frame.cpp
-        viewer/textures.cpp
-        viewer/view_backs.cpp
-        ${video}/r3d_state.cpp
-        ${video}/r3d_scene.cpp
-        ${video}/r3d_screen.cpp
-        ${video}/r3d_world.cpp
-        ${video}/texture_pack.cpp
-        ${video}/image_io.cpp
-        ${own}
-    )
-    # A console program: what it loads and what is selected is also printed
-    set(exe NicoViewer-${ID})
-    add_executable(${exe}
-        viewer/viewer_main.cpp
-        viewer/panel.cpp
-        ${scene_sources}
-        ${video}/tilegen.cpp
-        ${video}/pack2d.cpp
-        ${video}/sky_pack.cpp
-        ${video}/text_hd.cpp
-        ${video}/dlss_stub.cpp
-        ${video}/vk_presenter.cpp
-        ${video}/ui_overlay.cpp
-        ${video}/r3d_renderer.cpp
-        ${video}/r3d_raytrace.cpp
-        ${dir}/third_party/volk/volk.c
-    )
-    add_dependencies(${exe} shaders-${id})
-    target_include_directories(${exe} PRIVATE
-        ${shader_out}
-        ${adapter}
-        viewer
-        frame
-        ${video}
-        ${dir}/third_party/vulkan-headers/include
-        ${dir}/third_party/volk
-        ${dir}/third_party/ngx/include
-    )
-    # volk loads vulkan-1.dll at runtime: the SDK is not needed
-    target_compile_definitions(${exe} PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-    target_link_libraries(${exe} PRIVATE winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+    # (the game's folder before the engine's: both have files of the same name)
+    set(include ${CMAKE_SOURCE_DIR}/model3/games/${id} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame)
+    nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/model3-${id}
+        INCLUDE ${include}
+        SOURCES
+            model3/capture.cpp
+            model3/real3d_frame.cpp
+            model3/snapshot_source.cpp
+            model3/view_backs.cpp
+            ${video}/r3d_state.cpp
+            ${video}/r3d_scene.cpp
+            ${video}/r3d_screen.cpp
+            ${video}/r3d_world.cpp
+            ${video}/texture_pack.cpp
+            ${video}/image_io.cpp
+            ${video}/tilegen.cpp
+            ${video}/sky_pack.cpp
+            ${video}/text_hd.cpp
+            ${own})
+    add_library(model3_${id} OBJECT ${sources})
+    target_include_directories(model3_${id} PRIVATE ${include})
     if(MSVC)
-        target_compile_options(${exe} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
-        target_compile_definitions(${exe} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(model3_${id} PRIVATE /W4 /wd4146 /fp:strict /utf-8)
+        target_compile_definitions(model3_${id} PRIVATE _CRT_SECURE_NO_WARNINGS)
     elseif(WIN32)
-        # (the renderer's code as the game builds it)
-        target_compile_options(${exe} PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
+        # (the game's code as the game builds it)
+        target_compile_options(model3_${id} PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
     endif()
 
-    # The viewer without its window: its own code and the game's scene builder
+    # The adapter without a window: a frame made by hand through the game's
+    # builder, the adapter and the engine's own tools
     if(NICO_TESTS)
-        set(test viewer_test_${id})
-        add_executable(${test} tests/viewer_test.cpp ${scene_sources})
-        target_include_directories(${test} PRIVATE ${adapter} viewer frame ${video})
-        target_link_libraries(${test} PRIVATE ole32 windowscodecs)
+        set(test adapter_test_${id})
+        nico_wrap(test_source nico_${id} ${CMAKE_BINARY_DIR}/model3-${id}
+            INCLUDE ${include} ${CMAKE_SOURCE_DIR}/render
+            SOURCES tests/adapter_test.cpp
+            MAIN adapter_test_main)
+        add_executable(${test} ${test_source} frame/free_view.cpp render/frame_scene.cpp render/real3d_textures.cpp)
+        target_include_directories(${test} PRIVATE ${include} render)
+        target_link_libraries(${test} PRIVATE model3_${id} ole32 windowscodecs)
         if(MSVC)
             target_compile_options(${test} PRIVATE /W4 /utf-8)
             target_compile_definitions(${test} PRIVATE _CRT_SECURE_NO_WARNINGS)
         endif()
-        add_test(NAME viewer_${id} COMMAND ${test})
+        add_test(NAME adapter_${id} COMMAND ${test})
     endif()
     list(APPEND NICO_GAMES ${id})
     set(NICO_GAMES ${NICO_GAMES} PARENT_SCOPE)
+    if(NOT NICO_THIRD_PARTY)
+        set(NICO_THIRD_PARTY ${dir}/third_party PARENT_SCOPE)
+    endif()
 endfunction()
 
-nico_game(sr2 "${SR2_DIR}"
-    SOURCES r3d_dust.cpp
-    VARIANTS r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.vert:RAY_TRACING:rt)
-nico_game(swt "${SWT_DIR}"
-    SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp
-    VARIANTS r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.frag:FEW_IMAGES:few compose.frag:FEW_IMAGES:few)
-
-# Nico Frame and its tools by themselves: no game is compiled in
-if(NICO_TESTS)
-    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp)
-    target_include_directories(frame_test PRIVATE frame)
-    if(MSVC)
-        target_compile_options(frame_test PRIVATE /W4 /utf-8)
-    endif()
-    add_test(NAME frame COMMAND frame_test)
-endif()
+nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
+nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp)
 
 if(NOT NICO_GAMES)
-    message(FATAL_ERROR "No game found. The viewer is built with a game's renderer: give the folder of SegaRally2Native "
-                        "(-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), or put them next to this one.")
+    message(FATAL_ERROR "No game found. The adapters are built with a game's scene builder: give the folder of "
+                        "SegaRally2Native (-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), or put them next to this one.")
+endif()
+
+# The games the viewer is built with: nico_games() in nico_games.h
+set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <vector>\n\n#include \"source.h\"\n\n")
+set(list)
+foreach(id ${NICO_GAMES})
+    string(APPEND text "namespace nico_${id} {\nconst nico::Game& game_entry();\n}\n")
+    list(APPEND list "&nico_${id}::game_entry()")
+endforeach()
+list(JOIN list ", " list)
+string(APPEND text "\ninline std::vector<const nico::Game*> nico_games() { return {${list}}; }\n")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/nico_games.h CONTENT "${text}" @ONLY)
+
+# The renderer's shaders, compiled to SPIR-V in headers. VARIANTS: the ones
+# the renderer wants a second time with a word defined (r3d.frag:RAY_TRACING:rt
+# is r3d_rt.frag.h)
+add_subdirectory(${NICO_THIRD_PARTY}/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
+set(shader_dir ${CMAKE_SOURCE_DIR}/render/shaders)
+set(shader_out ${CMAKE_BINARY_DIR}/shaders)
+file(GLOB shader_sources ${shader_dir}/*.vert ${shader_dir}/*.frag ${shader_dir}/*.comp)
+set(shader_headers)
+foreach(src ${shader_sources})
+    get_filename_component(name ${src} NAME)
+    string(REPLACE "." "_" var ${name})
+    set(out ${shader_out}/${name}.h)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
+        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 --vn spv_${var} --depfile ${out}.d -o ${out} ${src}
+        DEPENDS ${src} glslang-standalone
+        DEPFILE ${out}.d
+        COMMENT "Shader ${name}")
+    list(APPEND shader_headers ${out})
+endforeach()
+foreach(variant r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.vert:RAY_TRACING:rt)
+    string(REPLACE ":" ";" parts ${variant})
+    list(GET parts 0 src)
+    list(GET parts 1 define)
+    list(GET parts 2 suffix)
+    string(REPLACE "." "_${suffix}." name ${src})
+    string(REPLACE "." "_" var ${name})
+    set(out ${shader_out}/${name}.h)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
+        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 -D${define} --vn spv_${var} --depfile ${out}.d -o ${out} ${shader_dir}/${src}
+        DEPENDS ${shader_dir}/${src} glslang-standalone
+        DEPFILE ${out}.d
+        COMMENT "Shader ${src} (${define})")
+    list(APPEND shader_headers ${out})
+endforeach()
+add_custom_target(shaders DEPENDS ${shader_headers})
+
+# NicoViewer: the capture viewer, with every game that was found. A console
+# program: what it loads and what is selected is also printed
+add_executable(NicoViewer
+    viewer/viewer_main.cpp
+    viewer/panel.cpp
+    frame/free_view.cpp
+    render/frame_renderer.cpp
+    render/frame_scene.cpp
+    render/real3d_textures.cpp
+    render/image_io.cpp
+    render/dlss_stub.cpp
+    render/vk_presenter.cpp
+    render/ui_overlay.cpp
+    render/r3d_renderer.cpp
+    render/r3d_raytrace.cpp
+    ${NICO_THIRD_PARTY}/volk/volk.c
+)
+add_dependencies(NicoViewer shaders)
+target_include_directories(NicoViewer PRIVATE
+    ${shader_out}
+    ${CMAKE_BINARY_DIR}/generated
+    viewer
+    frame
+    render
+    ${NICO_THIRD_PARTY}/vulkan-headers/include
+    ${NICO_THIRD_PARTY}/volk
+)
+foreach(id ${NICO_GAMES})
+    target_link_libraries(NicoViewer PRIVATE model3_${id})
+endforeach()
+# volk loads vulkan-1.dll at runtime: the SDK is not needed
+target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
+target_link_libraries(NicoViewer PRIVATE winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+if(MSVC)
+    target_compile_options(NicoViewer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
+    target_compile_definitions(NicoViewer PRIVATE _CRT_SECURE_NO_WARNINGS)
+elseif(WIN32)
+    # (the renderer's code as the game it comes from builds it)
+    target_compile_options(NicoViewer PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
+endif()
+
+if(NICO_TESTS)
+    # Nico Frame and its tools by themselves: no game is compiled in
+    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp)
+    target_include_directories(frame_test PRIVATE frame)
+    add_test(NAME frame COMMAND frame_test)
+    # A frame as the renderer takes it, and its textures: no game, no window
+    add_executable(render_test tests/render_test.cpp render/frame_scene.cpp render/real3d_textures.cpp)
+    target_include_directories(render_test PRIVATE frame render)
+    add_test(NAME render COMMAND render_test)
+    if(MSVC)
+        target_compile_options(frame_test PRIVATE /W4 /utf-8)
+        target_compile_options(render_test PRIVATE /W4 /utf-8)
+    endif()
 endif()

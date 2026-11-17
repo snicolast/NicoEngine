@@ -1,13 +1,15 @@
 @echo off
-rem Builds the capture viewer (docs\VIEWER.md) with MSVC, once for each game
-rem that is found: NicoViewer-SR2.exe (Sega Rally 2), NicoViewer-SWT.exe
-rem (Star Wars Trilogy).
+rem Builds NicoViewer.exe, the capture viewer (docs\VIEWER.md), with MSVC. It
+rem is one program for every game that is found: Sega Rally 2, Star Wars
+rem Trilogy.
 rem Usage: build_viewer.bat [folder of a game] [folder of another game]
 rem A game not given is looked for in SR2_DIR / SWT_DIR, then next to this
 rem folder (..\SegaRally2Native, ..\StarWarsTrilogyNative).
-rem Each viewer is built with its game's renderer and opens its snapshots, so
-rem the game has to be there, built once with its own build.bat. The tools are
-rem the game's too (Visual Studio 2022 with the C++ tools: its install.bat).
+rem The renderer is the engine's own (render\). What reads a game's snapshot
+rem is still compiled from that game's sources, so the game has to be there,
+rem built once with its own build.bat. The tools are the game's too (Visual
+rem Studio 2022 with the C++ tools: its install.bat), and so are the libraries
+rem (the first game's third_party).
 setlocal
 cd /d "%~dp0"
 rem Started with a double click (cmd /c): keep the window open at the end so the
@@ -31,9 +33,9 @@ if not defined SR2 call :which_game "%~dp0..\SegaRally2Native"
 if not defined SWT call :which_game "%~dp0..\StarWarsTrilogyNative"
 if not defined SR2 if not defined SWT goto no_game
 if defined SR2 echo Sega Rally 2:      "%SR2%"
-if not defined SR2 echo Sega Rally 2:      not found, its viewer is not built
+if not defined SR2 echo Sega Rally 2:      not found, the viewer is built without it
 if defined SWT echo Star Wars Trilogy: "%SWT%"
-if not defined SWT echo Star Wars Trilogy: not found, its viewer is not built
+if not defined SWT echo Star Wars Trilogy: not found, the viewer is built without it
 
 rem The build tools: those of the first game found (they are the same)
 set "GAME=%SR2%"
@@ -64,12 +66,20 @@ echo The CMake of Visual Studio is too old, using "%CMAKE%"
 echo [2/2] Building ^(the first time takes a few minutes: the shader compiler is built too^)
 rem (a game that was not found is given as an empty folder: CMake leaves it out)
 "%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" || goto fail
-if defined SR2 call :build_one SR2 sr2 "%SR2%" || goto fail
-if defined SWT call :build_one SWT swt "%SWT%" || goto fail
+"%CMAKE%" --build build --target NicoViewer || goto fail
+copy /y build\NicoViewer.exe NicoViewer.exe >nul || goto fail
+rem Where each game is, for the viewer: it works in the folder of the game a
+rem snapshot is from (a game left out this time: no file of an earlier build)
+if exist viewer_game_sr2.txt del viewer_game_sr2.txt
+if exist viewer_game_swt.txt del viewer_game_swt.txt
+if defined SR2 >viewer_game_sr2.txt echo(%SR2%
+if defined SWT >viewer_game_swt.txt echo(%SWT%
 echo.
-echo Done. Press F9 in a game to save a snapshot, then run its viewer:
-if defined SR2 echo   NicoViewer-SR2.exe   Sega Rally 2
-if defined SWT echo   NicoViewer-SWT.exe   Star Wars Trilogy
+echo Done: NicoViewer.exe, with
+if defined SR2 echo   Sega Rally 2
+if defined SWT echo   Star Wars Trilogy
+echo Press F9 in a game to save a snapshot, then run NicoViewer.exe: it opens
+echo the newest one, of either game. O opens another.
 if defined PAUSE_AT_END pause
 exit /b 0
 
@@ -91,14 +101,6 @@ if not defined SR2 set "SR2=%~f1"
 exit /b 0
 :is_swt
 if not defined SWT set "SWT=%~f1"
-exit /b 0
-
-:build_one
-rem %1: the game as in NicoViewer-<%1>.exe, %2: the same in small letters, %3: its folder
-"%CMAKE%" --build build --target NicoViewer-%1 || exit /b 1
-copy /y build\NicoViewer-%1.exe NicoViewer-%1.exe >nul
-rem Where the game is, for its viewer: it works in that folder
->viewer_game_%2.txt echo(%~3
 exit /b 0
 
 :try_cmake

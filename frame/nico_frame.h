@@ -1,26 +1,32 @@
 // Nico Frame: one frame of a game as the engine holds it, whatever board the
 // game ran on. An adapter fills it from what its board drew (the Model 3's
-// Real3D today: viewer/real3d_frame.h); the tools read and change it (the
-// free camera, picking, the wire frame: free_view.h) and know nothing of the
-// board. This directory compiles without any game.
+// Real3D today: model3/real3d_frame.h); the tools read and change it (the
+// free camera, picking, the wire frame: free_view.h), the renderer draws it
+// (render/frame_renderer.h), and none of them knows the game. This directory
+// compiles without any game.
 //
 // A frame is a list of triangles, grouped twice over:
-//   views    the pictures the board drew one over the other, each with a lens
-//            and a place on the screen of its own (the world, the player's
-//            car, each gauge of the HUD)
+//   views    the pictures the board drew one over the other, each with a lens,
+//            a light and a place on the screen of its own (the world, the
+//            player's car, each gauge of the HUD)
 //   models   the things placed in a view, each a run of that view's triangles
 // and every vertex names its material: the texture and how the surface is lit.
+// Around them, what the board drew that is not triangles: a picture behind
+// the views and one over them.
 //
 // Space: every position is in the view space of the game's camera for that
 // frame: the eye at the origin, looking down -Z, +X to the right, +Y up. The
 // unit is the game's own (a metre, in the games so far).
 //
-// First version: it holds what the tools use, not yet all a renderer needs
-// (fog, specular, the lights of a view). Until the engine draws by itself the
-// adapter keeps those and gets them back through Vertex::source.
+// A frame holds all that is drawn of it: nothing has to be asked of the game
+// again. Two things in it are still the board's own, as the Model 3 keeps
+// them, because the renderer reads them that way for now: the texture memory
+// (Frame::texels) and the word that says where a material's texture is in it
+// (Material::texture).
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace nico {
@@ -42,17 +48,34 @@ struct Material {
         MirrorU = 1 << 3,      // the texture repeats mirrored, across...
         MirrorV = 1 << 4,      // ...and down
         SelfLit = 1 << 5,      // no light changes it (lamps, lasers, the sky)
-        OwnShade = 1 << 6,     // shaded by values the game gives, not by the view's light
-        Shiny = 1 << 7,        // has a highlight
+        OwnShade = 1 << 6,     // shaded by values the game gives (Vertex::shade), not by the view's light
+        Shiny = 1 << 7,        // has a highlight (specular, shininess)
         // A tool's own: drawn in the vertex's colour exactly as written,
         // whatever the renderer does to the rest (lines, the selected model)
         Mark = 1 << 8,
+        SmoothU = 1 << 9,      // the texture's edge is blended with its other side, across...
+        SmoothV = 1 << 10,     // ...and down
+        Negative = 1 << 11,    // the texture's colours are inverted
+        Bright = 1 << 12,      // the vertex colours are 16 times as bright as written (Real3D: the translator map)
+        // What the surface is part of, where the adapter knows: a renderer
+        // may treat each its own way
+        InWorld = 1 << 16,     // the game world: its weather is on it, the world's lamp lights it
+        Bodywork = 1 << 17,    // a vehicle drawn in a view of its own (the player's car)
+        Actor = 1 << 18,       // something of the world that moves its own way (the other cars, people)
+        NoShadow = 1 << 19,    // no shadow falls on it
     };
     uint32_t flags = 0;
-    uint32_t texture = 0;   // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
+    uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
+    uint32_t replacement = 0;   // the texture pack's picture drawn in its place (Image::slot), 0: none
+    float fog = 0;              // how much of its view's fog it takes (0: none, 1: all of it; a board may give more)
+    float specular = 0;         // how strong its highlight is
+    uint8_t shininess = 0;      // how small: 0 the widest to 3
 
     bool is(uint32_t flag) const { return (flags & flag) != 0; }
-    bool operator==(const Material& o) const { return flags == o.flags && texture == o.texture; }
+    bool operator==(const Material& o) const {
+        return flags == o.flags && texture == o.texture && replacement == o.replacement && fog == o.fog && specular == o.specular &&
+               shininess == o.shininess;
+    }
 };
 
 struct Vertex {
@@ -61,9 +84,35 @@ struct Vertex {
     float uv[2] = {0, 0};          // 0..1 over the texture
     uint32_t color = 0;            // RGBA, 8 bits each, red in the low byte
     uint32_t material = 0;         // index in Frame::materials
-    // The adapter's own number for the vertex this one was made from, which
-    // lets it find again what the frame does not hold. NO_INDEX: made by a tool
+    float shade = 0;               // the game's own shading of it (Material::OwnShade), or its highlight's (Shiny)
+    // The number its adapter gave it (the Model 3's: its place in the frame
+    // as it was made), which stays through the copies the tools make: what a
+    // vertex of a frame that is shown was. NO_INDEX: made by a tool
     uint32_t source = NO_INDEX;
+};
+
+// The colour things take with distance
+struct Fog {
+    float color[3] = {0, 0, 0};
+    float density = 0;   // for each unit of distance (0 with `start` 0: no fog)
+    float start = 0;     // how much there is already at the eye
+    float ambient = 0;   // how bright the colour is by itself
+    // Also laid over what is behind the view (the picture behind: a sky that
+    // is no part of the 3D), this much of it; `behind_fade` and the lamp's
+    // light on the fog only decide whether it is
+    float behind = 0, behind_fade = 0;
+};
+
+// A lamp that goes with the eye: more light in an ellipse around a point of
+// the picture, like a torch (the night stages)
+struct Lamp {
+    float color[3] = {0, 0, 0};
+    // Its middle and its radii as slopes of the view (x / -z, y / -z), so it
+    // keeps its place in the scene when the picture is wider
+    float centre[2] = {0, 0}, radius[2] = {1, 1};
+    float start = 0, extent = 0;      // where along the view its light begins, and how far it reaches
+    float fog_color[3] = {0, 0, 0};   // what it adds to the fog it shines through...
+    float fog_strength = 0;           // ...and how much
 };
 
 struct View {
@@ -83,11 +132,17 @@ struct View {
     // negative): lens[0] and lens[1] are one over the tangents of half the
     // angle it shows, lens[2] and lens[3] how far off centre it is
     float lens[4] = {1, -1, 0, 0};
-    float light[3] = {0, 0, 0};                          // the direction of its one light (the sun)
+    float light[3] = {0, 0, 0};       // the direction of its one light (the sun)...
+    float light_strength = 0;         // ...how strong it is, 0 to 1...
+    float ambient = 0;                // ...and the light that is on everything
+    Fog fog;
+    Lamp lamp;
     // The world's x, y (up) and z axes and where the eye is along them, as far
     // as the adapter knows them: a World view's (all zero where it does not)
     float world_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float eye[3] = {0, 0, 0};
+    float ground = 0;   // the height of the ground around the eye, along the world's up
+    float reach = 0;    // how far away the farthest of the world is (0: not known)
     Range opaque, translucent;
     // The one-sided triangles facing away from the game's camera, which the
     // game left out: never drawn as they are, a tool that looks from
@@ -108,6 +163,27 @@ struct Model {
     Range opaque, translucent, culled;             // its part of its view's lists
 };
 
+// A picture: rows from the top, a pixel 0xAARRGGBB (alpha 0: nothing there)
+struct Picture {
+    uint32_t w = 0, h = 0;
+    std::vector<uint32_t> pixels;
+};
+
+// A board's texture memory as the board keeps it (Model 3: 2048 x 2048 texels
+// of 16 bits; a material's texture word says which of them and how to read them)
+struct Texels {
+    uint32_t w = 0, h = 0;
+    std::vector<uint16_t> data;
+};
+
+// A picture of a texture pack, for the renderer to keep: a material names it
+// by its slot (Material::replacement)
+struct Image {
+    uint32_t slot = 0;
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;   // rows from the top, 4 bytes a pixel
+};
+
 struct Frame {
     uint64_t number = 0;                // the game's count of frames
     float screen_w = 0, screen_h = 0;   // the picture the views are placed in (Model 3: 496 x 384)
@@ -116,6 +192,13 @@ struct Frame {
     std::vector<Material> materials;
     std::vector<View> views;     // in the order they are drawn
     std::vector<Model> models;   // view by view, in the order they were drawn
+    // What the board drew that is not triangles (Model 3: its tile layers):
+    // `behind` the views and `over` them, as tall as the screen. `over` is as
+    // wide as the screen; `behind` may be wider, the screen in its middle,
+    // for a picture wider than the game's. Shared, not copied, by the frames
+    // made from this one. Either may be missing
+    std::shared_ptr<const Picture> behind, over;
+    std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
 
     const Material& material(const Vertex& v) const {
         static const Material none;

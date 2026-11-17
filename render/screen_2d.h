@@ -1,0 +1,22 @@
+// The sizes of what the renderer composes around the 3D image: the screen,
+// the 2D layers behind and over it, and the pictures a pack can put in their
+// place. They are the Model 3's and Sega Rally 2's packs' (see README.md
+// here); the shaders have the same numbers.
+#pragma once
+#include <cstdint>
+
+constexpr int SCREEN_W = 496, SCREEN_H = 384;
+// The layers below the 3D image (the sky) are also drawn beyond both sides of
+// the screen for widescreen. 440 on each side covers a 32:9 view (1366 wide);
+// also in shaders/compose.frag
+constexpr int BACK_MARGIN = 440, BACK_W = SCREEN_W + 2 * BACK_MARGIN;
+
+// High-resolution text (not fed by the engine yet): 496x384 in 8x8 cells, 4
+// BGRA texels a cell, and one more row that lists the 2D replacement pictures
+constexpr int TEXT_CELLS_X = 62, TEXT_CELLS_Y = 48, TEXT_CELL_TEXELS = 4;
+constexpr int TEXT_ROWS = TEXT_CELLS_Y + 1, TEXT_ROW_TEXELS = TEXT_CELLS_X * TEXT_CELL_TEXELS;
+// Which replacement picture and point each back pixel shows (not fed either)
+constexpr int SKY_COORDS_W = BACK_W, SKY_COORDS_H = SCREEN_H + 2;
+
+constexpr uint32_t TEXTURE_SLOTS = 4096;   // texture pack images on the GPU (slot 0 = none)
+constexpr uint32_t PICTURE_SLOTS = 64;     // 2D replacement pictures on the GPU (slot 0 = none)

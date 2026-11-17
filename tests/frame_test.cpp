@@ -1,10 +1,11 @@
 // Nico Frame and the tools that work on it (frame/), with no game at all: a
 // frame made by hand (a star far away, a world with two copies of a model, a
 // gauge of a HUD over it) looked at from the free camera, picked from and
-// shown in each view mode.
+// shown in each view mode, with its pictures and its materials.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 #include "free_view.h"
 #include "nico_frame.h"
@@ -478,13 +479,116 @@ static void test_to_show() {
     CHECK(shown.views.size() == 3 && shown.vertices.empty() && shown.views[WORLD].opaque.count == 0);
 }
 
+// What a frame holds besides its views (the pictures behind and over them,
+// the texture memory) goes through both tools untouched and uncopied, and the
+// options say which pictures are drawn
+static void test_pictures() {
+    Frame base = test_frame();
+    auto behind = std::make_shared<Picture>();
+    behind->w = 4, behind->h = 2, behind->pixels.assign(8, 0xFF102030u);
+    auto over = std::make_shared<Picture>();
+    over->w = 2, over->h = 2, over->pixels.assign(4, 0x80FFFFFFu);
+    auto texels = std::make_shared<Texels>();
+    texels->w = 2, texels->h = 1, texels->data = {0x1234, 0x8000};
+    base.behind = behind, base.over = over, base.texels = texels;
+    Camera cam;
+    const float up[3] = {0, 1, 0};
+    cam.turn(up, 0.4f, 0.1f);
+    cam.lens = 1.5f;
+    Frame seen, shown;
+    seen_from(base, cam, seen);
+    CHECK(seen.behind == behind && seen.over == over && seen.texels == texels);
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    to_show(seen, opt, lay, shown);
+    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels);
+    // The picture behind is an option of its own: the views stay
+    opt.behind = false;
+    to_show(seen, opt, lay, shown);
+    CHECK(!shown.behind && shown.over == over && shown.texels == texels && shown.vertices.size() == VERTICES);
+    // The picture over the views goes with the views that do not follow the camera
+    opt.behind = true, opt.overlays = false;
+    to_show(seen, opt, lay, shown);
+    CHECK(shown.behind == behind && !shown.over && shown.texels == texels && shown.views[HUD].opaque.count == 0);
+    // (the wire frame and a view by itself leave the pictures to those two options)
+    opt.overlays = true, opt.mode = Shading::Wire, opt.solo = WORLD;
+    to_show(seen, opt, lay, shown);
+    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels);
+    // A frame with none of them: none
+    to_show(test_frame(), Options{}, lay, shown);
+    CHECK(!shown.behind && !shown.over && !shown.texels);
+
+    // What a view is lit and fogged with is the view's own: it stays, only
+    // the light's direction turns with the camera
+    Frame lit = test_frame();
+    View& w = lit.views[WORLD];
+    w.light_strength = 0.75f, w.ambient = 0.25f, w.ground = -3, w.reach = 900;
+    w.fog.color[1] = 0.5f, w.fog.density = 0.002f, w.fog.start = 40, w.fog.ambient = 0.1f, w.fog.behind = 0.3f, w.fog.behind_fade = 0.6f;
+    w.lamp.color[0] = 1, w.lamp.centre[0] = 0.5f, w.lamp.radius[1] = 0.2f, w.lamp.start = 5, w.lamp.extent = 50, w.lamp.fog_strength = 0.4f;
+    seen_from(lit, cam, seen);
+    to_show(seen, Options{}, lay, shown);
+    for (const Frame* f : {&seen, &shown}) {
+        const View& v = f->views[WORLD];
+        CHECK(v.light_strength == 0.75f && v.ambient == 0.25f && v.ground == -3 && v.reach == 900);
+        CHECK(v.fog.color[1] == 0.5f && v.fog.density == 0.002f && v.fog.start == 40 && v.fog.ambient == 0.1f);
+        CHECK(v.fog.behind == 0.3f && v.fog.behind_fade == 0.6f);
+        CHECK(v.lamp.color[0] == 1 && v.lamp.centre[0] == 0.5f && v.lamp.radius[1] == 0.2f && v.lamp.start == 5 && v.lamp.extent == 50);
+        CHECK(v.lamp.fog_strength == 0.4f);
+        CHECK(!close_to(v.light[2], lit.views[WORLD].light[2]));
+    }
+}
+
+// The view modes on a material with everything a material can have: without
+// its texture it keeps what is not the texture's; marked, it keeps the texture
+static void test_materials() {
+    Frame base = test_frame();
+    Material& m = base.materials[TEXTURED];
+    m.flags |= Material::Cutout | Material::MirrorU | Material::MirrorV | Material::SmoothU | Material::SmoothV | Material::Negative |
+               Material::Shiny | Material::Bright | Material::InWorld | Material::Bodywork | Material::Actor | Material::NoShadow;
+    m.replacement = 12;
+    m.fog = 0.5f, m.specular = 0.25f, m.shininess = 3;
+    const Material full = m;
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    Frame shown;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.material(shown.vertices[B_QUAD]) == full);
+    opt.mode = Shading::Flat;
+    to_show(base, opt, lay, shown);
+    const Material& flat = shown.material(shown.vertices[B_QUAD]);
+    const uint32_t of_texture = Material::Textured | Material::Cutout | Material::SeeThrough | Material::MirrorU | Material::MirrorV |
+                                Material::SmoothU | Material::SmoothV | Material::Negative;
+    CHECK(flat.flags == (full.flags & ~of_texture) && flat.texture == 0 && flat.replacement == 0);
+    CHECK(flat.fog == 0.5f && flat.specular == 0.25f && flat.shininess == 3);
+    CHECK(flat.is(Material::Shiny) && flat.is(Material::Bodywork) && flat.is(Material::NoShadow));
+    // (the frame's own material is as it was: the changed one is a new one)
+    CHECK(shown.materials[TEXTURED] == full && shown.materials.size() > base.materials.size());
+    opt.mode = Shading::Normal;
+    opt.selected = MODEL_B;
+    to_show(base, opt, lay, shown);
+    const Material& marked = shown.material(shown.vertices[B_QUAD]);
+    CHECK(marked.is(Material::Mark) && marked.is(Material::SelfLit) && marked.texture == full.texture && marked.replacement == 12);
+    CHECK(marked.is(Material::Cutout) && marked.is(Material::MirrorU) && marked.is(Material::SmoothV));
+    // Two materials that differ only in what the texture is replaced with, or
+    // in how shiny they are, are two materials
+    Material other = full;
+    other.replacement = 13;
+    CHECK(!(other == full));
+    other = full, other.shininess = 2;
+    CHECK(!(other == full));
+    other = full, other.fog = 0.75f;
+    CHECK(!(other == full));
+}
+
 int main() {
     test_camera();
     test_views();
     test_seen_from();
     test_pick();
     test_to_show();
+    test_pictures();
+    test_materials();
     if (g_failed) return 1;
-    printf("frame: camera, views, picking and view modes all as expected\n");
+    printf("frame: camera, views, picking, view modes, pictures and materials all as expected\n");
     return 0;
 }

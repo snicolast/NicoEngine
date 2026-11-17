@@ -1,11 +1,16 @@
-// The capture viewer (viewer/) without a window: a snapshot written and
-// read back, and a frame made by hand (a viewport, two copies of a model of
-// two polygons) taken through the game's own scene builder, turned into a
-// Nico Frame by the Model 3 adapter, put through the free camera, picking and
+// The Model 3 adapter (model3/) for one game, without a window: a snapshot
+// written and read back, and a frame made by hand (a viewport, two copies of
+// a model of two polygons) taken through the game's own scene builder, turned
+// into a Nico Frame by the adapter, put through the free camera, picking and
 // the view modes (tests/frame_test.cpp tests those by themselves) and turned
-// back into a scene for the game's renderer.
-// On Windows it also checks that the viewer names a texture as the texture
+// into the scene the engine's renderer draws (render/frame_scene.h): for what
+// every game of the board has, the scene the game's own builder made.
+// Then the same through the door the viewer uses (frame/source.h).
+// On Windows it also checks that the engine names a texture as the texture
 // packs do, in each of the twelve texel formats.
+//
+// Compiled inside the game's namespace, as the adapter (CMakeLists.txt): the
+// scene's types without `::` are the game's, with it the engine's.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -16,14 +21,14 @@
 #include "free_view.h"
 #include "game_scene.h"
 #include "nico_frame.h"
+#include "frame_scene.h"
 #include "real3d_frame.h"
-#include "textures.h"
+#include "real3d_textures.h"
+#include "source.h"
 #include "tilegen.h"
 
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include <filesystem>
 
 #include "texture_pack.h"
 #endif
@@ -145,8 +150,12 @@ static Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nu
     return m;
 }
 
-// Where the renderer draws a point of a viewport (R3DRenderer::record_world)
-static void to_window(const R3DViewport& v, const nico::Layout& lay, const float* p, float& x, float& y) {
+// (in this file, for the test of the door: the adapter's own)
+const nico::Game& game_entry();
+
+// Where the renderer draws a point of a viewport (R3DRenderer::record_world): the game's or the engine's
+template <typename Viewport>
+static void to_window(const Viewport& v, const nico::Layout& lay, const float* p, float& x, float& y) {
     bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
     float widen = full ? lay.view_w / SCREEN_W : 1.0f;
     float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
@@ -164,7 +173,7 @@ static void test_capture_file() {
     for (auto& t : c.texels) t = uint16_t(rng());
     c.vram.resize(TILEGEN_SIZE);
     for (auto& b : c.vram) b = uint8_t(rng());
-    const char* path = "viewer_test_capture.bin";
+    const char* path = "adapter_test_capture.bin";
     CHECK(save_capture(path, c));
     Capture back;
     std::string error;
@@ -230,10 +239,25 @@ static void test_roles() {
     CHECK(close_to(up[0], 0) && close_to(up[1], 0) && close_to(up[2], 1));
 }
 
-static size_t count_flag(const R3DScene& s, uint32_t flag) {
+static size_t count_flag(const ::R3DScene& s, uint32_t flag) {
     size_t n = 0;
-    for (const R3DVertex& x : s.vertices) n += (x.flags & flag) != 0;
+    for (const ::R3DVertex& x : s.vertices) n += (x.flags & flag) != 0;
     return n;
+}
+
+// A game's polygon flags as the engine's renderer gets them: those every
+// game of the board has, bit for bit; of the marks, the world's, an actor's
+// and the one that keeps shadows off; and Sega Rally 2's cars. The rest is
+// the game's own renderer's (bit 17 is an explosion in Star Wars Trilogy,
+// bit 22 its sand)
+static uint32_t engine_flags(uint32_t flags) {
+    const bool sr2 = strcmp(game::ID, "sr2") == 0;
+    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18 | 1u << 20)) | (sr2 ? flags & (1u << 17) : 0u);
+}
+// A vertex the engine's renderer is given against the game's it was made from, but for where it is
+static bool same_surface(const ::R3DVertex& d, const R3DVertex& from) {
+    return d.flags == engine_flags(from.flags) && d.tex == from.tex && d.color == from.color && d.shade == from.shade &&
+           d.fog == from.fog && d.spec == from.spec && d.replace == from.replace && memcmp(d.uv, from.uv, sizeof(from.uv)) == 0;
 }
 
 static void test_scene() {
@@ -246,11 +270,11 @@ static void test_scene() {
     ram.load_all(texels);
 
     R3DSceneBuilder builder;
-    game::setup_builder(builder);   // as the viewer
+    game::setup_builder(builder);   // as the adapter
     builder.set_texture_pack(nullptr, &ram);
     R3DScene base;
     builder.build(*state, base);
-    // What the viewer relies on: the builder's lists and its record of each model
+    // What the adapter relies on: the builder's lists and its record of each model
     CHECK(base.viewports.size() == 1);
     CHECK(base.polygons == 4);
     CHECK(base.vertices.size() == 12);
@@ -269,7 +293,7 @@ static void test_scene() {
     CHECK(a.start == MODEL && b.start == MODEL && a.polygons == 2 && a.key != b.key);
     CHECK(b.opaque[0] == 0 && b.opaque[1] == 6 && a.opaque[0] == 6 && a.opaque[1] == 12);
     // The culled faces: each copy's triangle facing away, kept by the game's
-    // builder or found by the viewer (view_backs.h), with nothing changed in
+    // builder or found by the adapter (view_backs.h), with nothing changed in
     // the frame or in the VROM they were read from
     std::vector<uint8_t> vrom(256, 0x5A);
     const std::vector<uint8_t> vrom_before = vrom;
@@ -291,12 +315,25 @@ static void test_scene() {
     const uint32_t tex = base.vertices[0].tex;
     CHECK(tex == (TEX_X | TEX_Y << 11));
 
-    // (what a frame does not hold has to reach the renderer all the same:
-    // some of it on the quads, as a game's builder would leave it)
-    const uint32_t OWN_FLAGS = R3D_WORLD | R3D_NO_SHADOW | R3D_SMOOTH_U | R3D_INVERT_RGB;
+    // (all a renderer wants of a vertex has to go through the frame: some of
+    // it on the quads, as a game's builder would leave it, with two marks
+    // that are not every game's, bits 17 and 22)
+    const uint32_t OWN_FLAGS = R3D_WORLD | R3D_NO_SHADOW | R3D_SMOOTH_U | R3D_INVERT_RGB | 2u << R3D_SHININESS_SHIFT | 1u << 17 | 1u << 22;
     for (R3DVertex& x : base.vertices) {
         x.flags |= OWN_FLAGS;
         x.fog = 0.25f, x.spec = 0.5f, x.shade = 0.75f, x.replace = 3;
+    }
+    // ... and of a viewport: its light, its fog, its lamp (the builder's `v` is this one)
+    {
+        R3DViewport& w = base.viewports[0];
+        w.fog_color[0] = 0.1f, w.fog_color[1] = 0.2f, w.fog_color[2] = 0.3f;
+        w.fog_density = 0.004f, w.fog_start = 0.05f, w.fog_ambient = 0.6f;
+        w.scroll_fog = 0.7f, w.scroll_attenuation = 0.8f, w.fog_attenuation = 0.9f;
+        w.spot_fog_color[1] = 1, w.spot_color[0] = 1, w.spot_color[2] = 1;
+        w.spot_center[0] = 0.11f, w.spot_center[1] = -0.12f, w.spot_radius[0] = 0.4f, w.spot_radius[1] = 0.3f;
+        w.spot_start = 0.02f, w.spot_extent = 12.0f;
+        w.ground = -1.5f, w.scenery_far = 570.0f;
+        w.camera[0] = 3, w.camera[1] = 4, w.camera[2] = 5;
     }
 
     // The frame as the engine holds it: the scene's vertices followed by the
@@ -306,6 +343,7 @@ static void test_scene() {
     real3d_to_frame(base, backs, instances, frame);
     CHECK(frame.number == 42 && frame.polygons == 4 && frame.screen_w == SCREEN_W && frame.screen_h == SCREEN_H);
     CHECK(frame.vertices.size() == 18 && frame.views.size() == 1 && frame.models.size() == 2 && frame.materials.size() == 2);
+    CHECK(!frame.behind && !frame.over && !frame.texels);   // (the scene has none: the source's to give)
     if (frame.vertices.size() != 18 || frame.views.size() != 1 || frame.models.size() != 2) return;
     const nico::View& view = frame.views[0];
     CHECK(view.follows() && view.role == nico::View::Role::WithWorld && view.source == 0 && view.layer == v.priority);
@@ -314,6 +352,11 @@ static void test_scene() {
     CHECK(view.culled.first == 12 && view.culled.count == 6);
     CHECK(view.lens[0] == v.proj[0] && view.lens[1] == v.proj[5] && view.lens[2] == v.proj[8] && view.lens[3] == v.proj[9]);
     CHECK(memcmp(view.light, v.sun, sizeof(v.sun)) == 0 && view.light[2] != 0);
+    CHECK(view.light_strength == v.sun_intensity && view.light_strength == 1 && view.ambient == v.ambient && view.ambient > 0.4f);
+    CHECK(view.fog.color[1] == 0.2f && view.fog.density == 0.004f && view.fog.start == 0.05f && view.fog.ambient == 0.6f);
+    CHECK(view.fog.behind == 0.7f && view.fog.behind_fade == 0.8f && view.lamp.fog_strength == 0.9f && view.lamp.fog_color[1] == 1);
+    CHECK(view.lamp.color[0] == 1 && view.lamp.color[1] == 0 && view.lamp.centre[1] == -0.12f && view.lamp.radius[0] == 0.4f);
+    CHECK(view.lamp.start == 0.02f && view.lamp.extent == 12.0f && view.ground == -1.5f && view.reach == 570.0f && view.eye[2] == 5);
     const nico::Model &mb = frame.models[0], &ma = frame.models[1];
     CHECK(ma.view == 0 && ma.id == MODEL && ma.key == a.key && mb.key == b.key && ma.polygons == 2);
     CHECK(mb.opaque.first == 0 && mb.opaque.count == 6 && ma.opaque.first == 6 && ma.opaque.count == 6);
@@ -323,34 +366,46 @@ static void test_scene() {
         const nico::Vertex& x = frame.vertices[i];
         const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
         CHECK(x.source == i && memcmp(x.pos, from.pos, 12) == 0 && memcmp(x.normal, from.nrm, 12) == 0 && x.color == from.color);
-        CHECK(memcmp(x.uv, from.uv, 8) == 0);
+        CHECK(memcmp(x.uv, from.uv, 8) == 0 && x.shade == from.shade);
         const nico::Material& m = frame.material(x);
-        CHECK(m.is(nico::Material::Textured) == (i < 12) && m.texture == (i < 12 ? tex : 0u) && !m.is(nico::Material::Mark));
+        CHECK(m.is(nico::Material::Textured) == (i < 12) && m.texture == from.tex && !m.is(nico::Material::Mark));
+        CHECK(m.replacement == from.replace && m.fog == from.fog && m.specular == from.spec && m.shininess == (i < 12 ? 2 : 0));
+        CHECK(m.is(nico::Material::InWorld) == (i < 12) && m.is(nico::Material::NoShadow) == (i < 12) && !m.is(nico::Material::Actor));
+        CHECK(m.is(nico::Material::SmoothU) == (i < 12) && !m.is(nico::Material::SmoothV) && m.is(nico::Material::Negative) == (i < 12));
+        CHECK(m.is(nico::Material::Bodywork) == (i < 12 && strcmp(game::ID, "sr2") == 0));
         CHECK(x.material == (i < 12 ? frame.vertices[0].material : frame.vertices[12].material));
     }
     CHECK(nico::bounds_of(frame, ma, false).vertices == 6);
     nico::Bounds bounds = nico::bounds_of(frame, ma);
     CHECK(bounds.vertices == 9 && bounds.radius > 1.0f && bounds.radius < 3.0f && close_to(bounds.centre[0], 0) && close_to(bounds.centre[2], -20));
 
-    // And back, for the game's renderer: a frame nothing has touched is the
-    // scene it was made from, its culled faces after the rest and not drawn
-    R3DScene drawn;
-    real3d_to_scene(frame, base, backs, drawn);
+    // For the engine's renderer: a frame nothing has touched is the scene
+    // the game's builder made, its culled faces after the rest and not drawn
+    ::R3DScene drawn;
+    nico::frame_to_scene(frame, drawn);
     CHECK(drawn.vertices.size() == 18 && drawn.viewports.size() == 1 && drawn.frame == base.frame && drawn.polygons == base.polygons);
+    CHECK(drawn.backs.empty() && drawn.moving == 0);
     if (drawn.vertices.size() != 18 || drawn.viewports.size() != 1) return;
     for (size_t i = 0; i < 18; i++) {
-        R3DVertex from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
-        memcpy(from.prev, from.pos, sizeof(from.pos));   // (a still picture)
-        CHECK(memcmp(&drawn.vertices[i], &from, sizeof(from)) == 0);
+        const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
+        const ::R3DVertex& d = drawn.vertices[i];
+        CHECK(memcmp(d.pos, from.pos, 12) == 0 && memcmp(d.nrm, from.nrm, 12) == 0 && same_surface(d, from));
+        CHECK(memcmp(d.prev, from.pos, 12) == 0);   // (a still picture)
     }
+    CHECK(drawn.vertices[0].flags & ::R3D_WORLD);
+    CHECK(((drawn.vertices[0].flags & ::R3D_CAR) != 0) == (strcmp(game::ID, "sr2") == 0) && !(drawn.vertices[0].flags & (1u << 22)));
     {
-        const R3DViewport& d = drawn.viewports[0];
+        const ::R3DViewport& d = drawn.viewports[0];
         CHECK(memcmp(d.proj, v.proj, sizeof(v.proj)) == 0 && memcmp(d.sun, v.sun, sizeof(v.sun)) == 0);
         CHECK(memcmp(d.world_axes, v.world_axes, sizeof(v.world_axes)) == 0 && memcmp(d.camera, v.camera, sizeof(v.camera)) == 0);
-        CHECK(memcmp(d.frustum, v.frustum, sizeof(v.frustum)) == 0 && memcmp(d.fog_color, v.fog_color, sizeof(v.fog_color)) == 0);
-        CHECK(d.priority == v.priority && d.x == v.x && d.y == v.y && d.w == v.w && d.h == v.h && d.node == v.node);
-        CHECK(d.build_index == v.build_index && d.world == v.world && d.sun_intensity == v.sun_intensity && d.ambient == v.ambient);
-        CHECK(d.opaque_first == 0 && d.opaque_count == 12 && d.trans_count == 0);
+        CHECK(memcmp(d.fog_color, v.fog_color, sizeof(v.fog_color)) == 0 && d.fog_density == v.fog_density && d.fog_start == v.fog_start);
+        CHECK(d.fog_ambient == v.fog_ambient && d.scroll_fog == v.scroll_fog && d.scroll_attenuation == v.scroll_attenuation);
+        CHECK(d.fog_attenuation == v.fog_attenuation && memcmp(d.spot_fog_color, v.spot_fog_color, 12) == 0);
+        CHECK(memcmp(d.spot_color, v.spot_color, 12) == 0 && memcmp(d.spot_center, v.spot_center, 8) == 0);
+        CHECK(memcmp(d.spot_radius, v.spot_radius, 8) == 0 && d.spot_start == v.spot_start && d.spot_extent == v.spot_extent);
+        CHECK(d.priority == v.priority && d.x == v.x && d.y == v.y && d.w == v.w && d.h == v.h && d.ground == v.ground);
+        CHECK(d.scenery_far == v.scenery_far && d.world == v.world && d.sun_intensity == v.sun_intensity && d.ambient == v.ambient);
+        CHECK(d.opaque_first == 0 && d.opaque_count == 12 && d.trans_count == 0 && d.back_count == 0);
     }
 
     // Picking through the adapter's lens, where the game's renderer draws:
@@ -385,8 +440,8 @@ static void test_scene() {
     cam.move(up, 0.5f, -0.25f, 3);
     nico::seen_from(frame, cam, seen);
     nico::to_show(seen, opt, lay, shown);
-    real3d_to_scene(shown, base, backs, drawn);
-    const R3DViewport& dv = drawn.viewports[0];
+    nico::frame_to_scene(shown, drawn);
+    const ::R3DViewport& dv = drawn.viewports[0];
     float at[3];
     cam.to_view(a.origin, at);
     to_window(dv, lay, at, x, y);
@@ -400,32 +455,32 @@ static void test_scene() {
     // them and still (no previous place), the rest of each as the game made it
     CHECK(drawn.vertices.size() == 18 && dv.opaque_count == 18 && dv.trans_count == 0);
     for (size_t i = 0; i < drawn.vertices.size(); i++) {
-        const R3DVertex &d = drawn.vertices[i], &from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
+        const ::R3DVertex& d = drawn.vertices[i];
+        const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
         float p[3];
         cam.to_view(from.pos, p);
         CHECK(close_to(d.pos[0], p[0]) && close_to(d.pos[1], p[1]) && close_to(d.pos[2], p[2]) && memcmp(d.prev, d.pos, 12) == 0);
-        CHECK(d.flags == from.flags && d.tex == from.tex && d.color == from.color && d.shade == from.shade && d.fog == from.fog);
-        CHECK(d.spec == from.spec && d.replace == from.replace);
+        CHECK(same_surface(d, from));
     }
     // The sun turns with the view: from the camera's own back axis it is straight behind
     nico::Camera round;
     round.turn(up, 3.1415927f, 0);
     nico::seen_from(frame, round, seen);
     nico::to_show(seen, opt, lay, shown);
-    real3d_to_scene(shown, base, backs, drawn);
+    nico::frame_to_scene(shown, drawn);
     CHECK(close_to(drawn.viewports[0].sun[2], -v.sun[2]) && close_to(drawn.vertices[0].pos[2], 20));
     // A wider lens is the viewport's projection, and only its two scales
     nico::Camera wide_lens;
     wide_lens.lens = 2;
     nico::seen_from(frame, wide_lens, seen);
     nico::to_show(seen, opt, lay, shown);
-    real3d_to_scene(shown, base, backs, drawn);
+    nico::frame_to_scene(shown, drawn);
     for (int k = 0; k < 16; k++) CHECK(drawn.viewports[0].proj[k] == (k == 0 || k == 5 ? v.proj[k] / 2 : v.proj[k]));
 
     // The view modes as the renderer is given them
     auto show = [&] {
         nico::to_show(seen, opt, lay, shown);
-        real3d_to_scene(shown, base, backs, drawn);
+        nico::frame_to_scene(shown, drawn);
     };
     cam.reset();
     nico::seen_from(frame, cam, seen);
@@ -447,21 +502,17 @@ static void test_scene() {
     CHECK(count_flag(drawn, R3D_LUMINOUS) == tinted + edges * 6 && count_flag(drawn, R3D_FIXED_SHADE) == 0);
     CHECK(count_flag(drawn, R3D_TEXTURED) == 12);
     for (size_t i = 0; i < 6; i++) CHECK(!(drawn.vertices[i].flags & R3D_LUMINOUS) && (drawn.vertices[6 + i].flags & R3D_LUMINOUS));
-    // (the tinted ones keep what the frame does not hold; the lines are the viewer's alone)
+    // (the tinted ones keep their material's all; the lines are the tools' alone)
     CHECK(drawn.vertices[6].tex == tex && drawn.vertices[6].fog == base.vertices[6].fog && drawn.vertices[6].replace == base.vertices[6].replace);
     {
-        const R3DVertex& line = drawn.vertices[whole];
+        const ::R3DVertex& line = drawn.vertices[whole];
         CHECK(line.flags == R3D_LUMINOUS && line.tex == 0 && line.replace == 0 && line.nrm[2] == 1 && memcmp(line.prev, line.pos, 12) == 0);
     }
-    // The tint and the lines as the renderer shows them (it may brighten what
-    // is self-lit): orange, not burned out, and the outline yellow
+    // The tint and the lines as the renderer is given them: orange, and the outline yellow
     {
-        float gain = game::LUMINOUS_GAIN;
         uint32_t c = drawn.vertices[6].color;
-        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xB0, 1.0f) && close_to((c >> 16 & 255) * gain, 0x40, 1.0f));
-        CHECK((c >> 24) == (base.vertices[6].color >> 24));
-        c = drawn.vertices[whole].color;
-        CHECK(close_to((c & 255) * gain, 0xFF, 1.0f) && close_to((c >> 8 & 255) * gain, 0xD8, 1.0f) && close_to((c >> 16 & 255) * gain, 0x30, 1.0f));
+        CHECK((c & 0xFFFFFF) == 0x40B0FF && (c >> 24) == (base.vertices[6].color >> 24));
+        CHECK((drawn.vertices[whole].color & 0xFFFFFF) == 0x30D8FF);
     }
     opt.selected = 7;   // a model that is not there: no selection
     show();
@@ -472,21 +523,21 @@ static void test_scene() {
     CHECK(drawn.vertices.size() == whole && count_flag(drawn, R3D_TEXTURED) == 0 && count_flag(drawn, R3D_ALPHA_TEST | R3D_TEX_ALPHA) == 0);
     // (with its texture goes what only a texture has: the pack's picture, the inverted colours. The rest stays)
     CHECK(count_flag(drawn, R3D_INVERT_RGB) == 0 && count_flag(drawn, R3D_WORLD) == 12);
-    for (const R3DVertex& d : drawn.vertices) CHECK(d.replace == 0);
+    for (const ::R3DVertex& d : drawn.vertices) CHECK(d.replace == 0);
     for (size_t i = 0; i < 12; i++) CHECK(drawn.vertices[i].fog == 0.25f && drawn.vertices[i].spec == 0.5f && drawn.vertices[i].shade == 0.75f);
     // A material of a tool's own on a vertex of the game: drawn in exactly
-    // its colour, so self-lit, and with what the renderer adds taken off first
+    // its colour, so self-lit, whatever shading the material asks for
     {
         nico::Frame marked = frame;
-        marked.materials.push_back({nico::Material::Mark | nico::Material::OwnShade, 0});
+        nico::Material own;
+        own.flags = nico::Material::Mark | nico::Material::OwnShade;
+        marked.materials.push_back(own);
         marked.vertices[0].material = uint32_t(marked.materials.size() - 1);
         marked.vertices[0].color = 0xFF3C7830u;
-        real3d_to_scene(marked, base, backs, drawn);
-        const R3DVertex& d = drawn.vertices[0];
-        float gain = game::LUMINOUS_GAIN;
-        CHECK((d.flags & R3D_LUMINOUS) && !(d.flags & (R3D_FIXED_SHADE | R3D_TEXTURED | R3D_INVERT_RGB)) && (d.flags & R3D_WORLD));
-        CHECK(close_to((d.color & 255) * gain, 0x30, 1.0f) && close_to((d.color >> 8 & 255) * gain, 0x78, 1.0f) && (d.color >> 24) == 0xFF);
-        CHECK(d.replace == 0 && drawn.vertices[1].flags == base.vertices[1].flags && drawn.vertices[1].color == base.vertices[1].color);
+        nico::frame_to_scene(marked, drawn);
+        const ::R3DVertex& d = drawn.vertices[0];
+        CHECK(d.flags == R3D_LUMINOUS && d.color == 0xFF3C7830u && d.replace == 0 && d.fog == 0);
+        CHECK(same_surface(drawn.vertices[1], base.vertices[1]));
     }
     // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window
     opt.mode = nico::Shading::Wire;
@@ -505,38 +556,46 @@ static void test_scene() {
     CHECK(drawn.viewports.size() == 1 && drawn.vertices.empty() && drawn.viewports[0].opaque_count == 0);
     opt = nico::Options{};
 
-    // The model's textures
-    TextureWord word = texture_word(tex);
+    // The model's textures, read from the frame's texture memory
+    namespace real3d = nico::real3d;
+    real3d::TextureWord word = real3d::texture_word(tex);
     CHECK(word.x == int(TEX_X) && word.y == int(TEX_Y) && word.w == 32 && word.h == 32 && word.format == 0);
-    std::vector<TextureUse> uses = model_textures(frame, ma, ram);
+    CHECK(real3d::model_textures(frame, ma).size() == 1 && real3d::model_textures(frame, ma)[0].rgba.empty());   // (no memory yet)
+    auto memory = std::make_shared<nico::Texels>();
+    memory->w = memory->h = 2048;
+    memory->data = texels;
+    frame.texels = memory;
+    std::vector<real3d::TextureUse> uses = real3d::model_textures(frame, ma);
     CHECK(uses.size() == 1);
     if (uses.size() == 1) {
         CHECK(uses[0].tex == tex && uses[0].triangles == 2 && uses[0].rgba.size() == 32 * 32 * 4);
         uint8_t first[4];
-        decode_texel(texels[TEX_Y * 2048 + TEX_X], 0, first);
+        real3d::decode_texel(texels[TEX_Y * 2048 + TEX_X], 0, first);
         CHECK(memcmp(first, uses[0].rgba.data(), 4) == 0);
-        CHECK(texture_file_name(uses[0].hash).size() == 20);
+        CHECK(real3d::texture_file_name(uses[0].hash).size() == 20);
     }
 
 #ifdef _WIN32
-    // The viewer's name for a texture is the texture packs': a pack that
+    // The engine's name for a texture is the texture packs': a pack that
     // dumps writes <hash>.png for each texture it is asked about
-    const char* dump = "viewer_test_textures";
+    const char* dump = "adapter_test_textures";
     TexturePack pack;
-    pack.init("viewer_test_no_such_folder", dump);
+    pack.init("adapter_test_no_such_folder", dump);
     for (uint32_t format = 0; format < 12; format++) {
         // (other sizes and places too, across the edge of a texture page)
         uint32_t t = ((TEX_X + 96 * format) & 2047) | ((1000 + 40 * format) & 2047) << 11 | (format % 4) << 22 | (format % 3) << 25 | format << 28;
         std::vector<uint8_t> rgba;
-        uint64_t hash = decode_texture(t, ram, rgba);
+        uint64_t hash = real3d::decode_texture(t, *memory, rgba);
         pack.lookup(t, ram);
-        std::string file = std::string(dump) + "/" + texture_file_name(hash);
-        bool there = GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES;
-        if (!there) printf("format %u: the pack did not write %s\n", format, file.c_str());
-        CHECK(there);
-        DeleteFileA(file.c_str());
+        std::string file = std::string(dump) + "/" + real3d::texture_file_name(hash);
+        FILE* written = fopen(file.c_str(), "rb");
+        if (written) fclose(written);
+        else printf("format %u: the pack did not write %s\n", format, file.c_str());
+        CHECK(written != nullptr);
+        remove(file.c_str());
     }
-    RemoveDirectoryA(dump);
+    std::error_code ignored;
+    std::filesystem::remove(dump, ignored);
 #endif
 }
 
@@ -571,12 +630,71 @@ static void test_vrom_backs() {
     CHECK(backs.vertices.empty() && none.empty() && backs.viewports.size() == base.viewports.size());
 }
 
-int main() {
+// The door the viewer comes through (frame/source.h): the snapshot's frame
+// with all a renderer needs in it, its pictures and its texture memory too
+static void test_source() {
+    const nico::Game& entry = game_entry();
+    CHECK(strcmp(entry.name, game::NAME) == 0 && strcmp(entry.id, game::ID) == 0 && entry.repo[0] && strstr(entry.exe, ".exe"));
+    std::unique_ptr<nico::Source> source = entry.source();
+    CHECK(source != nullptr);
+    if (!source) return;
+    nico::Frame f;
+    f.number = 9;
+    source->frame(false, f);   // nothing open yet: an empty frame
+    CHECK(f.number == 0 && f.views.empty() && !f.texels);
+
+    std::mt19937 rng(11);
+    Capture c;
+    c.state = test_frame().state(4242);
+    c.texels.resize(2048 * 2048);
+    for (auto& t : c.texels) t = uint16_t(rng());
+    c.vram.assign(TILEGEN_SIZE, 0);
+    const char* path = "adapter_test_source.bin";
+    CHECK(save_capture(path, c));
+    std::string note, error;
+    CHECK(!source->load_data("adapter_test_no_such_folder", note) && !note.empty());   // (no VROM: the model is in RAM)
+    CHECK(!source->set_texture_pack("adapter_test_no_such_folder", 64));
+    CHECK(!source->open("adapter_test_no_such_file.bin", error) && !error.empty());
+    CHECK(source->open(path, error));
+    remove(path);
+    source->frame(false, f);
+    CHECK(f.number == 4242 && f.views.size() == 1 && f.models.size() == 2 && f.vertices.size() == 18 && f.polygons == 4);
+    CHECK(f.texels && f.texels->w == 2048 && f.texels->h == 2048 && f.texels->data == c.texels);
+    CHECK(f.behind && f.behind->w == uint32_t(BACK_W) && f.behind->h == uint32_t(SCREEN_H) && f.behind->pixels.size() == size_t(BACK_W) * SCREEN_H);
+    CHECK(f.over && f.over->w == uint32_t(SCREEN_W) && f.over->h == uint32_t(SCREEN_H) && f.over->pixels.size() == size_t(SCREEN_W) * SCREEN_H);
+    CHECK(source->take_images().empty());
+    // The same snapshot again: the same frame, and the same pictures, not copies
+    nico::Frame again;
+    source->frame(true, again);   // (with a pack that is not there)
+    CHECK(again.vertices.size() == f.vertices.size() && again.behind == f.behind && again.over == f.over && again.texels == f.texels);
+    for (size_t i = 0; i < f.vertices.size() && i < again.vertices.size(); i++)
+        CHECK(memcmp(f.vertices[i].pos, again.vertices[i].pos, 12) == 0 && f.vertices[i].material == again.vertices[i].material);
+    // What the engine's renderer makes of it
+    ::R3DScene drawn;
+    nico::frame_to_scene(f, drawn);
+    std::vector<uint32_t> back, front;
+    nico::fit_behind(f.behind.get(), 0xFF000000u, back);
+    nico::fit_over(f.over.get(), front);
+    CHECK(drawn.viewports.size() == 1 && drawn.viewports[0].opaque_count == 12 && drawn.vertices.size() == 18);
+    CHECK(back.size() == size_t(::BACK_W) * ::SCREEN_H && front.size() == size_t(::SCREEN_W) * ::SCREEN_H);
+    if (f.behind && back.size() == size_t(::BACK_W) * ::SCREEN_H) {
+        // (the screen's own columns are the picture's, wherever its margins end)
+        const size_t row = 200, from = (f.behind->w - SCREEN_W) / 2;
+        CHECK(memcmp(&back[row * ::BACK_W + ::BACK_MARGIN], &f.behind->pixels[row * f.behind->w + from], SCREEN_W * 4) == 0);
+    }
+    // A snapshot that cannot be read leaves the one that was open
+    CHECK(!source->open("adapter_test_no_such_file.bin", error));
+    source->frame(false, again);
+    CHECK(again.number == 4242 && again.vertices.size() == 18);
+}
+
+int adapter_test_main() {
     test_capture_file();
     test_roles();
     test_scene();
     test_vrom_backs();
+    test_source();
     if (g_failed) return 1;
-    printf("viewer (%s): capture file, the frame and back, picking, view modes and textures all as expected\n", game::NAME);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures and the source all as expected\n", game::NAME);
     return 0;
 }

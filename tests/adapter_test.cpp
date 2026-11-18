@@ -931,7 +931,9 @@ static void test_wide() {
         to_a_side = to_a_side || std::fabs(a[0]) > 0.5f;
     }
     CHECK(to_a_side);
-    CHECK(as_is.bands.empty() && wide.bands.empty());   // (no HUD in it)
+    // (no HUD in it; The Lost World's top rows are one while their middle is empty)
+    const bool lw = strcmp(game::ID, "lw") == 0;
+    CHECK(as_is.bands.size() == (lw ? 1u : 0u) && wide.bands == as_is.bands);
 
     // The same frame with models that do not fill the screen: none is touched
     c.state = test_frame().state(78);
@@ -974,8 +976,9 @@ static void test_wide() {
     screen_to_frame(&scene, layers, f);
     if (strcmp(game::ID, "sr2") == 0) {
         CHECK(f.bands.size() == 3);
-        int splits[3];
-        CHECK(nico::bands_to_splits(f, splits) && splits[0] == 138 && splits[1] == 362 && splits[2] == 232);
+        int splits[3], rows[3];
+        CHECK(nico::bands_to_splits(f, splits, rows) && splits[0] == 138 && splits[1] == 362 && splits[2] == 232);
+        CHECK(rows[0] == 128 && rows[1] == 200 && rows[2] == 264);
         nico::View gauge;
         gauge.x = needle.x, gauge.y = needle.y, gauge.w = needle.w, gauge.h = needle.h;
         CHECK(f.side_of(gauge) == -1);
@@ -995,9 +998,193 @@ static void test_wide() {
         layers.whole = over;
         screen_to_frame(&scene, layers, f);
         CHECK(f.bands.size() == 3 && f.over == holed);
+    } else if (lw) {
+        // The Lost World: the top rows, each half to its side, whatever the
+        // 3D is, as the renderer's shader takes them
+        CHECK(f.bands.size() == 1 && f.bands[0] == (nico::Band{0, 32, 248, 248}));
+        int splits[3], rows[3];
+        CHECK(nico::bands_to_splits(f, splits, rows) && splits[0] == 248 && splits[1] == 248 && splits[2] == 0);
+        CHECK(rows[0] == 32 && rows[1] == 32 && rows[2] == SCREEN_H);
+        scene.viewports.clear();
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.size() == 1);
+        // Not while their middle is taken (rows 0 to 35, columns 160 to 335:
+        // a twentieth of it is 316 pixels): a boss's name plate, a picture
+        auto plate = std::make_shared<nico::Picture>(*over);
+        auto paint = [&](int x0, int x1, int y0, int y1) {
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) plate->pixels[size_t(y) * SCREEN_W + x] = 0xFF2040FFu;
+        };
+        paint(200, 279, 10, 14);   // 316 pixels
+        layers.over = plate;
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.size() == 1);
+        paint(279, 280, 10, 11);   // one more
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.empty());
+        plate->pixels.assign(plate->pixels.size(), 0u);
+        paint(0, 160, 0, 36), paint(336, SCREEN_W, 0, 36), paint(160, 336, 36, 80);   // (all around it: none of it counts)
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.size() == 1);
+        // With the pack's letters taken out of the picture, the rule reads
+        // the picture as it was whole
+        layers.whole = over;
+        paint(160, 336, 0, 36);
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.size() == 1 && f.over == plate);
+        layers.whole = plate, layers.over = over;
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.empty() && f.over == over);
+        // (a picture of another size: no rule)
+        auto small = std::make_shared<nico::Picture>();
+        small->w = 64, small->h = 64;
+        small->pixels.assign(64 * 64, 0u);
+        layers.whole = nullptr, layers.over = small;
+        screen_to_frame(&scene, layers, f);
+        CHECK(f.bands.empty());
     } else {
         CHECK(f.bands.empty());
     }
+}
+
+// The black bars of a game's cinematics: polygons over the scene, as wide as
+// the game's screen, which the game's own program takes out. The builder as
+// the adapter sets it up folds each into a point, and every list is as long
+// as with them in
+static void test_bars() {
+    Memory m = test_frame();
+    // A second viewport, drawn over the first, with one model: a black quad
+    // without a texture across the top of the screen (at 20 units ahead the
+    // screen is 40 across and 31 down)
+    constexpr uint32_t VIEWPORT_2 = VIEWPORT + 0x40, NODE_C = 0x380, BAR = 0x480;
+    m.cull(VIEWPORT + 0x01, VIEWPORT_2);
+    m.cull(VIEWPORT_2 + 0x00, 1 << 3);         // priority 1
+    m.cull(VIEWPORT_2 + 0x01, 0x01000000);
+    m.cull(VIEWPORT_2 + 0x02, NODE_C);
+    m.cullf(VIEWPORT_2 + 0x04, -1.0f);
+    m.cullf(VIEWPORT_2 + 0x07, 1.0f);
+    m.cullf(VIEWPORT_2 + 0x08, 0.5f);
+    m.cullf(VIEWPORT_2 + 0x09, 0.5f * 496.0f / 384.0f);
+    m.cullf(VIEWPORT_2 + 0x0A, 0.5f);
+    m.cullf(VIEWPORT_2 + 0x0B, 0.5f);
+    m.cull(VIEWPORT_2 + 0x14, (496 * 4) | (384 * 4) << 16);
+    m.cull(VIEWPORT_2 + 0x16, MATRICES);
+    m.cull(VIEWPORT_2 + 0x17, LODS);
+    m.cull(VIEWPORT_2 + 0x24, 0x8000);
+    m.cull(NODE_C + 0, 0x11);
+    m.cull(NODE_C + 3, 0x7F << 12);
+    m.cullf(NODE_C + 4, 20.0f);
+    m.cullf(NODE_C + 5, 0.0f);
+    m.cullf(NODE_C + 6, 0.0f);
+    m.cull(NODE_C + 7, 0x01000000 | BAR);
+    m.cull(NODE_C + 8, 0);
+    uint32_t p = BAR;
+    for (uint32_t word : {0x40u, normal(-1.0f) | 0x02 | 0x04, 0u, 0u, 0u, 0u, 0x800000u}) m.poly(p++, word);
+    const float corners[4][2] = {{-19.5f, -17}, {19.5f, -17}, {19.5f, -11}, {-19.5f, -11}};   // (z is down)
+    for (const auto& c : corners) {
+        m.poly(p++, coord(0));
+        m.poly(p++, coord(c[0]));
+        m.poly(p++, coord(c[1]));
+        m.poly(p++, 0);
+    }
+    auto state = m.state(9);
+    R3DTextureRam ram;
+    ram.load_all(std::vector<uint16_t>(2048 * 2048));
+
+    R3DSceneBuilder left_in, adapters;
+    game::setup_builder(left_in);
+    left_in.set_remove_letterbox(false);
+    left_in.set_texture_pack(nullptr, &ram);
+    game::setup_builder(adapters);
+    adapters.set_texture_pack(nullptr, &ram);
+    R3DScene with, without;
+    left_in.build(*state, with);
+    adapters.build(*state, without);
+    CHECK(with.viewports.size() == 2 && without.viewports.size() == 2 && with.vertices.size() == 18 && without.vertices.size() == 18);
+    if (with.viewports.size() != 2 || without.viewports.size() != 2 || with.vertices.size() != 18 || without.vertices.size() != 18) return;
+    const R3DViewport &bar = with.viewports[1], &gone = without.viewports[1];
+    CHECK(bar.priority == 1 && bar.opaque_count == 6 && gone.opaque_count == 6 && gone.opaque_first == bar.opaque_first);
+    CHECK(left_in.instances().size() == 2 && adapters.instances().size() == 2);
+    if (bar.opaque_count != 6 || gone.opaque_count != 6 || gone.opaque_first != bar.opaque_first) return;
+    auto area = [](const R3DVertex* t) {
+        return std::fabs((t[1].pos[0] - t[0].pos[0]) * (t[2].pos[1] - t[0].pos[1]) - (t[2].pos[0] - t[0].pos[0]) * (t[1].pos[1] - t[0].pos[1]));
+    };
+    for (uint32_t t = 0; t < 6; t += 3) {
+        CHECK((with.vertices[bar.opaque_first + t].color & 0xFFFFFFu) == 0 && area(&with.vertices[bar.opaque_first + t]) > 100);
+        CHECK(area(&without.vertices[gone.opaque_first + t]) == 0);
+        CHECK(memcmp(without.vertices[gone.opaque_first + t].pos, with.vertices[bar.opaque_first + t].pos, 12) == 0);
+    }
+    // (the scene under them is as it was)
+    for (uint32_t i = 0; i < 12; i++) CHECK(memcmp(with.vertices[i].pos, without.vertices[i].pos, 12) == 0);
+
+    // The frame: the same models with the same counts, and the culled faces
+    // found all the same (a second build, where the builder keeps none)
+    std::vector<uint8_t> vrom(256, 0);
+    ViewBacks backs;
+    view_find_backs(*state, vrom, nullptr, ram, without, adapters.instances(), backs);
+    nico::Frame frame;
+    real3d_to_frame(without, backs, adapters.instances(), frame);
+    CHECK(frame.views.size() == 2 && frame.models.size() == 3 && frame.views[1].opaque.count == 6 && frame.views[0].culled.count == 6);
+    if (frame.models.size() == 3) CHECK(frame.models[2].view == 1 && frame.models[2].id == BAR && frame.models[2].opaque.count == 6);
+}
+
+// What a game says goes out with a side of a wider picture, in a view that
+// takes the whole screen (The Lost World's ammunition): the frame has it
+// moved across by what the sides go out, wherever it is in depth
+static void test_sides() {
+    const bool lw = strcmp(game::ID, "lw") == 0;
+    R3DScene s;
+    R3DViewport whole, small;
+    for (R3DViewport* v : {&whole, &small}) {
+        memset(v->proj, 0, sizeof(v->proj));
+        v->proj[0] = 1.25f, v->proj[5] = 1.6f, v->proj[11] = -1;
+        v->x = 0, v->y = 0, v->w = SCREEN_W, v->h = SCREEN_H;
+    }
+    small.x = 16, small.w = 96;
+    whole.opaque_first = 0, whole.opaque_count = 3, whole.trans_first = 3, whole.trans_count = 3;
+    small.opaque_first = 6, small.opaque_count = 3;
+    s.viewports = {whole, small};
+    s.vertices.resize(9);
+    const uint32_t LEFT = 1u << 14, RIGHT = 1u << 15;   // (the builder's marks: R3D_HUD_LEFT, R3D_HUD_RIGHT)
+    const uint32_t flags[9] = {LEFT, RIGHT, 0, RIGHT, LEFT, LEFT, LEFT, RIGHT, 0};
+    for (int i = 0; i < 9; i++) {
+        s.vertices[i].pos[0] = float(i) - 4, s.vertices[i].pos[1] = float(i % 3), s.vertices[i].pos[2] = -10.0f - float(i);
+        s.vertices[i].flags = flags[i];
+    }
+    ViewBacks backs;   // (one culled face in the whole view)
+    backs.vertices.assign(3, s.vertices[1]);
+    backs.viewports = {{0, 3}, {0, 0}};
+    CHECK(game::side(s.vertices[0]) == (lw ? -1 : 0) && game::side(s.vertices[1]) == (lw ? 1 : 0) && game::side(s.vertices[2]) == 0);
+
+    nico::Frame as_is, wide, widest;
+    real3d_to_frame(s, backs, {}, as_is);
+    real3d_to_frame(s, backs, {}, wide, 1.25f);     // 620 pixels: the sides are 62 out
+    real3d_to_frame(s, backs, {}, widest, 2.0f);    // wider than 16:9: as far as there
+    CHECK(as_is.vertices.size() == 12 && wide.vertices.size() == 12 && widest.vertices.size() == 12);
+    if (as_is.vertices.size() != 12 || wide.vertices.size() != 12 || widest.vertices.size() != 12) return;
+    const float furthest = (SCREEN_H * 16.0f / 9.0f - SCREEN_W) / 2;
+    CHECK(close_to(nico::sides_out(SCREEN_W, SCREEN_H, 620), 62) && close_to(nico::sides_out(SCREEN_W, SCREEN_H, 992), furthest) &&
+          nico::sides_out(SCREEN_W, SCREEN_H, SCREEN_W) == 0 && nico::sides_out(SCREEN_W, SCREEN_H, 400) == 0);
+    for (size_t i = 0; i < 12; i++) {
+        const R3DVertex& from = i < 9 ? s.vertices[i] : backs.vertices[i - 9];
+        CHECK(memcmp(as_is.vertices[i].pos, from.pos, 12) == 0);
+        const int side = i >= 6 && i < 9 ? 0 : game::side(from);   // (the small view's keep their place: the view itself may go)
+        const std::pair<const nico::Frame*, float> wider[] = {{&wide, 62.0f}, {&widest, furthest}};
+        for (const auto& [frame, by] : wider) {
+            const float* pos = frame->vertices[i].pos;
+            CHECK(pos[1] == from.pos[1] && pos[2] == from.pos[2]);
+            if (!side) CHECK(pos[0] == from.pos[0]);
+            // On the screen: `by` pixels of the game's, in the view as it is drawn (to_window)
+            nico::Layout lay;
+            lay.view_w = frame == &wide ? 620.0f : 992.0f;
+            lay.game_x0 = (lay.view_w - SCREEN_W) / 2;
+            float x0, y0, x1, y1;
+            to_window(s.viewports[0], lay, from.pos, x0, y0);
+            to_window(s.viewports[0], lay, pos, x1, y1);
+            CHECK(close_to(x1 - x0, float(side) * by, 0.01f) && close_to(y1, y0));
+        }
+    }
+    if (lw) CHECK(wide.vertices[0].pos[0] < as_is.vertices[0].pos[0] && wide.vertices[1].pos[0] > as_is.vertices[1].pos[0]);
 }
 
 // A tile generator's memory with one layer over the 3D image (A, 4 bits a
@@ -1274,8 +1461,10 @@ int adapter_test_main() {
     test_vrom_backs();
     test_source();
     test_wide();
+    test_bars();
+    test_sides();
     test_sharp();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME, DUST);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides and a pack's letters and pictures all as expected\n", game::NAME, DUST);
     return 0;
 }

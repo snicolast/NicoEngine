@@ -78,7 +78,7 @@ nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
 }   // namespace
 
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
-                     nico::Frame& out) {
+                     nico::Frame& out, float wide) {
     out.number = scene.frame;
     out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
     out.polygons = scene.polygons;
@@ -104,6 +104,20 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     };
     take(scene.vertices, 0);
     take(backs.vertices, drawn);
+
+    // What goes out with a side of a wider picture, in a view that takes the
+    // whole of it: such a view is drawn `wide` times as wide through a lens
+    // as many times as wide, so a pixel of the screen is this much across at
+    // a unit from the eye whatever `wide` is
+    const float sides = nico::sides_out(float(SCREEN_W), float(SCREEN_H), float(SCREEN_W) * wide);
+    auto to_sides = [&](const std::vector<R3DVertex>& list, uint32_t first, uint32_t count, uint32_t at, float lens) {
+        const float pixel = 2.0f / (lens * float(SCREEN_W));
+        for (size_t i = first; i < size_t(first) + count && i < list.size(); i++)
+            if (const int side = game::side(list[i])) {
+                float* pos = out.vertices[at + i].pos;
+                pos[0] += float(side) * sides * pixel * -pos[2];
+            }
+    };
 
     const R3DViewport* world = nullptr;
     for (const R3DViewport& v : scene.viewports)
@@ -147,8 +161,13 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
             for (int k = 0; k < 3; k++) view.game_eye[k] = by * axis[k];
         }
         view.source = uint32_t(i);
-        // Its role: the game's word first, then the rule for every game of the board
         const bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
+        if (full && sides > 0 && v.proj[0] != 0) {
+            to_sides(scene.vertices, v.opaque_first, v.opaque_count, 0, v.proj[0]);
+            to_sides(scene.vertices, v.trans_first, v.trans_count, 0, v.proj[0]);
+            to_sides(backs.vertices, backs.viewport(i).first, backs.viewport(i).count, drawn, v.proj[0]);
+        }
+        // Its role: the game's word first, then the rule for every game of the board
         int follows = game::follows(v);
         if (!follows) follows = !world || v.world || (full && v.priority == world->priority);
         view.role = follows == 2 ? nico::View::Role::Backdrop

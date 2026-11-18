@@ -135,7 +135,7 @@ public:
             builder_.build(*state, scene_);
             game::live_after_build(scene_);
             view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
-            real3d_to_frame(scene_, backs_, builder_.instances(), out);
+            real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
         }
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);

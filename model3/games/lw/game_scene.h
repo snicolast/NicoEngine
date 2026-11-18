@@ -30,13 +30,22 @@ inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstanc
 // thing yet. Its rain is not the builder's at all
 inline uint32_t traits(uint32_t) { return 0; }
 
-// The builder as the adapter wants it: the frame as the arcade board drew it
+// The builder as the adapter wants it: the frame as the game's own program
+// has it. The black bars of the game's cinematics are taken out, as there:
+// they are polygons as wide as the game's screen and no wider, drawn over
+// the scene (the builder folds each into a point: every model keeps its
+// place in the lists, and its count of vertices). And the builder marks the
+// HUD's 3D by the side of the screen it is at (the ammunition): `side`
 inline void setup_builder(R3DSceneBuilder& b) {
-    b.set_hud_edges(false);
-    // (the black bars of the game's cinematics are polygons like any other,
-    // and taking them out would move the models' places in the lists)
-    b.set_remove_letterbox(false);
+    b.set_hud_edges(true);
+    b.set_remove_letterbox(true);
 }
+
+// The side of a picture wider than the game's that a vertex goes out with,
+// in a viewport that takes the whole screen: -1 the left, 1 the right, 0 it
+// stays where it is. The builder's marks (its r3d_anchor_hud), which the
+// game's own renderer moves the same way
+inline int side(const R3DVertex& x) { return (x.flags & R3D_HUD_LEFT) ? -1 : (x.flags & R3D_HUD_RIGHT) ? 1 : 0; }
 
 // The common rule is this game's
 inline int follows(const R3DViewport&) { return 0; }
@@ -51,10 +60,26 @@ constexpr bool EXTRAS = false;
 // (no viewport's models are moved once their faces are culled)
 inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0; }
 
-// A picture wider than the game's: nothing is made wider, and nothing of the
-// screen goes out to its sides yet (games/sr2/game_scene.h has what these are)
+// A picture wider than the game's: nothing is made wider (games/sr2/game_scene.h
+// has what these are)
 inline void set_wide(R3DSceneBuilder&, float) {}
-inline void bands(const R3DScene&, const nico::Picture*, std::vector<nico::Band>& out) { out.clear(); }
+
+// What of the screen goes out to its sides then: the top rows, each half to
+// its side (the players' scores), while they look like a HUD: nearly nothing
+// in their middle. Not when they are part of a picture, or a boss's name
+// plate is up between the scores. The rule of the game's own program (its
+// app.cpp, hud_band), which looks at the picture before a pack's letters and
+// pictures leave it, as `over` is here
+constexpr int HUD_ROWS = 32, HUD_SPLIT = 248;   // (its compose.frag: HUD_TOP_ROWS, and the screen's middle)
+inline void bands(const R3DScene&, const nico::Picture* over, std::vector<nico::Band>& out) {
+    out.clear();
+    constexpr int W = 496, H = 384;
+    if (!over || over->w != uint32_t(W) || over->h != uint32_t(H) || over->pixels.size() < size_t(W) * H) return;
+    int middle = 0;
+    for (int y = 0; y < 36; y++)
+        for (int x = 160; x < 336; x++) middle += (over->pixels[size_t(y) * W + x] >> 24) != 0;
+    if (middle * 20 < 36 * 176) out.push_back({0.0f, float(HUD_ROWS), float(HUD_SPLIT), float(HUD_SPLIT)});
+}
 
 // A frame the game draws that is better not shown, told by its sharp letters: none
 inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }

@@ -237,7 +237,9 @@ touches:
 The Lost World is drawn by the same renderer too. What its own renderer adds
 to the arcade's picture (its rain, its weather and its skies) was never part
 of a snapshot; the scenery that its builder marks as still fading in from the
-distance is drawn whole, and the black bars of its cinematics are left in.
+distance is drawn whole. The black bars of its cinematics are taken out, as
+its own program does, and in a picture wider than 4:3 its scores and its
+ammunition go out to the sides ([LIVE.md](LIVE.md#the-lost-world)).
 
 Sega Rally 2 Native's scene builder sets the roadside boards, the people and
 the cars down onto the ground: the arcade keeps them a little above it (a

@@ -291,19 +291,23 @@ private:
     float haze_color_[3] = {0.6f, 0.66f, 0.64f};   // horizon colour, eased from frame to frame
     std::vector<float> back_rows_ = std::vector<float>(384 * 4);   // per back layer row: colour sum, pixels
     float back_luma_ = 0;   // average brightness of the back layer (0..1, set_layers)
-    // The race HUD (r3d_renderer.cpp, sr2_hud_on): its corners go to the
-    // corners of a widescreen window. The 2D columns where the top left
-    // (rows 0-199) and the top right (rows 0-127) part from the middle, and
-    // where the bottom band (rows 264-383) splits into left / right (0: no
-    // split there)
+    // A HUD whose ends go to the sides of a widescreen window
+    // (r3d_renderer.cpp, sr2_hud_on; Sega Rally 2's race, its corners). The
+    // 2D columns where the top left (the rows above sr2_rows_[1]) and the
+    // top right (those above sr2_rows_[0]) part from the middle, and where
+    // the bottom band (from row sr2_rows_[2] down) splits into left / right
+    // (0: no split there). All of them even (frame_scene.h, bands_to_splits)
     bool sr2_hud_over_picture_ = false;
-    int sr2_split_[3] = {0, 0, 0};   // top left, top right, bottom
+    int sr2_split_[3] = {0, 0, 0};       // top left, top right, bottom
+    int sr2_rows_[3] = {128, 200, 264};   // (the race's)
 public:
-    void set_sr2_hud_splits(const int* s) { std::copy(s, s + 3, sr2_split_); }
+    void set_hud_splits(const int* s, const int* rows) {
+        std::copy(s, s + 3, sr2_split_);
+        std::copy(rows, rows + 3, sr2_rows_);
+    }
     // the race HUD's texts are up over a 2D picture that fills the screen (sr2_between_screens)
     void set_sr2_hud_over_picture(bool on) { sr2_hud_over_picture_ = on; }
     bool sr2_between_screens() const;
-    static constexpr int SR2_HUD_LEFT_ROWS = 200, SR2_HUD_TOP_ROWS = 128, SR2_HUD_BOTTOM_ROW = 264;   // as compose.frag
 private:
     bool sr2_hud_on() const;   // the race HUD is on screen and goes to the corners
     bool layers_dirty_ = false;

@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "nico_frame.h"   // sides_out
+
 #include "ao.frag.h"
 #include "ao_rt.frag.h"
 #include "ao_apply.frag.h"
@@ -94,7 +96,7 @@ ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px
     l.ox = (win_w - l.view_w * l.scale * l.px_aspect) / 2;
     l.oy = (win_h - SCREEN_H * l.scale) / 2;
     l.game_x0 = (l.view_w - SCREEN_W) / 2;
-    l.hud_x = std::min(l.game_x0, (SCREEN_H * 16.0f / 9.0f - SCREEN_W) / 2);
+    l.hud_x = nico::sides_out(float(SCREEN_W), float(SCREEN_H), l.view_w);
     return l;
 }
 
@@ -1852,7 +1854,7 @@ void R3DRenderer::record_dlaa(const Frame& f) {
 // The composition's push constants for this frame
 // The HUD goes to the corners of a widescreen window while whoever gives the
 // frames says it has ends that do (set_hud_band) and where they part
-// (set_sr2_hud_splits): which screens of a game have such a HUD is not the
+// (set_hud_splits): which screens of a game have such a HUD is not the
 // renderer's to tell
 bool R3DRenderer::sr2_hud_on() const {
     return hud_edges_ && hud_band_ && (sr2_split_[0] > 0 || sr2_split_[1] > 0 || sr2_split_[2] > 0);
@@ -1887,8 +1889,10 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
                    .sky = {0, 0, 0, sr2_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
-                   // w: the race HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom)
-                   .motion = {back_shift_, 0, 0,
+                   // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
+                   // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
+                   .motion = {back_shift_,
+                              sr2_on ? float(sr2_rows_[0] / 2 | (sr2_rows_[1] / 2) << 8 | (sr2_rows_[2] / 2) << 16) : 0.0f, 0,
                               sr2_on ? float(sr2_split_[0] / 2 | (sr2_split_[1] / 2) << 8 | (sr2_split_[2] / 2) << 16)
                                      : 0.0f}};
     return pc;

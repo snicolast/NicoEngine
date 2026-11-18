@@ -28,13 +28,16 @@ namespace nico {
 void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true);
 
 // The frame's bands (Frame::bands) as the renderer's shader takes them
-// (compose.frag): the columns where three bands of rows it knows part, 0
-// where one does not. Rows 0 to 127 part at splits[0] and splits[1], their
-// left and right ends; rows 128 to 199 at splits[0] too; rows 264 to 383 at
-// splits[2], into a left and a right half. false: the frame has no bands, or
+// (compose.frag): three bands of rows, and the columns where each parts, 0
+// where one does not. The rows from the top down to rows[0] part at
+// splits[0] and splits[1], their left and right ends; those from there down
+// to rows[1] at splits[0] too, their left end alone; those from rows[2] to
+// the bottom at splits[2], into a left and a right half. (Sega Rally 2's
+// race: rows 128, 200 and 264. The Lost World's scores: 32, 32, and no bottom
+// band, rows[2] the screen's height.) false: the frame has no bands, or
 // has them some other way, which the shader cannot do yet: nothing goes out
 // to the sides then, the views neither (frame_to_scene)
-bool bands_to_splits(const Frame& frame, int splits[3]);
+bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]);
 
 // The picture behind the views as the renderer's back layer: BACK_W x
 // SCREEN_H, the screen in its middle. A picture that is narrower goes on to

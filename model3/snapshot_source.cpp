@@ -87,7 +87,7 @@ public:
         game::set_wide(builder, wide_);
         builder.build(*capture_.state, scene_);
         view_find_backs(*capture_.state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
-        real3d_to_frame(scene_, backs_, builder.instances(), out);
+        real3d_to_frame(scene_, backs_, builder.instances(), out, wide_);
         // The 2D layers: the tile generator's picture below the 3D image,
         // wider than the screen for a wide window, and the one above it
         const bool sharp = use.screen && screen_.active();

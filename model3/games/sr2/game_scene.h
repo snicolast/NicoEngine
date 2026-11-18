@@ -84,6 +84,11 @@ inline void setup_builder(R3DSceneBuilder&) {
     // SR2_SCENERY_AS_IS, SR2_ACTORS_AS_IS, SR2_CAR_AS_IS in the environment
 }
 
+// The side of a picture wider than the game's that a vertex goes out with,
+// in a viewport that takes the whole screen: -1 the left, 1 the right, 0 it
+// stays where it is. None does
+inline int side(const R3DVertex&) { return 0; }
+
 // A viewport the common rule (real3d_to_frame) would leave where the game drew
 // it: 1 if it is part of the world all the same, 2 if it only turns with the
 // camera (something infinitely far away), 0 for the common rule

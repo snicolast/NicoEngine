@@ -40,7 +40,8 @@ layout(push_constant) uniform Compose {
                       // z: gamma (1 = original, higher = brighter mid-tones)
     vec4 motion;      // x: interpolation of the back layers: the fraction of each row's scroll
                       // since the previous game frame (in sky_coords) to draw them back by;
-                      // w: where the race HUD's bands split (R3DRenderer::compose_push)
+                      // w: where the HUD's bands split, and y: the rows they end and
+                      // begin at (R3DRenderer::compose_push)
 } pc;
 
 const ivec2 SIZE_2D = ivec2(496, 384);
@@ -331,18 +332,21 @@ void main() {
         // moved with the HUD like the foreground itself (-1: none there)
         vec2 pic_pos = vec2((p.x - pc.layer2d.x) / pc.layer2d.y * 496.0, p.y * 384.0);
         if (shift > 0.0) {
-            // The race HUD to the corners: on top the times (left)
-            // and the position / stage top 3 (right), the time left and the
-            // co-driver's arrow staying in the middle; below the rev counter
-            // and the speed (left) and the car / driver (right). The splits
-            // are empty columns found in each band (app.cpp, sr2_hud_splits)
-            uint split = uint(pc.motion.w);
+            // A HUD's ends to the sides. Sega Rally 2's race, to the corners:
+            // on top the times (left) and the position / stage top 3
+            // (right), the time left and the co-driver's arrow staying in
+            // the middle; below the rev counter and the speed (left) and
+            // the car / driver (right). The Lost World's scores: the top
+            // rows alone, each half to its side. The splits are columns and
+            // the bands rows that whoever gives the frames says (Frame::bands)
+            uint split = uint(pc.motion.w), rows = uint(pc.motion.y);
             float x = (p.x - pc.layer2d.x) / pc.layer2d.y * 496.0;
             float xl = x + shift, xr = x - shift;
-            // (the top left goes down to row 200: practice's list of laps)
-            bool bottom = row >= 264.0;
-            float to_left = row < 200.0 ? float(split & 0xFFu) * 2.0 : bottom ? float(split >> 16 & 0xFFu) * 2.0 : 0.0;
-            float to_right = row < 128.0 ? float(split >> 8 & 0xFFu) * 2.0 : bottom ? to_left : 0.0;
+            // (the race's top left goes further down than its top right: practice's list of laps)
+            float top_right = float(rows & 0xFFu) * 2.0, top_left = float(rows >> 8 & 0xFFu) * 2.0;
+            bool bottom = row >= float(rows >> 16 & 0xFFu) * 2.0;
+            float to_left = row < top_left ? float(split & 0xFFu) * 2.0 : bottom ? float(split >> 16 & 0xFFu) * 2.0 : 0.0;
+            float to_right = row < top_right ? float(split >> 8 & 0xFFu) * 2.0 : bottom ? to_left : 0.0;
             if (to_right <= 0.0) to_right = 496.0;
             if (to_left <= 0.0 && to_right >= 496.0) {
                 front = front_layer(q);

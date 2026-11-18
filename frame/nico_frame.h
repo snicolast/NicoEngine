@@ -256,7 +256,16 @@ struct Band {
     float y0 = 0, y1 = 0;        // the screen's rows from y0 up to y1
     float left = 0, right = 0;   // columns: what is before `left` goes with the left side (0: nothing does),
                                  // what is from `right` on with the right one (the screen's width: nothing)
+    bool operator==(const Band&) const = default;
 };
+
+// How far the sides go out in a picture `picture_w` wide, in the pixels of a
+// screen screen_w by screen_h: to the picture's edges, and no further than
+// those of a 16:9 picture (in a wider one a HUD's ends would be out of sight)
+inline float sides_out(float screen_w, float screen_h, float picture_w) {
+    const float to_edge = (picture_w - screen_w) / 2, widest = (screen_h * 16.0f / 9.0f - screen_w) / 2;
+    return to_edge < 0 ? 0 : to_edge < widest ? to_edge : widest;
+}
 
 struct Frame {
     uint64_t number = 0;                // the game's count of frames

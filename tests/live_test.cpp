@@ -14,7 +14,9 @@
 //
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -25,6 +27,7 @@
 #include <vector>
 
 #include "../common/fnv1a.h"
+#include "game_scene.h"
 #include "image_io.h"
 #include "live_game.h"
 #include "nico_frame.h"
@@ -214,7 +217,9 @@ int live_test_main() {
     CHECK(live->frame({}, again) && !live->frame({}, again));
     // ... or for a picture of another width: made again, once
     live->wide(1.5f);
-    CHECK(live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18 && again.bands.empty());
+    CHECK(live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18);
+    // (nothing of the screen is a HUD's but The Lost World's top rows, which are one while their middle is empty)
+    CHECK(again.bands.size() == (strcmp(game::ID, "lw") == 0 ? 1u : 0u));
     CHECK(game::g_built_wide == 1.5f);   // (the game is told how wide, with the builder)
     live->wide(1.5f);
     CHECK(!live->frame({}, again));

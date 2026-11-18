@@ -47,6 +47,12 @@ inline void setup_builder(R3DSceneBuilder& b) {
     r3d_set_swt_stage(-1);
 }
 
+// The side of a picture wider than the game's that a vertex goes out with,
+// in a viewport that takes the whole screen: -1 the left, 1 the right, 0 it
+// stays where it is. None does (the builder marks the HUD's 3D for it, and
+// set_hud_edges is off: nothing of this game's screen goes out yet)
+inline int side(const R3DVertex&) { return 0; }
+
 // The viewports drawn with the world's camera are part of the world; the
 // star field is infinitely far away, so it turns with the camera and stays
 // around it

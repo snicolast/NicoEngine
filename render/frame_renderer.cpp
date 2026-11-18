@@ -40,7 +40,7 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     set_extras(Extras{});
     r3d_.set_interpolation(1.0f);
     r3d_.set_back_shift(0.0f);
-    // (the sky pictures of a pack: none)
+    // (no drawn skies yet)
     text_cells_.assign(size_t(TEXT_ROW_TEXELS) * TEXT_ROWS, 0u);
     sky_coords_.assign(size_t(SKY_COORDS_W) * SKY_COORDS_H, 0u);
     return true;
@@ -79,6 +79,8 @@ void Renderer::add_images(std::vector<Image>&& images) {
             auto had = screen_.find(image.slot);
             if (had != screen_.end() && had->second.w == image.w && had->second.h == image.h && had->second.rgba == image.rgba) continue;
             slots_.forget(image.slot);   // (another picture under that number: sent when next placed)
+            for (uint32_t& sky : sky_pictures_)
+                if (sky == image.slot) sky = 0;
             screen_[image.slot] = std::move(image);
         }
     }
@@ -116,8 +118,28 @@ void Renderer::show(const Frame& frame) {
     }
     r3d_.set_overlay_brightness(frame.fade);
     sharp_to_cells(frame, [&](uint32_t image) { return slots_.slot_of(image); }, cells_);
-    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_) {
+    // The drawn skies' own pictures, each to its sky's slot
+    bool new_skies = frame.skies != skies_;
+    if (frame.skies)
+        for (size_t k = 0; k < frame.skies->skies.size() && k < size_t(SKY_SLOTS); k++) {
+            const uint32_t image = frame.skies->skies[k].image;
+            auto kept = screen_.find(image);
+            if (!image || sky_pictures_[k] == image || kept == screen_.end()) continue;
+            std::vector<Image> one(1);
+            one[0] = std::move(kept->second);
+            one[0].slot = SKY_FIRST_SLOT + uint32_t(k);
+            r3d_.add_sky_pictures(one);
+            kept->second = std::move(one[0]);
+            kept->second.slot = image;
+            sky_pictures_[k] = image;
+            new_skies = true;
+        }
+    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_ || new_skies) {
         behind_ = frame.behind, over_ = frame.over;
+        if (new_skies) {
+            skies_ = frame.skies;
+            fit_skies(skies_.get(), [&](int k) { return sky_pictures_[k] == skies_->skies[size_t(k)].image; }, sky_coords_);
+        }
         text_cells_.swap(cells_);
         fit_behind(behind_.get(), NOTHING_BEHIND, back_);
         fit_over(over_.get(), front_);

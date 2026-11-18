@@ -209,6 +209,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
     out.letters = layers.letters;
     out.placed = layers.placed;
     out.fade = layers.fade;
+    out.skies = layers.skies;
     out.bands.clear();
     if (!scene) return;
     if (game::nothing_to_show(*scene, out.letters)) {
@@ -226,6 +227,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.placed.clear();
         out.polygons = 0;
         out.behind = black;
+        out.skies = nullptr;
         out.over = nullptr;
         out.fade = 0;
         return;

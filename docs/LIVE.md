@@ -379,11 +379,19 @@ no wider.
 
 | Page of the options | What it has |
 | --- | --- |
-| Picture, Effects | as for every game. The effects were made for Sega Rally 2 and are off here until turned on: none was tried on this game |
+| Picture, Effects | as for every game. The effects were made for Sega Rally 2 and are off here until turned on: none was tried on this game. And on Effects, **Sky**: Procedural (as it starts), or Original |
 | Sound | how loud the game is, 0 to 10: 5 is the cabinet's |
 | Keyboard | the keys of the coin and of START |
 | Mouse | **Mouse gun**: off, the mouse and its buttons are not read |
 | Pad | its vibration; **Stick speed**, 1 to 10; **Aim assist** (off, low, medium, high); the buttons and triggers that fire and the ones that reload, three of each; the coin's and the one that joins the game |
+
+**Sky: Procedural** is the game's own program's setting of that name: the
+skies of the stages are drawn anew, a gradient with soft clouds that drift,
+as sharp as the window is, in the colours of the cabinet's own picture of
+each, whose trees along the horizon are kept. The game's own code finds
+which of the cabinet's backdrops are skies (pictures that go round the
+camera) and takes the colours from them; the renderer draws the clouds. With
+Original the cabinet's own pictures are shown. A snapshot always has those.
 
 What the game keeps is in `save\nico_engine` inside The Lost World's own
 folder: `settings.ini` and the cabinet's `eeprom.bin`.
@@ -434,8 +442,10 @@ or pictures. `frame/model_log.h`.
     unlocks nothing there.
   - What only its own renderer draws is not drawn: its rain, and scenery
     dissolving into the distance.
-  - Its own program's procedural skies are not drawn: the cabinet's own
-    pictures are.
+  - Its procedural skies have no sun in them and no night sky over the
+    dark stages, as its own program draws; and the clouds are worked out
+    for every pixel of the sky in every picture, where its own program
+    keeps them drawn in a panorama: it costs more of the graphics card.
 - **Star Wars Trilogy was never run where it was written.** No ROM and no
   graphics card there: the whole viewer compiles and links with the game's
   emulator in it, and the tests check the way from the emulator's shared

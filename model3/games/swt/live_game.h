@@ -39,6 +39,8 @@ std::vector<std::string> live_keys();
 void live_before_build(R3DSceneBuilder& b, float wide);
 // Right after it: `scene` is what the builder made of that frame. Nothing here is read from it
 void live_after_build(const R3DScene& scene);
+// Whether the game's skies are to be drawn anew (game_scene.h, DRAWN_SKIES): this game has none such
+bool live_skies();
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the keys, the mouse, a pad's sticks, buttons and vibration
 std::vector<nico::Setting> live_settings();

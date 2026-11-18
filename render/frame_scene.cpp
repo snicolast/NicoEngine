@@ -1,6 +1,7 @@
 #include "frame_scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace nico {
@@ -166,6 +167,49 @@ void fit_behind(const Picture* p, uint32_t empty, std::vector<uint32_t>& out) {
         const uint32_t* row = &p->pixels[size_t(y) * p->w];
         uint32_t* dst = &out[size_t(y) * BACK_W];
         for (int x = 0; x < BACK_W; x++) dst[x] = row[from[x]];
+    }
+}
+
+void fit_skies(const Skies* skies, const std::function<bool(int)>& has_picture, std::vector<uint32_t>& out) {
+    out.assign(size_t(SKY_COORDS_W) * SKY_COORDS_H, 0u);
+    if (!skies || skies->skies.empty() || skies->skies.size() > size_t(SKY_SLOTS) || skies->h != uint32_t(SCREEN_H) || skies->w == 0 ||
+        skies->at.size() < size_t(skies->w) * skies->h)
+        return;
+    // A texel (BGRA): A set where a sky shows; R and G the low bits of x and
+    // y in its picture, B their ninth bits (x: 1, y: 2), which sky (<< 2),
+    // which fade (32), the upper one (64), and 128: drawn anew
+    // (the screen is in the middle, and past the sides of a narrower one it
+    // goes on 512 pixels away, as the picture behind does: fit_behind)
+    const int w = int(skies->w), margin = (w - SCREEN_W) / 2;
+    const int count = int(skies->skies.size()), ROUND = 512;
+    for (int y = 0; y < SCREEN_H; y++)
+        for (int x = 0; x < BACK_W; x++) {
+            int c = x - BACK_MARGIN + margin;
+            while (c < 0 && c + ROUND < w) c += ROUND;
+            while (c >= w && c - ROUND >= 0) c -= ROUND;
+            if (c < 0 || c >= w) continue;
+            const uint32_t p = skies->at[size_t(y) * skies->w + size_t(c)];
+            const int k = Skies::sky_of(p);
+            if (k < 0 || k >= count) continue;
+            const uint32_t px = Skies::x_of(p), py = Skies::y_of(p);
+            out[size_t(y) * BACK_W + size_t(x)] = 0xFF000000u | (px & 0xFF) << 16 | (py & 0xFF) << 8 | 0x80u |
+                                                  (skies->skies[size_t(k)].upper ? 0x40u : 0u) | Skies::pair_of(p) << 5 | uint32_t(k) << 2 |
+                                                  (py >> 8) << 1 | px >> 8;
+        }
+    // The row after: each fade, half of it from 128; then from the eighth
+    // texel 64 for each sky: the clear sky's colour and the lit clouds' of
+    // its 32 bands (the first's A: its own picture is in its slot)
+    uint32_t* extra = &out[size_t(SCREEN_H) * SKY_COORDS_W];
+    for (int pair = 0; pair < 2; pair++) {
+        extra[pair] = 0xFF000000u;
+        for (int k = 0; k < 3; k++)
+            extra[pair] |= uint32_t(std::clamp(int(std::lround(skies->fade[pair][k] * 127.5f)) + 128, 0, 255)) << (16 - 8 * k);
+    }
+    for (int k = 0; k < count; k++) {
+        const DrawnSky& sky = skies->skies[size_t(k)];
+        uint32_t* bands = extra + 8 + size_t(k) * 2 * DrawnSky::BANDS;
+        const uint32_t has = has_picture && sky.image && has_picture(k) ? 0xFF000000u : 0u;
+        for (int b = 0; b < DrawnSky::BANDS; b++) bands[b * 2] = (sky.clear[b] & 0xFFFFFFu) | has, bands[b * 2 + 1] = sky.lit[b] | 0xFF000000u;
     }
 }
 

@@ -53,6 +53,8 @@ constexpr float VIBRATION[4] = {0.0f, 0.45f, 0.75f, 1.0f};
 int g_vibration = 2;
 // The sound board's gain, 0..10: 5 is the cabinet's own
 int g_volume = 5;
+// The skies: 0 the cabinet's own pictures, 1 drawn anew (the game's own program's SKY: PROCEDURAL, as it starts)
+int g_sky = 1;
 // Each player's lives at the last step (the game's own count: its docs/game_ram.md)
 constexpr uint32_t LIVES[2] = {0x1A3720, 0x1A377C};
 uint32_t g_lives_was[2] = {0, 0};
@@ -66,6 +68,12 @@ void each_setting(F&& f) {
     volume.least = 0, volume.most = 10, volume.step = 1;
     volume.hint = "The dinosaurs, the guns and the music: 5 is as loud as the cabinet";
     f(std::move(volume), &g_volume);
+    Setting sky;
+    sky.id = "sky", sky.group = "Effects", sky.label = "Sky", sky.kind = Setting::Kind::Choice;
+    sky.choices = {"Original", "Procedural"};
+    sky.value = g_sky, sky.initial = 1;
+    sky.hint = "The skies drawn anew with soft clouds that drift, sharp at any size, or the cabinet's own pictures";
+    f(std::move(sky), &g_sky);
     Setting vibration;
     vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
@@ -225,6 +233,8 @@ void live_before_build(R3DSceneBuilder&, float wide) { g_aim_reach = std::max(0.
 // The stage select screen marks the gun with a small textured dot in its top
 // view (in a stage the game draws an X with no texture): the game maps the
 // gun another way there, and keeps its dot on its own 4:3 picture
+bool live_skies() { return g_sky != 0; }
+
 void live_after_build(const R3DScene& scene) {
     constexpr uint32_t DOT = 0x625A0340;
     bool dot = false;

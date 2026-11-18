@@ -7,7 +7,11 @@
 // its own program does; here they are written the frame's way
 // (nico::Letter, nico::Placed), which no renderer or tool needs the game for.
 //
-// Not yet: the pictures a pack has for the backdrops (sky_pack.h).
+// And, when asked for it, the game's skies drawn anew, where the game's own
+// code does that (sky_pack.h with its procedural skies: The Lost World): as
+// a frame's drawn skies (nico::Skies).
+//
+// Not yet: the pictures a pack has for the backdrops (sky_pack.h, its files).
 //
 // Compiled once for each game, inside that game's namespace.
 #pragma once
@@ -19,6 +23,7 @@
 #include "nico_frame.h"
 
 #include "pack2d.h"
+#include "sky_pack.h"
 #include "text_hd.h"
 
 // The 2D of one frame
@@ -31,6 +36,7 @@ struct Layers {
     std::vector<nico::Letter> letters;
     std::vector<nico::Placed> placed;
     float fade = 0;   // (Frame::fade)
+    std::shared_ptr<const nico::Skies> skies;   // (Frame::skies)
 };
 
 class ScreenPack {
@@ -40,8 +46,11 @@ public:
     bool active() const { return has_text_ || !front_.empty() || !back_.empty(); }
 
     // The layers of the tile generator's memory `vram` (TILEGEN_SIZE bytes).
-    // sharp: with the pack's letters and pictures, left out of the pictures
-    void compose(const uint8_t* vram, bool sharp, Layers& out);
+    // sharp: with the pack's letters and pictures, left out of the pictures.
+    // skies: with the game's skies drawn anew, where the game's own code
+    // does that (game::DRAWN_SKIES): it finds the layers that are skies and
+    // draws each again into the picture behind, and the frame says where
+    void compose(const uint8_t* vram, bool sharp, Layers& out, bool skies = false);
     // The pack's pictures the layers composed since the last call need
     std::vector<nico::Image> take_images();
 
@@ -56,6 +65,12 @@ private:
     // loads it (the snapshots' source and the running game each have a pack)
     std::vector<uint32_t> front_ids_, back_ids_;
     std::vector<nico::Image> pending_;
+    // The game's own finder of skies (its sky_pack.h), given no folder: it
+    // has no pictures of a pack, only the skies it draws anew. And the
+    // frame's number for the picture it keeps of each (by its slot, from the first)
+    SkyPack sky_;
+    uint32_t sky_ids_[nico::Skies::MOST] = {};
+    std::vector<uint32_t> sky_coords_;
     std::vector<uint32_t> cells_, front_raw_, front_raw_top_, front_under_, back_raw_, back_raw_top_, back_under_;
 };
 
@@ -63,5 +78,11 @@ private:
 // ROW_TEXELS) read as a frame's letters and placed pictures. front_ids,
 // back_ids: the frame's number for each slot of the pictures over the 3D
 // image and behind it (0 or missing: that picture is left out)
+// The sky coordinates the game's own renderer is given (tilegen.h:
+// SKY_COORDS_W by SKY_COORDS_H) read as a frame's drawn skies. ids: the
+// frame's number for the picture of each of the eight slots (0: none).
+// nullptr: no pixel shows one
+std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const uint32_t* ids);
+
 void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_ids, const std::vector<uint32_t>& back_ids,
                     std::vector<nico::Letter>& letters, std::vector<nico::Placed>& placed);

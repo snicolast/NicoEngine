@@ -9,6 +9,7 @@
 #include "nico_frame.h"
 #include "r3d_explosions.h"
 #include "r3d_scene.h"
+#include "sky_pack.h"
 #include "r3d_screen.h"
 #include "texture_pack.h"
 
@@ -79,6 +80,10 @@ inline void bands(const R3DScene&, const nico::Picture*, std::vector<nico::Band>
 
 // A frame the game draws that is better not shown, told by its sharp letters: none
 inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }
+
+// The game's skies drawn anew by its own code (screen_pack.h): it has none
+constexpr bool DRAWN_SKIES = false;
+inline void setup_skies(SkyPack&, bool) {}
 
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {

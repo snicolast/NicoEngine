@@ -64,6 +64,8 @@ private:
     Extras extras_;
     // What the graphics card has now
     std::shared_ptr<const Picture> behind_, over_;
+    std::shared_ptr<const Skies> skies_;
+    uint32_t sky_pictures_[SKY_SLOTS] = {};   // the picture (Image::slot) the card has in each sky's slot; 0: none
     std::shared_ptr<const Texels> texels_;
     bool layers_sent_ = false;
     std::vector<uint32_t> back_, front_, text_cells_, sky_coords_, cells_;

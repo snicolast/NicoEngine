@@ -32,7 +32,8 @@ layout(push_constant) uniform Compose {
     vec4 hud;         // x: shift of the race HUD's corners towards the screen edges (2D pixels, 0 = none; at most a 16:9 view's); y: 1 = HDR lighting;
                       // z: brightness offset of the foreground layers (fades), applied to the overlays;
                       // w: 1 = background layers continue beside the 4:3 area
-    vec4 sky;         // y > 0: glow mode, for the bloom: only the bright part of the sky, times y;
+    vec4 sky;         // x: how far the clouds of the drawn skies have drifted (sky_procedural.glsl);
+                      // y > 0: glow mode, for the bloom: only the bright part of the sky, times y;
                       // w: 2 = measure mode: average log brightness of the 3D image;
                       // 3 = scene mode: the picture behind the HUD (backdrop and 3D), for the diffusion;
                       // 4 = a black picture
@@ -157,16 +158,21 @@ vec4 layer(sampler2D tex, vec2 q, ivec2 size) {
     return pc.filter2d.x > 0.5 ? xbr(tex, q, size) : texture(tex, q);
 }
 
+#include "sky_procedural.glsl"
+
 // ---- Backdrop replacements ---------------------------------------------------
 // The back layer pixels that show a replaced backdrop say which picture and
 // which point of its 512x512 layer they show; the picture is sampled in
 // between at full resolution, following the game's scroll.
 
-const uint SKY_FIRST_SLOT = 56u;        // SkyPack::FIRST_SLOT
+const uint SKY_FIRST_SLOT = 56u;        // screen_2d.h: SKY_FIRST_SLOT
 
-// Which replacement picture and point each back layer pixel shows: sampled
-// in between. dx, dy: screen derivatives of qb * SIZE_BACK / 512 (explicit,
-// as the position wraps every 512 pixels)
+// Which sky and which point of it each back layer pixel shows (a frame's
+// drawn skies: frame_scene.h, fit_skies): a picture sampled in between, or
+// a sky drawn anew at that point, with soft clouds that drift
+// (sky_procedural.glsl, worked out here for every pixel of the sky). dx, dy:
+// screen derivatives of qb * SIZE_BACK / 512 (explicit, as the position
+// wraps every 512 pixels)
 void sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
     vec2 pos = qb * vec2(SIZE_BACK);
     ivec2 t = clamp(ivec2(floor(pos)), ivec2(0), SIZE_BACK - 1);
@@ -175,7 +181,32 @@ void sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
     uvec4 b = uvec4(round(v * 255.0));
     vec2 at = vec2(b.r | ((b.b & 1u) << 8), b.g | (((b.b >> 1) & 1u) << 8)) + clamp(pos - vec2(t), 0.0, 1.0);
     uint slot = SKY_FIRST_SLOT + ((b.b >> 2) & 7u);
-    vec4 s = textureGrad(overlays[nonuniformEXT(slot)], fract(at / 512.0), dx, dy);
+    vec4 s;
+    if ((b.b & 128u) == 0u) {
+        s = textureGrad(overlays[nonuniformEXT(slot)], fract(at / 512.0), dx, dy);
+    } else {
+        // The colours of this sky's band of rows, taken from its own picture (the row after the screen's)
+        float y = mod(at.y, 512.0);
+        float fy = clamp(y / 16.0 - 0.5, 0.0, 31.0);
+        int band = int(fy), table = 8 + int((b.b >> 2) & 7u) * 64;
+        int next = min(band + 1, 31);
+        vec3 sky = mix(texelFetch(sky_coords, ivec2(table + band * 2, SIZE_BACK.y), 0).rgb,
+                       texelFetch(sky_coords, ivec2(table + next * 2, SIZE_BACK.y), 0).rgb, fy - float(band));
+        vec3 lit = mix(texelFetch(sky_coords, ivec2(table + band * 2 + 1, SIZE_BACK.y), 0).rgb,
+                       texelFetch(sky_coords, ivec2(table + next * 2 + 1, SIZE_BACK.y), 0).rgb, fy - float(band));
+        if ((b.b & 64u) != 0u) {   // the sky above the one with the horizon
+            s = vec4(sky_procedural(vec2(at.x, y - 512.0), pc.sky.x, sky, lit), 1.0);
+        } else {
+            vec3 c = sky_procedural(vec2(at.x, y), pc.sky.x, sky, lit);
+            // The trees along the horizon: the dark parts of the bottom rows
+            // of its own picture, where the card has it
+            if (y > 455.0 && texelFetch(sky_coords, ivec2(table, SIZE_BACK.y), 0).a > 0.5) {
+                vec4 o = textureGrad(overlays[nonuniformEXT(slot)], fract(at / 512.0), dx, dy);
+                c = mix(c, o.rgb * 0.9, 1.0 - smoothstep(0.10, 0.20, dot(o.rgb, vec3(0.2126, 0.7152, 0.0722))));
+            }
+            s = vec4(c, 1.0);
+        }
+    }
     // Fade offset of the layer pair, in the last row
     vec3 offset = (texelFetch(sky_coords, ivec2((b.b >> 5) & 1u, SIZE_BACK.y), 0).rgb * 255.0 - 128.0) * (2.0 / 255.0);
     back = vec4(clamp(s.rgb + offset, 0.0, 1.0) * s.a, s.a);

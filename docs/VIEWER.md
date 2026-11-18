@@ -235,8 +235,9 @@ touches:
 - the trench does not fade into the dark.
 
 The Lost World is drawn by the same renderer too. What its own renderer adds
-to the arcade's picture (its rain, its weather and its skies) was never part
-of a snapshot; the scenery that its builder marks as still fading in from the
+to the arcade's picture (its rain and its weather) was never part of a
+snapshot, and a snapshot's skies are the cabinet's own pictures (the game
+that runs has them drawn anew: [LIVE.md](LIVE.md#the-lost-world)); the scenery that its builder marks as still fading in from the
 distance is drawn whole. The black bars of its cinematics are taken out, as
 its own program does, and in a picture wider than 4:3 its scores and its
 ammunition go out to the sides ([LIVE.md](LIVE.md#the-lost-world)).

@@ -112,11 +112,13 @@ public:
         if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
-        const bool sharp = use.screen && screen_.active();
-        if ((new_layers || sharp != sharp_) && vram_.size() >= TILEGEN_SIZE) {
-            screen_.compose(vram_.data(), sharp, layers_);
+        // (... and when a player has the game's skies drawn anew, or no longer)
+        const bool sharp = use.screen && screen_.active(), skies = game::live_skies();
+        if ((new_layers || sharp != sharp_ || skies != skies_) && vram_.size() >= TILEGEN_SIZE) {
+            screen_.compose(vram_.data(), sharp, layers_, skies);
             composed_ = true;
             sharp_ = sharp;
+            skies_ = skies;
         }
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
@@ -181,6 +183,7 @@ private:
     std::shared_ptr<const nico::Texels> texels_;
     ScreenPack screen_;
     Layers layers_;          // the 2D of that vblank...
+    bool skies_ = false;                       // ... and whether with the game's skies drawn anew
     bool composed_ = false, sharp_ = false;   // ...once there is one, and whether with the pack's letters and pictures
 };
 

@@ -8,6 +8,7 @@
 
 #include "nico_frame.h"
 #include "r3d_scene.h"
+#include "sky_pack.h"
 #include "texture_pack.h"
 
 #include "view_backs.h"
@@ -80,6 +81,12 @@ inline void bands(const R3DScene&, const nico::Picture* over, std::vector<nico::
         for (int x = 160; x < 336; x++) middle += (over->pixels[size_t(y) * W + x] >> 24) != 0;
     if (middle * 20 < 36 * 176) out.push_back({0.0f, float(HUD_ROWS), float(HUD_SPLIT), float(HUD_SPLIT)});
 }
+
+// The game's skies drawn anew, as its own program has them (its "procedural
+// sky"): its finder of skies is told to (sky_pack.h, sky_procedural.h). The
+// sun its own renderer puts in them and its night sky are not here
+constexpr bool DRAWN_SKIES = true;
+inline void setup_skies(SkyPack& pack, bool on) { pack.set_procedural(on); }
 
 // A frame the game draws that is better not shown, told by its sharp letters: none
 inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) { return false; }

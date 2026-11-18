@@ -85,8 +85,9 @@ public:
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // What a player may set of the game (settings.h), with the values they
-    // have now: before the game starts too. And one of them set, by its id.
-    // false: no such setting, or not a value it may have
+    // have now: before the game starts too. And one of them set, by its id
+    // (the frame in hand is given again, made with it). false: no such
+    // setting, or not a value it may have
     virtual std::vector<Setting> settings() const = 0;
     virtual bool set(const std::string& id, int value) = 0;
     // The pages of a menu that the game keeps by itself (settings.h): their

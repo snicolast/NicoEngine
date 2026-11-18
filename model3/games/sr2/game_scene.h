@@ -39,10 +39,13 @@ inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInsta
 }
 
 // What the builder marks that not every game has: the cars drawn in a
-// viewport of their own, and what no shadow falls on
+// viewport of their own, what no shadow falls on, and the particles of its
+// remade dust (r3d_dust.cpp: a puff, a stone or a drop, told apart by the
+// vertex's texture word, which is the material's as it is)
 inline uint32_t traits(uint32_t flags) {
     return ((flags & R3D_CAR) ? uint32_t(nico::Material::Bodywork) : 0u) |
-           ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u);
+           ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
+           ((flags & R3D_DUST) ? uint32_t(nico::Material::Particle) : 0u);
 }
 
 // The game's shadow under each car: black, self-lit, see-through polygons
@@ -58,10 +61,13 @@ inline bool drawn_shadow(const R3DVertex& x) {
 // on where a player never said otherwise, as in the game's own program
 constexpr bool EXTRAS = true;
 
-// The builder as the adapter wants it: the frame as the game's own program
-// has it but for the dust
+// The builder as the adapter wants it for a frame by itself (a snapshot):
+// the frame as the game's own program has it but for the dust. The remade
+// dust lives from frame to frame, each puff raised by a wheel some frames
+// before: a frame alone has the arcade's flat fans. A game that runs has it
+// as its player wants it (live_game.h: live_before_build)
 inline void setup_builder(R3DSceneBuilder&) {
-    r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)
+    r3d_set_sr2_dust(false);
     // The builder sets things down onto the ground, which the arcade keeps a
     // little above it over a dark patch: the foot of the roadside boards,
     // the people, the cars (the player's and the rivals near it, in a

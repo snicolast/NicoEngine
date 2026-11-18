@@ -58,7 +58,8 @@ void world_up(const Frame& frame, float up[3]);
 int main_view(const Frame& frame);
 
 // `base` as `cam` sees it: the vertices, the models, the lights and the lens
-// of the views that follow the camera (View::role)
+// of the views that follow the camera (View::role). What the game turned to
+// face its own camera (Material::Particle) faces this one
 void seen_from(const Frame& base, const Camera& cam, Frame& out);
 
 enum class Shading { Normal, Flat, Wire };

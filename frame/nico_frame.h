@@ -69,6 +69,15 @@ struct Material {
         // something's shadow (the arcade's cars over theirs): a renderer
         // that casts that shadow itself leaves the patch out
         DrawnShadow = 1 << 20,
+        // A flat shape the game turns to its camera and a renderer draws by
+        // a rule of its own (a puff of dust, a stone in flight): two
+        // triangles, (0, 1, 2) and (0, 2, 3) of its four corners, part of no
+        // model. Its `texture` and `specular` are not a texture's nor a
+        // highlight's: they are the adapter's words about it for the
+        // renderer (Sega Rally 2's dust: what kind it is and its size), and
+        // Vertex::shade how old it is, 0 to 1. A camera elsewhere finds it
+        // turned to itself (seen_from)
+        Particle = 1 << 21,
     };
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
@@ -281,6 +290,7 @@ struct Frame {
         static const Material none;
         return v.material < materials.size() ? materials[v.material] : none;
     }
+    bool particle(const Vertex& v) const { return material(v).is(Material::Particle); }
     // A view that takes the whole width of the screen. A picture wider than
     // the game's shows more to its sides; the others keep their place
     bool full_width(const View& v) const { return v.x <= 0.5f && v.w >= screen_w - 0.5f; }

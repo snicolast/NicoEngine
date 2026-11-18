@@ -196,7 +196,7 @@ and RB for the pages.
 | Page | What it has |
 | --- | --- |
 | Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
-| Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **Sharpen** |
+| Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **Sharpen**; and, of the game's own, its **Dust** (enhanced: clouds that hang over the road and stones thrown up by the wheels, as its own program starts with; or original: the arcade's flat fans behind the wheels) |
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
 | Pad | its vibration (off, low, medium, high) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
@@ -216,7 +216,11 @@ each one does. **Ray tracing**, **RT reflections** and **Global
 illumination** need a graphics card that traces rays (NVIDIA RTX, AMD RX 6000
 or newer): on another they are listed as off and cannot be changed, and the
 sun's shadows come from a shadow map. With the shadows traced, the dark patch
-the game draws under each car is left out: the car casts its own.
+the game draws under each car is left out: the car casts its own. **Dust** is
+the game's own doing, not the renderer's: enhanced, the game's builder takes
+the arcade's fans of dust out and raises clouds in their place, frame after
+frame, so switched in the middle of a race the clouds begin anew behind the
+wheels.
 
 Everything set there is written at once to `save\nico_engine\settings.ini`
 in the game's folder, a line for each setting, and read when the viewer
@@ -295,10 +299,17 @@ or pictures. `frame/model_log.h`.
   the records and achievements.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells
-  it, but for three things the engine has not: the remade dust (the game's
-  own fans of dust are drawn), the smooth picture between two frames, and
-  DLAA (the edges are MSAA's, so the traced shadows' soft edges are a little
-  grainier than in the game with DLAA).
+  it, but for two things the engine has not: the smooth picture between
+  two frames, and DLAA (the edges are MSAA's, so the traced shadows' soft
+  edges are a little grainier than in the game with DLAA).
+- **The remade dust was not seen on a graphics card either.** Its particles
+  are made by the game's own code and drawn by the game's own shader, and the
+  tests check that each reaches the renderer as the game's own program gives
+  it. They are raised from one frame of the game to the next, so only a game
+  that runs has them: a snapshot shows the arcade's fans. The game turns
+  each to its camera; from the free camera each is turned again to face it,
+  but they stay in the order the game drew them in (the farthest from its
+  camera first).
 - **It is not tuned.** All of texture memory is sent to the renderer again
   whenever the game writes to it.
 

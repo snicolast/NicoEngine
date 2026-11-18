@@ -157,9 +157,15 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         out.views.push_back(view);
     }
 
+    // The models of each viewport. A viewport a builder adds by itself with
+    // what it draws on its own (Sega Rally 2's dust: the world's viewport
+    // again, for its particles) names the list of the one it was made from:
+    // the models are that one's, the first's
+    std::vector<bool> taken(instances.size(), false);
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
-        if (v.build_index >= instances.size()) continue;
+        if (v.build_index >= instances.size() || taken[v.build_index]) continue;
+        taken[v.build_index] = true;
         const auto& list = instances[v.build_index];
         for (size_t n = 0; n < list.size(); n++) {
             const R3DInstance& in = list[n];

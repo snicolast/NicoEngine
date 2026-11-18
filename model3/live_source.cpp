@@ -72,7 +72,14 @@ public:
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }
-    bool set(const std::string& id, int value) override { return game::live_set(id, value); }
+    // (what is set may be of the picture, as the dust a game's builder
+    // remakes: the frame in hand is made again, for whoever looks at it with
+    // the game held)
+    bool set(const std::string& id, int value) override {
+        if (!game::live_set(id, value)) return false;
+        made_ = false;
+        return true;
+    }
     std::vector<std::string> pages() const override { return game::live_pages(); }
     std::vector<nico::Row> rows(int page) const override { return game::live_rows(page); }
     nico::Prompt prompt() const override { return game::live_prompt(); }
@@ -121,6 +128,7 @@ public:
             TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
             builder_.set_texture_pack(pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
+            game::live_before_build();
             builder_.build(*state, scene_);
             view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out);

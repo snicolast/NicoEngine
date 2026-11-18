@@ -249,6 +249,56 @@ static void test_shadows() {
 }
 
 // The extras as values, as a menu's settings and as what the renderer is told
+// A game's particles (Material::Particle) in a view of their own after the
+// world's: the renderer is given each as its one kind of particle, with the
+// adapter's words about it (which the material carries as they are) and how
+// old it is
+static void test_particles() {
+    Frame f = car_frame();
+    Material puff, stone;
+    puff.flags = stone.flags = Material::Particle | Material::InWorld | Material::NoShadow;
+    puff.texture = 4u | 0xBEEFu << 8, puff.specular = 1.75f, puff.fog = 1;
+    stone.texture = 1u | 4u | 16u | 0x1234u << 8, stone.specular = 3.5f, stone.fog = 1;
+    const uint32_t first_material = uint32_t(f.materials.size()), first = uint32_t(f.vertices.size());
+    f.materials.push_back(puff), f.materials.push_back(stone);
+    const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    for (uint32_t n = 0; n < 2; n++)
+        for (int i : {0, 1, 2, 0, 2, 3}) {
+            Vertex v;
+            v.pos[0] = corner[i][0] + float(n) * 4, v.pos[1] = corner[i][1], v.pos[2] = -15;
+            v.uv[0] = corner[i][0], v.uv[1] = corner[i][1];
+            v.color = n ? 0xFF405060u : 0x66C8B4A0u;
+            v.material = first_material + n;
+            v.shade = n ? 0.9f : 0.125f;
+            f.vertices.push_back(v);
+        }
+    View dust = f.views[0];
+    dust.role = View::Role::WithWorld;
+    dust.fog.behind = 0;
+    dust.opaque = {first, 0}, dust.translucent = {first, 12}, dust.culled = {};
+    f.views.push_back(dust);
+    for (bool drawn_shadows : {true, false}) {
+        R3DScene s;
+        frame_to_scene(f, s, drawn_shadows);
+        CHECK(s.viewports.size() == 3 && s.vertices.size() == f.vertices.size());
+        if (s.viewports.size() != 3 || s.vertices.size() != f.vertices.size()) return;
+        const R3DViewport& v = s.viewports[2];
+        CHECK(!v.world && s.viewports[0].world && v.opaque_count == 0 && v.trans_first == first && v.trans_count == 12 && v.back_count == 0);
+        CHECK(v.priority == s.viewports[0].priority && memcmp(v.proj, s.viewports[0].proj, sizeof(v.proj)) == 0);
+        for (uint32_t i = 0; i < 12; i++) {
+            const R3DVertex& x = s.vertices[first + i];
+            const Vertex& from = f.vertices[first + i];
+            const Material& m = i < 6 ? puff : stone;
+            CHECK(x.flags == (R3D_DUST | R3D_WORLD | R3D_NO_SHADOW));
+            CHECK(x.tex == m.texture && x.spec == m.specular && x.fog == 1 && x.replace == 0 && x.shade == from.shade && x.color == from.color);
+            CHECK(memcmp(x.pos, from.pos, 12) == 0 && memcmp(x.uv, from.uv, 8) == 0 && memcmp(x.nrm, from.normal, 12) == 0);
+        }
+        // (and nothing else of the frame is one)
+        for (uint32_t i = 0; i < first; i++) CHECK(!(s.vertices[i].flags & R3D_DUST));
+        CHECK(s.backs.size() == 6);   // (the car's far side, as without them)
+    }
+}
+
 static void test_extras() {
     const Extras none, all = Extras::all();
     // None of them: the picture as the board's
@@ -724,11 +774,12 @@ int main() {
     test_empty();
     test_scene();
     test_shadows();
+    test_particles();
     test_extras();
     test_bands();
     test_layers();
     test_textures();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, the extras as settings, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
     return 0;
 }

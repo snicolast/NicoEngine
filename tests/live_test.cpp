@@ -59,6 +59,9 @@ void live_devices(nico::Devices* all) {
     g_devices_given = all;
     g_devices_calls++;
 }
+// (the real one tells the game's builder what the settings say: live_game.h)
+static int g_before_builds = 0;
+void live_before_build() { g_before_builds++; }
 void live_controls(const std::function<bool(int)>* held) { (held && (*held)('5') ? g_keys_given : g_keys_taken)++; }
 std::vector<std::string> live_keys() { return {"5: coin"}; }
 static int g_loud = 5;
@@ -169,6 +172,7 @@ int live_test_main() {
     CHECK(f.behind && f.behind->w == uint32_t(BACK_W) && f.behind->h == uint32_t(SCREEN_H) && f.behind->pixels.size() == size_t(BACK_W) * SCREEN_H);
     CHECK(f.over && f.over->w == uint32_t(SCREEN_W) && f.over->h == uint32_t(SCREEN_H) && f.over->pixels.size() == size_t(SCREEN_W) * SCREEN_H);
     CHECK(f.texels && f.texels->w == 2048 && f.texels->h == 2048 && f.texels->data.size() == size_t(2048) * 2048);
+    CHECK(game::g_before_builds == 0);   // (no 3D: nothing was built)
     const nico::Frame first = f;
     // Nothing new: no frame, and the one in hand is left alone
     f.number = 42;
@@ -181,10 +185,13 @@ int live_test_main() {
     CHECK(f.behind == first.behind && f.over == first.over && f.texels == first.texels);
     CHECK(live->take_images().empty());
     CHECK(!live->frame({}, f));
+    // (the game was asked how its builder is to be set, once, before the build)
+    CHECK(game::g_before_builds == 1);
     // The same frame asked for with the texture pack (there is none here): made again
     nico::Frame again;
     CHECK(live->frame(nico::PackUse::all(), again) && again.number == 4242 && again.vertices.size() == 18 && again.behind == first.behind);
     CHECK(!live->frame(nico::PackUse::all(), again));
+    CHECK(game::g_before_builds == 2);   // (each time it is built)
     CHECK(live->frame({}, again) && !live->frame({}, again));
     // ... or for a picture of another width: made again, once
     live->wide(1.5f);
@@ -193,6 +200,12 @@ int live_test_main() {
     CHECK(!live->frame({}, again));
     live->wide(1.0f);
     CHECK(live->frame({}, again) && !live->frame({}, again));
+
+    // A setting of the game's changed: the same frame again, made with it,
+    // once. One that was not taken: nothing
+    CHECK(live->set("volume", 3) && live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18 && !live->frame({}, again));
+    CHECK(!live->set("volume", 11) && !live->set("dust", 1) && !live->frame({}, again));
+    CHECK(game::g_before_builds == 6);   // (a build each time one was made: for the pack, twice, for the width, twice, and this)
 
     // A vblank with nothing new in 3D (the game draws at half the rate, or
     // only its 2D): new layers, the same 3D

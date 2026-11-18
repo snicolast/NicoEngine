@@ -85,13 +85,19 @@ void add_edge(std::vector<Vertex>& out, const float* a_in, const float* b_in, ui
 
 // The edges of the triangles of `r`. A four-sided polygon comes cut into
 // (0, 1, 2) and (0, 2, 3): its diagonal is left out
-void add_wire(std::vector<Vertex>& out, const std::vector<Vertex>& src, Range r, uint32_t color, uint32_t material, float slope,
-              float half) {
+// (a particle has none: it is no shape of the game's, only where a renderer
+// draws a puff)
+void add_wire(std::vector<Vertex>& out, const Frame& frame, Range r, uint32_t color, uint32_t material, float slope, float half) {
+    const std::vector<Vertex>& src = frame.vertices;
     if (r.first >= src.size()) return;
     size_t end = std::min<size_t>(src.size(), size_t(r.first) + r.count);
     auto same = [](const Vertex& p, const Vertex& q) { return memcmp(p.pos, q.pos, sizeof(p.pos)) == 0; };
     for (size_t i = r.first; i + 2 < end;) {
         const Vertex* t = &src[i];
+        if (frame.particle(t[0])) {
+            i += 3;
+            continue;
+        }
         auto edge = [&](int from, int to) { add_edge(out, t[from].pos, t[to].pos, color, material, slope, half); };
         if (i + 5 < end && same(t[0], t[3]) && same(t[2], t[4])) {
             edge(0, 1), edge(1, 2), edge(4, 5), edge(5, 3);
@@ -168,9 +174,10 @@ public:
             return x;
         });
     }
-    // Without its texture
+    // Without its texture (a particle has none to lose: as it is)
     uint32_t flat(uint32_t m) {
         return of(flat_, m, [](Material x) {
+            if (x.is(Material::Particle)) return x;
             x.flags &= ~uint32_t(Material::Textured | Material::Cutout | Material::SeeThrough | Material::MirrorU | Material::MirrorV |
                                  Material::SmoothU | Material::SmoothV | Material::Negative);
             x.texture = x.replacement = 0;
@@ -242,6 +249,29 @@ private:
     const float* eye_;
     std::vector<Moved> moved_;
 };
+
+// A particle (Material::Particle: six vertices, its corners 0 1 2, 0 2 3)
+// that faces a camera at the origin, turned about its middle to face one at
+// `eye`: the least turn that does it, so one that stood upright still does
+// for a camera at the same height
+void face(Vertex* q, const float* eye) {
+    float c[3], was[3], now[3], axis[3];
+    for (int k = 0; k < 3; k++) {
+        c[k] = 0.5f * (q[0].pos[k] + q[2].pos[k]);
+        was[k] = -c[k], now[k] = eye[k] - c[k];
+    }
+    if (!normalize3(was) || !normalize3(now)) return;
+    cross3(was, now, axis);
+    const float sine = std::sqrt(dot3(axis, axis));
+    if (!normalize3(axis)) return;   // (the same way, or from right behind it)
+    const float angle = std::atan2(sine, dot3(was, now));
+    for (int i = 0; i < 6; i++) {
+        float d[3] = {q[i].pos[0] - c[0], q[i].pos[1] - c[1], q[i].pos[2] - c[2]};
+        turn3(axis, angle, d);
+        for (int k = 0; k < 3; k++) q[i].pos[k] = c[k] + d[k];
+        turn3(axis, angle, q[i].normal);
+    }
+}
 
 // Ray from the origin against a triangle, from either side: the distance along dir, or 0
 float ray_triangle(const float* dir, const float* a, const float* b, const float* c) {
@@ -333,12 +363,17 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
     out.bands = base.bands;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade;
+    const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
     for (View& v : out.views) {
         if (!v.follows()) continue;
         // (around: what only turns with the camera stays around it, wherever it goes)
         const bool around = v.role == View::Role::Backdrop;
         for (Range r : {v.opaque, v.translucent, v.culled}) {
             size_t end = std::min<size_t>(out.vertices.size(), size_t(r.first) + r.count);
+            // What the game turned to its camera is turned to this one (not
+            // what only turns with it: the eye is where it was)
+            for (size_t i = r.first; !around && shifted && i + 5 < end; i += out.particle(out.vertices[i]) ? 6 : 3)
+                if (out.particle(out.vertices[i])) face(&out.vertices[i], cam.pos);
             for (size_t i = r.first; i < end; i++) {
                 Vertex& x = out.vertices[i];
                 if (around) cam.rotate(x.pos, x.pos);
@@ -406,7 +441,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         const bool culled = opt.culled && src.follows();
         const float slope = pixel_slope(src, lay);
         auto wire = [&](Range r, uint32_t color, float half) {
-            if (r.count) add_wire(out.vertices, seen.vertices, r, color, derived.line(), slope, half);
+            if (r.count) add_wire(out.vertices, seen, r, color, derived.line(), slope, half);
         };
         // (the selected model's after its copies': over theirs where they meet)
         auto outline = [&](float half) {
@@ -538,6 +573,7 @@ Pick pick_at(const Frame& seen, const Options& opt, const Layout& lay, float win
                     const Vertex* tri = &seen.vertices[t];
                     // What a tool has hidden: all of it where it leaves a trace, or else nothing
                     const bool trace = in_parts(gone, uint32_t(t));
+                    if (seen.particle(tri[0])) continue;   // (dust in the air: what is behind it is picked)
                     if (trace && !opt.traces) continue;
                     if (!trace && which == 1 && (tri[0].color >> 24) < 16) continue;   // all but invisible (fades)
                     // (a culled face is there once the camera is in front of it; in wire frame, all are)

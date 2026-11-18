@@ -772,6 +772,203 @@ static void test_vehicle() {
     CHECK(whole(shown, shown.views[WORLD].culled, {B_BACK, A_BACK}));
 }
 
+// Particles (Material::Particle): what a game turns to its camera, two of
+// them in a view of their own drawn after the world, one right in front of
+// model A. A camera elsewhere finds them turned to itself; they have no
+// edges, keep their material in every mode and are not picked
+static void test_particles() {
+    Frame base = test_frame();
+    const uint32_t PUFF = uint32_t(base.materials.size());
+    base.materials.push_back({Material::Particle | Material::InWorld | Material::NoShadow, 0x12345, 0, 1.0f, 1.5f});
+    const float centres[2][3] = {{0, 0, -10}, {3, 1, -12}};
+    const float half = 1.5f;
+    const uint32_t first = uint32_t(base.vertices.size());
+    auto unit = [](float* v) {
+        const float l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        for (int k = 0; k < 3; k++) v[k] /= l;
+    };
+    for (const float* c : centres) {
+        // (as a game makes one: upright, its normal towards the eye)
+        float d[3] = {-c[0], -c[1], -c[2]};
+        unit(d);
+        float r[3] = {d[2], 0, -d[0]};   // up x d
+        unit(r);
+        const float u[3] = {d[1] * r[2] - d[2] * r[1], d[2] * r[0] - d[0] * r[2], d[0] * r[1] - d[1] * r[0]};
+        const float sign[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (int i : {0, 1, 2, 0, 2, 3}) {
+            Vertex v;
+            for (int k = 0; k < 3; k++) v.pos[k] = c[k] + half * (sign[i][0] * r[k] + sign[i][1] * u[k]), v.normal[k] = d[k];
+            v.uv[0] = sign[i][0], v.uv[1] = sign[i][1];
+            v.color = 0x80C0B0A0u;
+            v.material = PUFF;
+            v.shade = 0.25f;
+            v.source = uint32_t(base.vertices.size());
+            base.vertices.push_back(v);
+        }
+    }
+    View dust = base.views[WORLD];
+    dust.role = View::Role::WithWorld;
+    dust.layer = 3;
+    dust.opaque = {first, 0};
+    dust.translucent = {first, 12};
+    dust.culled = {};
+    base.views.push_back(dust);
+    const size_t DUST = base.views.size() - 1;
+    CHECK(base.particle(base.vertices[first]) && !base.particle(base.vertices[A_QUAD]));
+    Vertex stray;
+    stray.material = 99;
+    CHECK(!base.particle(stray));
+
+    // The same frame with nothing in it a particle: what the camera does to any vertex
+    Frame plain = base;
+    plain.materials[PUFF].flags &= ~uint32_t(Material::Particle);
+    auto middle = [](const Vertex* q, float* c) {
+        for (int k = 0; k < 3; k++) c[k] = 0.5f * (q[0].pos[k] + q[2].pos[k]);
+    };
+    const float up[3] = {0, 1, 0};
+    // From the game's camera, and from one that only turns: as any other vertex
+    Frame seen, other;
+    Camera cam;
+    for (int turned = 0; turned < 2; turned++) {
+        if (turned) cam.turn(up, 0.7f, -0.2f);
+        seen_from(base, cam, seen);
+        seen_from(plain, cam, other);
+        for (uint32_t i = first; i < first + 12; i++)
+            CHECK(memcmp(seen.vertices[i].pos, other.vertices[i].pos, 12) == 0 && memcmp(seen.vertices[i].normal, other.vertices[i].normal, 12) == 0);
+    }
+    // From a quarter of the way round the first one, at its height: it has
+    // turned about the world's up, still upright, and faces the camera
+    cam.reset();
+    cam.pos[0] = 10, cam.pos[2] = -10;
+    seen_from(base, cam, seen);
+    seen_from(plain, cam, other);
+    {
+        const Vertex* q = &seen.vertices[first];
+        const float want[4][3] = {{-10, -half, half}, {-10, -half, -half}, {-10, half, -half}, {-10, half, half}};
+        const int corner[6] = {0, 1, 2, 0, 2, 3};
+        for (int i = 0; i < 6; i++) {
+            for (int k = 0; k < 3; k++) CHECK(close_to(q[i].pos[k], want[corner[i]][k]));
+            CHECK(close_to(q[i].normal[0], 1) && close_to(q[i].normal[1], 0) && close_to(q[i].normal[2], 0));
+            // (and nothing else of it is another)
+            CHECK(q[i].uv[0] == base.vertices[first + uint32_t(i)].uv[0] && q[i].color == 0x80C0B0A0u && q[i].material == PUFF && q[i].shade == 0.25f &&
+                  q[i].source == first + uint32_t(i));
+        }
+        // What is no particle is where it was
+        CHECK(close_to(other.vertices[first].pos[0], -half - 10) && close_to(other.vertices[first].pos[2], 0));
+        for (uint32_t i = 0; i < first; i++) CHECK(memcmp(seen.vertices[i].pos, other.vertices[i].pos, 12) == 0);
+    }
+    // From anywhere: each one about its own middle, as big, flat towards the camera
+    const float eyes[4][3] = {{4, 7, -3}, {-20, 1, -30}, {0, -5, -10.5f}, {3, 1, -40}};
+    for (const float* eye : eyes) {
+        cam.reset();
+        cam.turn(up, 0.4f, 0.3f);
+        memcpy(cam.pos, eye, sizeof(cam.pos));
+        seen_from(base, cam, seen);
+        for (int n = 0; n < 2; n++) {
+            const Vertex* q = &seen.vertices[first + 6 * uint32_t(n)];
+            float c[3], was[3];
+            middle(q, c);
+            cam.to_view(centres[n], was);
+            float to_eye[3] = {-c[0], -c[1], -c[2]};
+            unit(to_eye);
+            for (int k = 0; k < 3; k++) CHECK(close_to(c[k], was[k]));
+            for (int i = 0; i < 6; i++) {
+                const float d[3] = {q[i].pos[0] - c[0], q[i].pos[1] - c[1], q[i].pos[2] - c[2]};
+                CHECK(close_to(d[0] * to_eye[0] + d[1] * to_eye[1] + d[2] * to_eye[2], 0));
+                CHECK(close_to(std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), half * std::sqrt(2.0f)));
+                for (int k = 0; k < 3; k++) CHECK(close_to(q[i].normal[k], to_eye[k]));
+            }
+            // (its sides as long, its corners in the same order round it)
+            const float side[3] = {q[1].pos[0] - q[0].pos[0], q[1].pos[1] - q[0].pos[1], q[1].pos[2] - q[0].pos[2]};
+            const float rise[3] = {q[2].pos[0] - q[1].pos[0], q[2].pos[1] - q[1].pos[1], q[2].pos[2] - q[1].pos[2]};
+            const float face[3] = {side[1] * rise[2] - side[2] * rise[1], side[2] * rise[0] - side[0] * rise[2], side[0] * rise[1] - side[1] * rise[0]};
+            CHECK(close_to(face[0] * to_eye[0] + face[1] * to_eye[1] + face[2] * to_eye[2], 4 * half * half, 1e-2f));
+        }
+    }
+    // From its own middle, or from right behind it: left as it is
+    for (const float z : {-10.0f, -25.0f}) {
+        cam.reset();
+        cam.pos[2] = z;
+        seen_from(base, cam, seen);
+        seen_from(plain, cam, other);
+        for (uint32_t i = first; i < first + 6; i++) CHECK(memcmp(seen.vertices[i].pos, other.vertices[i].pos, 12) == 0);
+    }
+    // In a view that only turns with the camera (what is infinitely far
+    // away) the eye is where it was: as any other vertex. And in one that
+    // stays where the game drew it nothing moves at all
+    for (View::Role role : {View::Role::Backdrop, View::Role::Overlay}) {
+        Frame far = base, far_plain = plain;
+        far.views[DUST].role = far_plain.views[DUST].role = role;
+        cam.reset();
+        cam.turn(up, 0.5f, 0.1f);
+        cam.pos[0] = 10, cam.pos[1] = 3;
+        seen_from(far, cam, seen);
+        seen_from(far_plain, cam, other);
+        for (uint32_t i = first; i < first + 12; i++) {
+            CHECK(memcmp(seen.vertices[i].pos, other.vertices[i].pos, 12) == 0 && memcmp(seen.vertices[i].normal, other.vertices[i].normal, 12) == 0);
+            CHECK((memcmp(seen.vertices[i].pos, base.vertices[i].pos, 12) == 0) == (role == View::Role::Overlay));
+        }
+    }
+    // Among triangles that are no particle's, three before it (a list is
+    // not all particles, nor do they begin at a sixth vertex): turned all the same
+    {
+        Frame mixed = base;
+        for (int k = 0; k < 3; k++) mixed.vertices.insert(mixed.vertices.begin() + first, base.vertices[A_GLASS + 2 - k]);
+        mixed.views[DUST].translucent = {first, 15};
+        cam.reset();
+        cam.pos[0] = 10, cam.pos[2] = -10;
+        seen_from(mixed, cam, seen);
+        seen_from(base, cam, other);
+        for (uint32_t i = 0; i < 12; i++) CHECK(memcmp(seen.vertices[first + 3 + i].pos, other.vertices[first + i].pos, 12) == 0);
+        CHECK(close_to(seen.vertices[first].pos[0], base.vertices[A_GLASS].pos[0] - 10));
+    }
+    // A list that ends half way through one: nothing is read past it
+    {
+        Frame cut = base;
+        cut.vertices.resize(first + 9);
+        cam.reset();
+        cam.pos[0] = 10;
+        seen_from(cut, cam, seen);
+        CHECK(seen.vertices.size() == first + 9 && close_to(seen.vertices[first + 6].pos[0], cut.vertices[first + 6].pos[0] - 10));
+        const Vertex* q = &seen.vertices[first];
+        CHECK(!close_to(q[0].pos[0], cut.vertices[first].pos[0] - 10));   // (the whole one before it is turned)
+    }
+
+    // Shown: as it is, in its own material with or without textures; no edges in wire frame
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    Frame shown;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[DUST].translucent.count == 12 && shown.views[DUST].opaque.count == 0);
+    for (uint32_t i = 0; i < 12; i++) {
+        const Vertex& x = shown.vertices[shown.views[DUST].translucent.first + i];
+        CHECK(x.material == PUFF && x.source == first + i && memcmp(x.pos, base.vertices[first + i].pos, 12) == 0);
+    }
+    opt.mode = Shading::Flat;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[DUST].translucent.count == 12);
+    for (uint32_t i = 0; i < 12; i++) CHECK(shown.vertices[shown.views[DUST].translucent.first + i].material == PUFF);
+    CHECK(shown.materials[PUFF] == base.materials[PUFF]);
+    CHECK(!shown.material(shown.vertices[shown.views[WORLD].opaque.first]).is(Material::Textured));   // (the rest has lost its textures)
+    opt.mode = Shading::Wire;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[DUST].opaque.count == 0 && shown.views[DUST].translucent.count == 0 && shown.views[WORLD].opaque.count > 0);
+    to_show(plain, opt, lay, shown);
+    CHECK(shown.views[DUST].opaque.count > 0);   // (what is no particle has its edges)
+
+    // A click on the one in front of model A picks the model behind it
+    opt = Options{};
+    float x, y;
+    to_window(base, base.views[DUST], lay, centres[0], x, y);
+    Pick pick = pick_at(base, opt, lay, x, y);
+    CHECK(pick.hit() && pick.view == WORLD && pick.model == MODEL_A && close_to(pick.distance, 20));
+    pick = pick_at(plain, opt, lay, x, y);
+    CHECK(pick.hit() && pick.view == int(DUST) && pick.model == -1 && close_to(pick.distance, 10));
+    // ... and one with nothing behind it picks nothing
+    to_window(base, base.views[DUST], lay, centres[1], x, y);
+    CHECK(!pick_at(base, opt, lay, x, y).hit() && pick_at(plain, opt, lay, x, y).hit());
+}
+
 static void test_pictures() {
     Frame base = test_frame();
     auto behind = std::make_shared<Picture>();
@@ -1620,6 +1817,7 @@ int main() {
     test_pick();
     test_to_show();
     test_vehicle();
+    test_particles();
     test_pictures();
     test_materials();
     test_mod();
@@ -1627,6 +1825,6 @@ int main() {
     test_model_log();
     test_moved_along();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
     return 0;
 }

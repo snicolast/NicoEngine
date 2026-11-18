@@ -15,6 +15,7 @@
 #include "nico_frame.h"
 #include "r3d_dust.h"
 #include "r3d_scene.h"
+#include "sky_pack.h"
 #include "texture_pack.h"
 
 #include "race_hud.h"
@@ -137,6 +138,10 @@ inline bool nothing_to_show(const R3DScene& s, const std::vector<nico::Letter>& 
     if (show || !race_hud_labels_sharp(letters)) return false;
     return std::none_of(s.viewports.begin(), s.viewports.end(), [](const R3DViewport& v) { return v.world; });
 }
+
+// The game's skies drawn anew by its own code (screen_pack.h): it has none
+constexpr bool DRAWN_SKIES = false;
+inline void setup_skies(SkyPack&, bool) {}
 
 // The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
 inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {

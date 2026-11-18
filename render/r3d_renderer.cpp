@@ -1,6 +1,7 @@
 #include "r3d_renderer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <cmath>
 #include <cstdio>
@@ -1872,6 +1873,13 @@ bool R3DRenderer::sr2_between_screens() const {
     return !scene_ || std::none_of(scene_->viewports.begin(), scene_->viewports.end(), [](const R3DViewport& v) { return v.world; });
 }
 
+// How far the clouds of the drawn skies have drifted (sky_procedural.glsl):
+// with the time since the first picture, whatever the game is at
+static float clouds_drift() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * 0.005f;
+}
+
 R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     static_assert(sizeof(ComposePush) == 112, "compose.frag push constant block");
     const VkExtent2D extent = f.extent;
@@ -1887,7 +1895,7 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},
                    .hud = {sr2_on ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
-                   .sky = {0, 0, 0, sr2_between_screens() ? 4.0f : 0.0f},
+                   .sky = {clouds_drift(), 0, 0, sr2_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)

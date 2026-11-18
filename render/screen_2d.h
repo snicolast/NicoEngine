@@ -20,7 +20,9 @@ constexpr int BACK_MARGIN = 440, BACK_W = SCREEN_W + 2 * BACK_MARGIN;
 // is between the colour of the top and the bottom's (compose.frag)
 constexpr int TEXT_CELLS_X = 62, TEXT_CELLS_Y = 48, TEXT_CELL_TEXELS = 4;
 constexpr int TEXT_ROWS = TEXT_CELLS_Y + 1, TEXT_ROW_TEXELS = TEXT_CELLS_X * TEXT_CELL_TEXELS;
-// Which replacement picture and point each back pixel shows (not fed by the engine yet)
+// Which sky and which point of it each back pixel shows (a frame's drawn
+// skies: frame_scene.h, fit_skies), and two more rows: the skies' colours,
+// and one the renderer keeps for itself
 constexpr int SKY_COORDS_W = BACK_W, SKY_COORDS_H = SCREEN_H + 2;
 
 constexpr uint32_t TEXTURE_SLOTS = 4096;   // texture pack images on the GPU (slot 0 = none)
@@ -28,3 +30,5 @@ constexpr uint32_t PICTURE_SLOTS = 64;     // 2D replacement pictures on the GPU
 // ... of which a frame's placed pictures take the first ones (the last 8 are
 // the backdrops': compose.frag, SKY_FIRST_SLOT)
 constexpr uint32_t PLACED_SLOTS = 55;
+// ... and each sky's own picture one of the last
+constexpr uint32_t SKY_SLOTS = 8, SKY_FIRST_SLOT = PICTURE_SLOTS - SKY_SLOTS;

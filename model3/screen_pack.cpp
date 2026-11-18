@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "../common/fnv1a.h"
+#include "game_scene.h"
 #include "image_io.h"
 #include "tilegen.h"
 
@@ -39,6 +40,8 @@ bool ScreenPack::init(const std::string& dir) {
     back_ids_.clear();
     pending_.clear();
     sheet_given_ = false;
+    sky_ = SkyPack{};
+    for (uint32_t& id : sky_ids_) id = 0;
     has_text_ = text_.init(dir + "/text") && !text_.empty() && !text_.atlas_rgba.empty();
     front_.init(dir + "/2d", 1, LAST_SLOT);
     back_.init(dir + "/2d_back", 1, LAST_SLOT);
@@ -60,7 +63,7 @@ void ScreenPack::learn(Pack2D& pack, std::vector<uint32_t>& ids) {
     }
 }
 
-void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out) {
+void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skies) {
     auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
     behind->w = BACK_W, over->w = SCREEN_W;
     behind->h = over->h = SCREEN_H;
@@ -69,6 +72,9 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out) {
     const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
     const size_t screen = size_t(SCREEN_W) * SCREEN_H;
     cells_.assign(size_t(TextHD::ROW_TEXELS) * TextHD::ROWS, 0u);
+    const bool drawn = skies && game::DRAWN_SKIES;
+    if (drawn) sky_coords_.assign(size_t(TileGen::SKY_COORDS_W) * TileGen::SKY_COORDS_H, 0u);
+    game::setup_skies(sky_, drawn);
     if (front) front_raw_.resize(screen), front_raw_top_.resize(screen), front_under_.resize(screen);
     if (back) back_raw_.resize(screen), back_raw_top_.resize(screen), back_under_.resize(screen);
     // (as the game's own program composes them: its app.cpp, compose_2d)
@@ -81,8 +87,25 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out) {
                       .back_raw = back ? back_raw_.data() : nullptr,
                       .back_raw_top = back ? back_raw_top_.data() : nullptr,
                       .back_under = back ? back_under_.data() : nullptr,
-                      .text_cells = cells_.data()},
-                     text ? &text_ : nullptr);
+                      .text_cells = cells_.data(),
+                      .sky_coords = drawn ? sky_coords_.data() : nullptr},
+                     text ? &text_ : nullptr, drawn ? &sky_ : nullptr);
+    // The skies it drew anew: where, and the game's own picture of each
+    // (which the finder hands over once, the first time it meets it)
+    out.skies = nullptr;
+    if (drawn) {
+        for (RgbaImage& src : sky_.take_new_images()) {
+            if (src.slot < SkyPack::FIRST_SLOT || src.slot >= SkyPack::FIRST_SLOT + uint32_t(nico::Skies::MOST)) continue;
+            const uint32_t id = picture_id(src);
+            sky_ids_[src.slot - SkyPack::FIRST_SLOT] = id;
+            nico::Image& image = pending_.emplace_back();
+            image.use = nico::Image::Use::Screen;
+            image.slot = id;
+            image.w = src.w, image.h = src.h;
+            image.rgba = std::move(src.rgba);
+        }
+        out.skies = coords_to_skies(sky_coords_.data(), sky_ids_);
+    }
     out.whole = nullptr;
     if (text || front) {
         // What shows over the 3D image before anything leaves the picture: a
@@ -124,6 +147,43 @@ std::vector<nico::Image> ScreenPack::take_images() {
     std::vector<nico::Image> out;
     out.swap(pending_);
     return out;
+}
+
+std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const uint32_t* ids) {
+    using nico::Skies;
+    // A pixel (BGRA): A set where a sky shows; R and G the low bits of x and
+    // y in its picture, B their ninth bits (x: 1, y: 2), its slot (<< 2),
+    // its pair of layers (32), whether it is the upper one (64) and whether
+    // it is drawn anew (128: the others are a pack's pictures, which no
+    // frame has yet). The row after the screen's: each pair's fade (two
+    // texels: R, G, B half of it, from 128), and from the eighth texel on
+    // the colours of each slot's bands, 64 texels a slot
+    constexpr size_t PIXELS = size_t(BACK_W) * SCREEN_H;
+    const uint32_t* extra = coords + PIXELS;
+    auto skies = std::make_shared<Skies>();
+    int index[Skies::MOST];
+    for (int& i : index) i = -1;
+    for (size_t i = 0; i < PIXELS; i++) {
+        const uint32_t c = coords[i];
+        if (!(c >> 24) || !(c & 0x80u)) continue;
+        const uint32_t slot = (c >> 2) & 7;
+        if (index[slot] < 0) {
+            index[slot] = int(skies->skies.size());
+            nico::DrawnSky& sky = skies->skies.emplace_back();
+            sky.upper = (c & 0x40u) != 0;
+            sky.image = ids[slot];
+            const uint32_t* bands = extra + 8 + size_t(slot) * 2 * nico::DrawnSky::BANDS;
+            for (int b = 0; b < nico::DrawnSky::BANDS; b++) sky.clear[b] = bands[b * 2], sky.lit[b] = bands[b * 2 + 1];
+        }
+        if (skies->at.empty()) skies->at.assign(PIXELS, 0u);
+        const uint32_t x = ((c >> 16) & 0xFF) | (c & 1) << 8, y = ((c >> 8) & 0xFF) | ((c >> 1) & 1) << 8;
+        skies->at[i] = Skies::point(x, y, uint32_t(index[slot]), (c >> 5) & 1);
+    }
+    if (skies->skies.empty()) return nullptr;
+    skies->w = BACK_W, skies->h = SCREEN_H;
+    for (int pair = 0; pair < 2; pair++)
+        for (int k = 0; k < 3; k++) skies->fade[pair][k] = (float((extra[pair] >> (16 - 8 * k)) & 0xFF) - 128.0f) * 2.0f / 255.0f;
+    return skies;
 }
 
 void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_ids, const std::vector<uint32_t>& back_ids,

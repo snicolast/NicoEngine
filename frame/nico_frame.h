@@ -196,6 +196,45 @@ struct Picture {
     std::vector<uint32_t> pixels;
 };
 
+// A sky that is drawn anew in the place of the game's own picture of it: a
+// gradient with soft clouds that drift, sharp at any size, in the colours of
+// the picture it stands for (The Lost World's skies, as its own program
+// draws them: its "procedural sky"). The game's picture is 512 pixels a side
+// and goes round the camera; another may continue it upwards
+struct DrawnSky {
+    static constexpr int SIDE = 512, BANDS = 32;   // (a band: 16 rows of the picture)
+    // The colours of the clear sky and of the lit clouds in each band, from
+    // the top (0xAARRGGBB)
+    uint32_t clear[BANDS] = {}, lit[BANDS] = {};
+    bool upper = false;   // the one above the one with the horizon
+    // The game's own picture of it (an Image::Screen), whose dark bottom
+    // rows are kept: the trees along the horizon. 0: none
+    uint32_t image = 0;
+    bool operator==(const DrawnSky&) const = default;
+};
+
+// Where the picture behind the views shows drawn skies. That picture has
+// them too, as flat as the game's own and with the clouds still: whoever
+// draws the frame without knowing of these shows that
+struct Skies {
+    static constexpr int MOST = 8;
+    std::vector<DrawnSky> skies;   // MOST at most
+    // For each pixel of the picture behind (w by h, as that one): 0, or the
+    // point of a sky that shows there: x | y << 9 in its picture, which sky
+    // (from 1) << 18, and << 22 which of the two `fade`s it takes
+    uint32_t w = 0, h = 0;
+    std::vector<uint32_t> at;
+    // What the board adds to the colours of each of its two pairs of layers
+    // (-1 to 1: a fade); the picture behind has it in already
+    float fade[2][3] = {};
+
+    static uint32_t point(uint32_t x, uint32_t y, uint32_t sky, uint32_t pair) { return (x & 511) | (y & 511) << 9 | (sky + 1) << 18 | (pair & 1) << 22; }
+    static uint32_t x_of(uint32_t p) { return p & 511; }
+    static uint32_t y_of(uint32_t p) { return (p >> 9) & 511; }
+    static int sky_of(uint32_t p) { return int((p >> 18) & 15) - 1; }   // -1: none
+    static uint32_t pair_of(uint32_t p) { return (p >> 22) & 1; }
+};
+
 // A board's texture memory as the board keeps it (Model 3: 2048 x 2048 texels
 // of 16 bits; a material's texture word says which of them and how to read them)
 struct Texels {
@@ -281,6 +320,7 @@ struct Frame {
     // for a picture wider than the game's. Shared, not copied, by the frames
     // made from this one. Either may be missing
     std::shared_ptr<const Picture> behind, over;
+    std::shared_ptr<const Skies> skies;     // what of `behind` is a sky drawn anew; nullptr: nothing
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
     std::vector<Band> bands;                // no row is in two of them
     // What a pack draws sharp in the place of parts of those pictures, where

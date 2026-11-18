@@ -75,6 +75,9 @@ void live_after_build(const R3DScene& scene) {
     // (after its own build, and before the next one's)
     if (g_after_builds == g_before_builds) g_built_views = scene.viewports.size();
 }
+// (whether the game's skies are drawn anew: a player's choice)
+static bool g_skies = false;
+bool live_skies() { return g_skies; }
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
 static float g_pointer[2] = {0, 0};
@@ -231,6 +234,16 @@ int live_test_main() {
     CHECK(live->set("volume", 3) && live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18 && !live->frame({}, again));
     CHECK(!live->set("volume", 11) && !live->set("dust", 1) && !live->frame({}, again));
     CHECK(game::g_before_builds == 6);   // (a build each time one was made: for the pack, twice, for the width, twice, and this)
+    // The game's skies drawn anew or not, a player's choice: the 2D of the
+    // same vblank is made again with it said, once, and with nothing set
+    // since it stays (there is no sky in this picture: no frame has any)
+    CHECK(again.behind == first.behind && !again.skies);
+    game::g_skies = true;
+    CHECK(live->set("volume", 3) && live->frame({}, again) && again.behind && again.behind != first.behind && !again.skies);
+    const auto with_skies = again.behind;
+    CHECK(live->set("volume", 3) && live->frame({}, again) && again.behind == with_skies && !live->frame({}, again));
+    game::g_skies = false;
+    CHECK(live->set("volume", 3) && live->frame({}, again) && again.behind != with_skies && !live->frame({}, again));
 
     // A vblank with nothing new in 3D (the game draws at half the rate, or
     // only its 2D): new layers, the same 3D

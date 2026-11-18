@@ -592,6 +592,114 @@ static void test_empty() {
     CHECK(front.size() == size_t(SCREEN_W) * SCREEN_H && front.front() == 0 && front.back() == 0);
 }
 
+// A frame's drawn skies as the sky coordinates the shader reads: which sky
+// and which point of it each pixel of the back layer shows, the fades and
+// each sky's colours
+static void test_skies() {
+    std::vector<uint32_t> out(3, 7u);
+    const size_t SIZE = size_t(SKY_COORDS_W) * SKY_COORDS_H;
+    auto none = [&] { return out.size() == SIZE && std::all_of(out.begin(), out.end(), [](uint32_t c) { return c == 0; }); };
+    fit_skies(nullptr, nullptr, out);
+    CHECK(none());
+    Skies skies;
+    fit_skies(&skies, nullptr, out);
+    CHECK(none());
+
+    // Two skies, the lower one with a picture of its own, over a picture
+    // behind as wide as the renderer's
+    skies.w = BACK_W, skies.h = SCREEN_H;
+    skies.at.assign(size_t(BACK_W) * SCREEN_H, 0u);
+    skies.skies.resize(2);
+    skies.skies[0].image = 77;
+    skies.skies[1].upper = true;
+    for (int b = 0; b < DrawnSky::BANDS; b++) {
+        skies.skies[0].clear[b] = 0xFF102030u + uint32_t(b), skies.skies[0].lit[b] = 0x00C0D0E0u + uint32_t(b);
+        skies.skies[1].clear[b] = 0xFF405060u + uint32_t(b), skies.skies[1].lit[b] = 0xFFF0E0D0u - uint32_t(b);
+    }
+    skies.fade[0][0] = -1, skies.fade[0][1] = 0, skies.fade[0][2] = 1;
+    skies.fade[1][0] = 0.5f, skies.fade[1][1] = -0.25f, skies.fade[1][2] = 2;   // (beyond a fade: as far as one goes)
+    auto at = [&](int x, int y) -> uint32_t& { return skies.at[size_t(y) * BACK_W + size_t(x)]; };
+    at(0, 0) = Skies::point(511, 300, 0, 0);
+    at(BACK_W - 1, SCREEN_H - 1) = Skies::point(256, 511, 1, 1);
+    at(700, 100) = Skies::point(3, 4, 0, 1);
+    at(701, 100) = Skies::point(3, 4, 5, 0);   // (a sky the frame has not: nothing there)
+    CHECK(Skies::x_of(at(0, 0)) == 511 && Skies::y_of(at(0, 0)) == 300 && Skies::sky_of(at(0, 0)) == 0 && Skies::pair_of(at(0, 0)) == 0);
+    CHECK(Skies::sky_of(at(BACK_W - 1, SCREEN_H - 1)) == 1 && Skies::pair_of(at(BACK_W - 1, SCREEN_H - 1)) == 1 && Skies::sky_of(0) == -1);
+    int asked = 0;
+    fit_skies(&skies, [&](int k) { asked |= 1 << k; return k == 0; }, out);
+    CHECK(out.size() == SIZE && asked == 1);   // (asked of the sky that has a picture only)
+    auto texel = [&](int x, int y) { return out[size_t(y) * SKY_COORDS_W + size_t(x)]; };
+    // (BGRA: x's low bits in R, y's in G; in B the ninth bits, the sky << 2, the fade << 5, upper 64, drawn 128)
+    CHECK(texel(0, 0) == (0xFF000000u | 0xFFu << 16 | (300u & 0xFF) << 8 | 0x80u | 1u << 1 | 1u));
+    CHECK(texel(BACK_W - 1, SCREEN_H - 1) == (0xFF000000u | 0u << 16 | 0xFFu << 8 | 0x80u | 0x40u | 1u << 5 | 1u << 2 | 1u << 1 | 1u));
+    CHECK(texel(700, 100) == (0xFF000000u | 3u << 16 | 4u << 8 | 0x80u | 1u << 5));
+    CHECK(texel(701, 100) == 0 && texel(1, 0) == 0 && texel(699, 100) == 0);
+    size_t shown = 0;
+    for (int y = 0; y < SCREEN_H; y++)
+        for (int x = 0; x < SKY_COORDS_W; x++) shown += texel(x, y) != 0;
+    CHECK(shown == 3);
+    // The row after: the fades, then the colours, 64 texels a sky from the eighth
+    CHECK(texel(0, SCREEN_H) == 0xFF0080FFu && texel(1, SCREEN_H) == (0xFF000000u | 192u << 16 | 96u << 8 | 255u));
+    CHECK(texel(2, SCREEN_H) == 0 && texel(7, SCREEN_H) == 0);
+    for (int b = 0; b < DrawnSky::BANDS; b++) {
+        CHECK(texel(8 + b * 2, SCREEN_H) == 0xFF102030u + uint32_t(b));           // (A: its picture is on the card)
+        CHECK(texel(8 + b * 2 + 1, SCREEN_H) == 0xFFC0D0E0u + uint32_t(b));
+        CHECK(texel(8 + 64 + b * 2, SCREEN_H) == 0x00405060u + uint32_t(b));      // (no picture)
+        CHECK(texel(8 + 64 + b * 2 + 1, SCREEN_H) == 0xFFF0E0D0u - uint32_t(b));
+    }
+    CHECK(texel(8 + 128, SCREEN_H) == 0);
+    for (int x = 0; x < SKY_COORDS_W; x++) CHECK(texel(x, SCREEN_H + 1) == 0);   // (the renderer's own row)
+    // Its picture not on the card yet: said so
+    fit_skies(&skies, [](int) { return false; }, out);
+    CHECK(texel(8, SCREEN_H) == 0x00102030u);
+    fit_skies(&skies, nullptr, out);
+    CHECK(texel(8, SCREEN_H) == 0x00102030u && texel(700, 100) != 0);
+
+    // Over a narrower picture behind (200 more than the screen on each
+    // side): the screen in the middle, and past its sides it goes on 512
+    // pixels away, as the picture does
+    Skies narrow = skies;
+    const int margin = 200;
+    narrow.w = SCREEN_W + 2 * margin;
+    narrow.at.assign(size_t(narrow.w) * SCREEN_H, 0u);
+    narrow.at[0] = Skies::point(1, 2, 0, 0);
+    narrow.at[size_t(5) * narrow.w + margin + 10] = Skies::point(9, 8, 1, 0);
+    narrow.at[size_t(6) * narrow.w + narrow.w - 1] = Skies::point(7, 6, 0, 0);
+    fit_skies(&narrow, nullptr, out);
+    CHECK(texel(BACK_MARGIN - margin, 0) == (0xFF000000u | 1u << 16 | 2u << 8 | 0x80u));
+    CHECK(texel(BACK_MARGIN + 10, 5) == (0xFF000000u | 9u << 16 | 8u << 8 | 0x80u | 0x40u | 1u << 2));
+    CHECK(texel(BACK_MARGIN + SCREEN_W + margin - 1, 6) == (0xFF000000u | 7u << 16 | 6u << 8 | 0x80u));
+    CHECK(texel(BACK_MARGIN - margin - 1, 0) == 0 && texel(BACK_MARGIN + SCREEN_W + margin, 6) == 0);
+    narrow.at[511] = Skies::point(11, 12, 0, 1);
+    narrow.at[size_t(6) * narrow.w + narrow.w - 512] = Skies::point(13, 14, 0, 0);
+    fit_skies(&narrow, nullptr, out);
+    CHECK(texel(BACK_MARGIN - margin - 1, 0) == (0xFF000000u | 11u << 16 | 12u << 8 | 0x80u | 1u << 5));
+    CHECK(texel(BACK_MARGIN - margin + 511, 0) == texel(BACK_MARGIN - margin - 1, 0));   // (where it is, too)
+    CHECK(texel(BACK_MARGIN + SCREEN_W + margin, 6) == (0xFF000000u | 13u << 16 | 14u << 8 | 0x80u));
+    CHECK(texel(0, 0) == 0 && texel(BACK_W - 1, 6) == 0);
+
+    // What it cannot show: more skies than slots, another height, points missing
+    Skies many = skies;
+    many.skies.resize(SKY_SLOTS + 1);
+    fit_skies(&many, nullptr, out);
+    CHECK(none());
+    many.skies.resize(SKY_SLOTS);
+    at(5, 5) = Skies::point(1, 1, SKY_SLOTS - 1, 0);
+    many.at = skies.at;
+    fit_skies(&many, nullptr, out);
+    CHECK(texel(5, 5) == (0xFF000000u | 1u << 16 | 1u << 8 | 0x80u | uint32_t(SKY_SLOTS - 1) << 2));
+    Skies tall = skies;
+    tall.h = SCREEN_H + 1;
+    tall.at.resize(size_t(BACK_W) * (SCREEN_H + 1));
+    fit_skies(&tall, nullptr, out);
+    CHECK(none());
+    Skies cut = skies;
+    cut.at.resize(cut.at.size() - 1);
+    fit_skies(&cut, nullptr, out);
+    CHECK(none());
+    CHECK(SKY_FIRST_SLOT + SKY_SLOTS == PICTURE_SLOTS && SKY_FIRST_SLOT > PLACED_SLOTS && Skies::MOST == int(SKY_SLOTS));
+}
+
 // A frame's bands of the screen as the shader's three bands of rows and their splits, and the views that go out with them
 static void test_bands() {
     Frame f = test_frame();
@@ -815,9 +923,10 @@ int main() {
     test_particles();
     test_extras();
     test_bands();
+    test_skies();
     test_layers();
     test_textures();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
     return 0;
 }

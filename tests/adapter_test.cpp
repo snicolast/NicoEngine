@@ -1210,6 +1210,150 @@ static void set_cell(std::vector<uint8_t>& vram, int cx, int cy, uint32_t e) {
     memcpy(&vram[at], &word, 4);
 }
 
+// The game's skies drawn anew: what the game's own renderer is told of them
+// (the sky coordinates of its tilegen.h) read as a frame's drawn skies, and,
+// where the game's own code finds skies (The Lost World), a sky layer made
+// by hand taken through it
+static void test_skies() {
+    using nico::Skies;
+    const size_t PIXELS = size_t(BACK_W) * SCREEN_H;
+    std::vector<uint32_t> coords(size_t(TileGen::SKY_COORDS_W) * TileGen::SKY_COORDS_H, 0u);
+    uint32_t ids[Skies::MOST] = {0, 0, 0, 0, 0, 0, 41, 42};
+    CHECK(TileGen::SKY_COORDS_W == BACK_W && TileGen::SKY_COORDS_H > SCREEN_H && !coords_to_skies(coords.data(), ids));
+    // (BGRA: A set where a sky shows; x's low bits in R, y's in G; in B the
+    // ninth bits, the slot << 2, the pair 32, upper 64, drawn anew 128)
+    auto texel = [](uint32_t x, uint32_t y, uint32_t slot, uint32_t pair, bool upper, bool drawn) {
+        return 0xFF000000u | (x & 255) << 16 | (y & 255) << 8 | slot << 2 | pair << 5 | (upper ? 0x40u : 0u) | (drawn ? 0x80u : 0u) | (y >> 8) << 1 | x >> 8;
+    };
+    coords[5] = texel(300, 20, 7, 0, false, false);   // (a pack's picture in the place of a backdrop: no frame has those yet)
+    CHECK(!coords_to_skies(coords.data(), ids));
+    coords[size_t(3) * BACK_W + 9] = texel(511, 300, 7, 1, false, true);
+    coords[size_t(3) * BACK_W + 10] = texel(0, 301, 7, 0, false, true);
+    coords[size_t(1) * BACK_W + 2] = texel(256, 511, 6, 1, true, true);   // (met first: the first of the frame's)
+    coords[PIXELS - 1] = texel(1, 2, 5, 0, false, true);                  // (a slot with no picture)
+    uint32_t* extra = &coords[PIXELS];
+    extra[0] = 0xFF000000u | 0u << 16 | 128u << 8 | 255u;     // the pairs' fades: all the way down, none, all the way up
+    extra[1] = 0xFF000000u | 192u << 16 | 64u << 8 | 128u;
+    for (uint32_t slot = 5; slot < 8; slot++)
+        for (uint32_t b = 0; b < 32; b++)
+            extra[8 + slot * 64 + b * 2] = 0xFF000000u | slot << 16 | b, extra[8 + slot * 64 + b * 2 + 1] = 0xFF800000u | slot << 8 | b;
+    auto skies = coords_to_skies(coords.data(), ids);
+    CHECK(skies && skies->w == uint32_t(BACK_W) && skies->h == uint32_t(SCREEN_H) && skies->at.size() == PIXELS && skies->skies.size() == 3);
+    if (skies && skies->skies.size() == 3 && skies->at.size() == PIXELS) {
+        CHECK(skies->skies[0].upper && skies->skies[0].image == 41 && !skies->skies[1].upper && skies->skies[1].image == 42 && skies->skies[2].image == 0);
+        CHECK(skies->skies[0].clear[0] == 0xFF060000u && skies->skies[0].clear[31] == 0xFF06001Fu && skies->skies[0].lit[31] == 0xFF80061Fu);
+        CHECK(skies->skies[1].clear[5] == 0xFF070005u && skies->skies[1].lit[0] == 0xFF800700u && skies->skies[2].clear[1] == 0xFF050001u);
+        CHECK(skies->at[size_t(1) * BACK_W + 2] == Skies::point(256, 511, 0, 1) && skies->at[size_t(3) * BACK_W + 9] == Skies::point(511, 300, 1, 1));
+        CHECK(skies->at[size_t(3) * BACK_W + 10] == Skies::point(0, 301, 1, 0) && skies->at[PIXELS - 1] == Skies::point(1, 2, 2, 0));
+        CHECK(skies->at[5] == 0 && skies->at[0] == 0);
+        size_t shown = 0;
+        for (uint32_t at : skies->at) shown += at != 0;
+        CHECK(shown == 4);
+        CHECK(close_to(skies->fade[0][0], -1, 0.01f) && close_to(skies->fade[0][1], 0, 0.001f) && close_to(skies->fade[0][2], 1, 0.01f));
+        CHECK(close_to(skies->fade[1][0], 0.5f, 0.01f) && close_to(skies->fade[1][1], -0.5f, 0.01f) && close_to(skies->fade[1][2], 0, 0.001f));
+    }
+
+    // A sky as the game has them: layer B, 8 bits a pixel, under the 3D
+    // image, its 512 x 512 picture all painted: blue with a paler streak
+    // across each tile, and dark trees along its bottom rows (from row 456)
+    std::vector<uint8_t> vram = test_vram();
+    auto put = [&](uint32_t at, uint32_t v) { memcpy(&vram[at], &v, 4); };
+    put(0x180000 + 0x68, 0x80000000u);   // layer B on, not scrolled
+    for (int y = 0; y < SCREEN_H; y++) put(0xF7000 + 4 * uint32_t(y), 0xFFFFFFFFu);   // A and B, not A' and B', on every column
+    constexpr uint32_t BLUE = 0x20, PALE = 0x21, DARK = 0x22, SKY_TILE = 0x200, TREE_TILE = 0x201, BANK = SKY_TILE & 0x7F00;   // (a tile's high bits choose its 256 colours)
+    put(0x100000 + (BANK | BLUE) * 4, 8u | 16u << 5 | 28u << 10);    // (15 bits: red, green, blue from the low ones)
+    put(0x100000 + (BANK | PALE) * 4, 28u | 29u << 5 | 30u << 10);
+    put(0x100000 + (BANK | DARK) * 4, 1u | 3u << 5 | 1u << 10);
+    for (uint32_t fy = 0; fy < 8; fy++) {
+        const uint32_t sky_row = fy == 3 ? PALE * 0x01010101u : BLUE * 0x01010101u;
+        put(SKY_TILE * 64 + fy * 8, sky_row), put(SKY_TILE * 64 + fy * 8 + 4, sky_row);
+        put(TREE_TILE * 64 + fy * 8, DARK * 0x01010101u), put(TREE_TILE * 64 + fy * 8 + 4, BLUE * 0x01010101u);   // (half of each tile)
+    }
+    for (uint32_t ty = 0; ty < 64; ty++)
+        for (uint32_t pair = 0; pair < 32; pair++) {
+            const uint32_t e = ty >= 57 ? TREE_TILE : SKY_TILE;
+            put(0xF8000 + 0x2000 * 2 + (ty * 32 + pair) * 4, e << 16 | e);
+        }
+    ScreenPack screen;
+    Layers plain, drawn;
+    screen.compose(vram.data(), false, plain);
+    CHECK(!plain.skies && plain.behind && plain.behind->w == uint32_t(BACK_W) && plain.behind->pixels.size() == PIXELS);
+    if (!plain.behind || plain.behind->pixels.size() != PIXELS) return;
+    // (the layer's blue as the game's code shows it: 8, 16 and 28 of 31)
+    const uint32_t BLUE_SHOWN = plain.behind->pixels[size_t(100) * BACK_W + BACK_MARGIN + 50];
+    CHECK((BLUE_SHOWN >> 24) == 0xFF && ((BLUE_SHOWN >> 16) & 0xFF) / 8 == 8 && ((BLUE_SHOWN >> 8) & 0xFF) / 8 == 16 && (BLUE_SHOWN & 0xFF) / 8 == 28);
+    CHECK(screen.take_images().empty());
+    screen.compose(vram.data(), false, drawn, true);
+    if (!game::DRAWN_SKIES) {
+        // (a game whose own code draws no sky anew: as it was)
+        CHECK(!drawn.skies && drawn.behind && plain.behind && drawn.behind->pixels == plain.behind->pixels && screen.take_images().empty());
+        return;
+    }
+    CHECK(drawn.skies && drawn.behind && drawn.behind->pixels.size() == PIXELS);
+    if (!drawn.skies || !drawn.behind || drawn.behind->pixels.size() != PIXELS) return;
+    const Skies& s = *drawn.skies;
+    CHECK(s.skies.size() == 1 && s.w == uint32_t(BACK_W) && s.h == uint32_t(SCREEN_H) && s.at.size() == PIXELS);
+    if (s.skies.size() != 1 || s.at.size() != PIXELS) return;
+    // Every pixel of the picture behind shows it, at the point of the layer
+    // that is there (it is not scrolled, and comes round every 512 pixels)
+    bool everywhere = true;
+    for (int y = 0; y < SCREEN_H; y += 7)
+        for (int x = 0; x < BACK_W; x += 5)
+            everywhere = everywhere && s.at[size_t(y) * BACK_W + size_t(x)] == Skies::point(uint32_t(x - BACK_MARGIN) & 511, uint32_t(y), 0, 1);
+    CHECK(everywhere && s.at[0] == Skies::point(uint32_t(-BACK_MARGIN) & 511, 0, 0, 1) && s.at[PIXELS - 1] != 0);
+    CHECK(s.fade[0][0] == 0 && s.fade[1][2] == 0);
+    // Its colours, band by band: the clear sky's is the picture's blue, the
+    // lit clouds' a paler one; and where there are only trees, as above them
+    const nico::DrawnSky& sky = s.skies[0];
+    auto channel = [](uint32_t c, int shift) { return int((c >> shift) & 0xFF); };
+    CHECK(!sky.upper && sky.image != 0);
+    for (int b = 0; b < nico::DrawnSky::BANDS; b++) {
+        CHECK((sky.clear[b] >> 24) == 0xFF && (sky.lit[b] >> 24) == 0xFF);
+        for (int shift = 0; shift <= 16; shift += 8) {
+            CHECK(std::abs(channel(sky.clear[b], shift) - channel(BLUE_SHOWN, shift)) <= 2);
+            CHECK(channel(sky.lit[b], shift) > channel(sky.clear[b], shift));
+        }
+    }
+    // The picture behind has the sky drawn anew, as flat as the screen: no
+    // longer the layer's own pixels, and still a sky (more blue than red)
+    size_t changed = 0, blue = 0;
+    for (size_t i = 0; i < PIXELS; i++) {
+        const uint32_t c = drawn.behind->pixels[i];
+        changed += c != plain.behind->pixels[i];
+        blue += (c >> 24) == 0xFF && channel(c, 0) > channel(c, 16);
+    }
+    CHECK(changed > PIXELS * 9 / 10 && blue == PIXELS);
+    // The game's own picture of it comes once, under the number the sky names: the layer as it was painted
+    std::vector<nico::Image> images = screen.take_images();
+    CHECK(images.size() == 1 && screen.take_images().empty());
+    if (images.size() == 1) {
+        const nico::Image& image = images[0];
+        CHECK(image.use == nico::Image::Use::Screen && image.slot == sky.image && image.w == 512 && image.h == 512 && image.rgba.size() == 512 * 512 * 4);
+        if (image.rgba.size() == 512 * 512 * 4) {
+            auto pixel = [&](int x, int y) { return &image.rgba[(size_t(y) * 512 + size_t(x)) * 4]; };
+            CHECK(pixel(9, 0)[0] == 8 * 255 / 31 && pixel(9, 0)[1] == 16 * 255 / 31 && pixel(9, 0)[2] == 28 * 255 / 31 && pixel(9, 0)[3] == 255);
+            CHECK(pixel(9, 3)[0] == 28 * 255 / 31 && pixel(0, 460)[1] == 3 * 255 / 31 && pixel(4, 460)[2] == 28 * 255 / 31);
+        }
+    }
+    // The same again: the same sky, and its picture is not sent twice; then without: as it was
+    Layers again;
+    screen.compose(vram.data(), false, again, true);
+    CHECK(again.skies && again.skies->skies.size() == 1 && again.skies->skies[0] == sky && again.skies->at == s.at && screen.take_images().empty());
+    CHECK(again.behind && again.behind->pixels == drawn.behind->pixels);
+    screen.compose(vram.data(), false, again);
+    CHECK(!again.skies && again.behind && again.behind->pixels == plain.behind->pixels);
+    // In a frame: the layers' skies are the frame's
+    nico::Frame f;
+    f.screen_w = SCREEN_W, f.screen_h = SCREEN_H;
+    screen_to_frame(nullptr, drawn, f);
+    CHECK(f.skies == drawn.skies && f.behind == drawn.behind);
+    // A picture that is no sky (half of it empty) stays the game's own
+    for (uint32_t ty = 0; ty < 32; ty++)
+        for (uint32_t pair = 0; pair < 32; pair++) put(0xF8000 + 0x2000 * 2 + (ty * 32 + pair) * 4, 0);
+    screen.compose(vram.data(), false, again, true);
+    CHECK(!again.skies && screen.take_images().empty());
+}
+
 // The 2D with a pack: a letter the pack has a drawing of and a picture it
 // has for four cells, one of which the game has changed since
 static void test_sharp() {
@@ -1463,8 +1607,9 @@ int adapter_test_main() {
     test_wide();
     test_bars();
     test_sides();
+    test_skies();
     test_sharp();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides and a pack's letters and pictures all as expected\n", game::NAME, DUST);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew and a pack's letters and pictures all as expected\n", game::NAME, DUST);
     return 0;
 }

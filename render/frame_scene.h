@@ -46,6 +46,17 @@ bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]);
 // (or one of another height): all `empty`
 void fit_behind(const Picture* picture, uint32_t empty, std::vector<uint32_t>& out);
 
+// The frame's drawn skies (Frame::skies) as the renderer's sky coordinates
+// (compose.frag: sky_layer), SKY_COORDS_W x SKY_COORDS_H: for each pixel of
+// the back layer the point of the sky it shows, and in the row after the
+// screen's the fades and each sky's colours. The k-th sky's own picture is
+// looked for in slot SKY_FIRST_SLOT + k: has_picture(k) says whether the
+// card has it there (the trees along the horizon are read from it). Skies
+// narrower than the back layer go on to both sides as the picture behind
+// does (fit_behind). Without skies, or with more of them than there are
+// slots, or of another height: all 0, and the back layer shows as it is
+void fit_skies(const Skies* skies, const std::function<bool(int)>& has_picture, std::vector<uint32_t>& out);
+
 // The picture over the views as the renderer's front layer: SCREEN_W x
 // SCREEN_H, the middle of a wider one. Without a picture: nothing over them
 void fit_over(const Picture* picture, std::vector<uint32_t>& out);

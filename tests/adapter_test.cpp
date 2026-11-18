@@ -1169,7 +1169,8 @@ static void test_sides() {
         const R3DVertex& from = i < 9 ? s.vertices[i] : backs.vertices[i - 9];
         CHECK(memcmp(as_is.vertices[i].pos, from.pos, 12) == 0);
         const int side = i >= 6 && i < 9 ? 0 : game::side(from);   // (the small view's keep their place: the view itself may go)
-        for (const auto& [frame, by] : {std::pair<const nico::Frame*, float>{&wide, 62.0f}, {&widest, furthest}}) {
+        const std::pair<const nico::Frame*, float> wider[] = {{&wide, 62.0f}, {&widest, furthest}};
+        for (const auto& [frame, by] : wider) {
             const float* pos = frame->vertices[i].pos;
             CHECK(pos[1] == from.pos[1] && pos[2] == from.pos[2]);
             if (!side) CHECK(pos[0] == from.pos[0]);

@@ -40,7 +40,7 @@ bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
     auto parts = [&](const Band& b) { return b.left > 0 || b.right < wide; };
     for (const Band& b : frame.bands) {
         if (b.left < 0 || b.right < b.left || b.right > wide || !row(b.y0) || !row(b.y1) || b.y1 <= b.y0 || b.y1 > tall) known = false;
-        else if (b.y0 == 0 && parts(b) && !top) top = &b;
+        else if (b.y0 == 0 && parts(b)) top = &b;   // (a second one is none of the three below)
     }
     for (const Band& b : frame.bands) {
         if (!known || &b == top || !parts(b)) continue;

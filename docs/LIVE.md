@@ -196,6 +196,7 @@ and RB for the pages.
 | Page | What it has |
 | --- | --- |
 | Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
+| Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **Sharpen** |
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
 | Pad | its vibration (off, low, medium, high) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
@@ -208,6 +209,14 @@ with none, and the menu says so. The keys that are always the same (6 and 2,
 F2, F3) and the viewer's own (F1, F5, Esc, Tab, F7, F11, F12, M, T) can be
 given to nothing. **Esc** stops the waiting, which also ends by itself after
 five seconds.
+
+The effects are on from the first, as in the game's own program. A switch
+changes the picture under the menu at once, which is the way to see what
+each one does. **Ray tracing**, **RT reflections** and **Global
+illumination** need a graphics card that traces rays (NVIDIA RTX, AMD RX 6000
+or newer): on another they are listed as off and cannot be changed, and the
+sun's shadows come from a shadow map. With the shadows traced, the dark patch
+the game draws under each car is left out: the car casts its own.
 
 Everything set there is written at once to `save\nico_engine\settings.ini`
 in the game's folder, a line for each setting, and read when the viewer
@@ -284,8 +293,12 @@ or pictures. `frame/model_log.h`.
   60 Hz and faster picture (the
   cabinet's game makes 57.5 frames a second, and each is shown as it comes),
   the records and achievements.
-- **The picture is a snapshot's**: the arcade board's rules and none of the
-  renderer's extras (shadows, reflections, bloom).
+- **The effects were not seen on a graphics card when they were written.**
+  They are the game's own renderer's, told what the game's own program tells
+  it, but for three things the engine has not: the remade dust (the game's
+  own fans of dust are drawn), the smooth picture between two frames, and
+  DLAA (the edges are MSAA's, so the traced shadows' soft edges are a little
+  grainier than in the game with DLAA).
 - **It is not tuned.** All of texture memory is sent to the renderer again
   whenever the game writes to it.
 

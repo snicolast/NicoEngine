@@ -282,7 +282,12 @@ static void test_scene() {
     ::R3DScene drawn;
     nico::frame_to_scene(frame, drawn);
     CHECK(drawn.vertices.size() == 18 && drawn.viewports.size() == 1 && drawn.frame == base.frame && drawn.polygons == base.polygons);
-    CHECK(drawn.backs.empty() && drawn.moving == 0);
+    // (Sega Rally 2's cars alone have their far side beside the scene, for the rays: the view's culled faces)
+    const bool cars = strcmp(game::ID, "sr2") == 0;
+    CHECK(drawn.backs.size() == (cars ? 6u : 0u) && drawn.moving == 0);
+    CHECK(drawn.viewports.size() == 1 && drawn.viewports[0].back_first == 0 && drawn.viewports[0].back_count == drawn.backs.size());
+    for (size_t i = 0; i < drawn.backs.size() && i < backs.vertices.size(); i++)
+        CHECK(memcmp(drawn.backs[i].pos, backs.vertices[i].pos, 12) == 0 && same_surface(drawn.backs[i], backs.vertices[i]));
     if (drawn.vertices.size() != 18 || drawn.viewports.size() != 1) return;
     for (size_t i = 0; i < 18; i++) {
         const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
@@ -303,7 +308,7 @@ static void test_scene() {
         CHECK(memcmp(d.spot_radius, v.spot_radius, 8) == 0 && d.spot_start == v.spot_start && d.spot_extent == v.spot_extent);
         CHECK(d.priority == v.priority && d.x == v.x && d.y == v.y && d.w == v.w && d.h == v.h && d.ground == v.ground);
         CHECK(d.scenery_far == v.scenery_far && d.world == v.world && d.sun_intensity == v.sun_intensity && d.ambient == v.ambient);
-        CHECK(d.opaque_first == 0 && d.opaque_count == 12 && d.trans_count == 0 && d.back_count == 0);
+        CHECK(d.opaque_first == 0 && d.opaque_count == 12 && d.trans_count == 0 && d.back_count == (cars ? 6u : 0u));
     }
 
     // Picking through the adapter's lens, where the game's renderer draws:
@@ -357,8 +362,18 @@ static void test_scene() {
     // them and still (no previous place), the rest of each as the game made
     // it. The camera is still behind the culled faces: each is a point (its
     // first vertex), of which nothing is drawn
-    CHECK(drawn.vertices.size() == 18 && dv.opaque_count == 18 && dv.trans_count == 0);
-    for (size_t i = 0; i < drawn.vertices.size(); i++) {
+    // (a car's far side is there once more, after the lists and whole, and
+    // beside the scene for the rays: where the camera sees it)
+    const size_t far_side = cars ? 6 : 0;
+    CHECK(drawn.vertices.size() == 18 + far_side && dv.opaque_count == 18 && dv.trans_count == 0);
+    CHECK(drawn.backs.size() == far_side && dv.back_first == 0 && dv.back_count == far_side);
+    for (size_t i = 0; i < far_side && i < drawn.backs.size(); i++) {
+        float p[3];
+        cam.to_view(backs.vertices[i].pos, p);
+        for (const ::R3DVertex* d : {&drawn.backs[i], &drawn.vertices[18 + i]})
+            CHECK(close_to(d->pos[0], p[0]) && close_to(d->pos[1], p[1]) && close_to(d->pos[2], p[2]) && same_surface(*d, backs.vertices[i]));
+    }
+    for (size_t i = 0; i < 18 && i < drawn.vertices.size(); i++) {
         const ::R3DVertex& d = drawn.vertices[i];
         const R3DVertex& from = i < 12 ? base.vertices[i] : backs.vertices[i - 12];
         float p[3];
@@ -390,19 +405,19 @@ static void test_scene() {
     nico::seen_from(frame, cam, seen);
     show();
     const size_t whole = 18;   // with the culled faces
-    CHECK(drawn.viewports.size() == 1 && drawn.vertices.size() == whole);
+    CHECK(drawn.viewports.size() == 1 && drawn.vertices.size() == whole + far_side);
     CHECK(drawn.viewports[0].opaque_first == 0 && drawn.viewports[0].opaque_count == whole && drawn.viewports[0].trans_count == 0);
     CHECK(count_flag(drawn, R3D_LUMINOUS) == 0 && count_flag(drawn, R3D_TEXTURED) == 12 && count_flag(drawn, R3D_INVERT_RGB) == 12);
     opt.culled = false;
     show();
-    CHECK(drawn.vertices.size() == 12 && drawn.viewports[0].opaque_count == 12);
+    CHECK(drawn.vertices.size() == 12 + far_side && drawn.viewports[0].opaque_count == 12 && drawn.backs.size() == far_side);
     opt.culled = true;
     // A selected: its 9 vertices tinted, and its outline (4 edges of the
     // quad, 3 of the triangle, 6 vertices each)
     const size_t edges = 7, tinted = 9;
     opt.selected = 1;
     show();
-    CHECK(drawn.vertices.size() == whole + edges * 6 && drawn.viewports[0].opaque_count == whole + edges * 6);
+    CHECK(drawn.vertices.size() == whole + edges * 6 + far_side && drawn.viewports[0].opaque_count == whole + edges * 6);
     CHECK(count_flag(drawn, R3D_LUMINOUS) == tinted + edges * 6 && count_flag(drawn, R3D_FIXED_SHADE) == 0);
     CHECK(count_flag(drawn, R3D_TEXTURED) == 12);
     for (size_t i = 0; i < 6; i++) CHECK(!(drawn.vertices[i].flags & R3D_LUMINOUS) && (drawn.vertices[6 + i].flags & R3D_LUMINOUS));
@@ -420,11 +435,11 @@ static void test_scene() {
     }
     opt.selected = 7;   // a model that is not there: no selection
     show();
-    CHECK(drawn.vertices.size() == whole && count_flag(drawn, R3D_LUMINOUS) == 0);
+    CHECK(drawn.vertices.size() == whole + far_side && count_flag(drawn, R3D_LUMINOUS) == 0);
     opt.selected = -1;
     opt.mode = nico::Shading::Flat;
     show();
-    CHECK(drawn.vertices.size() == whole && count_flag(drawn, R3D_TEXTURED) == 0 && count_flag(drawn, R3D_ALPHA_TEST | R3D_TEX_ALPHA) == 0);
+    CHECK(drawn.vertices.size() == whole + far_side && count_flag(drawn, R3D_TEXTURED) == 0 && count_flag(drawn, R3D_ALPHA_TEST | R3D_TEX_ALPHA) == 0);
     // (with its texture goes what only a texture has: the pack's picture, the inverted colours. The rest stays)
     CHECK(count_flag(drawn, R3D_INVERT_RGB) == 0 && count_flag(drawn, R3D_WORLD) == 12);
     for (const ::R3DVertex& d : drawn.vertices) CHECK(d.replace == 0);
@@ -446,7 +461,7 @@ static void test_scene() {
     // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window
     opt.mode = nico::Shading::Wire;
     show();
-    CHECK(drawn.vertices.size() == (2 * 4 + 2 * 3) * 6 && drawn.viewports[0].opaque_count == drawn.vertices.size());
+    CHECK(drawn.vertices.size() == (2 * 4 + 2 * 3) * 6 && drawn.viewports[0].opaque_count == drawn.vertices.size() && drawn.backs.empty());
     CHECK(count_flag(drawn, R3D_LUMINOUS) == drawn.vertices.size() && count_flag(drawn, R3D_TEXTURED) == 0);
     {
         // (the first edge runs along the top of B's quad: its two sides 1.2 pixels apart)
@@ -532,6 +547,53 @@ static void test_vrom_backs() {
     empty.build(*state, base);
     view_find_backs(*state, none, nullptr, ram, base, empty.instances(), backs);
     CHECK(backs.vertices.empty() && none.empty() && backs.viewports.size() == base.viewports.size());
+}
+
+// The dark patch Sega Rally 2 draws under each car, as the frame names it:
+// what a renderer that casts the cars' shadows leaves out
+static void test_drawn_shadow() {
+    const bool sr2 = strcmp(game::ID, "sr2") == 0;
+    CHECK(game_entry().extras == sr2);   // (the renderer's extras are on from the first for the game they were made for)
+    R3DScene scene;
+    const uint32_t patch = R3D_WORLD | R3D_LUMINOUS;
+    // The patch, then what is like it but for one thing: not in the world,
+    // lit, textured, not black, not see-through
+    const struct {
+        uint32_t flags, color;
+        bool is;
+    } kinds[] = {{patch, 0xB3000000u, true},          {patch, 0x00000000u, true},  {patch | R3D_NO_SHADOW, 0x40000000u, true},
+                 {R3D_LUMINOUS, 0xB3000000u, false},  {R3D_WORLD, 0xB3000000u, false}, {patch | R3D_TEXTURED, 0xB3000000u, false},
+                 {patch, 0xB3000001u, false},         {patch, 0xB3010000u, false}, {patch, 0xFF000000u, false}};
+    for (const auto& k : kinds)
+        for (int c = 0; c < 3; c++) {
+            R3DVertex x{};
+            x.pos[0] = float(c), x.pos[1] = float(c * c), x.pos[2] = -10;
+            x.flags = k.flags, x.color = k.color;
+            scene.vertices.push_back(x);
+        }
+    R3DViewport v{};
+    v.w = SCREEN_W, v.h = SCREEN_H;
+    v.proj[0] = 1, v.proj[5] = -1;
+    v.world = true;
+    v.trans_first = 0, v.trans_count = uint32_t(scene.vertices.size());
+    scene.viewports.push_back(v);
+    nico::Frame frame;
+    real3d_to_frame(scene, ViewBacks{}, {}, frame);
+    CHECK(frame.vertices.size() == std::size(kinds) * 3 && frame.views.size() == 1);
+    if (frame.vertices.size() != std::size(kinds) * 3) return;
+    for (size_t i = 0; i < frame.vertices.size(); i++)
+        CHECK(frame.material(frame.vertices[i]).is(nico::Material::DrawnShadow) == (sr2 && kinds[i / 3].is));
+    // For the renderer: as the game drew them, or the patches with nothing of them to see
+    ::R3DScene drawn, bare;
+    nico::frame_to_scene(frame, drawn);
+    nico::frame_to_scene(frame, bare, false);
+    CHECK(drawn.vertices.size() == frame.vertices.size() && bare.vertices.size() == frame.vertices.size());
+    if (drawn.vertices.size() != frame.vertices.size() || bare.vertices.size() != frame.vertices.size()) return;
+    for (size_t i = 0; i < frame.vertices.size(); i++) {
+        const auto& k = kinds[i / 3];
+        CHECK(drawn.vertices[i].color == k.color && drawn.vertices[i].flags == engine_flags(k.flags));
+        CHECK(bare.vertices[i].color == (sr2 && k.is ? k.color & 0x00FFFFFFu : k.color) && bare.vertices[i].flags == drawn.vertices[i].flags);
+    }
 }
 
 // The door the viewer comes through (frame/source.h): the snapshot's frame
@@ -966,11 +1028,12 @@ int adapter_test_main() {
     test_capture_file();
     test_roles();
     test_scene();
+    test_drawn_shadow();
     test_vrom_backs();
     test_source();
     test_wide();
     test_sharp();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME);
     return 0;
 }

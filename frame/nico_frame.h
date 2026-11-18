@@ -65,6 +65,10 @@ struct Material {
         Bodywork = 1 << 17,    // a vehicle drawn in a view of its own (the player's car)
         Actor = 1 << 18,       // something of the world that moves its own way (the other cars, people)
         NoShadow = 1 << 19,    // no shadow falls on it
+        // A dark patch the game draws on the ground in the place of
+        // something's shadow (the arcade's cars over theirs): a renderer
+        // that casts that shadow itself leaves the patch out
+        DrawnShadow = 1 << 20,
     };
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
@@ -293,6 +297,13 @@ struct Frame {
             return 0;
         }
         return 0;
+    }
+    // A view that is a vehicle's alone (Material::Bodywork): known by the
+    // first thing it draws
+    bool vehicle(const View& v) const {
+        if (!v.opaque.count || v.opaque.first >= vertices.size()) return false;
+        const uint32_t m = vertices[v.opaque.first].material;
+        return m < materials.size() && materials[m].is(Material::Bodywork);
     }
     void clear() { *this = Frame{}; }
 };

@@ -551,6 +551,7 @@ add_executable(NicoViewer
     frame/mod.cpp
     frame/model_log.cpp
     frame/settings.cpp
+    render/extras.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
     render/real3d_textures.cpp
@@ -629,7 +630,7 @@ if(NICO_TESTS)
     target_include_directories(sr2_hud_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_hud COMMAND sr2_hud_test)
     # A frame as the renderer takes it, and its textures: no game, no window
-    add_executable(render_test tests/render_test.cpp render/frame_scene.cpp render/real3d_textures.cpp)
+    add_executable(render_test tests/render_test.cpp render/extras.cpp render/frame_scene.cpp render/real3d_textures.cpp frame/settings.cpp)
     target_include_directories(render_test PRIVATE frame render)
     add_test(NAME render COMMAND render_test)
     if(MSVC)

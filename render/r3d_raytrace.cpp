@@ -209,6 +209,10 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
                     p[k * 3 + c] = moves ? v[k].prev[c] + (v[k].pos[c] - v[k].prev[c]) * interp : v[k].pos[c];
                 lowest = std::min(lowest, p[k * 3] * up[0] + p[k * 3 + 1] * up[1] + p[k * 3 + 2] * up[2] + camera_height);
             }
+            // (Nico Engine: a frame that is shown keeps what is not to be seen
+            // as triangles shrunk to a point, the faces turned away from the
+            // camera among them: as many again as the world has, and nothing a ray can meet)
+            if (memcmp(p, p + 3, 3 * sizeof(float)) == 0 && memcmp(p, p + 6, 3 * sizeof(float)) == 0) return;
             // Canopies and roofs high above would put whole scenes in the dark:
             // they cast no sun shadows, only the ambient occlusion sees them
             uint32_t flags = v[0].flags | (car ? uint32_t(R3D_CAR) : 0u);

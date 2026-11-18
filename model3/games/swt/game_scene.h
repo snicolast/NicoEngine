@@ -51,6 +51,13 @@ inline int follows(const R3DViewport& v) {
     return 0;
 }
 
+// Nothing the game draws is known to be a shadow's patch
+inline bool drawn_shadow(const R3DVertex&) { return false; }
+
+// The renderer's extras (render/extras.h) were made for another game and
+// never tried on this one: off until a player turns them on
+constexpr bool EXTRAS = false;
+
 // (no viewport's models are moved once their faces are culled)
 inline float set_down(const R3DScene&, const R3DViewport&, float[3]) { return 0; }
 

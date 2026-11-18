@@ -24,9 +24,12 @@ changed:
 - `r3d_renderer.*` read those two, and `set_text_atlas` takes a picture, not the game's text pack.
 - `image_io.h`: a pack's picture is the frame's `nico::Image`.
 - `vk_presenter.cpp` names the application Nico Engine.
+- `r3d_raytrace.cpp` leaves out the triangles shrunk to a point: a frame that is shown keeps what is not to
+  be seen that way, and the rays have nothing to meet in them.
 
 What is the engine's own is `frame_renderer.*` and `frame_scene.*`: a frame turned into the scene and the 2D layers
-the renderer takes.
+the renderer takes; and `extras.*`: the effects the renderer adds to a frame, as values, as a menu's settings and
+as what the renderer is told.
 
 ## What it is not yet
 
@@ -38,4 +41,5 @@ the renderer takes.
   and engines, the Death Star's lit and dark sides, the gloss on Vader, the desert's ripples, the lightsabres'
   glow, the trench fading into the dark). Its frames are drawn as the arcade board's rules say, without them.
 - The effects that are not in the original picture (sun shadows, ray tracing, haze, bloom, ambient occlusion)
-  are in the code and off: they follow the game's camera from frame to frame, and a frame alone has no before.
+  are asked for through `nico::Extras` (`extras.h`), each by itself, at the strengths Sega Rally 2's own
+  program gives them. They were made for that game and never tried on the other two.

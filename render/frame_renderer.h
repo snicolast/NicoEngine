@@ -4,9 +4,9 @@
 // draws a scene of its own kind: a frame is turned into one (frame_scene.h),
 // its pictures become the 2D layers, with the letters and the pictures a
 // pack draws sharp in their place, and its texture memory goes to the
-// graphics card as it is. The picture is the one the arcade board drew: the
-// renderer's extra effects (shadows, haze, bloom, ray tracing) all need the
-// game running from frame to frame, and are off.
+// graphics card as it is. The picture is the one the arcade board drew
+// until the renderer's extras are asked for (extras.h: the sun's shadows,
+// haze, bloom, light traced through the world), each by itself.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "extras.h"
 #include "frame_scene.h"
 #include "free_view.h"
 #include "nico_frame.h"
@@ -38,6 +39,15 @@ public:
     void add_images(std::vector<Image>&& images);
     uint32_t image_slots() const { return r3d_.texture_slots(); }   // how many textures it can keep
 
+    // What is added to the frames that the game did not draw, from now on:
+    // none of it after init. The patches a game draws in the place of a
+    // shadow go, or come back, with the next frame shown
+    void set_extras(const Extras& extras);
+    const Extras& extras() const { return extras_; }
+    // Whether the graphics card can trace rays (what of the extras needs it
+    // does nothing where it cannot)
+    bool ray_queries() const { return r3d_.ray_tracing_available(); }
+
     // How wide the picture may get from now on (init's max_aspect)
     void set_max_aspect(float max_aspect) {
         max_aspect_ = max_aspect;
@@ -51,6 +61,7 @@ private:
     R3DRenderer r3d_;
     R3DScene scene_;
     float max_aspect_ = 4.0f / 3.0f;
+    Extras extras_;
     // What the graphics card has now
     std::shared_ptr<const Picture> behind_, over_;
     std::shared_ptr<const Texels> texels_;

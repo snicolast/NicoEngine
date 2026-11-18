@@ -18,9 +18,14 @@ namespace nico {
 // `frame` as a scene: a viewport for each view, in their order, and every
 // vertex where it is in the frame, so the views' ranges are the viewports'.
 // The culled faces are not drawn: a tool that wants them shown puts them
-// among the opaque ones (nico::to_show). A still picture: nothing is in
-// between two frames
-void frame_to_scene(const Frame& frame, R3DScene& out);
+// among the opaque ones (nico::to_show). Those of a view that is a vehicle's
+// alone (Material::Bodywork) are given beside the scene (R3DScene::backs),
+// for the rays the renderer traces: its body is closed to them.
+// drawn_shadows false: the patches a game draws in the place of a shadow
+// (Material::DrawnShadow) are in the scene with nothing of them to see, for a
+// renderer that casts those shadows itself.
+// A still picture: nothing is in between two frames
+void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true);
 
 // The frame's bands (Frame::bands) as the renderer's shader takes them
 // (compose.frag): the columns where three bands of rows it knows part, 0

@@ -37,24 +37,30 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     // (the ends of a frame's bands go out to the sides: show)
     r3d_.set_hud_edges(true);
     r3d_.set_hud_band(false);
-    r3d_.set_distance_haze(0);
-    r3d_.set_bloom(0);
-    r3d_.set_picture(1, 1);
-    r3d_.set_ambient_occlusion(0);
-    r3d_.set_sun(false);
-    r3d_.set_shadows(0);
-    r3d_.set_ray_tracing(0);
-    r3d_.set_soft_particles(false);
-    r3d_.set_hdr(false);
-    r3d_.set_reflections(false);
-    r3d_.set_global_illumination(0);
-    r3d_.set_sharpen(0);
+    set_extras(Extras{});
     r3d_.set_interpolation(1.0f);
     r3d_.set_back_shift(0.0f);
     // (the sky pictures of a pack: none)
     text_cells_.assign(size_t(TEXT_ROW_TEXELS) * TEXT_ROWS, 0u);
     sky_coords_.assign(size_t(SKY_COORDS_W) * SKY_COORDS_H, 0u);
     return true;
+}
+
+void Renderer::set_extras(const Extras& extras) {
+    extras_ = extras;
+    const ExtraLevels l = levels_of(extras);
+    r3d_.set_distance_haze(l.haze);
+    r3d_.set_bloom(l.bloom);
+    r3d_.set_picture(l.saturation, l.gamma);
+    r3d_.set_ambient_occlusion(l.occlusion);
+    r3d_.set_sun(l.sun);
+    r3d_.set_shadows(l.shadows);
+    r3d_.set_ray_tracing(l.ray_tracing);
+    r3d_.set_soft_particles(l.soft);
+    r3d_.set_hdr(l.hdr);
+    r3d_.set_reflections(l.reflections);
+    r3d_.set_global_illumination(l.bounced);
+    r3d_.set_sharpen(l.sharpen);
 }
 
 void Renderer::add_images(std::vector<Image>&& images) {
@@ -82,7 +88,8 @@ void Renderer::add_images(std::vector<Image>&& images) {
 void Renderer::shutdown() { r3d_.shutdown(); }
 
 void Renderer::show(const Frame& frame) {
-    frame_to_scene(frame, scene_);
+    // (a game's drawn shadows: not under the ones the renderer traces)
+    frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()));
     r3d_.set_scene(&scene_);
     int splits[3];
     r3d_.set_hud_band(bands_to_splits(frame, splits));

@@ -7,8 +7,12 @@ the game's own renderer or window is used. **F5** again holds the game where
 it is, and the frame it was held on is one you can fly around, pick models in
 and look at exactly as a snapshot.
 
-So far this is Sega Rally 2 alone, and it is a first version: the cabinet's
-game, played with the keyboard, a gamepad or a steering wheel. See
+Two games run so far. Sega Rally 2 came first and has the most: the
+cabinet's game, played with the keyboard, a gamepad or a steering wheel, with
+what its own program adds to the picture. Star Wars Trilogy is a first
+version, the cabinet's game played with the keyboard, the mouse or a gamepad:
+[Star Wars Trilogy](#star-wars-trilogy) has what is its own, and most of this
+page, written for Sega Rally 2, holds for both. See
 [What it does not do yet](#what-it-does-not-do-yet).
 
 ## What is run
@@ -26,16 +30,28 @@ both as they are in the checkout of the game:
   own build made from your ROM.
 
 The engine stands where the game's window does (its `src\runtime\app.cpp`,
-which is not compiled): `model3/games/sr2/live_game.cpp` starts the boards
-and gives the game its controls, and `model3/live_source.cpp` takes each frame
-the game sends to the Real3D board and makes it into a Nico Frame. The viewer
-sees none of this: it asks for a `nico::Live` (`frame/source.h`).
+which is not compiled): `model3/games/<game>/live_game.cpp` starts the boards
+and gives the game its controls, `live_host.cpp` beside it has the few things
+the emulator asks of its window, and `model3/live_source.cpp`, the same for
+every game, takes each frame the game sends to the Real3D board and makes it
+into a Nico Frame. The viewer sees none of this: it asks for a `nico::Live`
+(`frame/source.h`).
+
+One viewer holds every game that can run, each one's emulator and program
+whole. The C++ of each is compiled inside a namespace of that game, so two
+games' files of the same name do not meet. Their C has no namespace (the
+68000 and Z80 cores, the music board's MP3 decoder), and each game brings its
+own copy: in the build of a game each of those names gets the game's id in
+front (`model3/c_names.txt` lists them). Only one game runs in a run of the
+viewer.
 
 The gamepads are the engine's to read, once for every game (`input/`, with
 SDL3, the same library the games use): a game is given them as they are, the
 sticks, the triggers and the buttons by their place on the pad
 (`frame/controls.h`), and its adapter says what each does in that game
-(`model3/games/sr2/live_drive.h`). The steering wheel is not the engine's
+(`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`). The
+mouse is given the same way: where it points over the game's own screen
+(`nico::Live::pointer`), its buttons among the keys. The steering wheel is not the engine's
 yet: it is read by the game's own code (its `src\runtime\wheel.cpp`,
 compiled as it is, like the emulator), which the engine tells of the
 joysticks that are plugged in.
@@ -54,7 +70,10 @@ is built able to run it; if it was not, the viewer is built as before, and
 CMake says so:
 
     -- Game sr2 running in the engine: with the program of D:/Emus/SegaRally2Native/build/gen (... files)
-    -- Game sr2 running in the engine: not built (the game itself was never built in ...)
+    -- Game swt running in the engine: not built (the game itself was never built in ...)
+
+Each game by itself: the viewer runs the ones that were built in their
+folders and opens the snapshots of the others.
 
 The first build with the game compiles the whole recompiled program again,
 for the engine: that takes as long as it takes in the game's own first build.
@@ -69,8 +88,10 @@ Two CMake options:
 
 ## Using it
 
-Run `NicoViewer.exe` and press **F5**, with a Sega Rally 2 snapshot open, or
-start it with `--play` (no snapshot is needed then).
+Run `NicoViewer.exe` and press **F5**, with a snapshot of the game open, or
+start it with `--play` (no snapshot is needed then). What follows is Sega
+Rally 2; Star Wars Trilogy's controls and options are [further
+down](#star-wars-trilogy).
 
 The game goes through the cabinet's power-on tests first, unseen and at full
 speed: the window shows nothing new for a few seconds, then the SEGA logo.
@@ -252,6 +273,57 @@ engine's own: the saves of the game's own program are not read or written.
 
 A game cannot be ended and started again in the same run: close the viewer.
 
+### Star Wars Trilogy
+
+The cabinet's game from its SEGA logo: a coin, START, and the mission select
+with the lever. The cabinet has one flight lever with two triggers and an
+EVENT button; here the lever is held by the mouse, a pad or the arrows.
+
+| While the game runs | |
+|---|---|
+| 5, 1 | a coin, START (6 and 2: the second pair) |
+| Mouse | the game's sight goes where the mouse points |
+| Left, right, middle button | the trigger, the second trigger, the EVENT button |
+| Arrows | the lever all the way over, while held |
+| Space, Ctrl, E | the trigger, the second trigger, the EVENT button |
+| F2, F3 | the cabinet's TEST and SERVICE buttons |
+| Pad: the sticks | move the sight, which stays where it is left |
+| Pad: a stick pressed | the sight back to the middle |
+| Pad: RT or A, LT or B | the trigger, the second trigger |
+| Pad: X | the EVENT button |
+| Pad: BACK, START | a coin, START |
+
+The viewer's own keys (F5, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
+for Sega Rally 2.
+
+The mouse, the pad and the arrows all hold the one lever. Whichever of the
+mouse and the pad moved last aims, and the arrows over either while they are
+held. The mouse does not move the lever as a hand would: the lever is held
+where the game's sight comes to be under the pointer, as in the game's own
+program, so a light gun seen as a mouse shoots where it points. The game's
+sight trails the lever a little, as on the cabinet.
+
+A pad's sticks move the sight as fast as they are pushed, faster after a
+moment all the way over, and it stays where it is left; the options can make
+them the lever itself instead, which goes back to the middle when they are
+let go. The pad that flies vibrates with what the cabinet's lever would feel
+and with each shot.
+
+In a window wider than 4:3 the game is told how wide the picture is, as its
+own window tells it: it keeps what the wider view shows, and the lever takes
+the sight to the sides of it. The HUD stays in the 4:3 middle.
+
+| Page of the options | What it has |
+| --- | --- |
+| Picture, Effects | as for every game. The effects were made for Sega Rally 2 and are off here until turned on: none was tried on this game |
+| Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
+| Keyboard | the key of each control: the lever's four ways, the trigger, the second trigger, the EVENT button, coin, START |
+| Mouse | **Mouse aim**: off, the mouse and its buttons are not read |
+| Pad | its vibration; **Sticks** (sight, or lever); **Stick speed**, 1 to 10; the button or trigger of each control, the two triggers on two each |
+
+What the game keeps is in `save\nico_engine` inside Star Wars Trilogy's own
+folder: `settings.ini` and the cabinet's `eeprom.bin`.
+
 ### Where the models are, frame by frame
 
 To look at what the game does with something else than the eye (which way a
@@ -284,7 +356,22 @@ or pictures. `frame/model_log.h`.
 
 ## What it does not do yet
 
-- **One game.** Star Wars Trilogy and The Lost World are not run yet.
+- **The Lost World is not run yet.**
+- **Star Wars Trilogy was never run where it was written.** No ROM and no
+  graphics card there: the whole viewer compiles and links with the game's
+  emulator in it, and the tests check the way from the emulator's shared
+  state to a frame and what the controls do, but the game itself was first
+  started on another PC. Besides what is said for Sega Rally 2:
+  - The game's own program finds its sight in each frame and corrects the
+    lever so that the sight ends right under the pointer. Here the lever is
+    held by the rule alone (its whole travel takes the sight over five sixths
+    of the view), so the sight may be some pixels off the pointer.
+  - No aim assist, no gyroscope, no flight stick as the lever itself: a pad's
+    sticks and buttons only.
+  - The remade explosions of its own program are not drawn: the arcade's are.
+  - The HUD does not go out to the corners of a wider picture.
+  - Its own program's mission select and menus are left out, as Sega Rally
+    2's: the cabinet's own attract and mission select are what there is.
 - **The wheel's page is letters.** The game's own menu draws the wheel and
   the pedals moving; here each control has a bar of letters.
 - **The cabinet's own settings** (difficulty, the speed's unit, free play)
@@ -319,7 +406,10 @@ or pictures. `frame/model_log.h`.
 the engine's devices, button by button, and checks what a game's own code is
 told of the joysticks. `sr2_drive_test` checks what the keyboard, a pad and a
 wheel do to Sega Rally 2's cabinet, with no device and no game, and the same
-once the controls were given other keys and buttons. `settings_test` checks
+once the controls were given other keys and buttons; `swt_lever_test` does
+so for Star Wars Trilogy's lever with the keyboard, the mouse and a pad:
+where the lever is held for the sight to be under the pointer, how fast a
+stick moves the sight, which of the mouse and the pad aims. `settings_test` checks
 the options by themselves: what a value may be, the file, and the menu key by
 key and with a pad made up by hand, and the pages a game keeps by itself.
 `sr2_wheel_test` plugs in a wheel that SDL makes up and goes through Sega

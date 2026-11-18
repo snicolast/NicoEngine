@@ -61,8 +61,16 @@ void live_devices(nico::Devices* all) {
 }
 // (the real one tells the game's builder what the settings say: live_game.h)
 static int g_before_builds = 0;
-void live_before_build() { g_before_builds++; }
-void live_controls(const std::function<bool(int)>* held) { (held && (*held)('5') ? g_keys_given : g_keys_taken)++; }
+static float g_built_wide = 0;
+void live_before_build(R3DSceneBuilder&, float wide) { g_before_builds++, g_built_wide = wide; }
+// (the mouse: where it was said to point when the controls were given, or nowhere)
+static bool g_pointed = false;
+static float g_pointer[2] = {0, 0};
+void live_controls(const std::function<bool(int)>* held, const float* pointer) {
+    (held && (*held)('5') ? g_keys_given : g_keys_taken)++;
+    g_pointed = pointer != nullptr;
+    if (pointer) g_pointer[0] = pointer[0], g_pointer[1] = pointer[1];
+}
 std::vector<std::string> live_keys() { return {"5: coin"}; }
 static int g_loud = 5;
 std::vector<nico::Setting> live_settings() {
@@ -196,6 +204,7 @@ int live_test_main() {
     // ... or for a picture of another width: made again, once
     live->wide(1.5f);
     CHECK(live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18 && again.bands.empty());
+    CHECK(game::g_built_wide == 1.5f);   // (the game is told how wide, with the builder)
     live->wide(1.5f);
     CHECK(!live->frame({}, again));
     live->wide(1.0f);
@@ -300,8 +309,15 @@ int live_test_main() {
     live->devices(&devices);
     CHECK(g_devices_calls == 2 && g_devices_given == &devices);
     live->controls(&held);
+    CHECK(!game::g_pointed);   // (nobody said where the mouse points)
     live->controls(nullptr);
     CHECK(g_holds == 1 && g_lets_go == 1 && g_keys_given == 1 && g_keys_taken == 1);
+    // Where the mouse points goes with the controls given next, and only with those
+    live->pointer(0.25f, 1.5f);
+    live->controls(&held);
+    CHECK(game::g_pointed && game::g_pointer[0] == 0.25f && game::g_pointer[1] == 1.5f);
+    live->controls(&held);
+    CHECK(!game::g_pointed && g_keys_given == 3);
     live->stop();
     live->stop();
     CHECK(g_stops == 1);

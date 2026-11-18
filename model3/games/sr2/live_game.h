@@ -11,6 +11,8 @@
 #include "controls.h"
 #include "settings.h"
 
+class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
+
 namespace game {
 
 // Loads the ROM files of `data_dir`, sets the boards up as the game's own
@@ -25,13 +27,16 @@ void live_hold(bool on);
 bool live_shown();
 // The pads and the other devices the game is played with (nico::Live::devices)
 void live_devices(nico::Devices* all);
-// The cabinet's controls from the keyboard and the devices (nico::Live::controls)
-void live_controls(const std::function<bool(int)>* held);
+// The cabinet's controls from the keyboard and the devices (nico::Live::controls).
+// `pointer`: where the mouse points, across and down the game's screen
+// (nico::Live::pointer), nullptr: nowhere known. Nothing here is aimed
+void live_controls(const std::function<bool(int)>* held, const float* pointer);
 std::vector<std::string> live_keys();
 // Right before each frame of the running game is built by the game's scene
-// builder: what the builder is told of the settings (the dust remade or the
-// arcade's own), which a frame by itself is built without (game_scene.h)
-void live_before_build();
+// builder `b`, for a picture `wide` times as wide as the game's screen: what
+// the builder is told of the settings (the dust remade or the arcade's own),
+// which a frame by itself is built without (game_scene.h)
+void live_before_build(R3DSceneBuilder& b, float wide);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the dust, the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();

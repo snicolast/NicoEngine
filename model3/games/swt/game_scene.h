@@ -9,6 +9,7 @@
 #include "nico_frame.h"
 #include "r3d_explosions.h"
 #include "r3d_scene.h"
+#include "r3d_screen.h"
 #include "texture_pack.h"
 
 #include "view_backs.h"
@@ -40,6 +41,10 @@ inline void setup_builder(R3DSceneBuilder& b) {
     b.set_share_world(true);
     b.set_procedural_sky(false);
     r3d_set_swt_explosions(false);   // (the remade explosions live from frame to frame: the game's own are drawn)
+    // A frame by itself: nothing is known of what the game was at. The game
+    // that runs says it before each of its frames (live_game.h)
+    r3d_set_swt_duel(false);
+    r3d_set_swt_stage(-1);
 }
 
 // The viewports drawn with the world's camera are part of the world; the

@@ -64,8 +64,11 @@ public:
         if (!stopped_) game::live_devices(all);   // (before the game starts too: a menu's pages about them)
     }
 
+    void pointer(float x, float y) override { pointer_[0] = x, pointer_[1] = y, pointed_ = true; }
+
     void controls(const std::function<bool(int)>* held) override {
-        if (started_) game::live_controls(held);
+        if (started_) game::live_controls(held, pointed_ ? pointer_ : nullptr);
+        pointed_ = false;   // (said anew each time, or the mouse is nowhere)
     }
 
     void wide(float by) override { wide_ = by; }
@@ -128,7 +131,7 @@ public:
             TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
             builder_.set_texture_pack(pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
-            game::live_before_build();
+            game::live_before_build(builder_, wide_);
             builder_.build(*state, scene_);
             view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out);
@@ -162,6 +165,8 @@ public:
 
 private:
     bool started_ = false, stopped_ = false, made_ = false;
+    float pointer_[2] = {0, 0};   // where the mouse points, said since the controls were last given
+    bool pointed_ = false;
     nico::PackUse use_;
     float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
     TexturePack pack_;

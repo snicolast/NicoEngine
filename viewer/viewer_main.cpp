@@ -1931,7 +1931,19 @@ int Viewer::run(const Args& args) {
             toggle_menu();
         }
         if (playing_ && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
-            const std::function<bool(int)> held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+            // (the mouse's buttons are among the keys, as the hand has them:
+            // GetAsyncKeyState tells them as they are on the mouse)
+            const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+            const std::function<bool(int)> held = [swapped](int vk) {
+                if (swapped && (vk == VK_LBUTTON || vk == VK_RBUTTON)) vk = vk == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
+                return (GetAsyncKeyState(vk) & 0x8000) != 0;
+            };
+            // Where the mouse points in the game's own screen, for a game that is aimed with it
+            POINT at{};
+            const nico::Layout lay = layout();
+            const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+            if (in_front && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at) && lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)
+                live_->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
             live_->controls(in_front ? &held : nullptr);
         }
         if (live_frame_) take_live_frame();

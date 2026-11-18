@@ -978,6 +978,9 @@ static void test_pictures() {
     auto texels = std::make_shared<Texels>();
     texels->w = 2, texels->h = 1, texels->data = {0x1234, 0x8000};
     base.behind = behind, base.over = over, base.texels = texels;
+    auto skies = std::make_shared<Skies>();   // (the skies drawn anew in it: as the picture)
+    skies->skies.resize(1), skies->w = 4, skies->h = 2, skies->at.assign(8, Skies::point(1, 2, 0, 1));
+    base.skies = skies;
     base.bands = {{0, 128, 140, 300}, {264, 384, 250, 250}};   // (what of the screen goes out to its sides: as the pictures)
     auto same_bands = [&](const Frame& f) {
         return f.bands.size() == 2 && f.bands[0].y1 == 128 && f.bands[0].left == 140 && f.bands[0].right == 300 && f.bands[1].y0 == 264 &&
@@ -999,22 +1002,22 @@ static void test_pictures() {
     cam.lens = 1.5f;
     Frame seen, shown;
     seen_from(base, cam, seen);
-    CHECK(seen.behind == behind && seen.over == over && seen.texels == texels && same_bands(seen));
+    CHECK(seen.behind == behind && seen.over == over && seen.texels == texels && same_bands(seen) && seen.skies == skies);
     CHECK(seen.letters == base.letters && seen.placed == base.placed && seen.fade == -0.25f);
     Layout lay{496, 2, 1, 0, 0, 0};
     Options opt;
     to_show(seen, opt, lay, shown);
-    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels && same_bands(shown));
+    CHECK(shown.behind == behind && shown.over == over && shown.texels == texels && same_bands(shown) && shown.skies == skies);
     CHECK(shown.letters == base.letters && shown.placed == base.placed && shown.fade == -0.25f);
     // The picture behind is an option of its own: the views stay
     opt.behind = false;
     to_show(seen, opt, lay, shown);
-    CHECK(!shown.behind && shown.over == over && shown.texels == texels && shown.vertices.size() == VERTICES);
+    CHECK(!shown.behind && !shown.skies && shown.over == over && shown.texels == texels && shown.vertices.size() == VERTICES);
     CHECK(shown.letters.size() == 2 && shown.placed.size() == 1 && shown.placed[0] == dial);   // (what is placed behind goes with it)
     // The picture over the views goes with the views that do not follow the camera
     opt.behind = true, opt.overlays = false;
     to_show(seen, opt, lay, shown);
-    CHECK(shown.behind == behind && !shown.over && shown.texels == texels && shown.views[HUD].opaque.count == 0);
+    CHECK(shown.behind == behind && shown.skies == skies && !shown.over && shown.texels == texels && shown.views[HUD].opaque.count == 0);
     CHECK(shown.letters.empty() && shown.placed.size() == 1 && shown.placed[0] == sky);   // (the letters and what is placed over them too)
     to_show(seen, opt, lay, shown);   // (again, into a frame that had them)
     CHECK(shown.letters.empty() && shown.placed.size() == 1);
@@ -1024,10 +1027,10 @@ static void test_pictures() {
     CHECK(shown.behind == behind && shown.over == over && shown.texels == texels);
     // A frame with none of them: none
     to_show(test_frame(), Options{}, lay, shown);
-    CHECK(!shown.behind && !shown.over && !shown.texels && shown.bands.empty());
+    CHECK(!shown.behind && !shown.skies && !shown.over && !shown.texels && shown.bands.empty());
     CHECK(shown.letters.empty() && shown.placed.empty() && shown.fade == 0);
     seen_from(test_frame(), cam, seen);
-    CHECK(seen.bands.empty() && seen.letters.empty() && seen.placed.empty() && seen.fade == 0);
+    CHECK(seen.bands.empty() && !seen.skies && seen.letters.empty() && seen.placed.empty() && seen.fade == 0);
 
     // What a view is lit and fogged with is the view's own: it stays, only
     // the light's direction turns with the camera

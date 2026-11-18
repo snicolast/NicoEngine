@@ -363,6 +363,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
     out.bands = base.bands;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade;
+    out.skies = base.skies;
     const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
     for (View& v : out.views) {
         if (!v.follows()) continue;
@@ -411,6 +412,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.views.clear();
     out.models.clear();
     out.behind = opt.behind ? seen.behind : nullptr;
+    out.skies = opt.behind ? seen.skies : nullptr;   // (the skies drawn anew are of the picture behind)
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
     out.bands = seen.bands;

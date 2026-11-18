@@ -12,6 +12,7 @@
 #include "settings.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
+struct R3DScene;
 
 namespace game {
 
@@ -37,6 +38,8 @@ std::vector<std::string> live_keys();
 // the builder is told of the settings (the dust remade or the arcade's own),
 // which a frame by itself is built without (game_scene.h)
 void live_before_build(R3DSceneBuilder& b, float wide);
+// Right after it: `scene` is what the builder made of that frame. Nothing here is read from it
+void live_after_build(const R3DScene& scene);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the dust, the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();

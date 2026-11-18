@@ -10,9 +10,9 @@ and see its textures. One program opens the snapshots of the three games. See
 [docs/VIEWER.md](docs/VIEWER.md) for how to build and use it.
 
 The viewer can also **run a game**, drawn by the engine: F5 starts Sega
-Rally 2 or Star Wars Trilogy in its window, and F5 again holds it on a frame
-to fly around. A first version, played with the keyboard, a gamepad, a
-steering wheel or the mouse: see [docs/LIVE.md](docs/LIVE.md).
+Rally 2, Star Wars Trilogy or The Lost World in its window, and F5 again
+holds it on a frame to fly around. A first version, played with the
+keyboard, a gamepad, a steering wheel or the mouse: see [docs/LIVE.md](docs/LIVE.md).
 
 And what is seen can be **changed**: a model hidden or moved in a frame stays
 so in every frame, and the game goes on with it. The change is a Mod, a small

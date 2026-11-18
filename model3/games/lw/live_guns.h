@@ -1,0 +1,132 @@
+// The Lost World's cabinet as it is played inside the engine: what the
+// keyboard, the mouse and the gamepads do to its two guns. As the game's own
+// window has them (its src/runtime/app.cpp and gamepad.cpp), without its
+// menus, and without what that window does besides: no second mouse as
+// player 2's gun, no gyroscope.
+//
+// Apart from live_game.cpp, and with nothing of the game's emulator or of
+// Windows in it: it is tried by itself (tests/lw_guns_test.cpp).
+//
+//   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE
+//   Mouse     player 1's gun: it points where the mouse does, the left
+//             button fires and the right one reloads. A shot outside the
+//             picture, or on its very edge, reloads, as on the cabinet
+//   Gamepad   the sticks move the gun's sight, which stays where it is left;
+//             RT, RB and A fire, LT, LB and X reload, START joins the game
+//             (a credit and START), BACK is a coin. A stick pressed puts the
+//             sight back in the middle. Over a dinosaur the sight slows down
+//             and follows it (the aim assist)
+//
+// The first pad plugged in shares player 1's gun with the mouse: whichever
+// of the two moved last aims. Every other pad is player 2's.
+//
+// Those are the keys and the buttons until a player gives the controls
+// others (Controls, and the settings a menu lists them as).
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "controls.h"
+#include "settings.h"
+
+namespace game {
+
+// The cabinet's controls: the game's own Inputs, as plain values
+struct Guns {
+    bool coin[2] = {false, false}, start[2] = {false, false}, test = false, service = false;   // held
+    struct Gun {
+        // Where it points, across and down the game's screen, 0..1 (beyond:
+        // in the sides of a wider picture, or off it): what the game's own
+        // set_player_aim takes. `aims`: said anew at this step (false: the
+        // gun stays where the game has it)
+        float x = 0.5f, y = 0.5f;
+        bool aims = false;
+        bool trigger = false, reload = false;   // held
+        // A pad's START, pressed just now by a player who is not in a game:
+        // a credit and then START, as the game's own player_join gives them
+        bool join = false;
+    } gun[2];
+    // Each pad: whose gun it is (-1: not plugged in), whether it fired or
+    // reloaded just now, and whether it was touched in the last minute (the
+    // pads of a player who is hit shake, not one left on the table)
+    struct PadSays {
+        int player = -1;
+        bool fired = false, reloaded = false, used = false;
+    } pad[nico::Devices::PADS];
+};
+
+// Something to shoot at, as a box across and down the game's screen, 0..1
+struct Target {
+    float x0, y0, x1, y1;
+};
+
+// What the game says at each step
+struct Seen {
+    bool playing[2] = {false, false};   // that player is in a game
+    // How far the guns reach beyond each side of the game's screen, as a
+    // fraction of its width (0: the game's own 4:3 picture)
+    float reach = 0;
+    const std::vector<Target>* targets = nullptr;   // for the aim assist; nullptr: none
+};
+
+// Which key and which of a pad's buttons or triggers each control is. A key
+// is a Windows virtual-key code, 0: none; a pad's input a nico::Pad::Input,
+// -1: none. Player 2's coin and START, TEST and SERVICE are always 6, 2, F2
+// and F3
+struct Controls {
+    int key_coin = '5', key_start = '1';
+    static constexpr int ALSO = 3;   // each of a pad's two triggers may be on so many of its inputs
+    int pad_fire[ALSO] = {nico::Pad::RightTrigger, nico::Pad::RightShoulder, nico::Pad::South};
+    int pad_reload[ALSO] = {nico::Pad::LeftTrigger, nico::Pad::LeftShoulder, nico::Pad::West};
+    int pad_coin = nico::Pad::Back, pad_start = nico::Pad::Start;
+    int mouse = 1;         // 0: the mouse is not read; 1: it is player 1's gun
+    int stick_speed = 5;   // 1..10: how fast a pad's sticks move the sight
+    int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
+};
+
+class Shooters {
+public:
+    Controls controls;
+    // The controls as a menu's settings (pages "Keyboard", "Mouse" and
+    // "Pad"), with the values they have now; and one of them set by its id.
+    // false: no such setting, one that is always the same, or not a value of it
+    std::vector<nico::Setting> settings() const;
+    bool set(const std::string& id, int value);
+    // What the keys, the mouse and a pad do, a line each, as they are now
+    std::vector<std::string> lines() const;
+
+    // The controls now. `keys` tells whether a key or a button of the mouse
+    // (a Windows virtual-key code) is down; nullptr: the window is behind
+    // another or the game is held, and nothing is (the pads neither).
+    // `devices`: the pads, nullptr: none. `pointer`: where the mouse points,
+    // across and down the game's own screen, 0..1 each (beyond: in the sides
+    // of a wider picture, or outside it); nullptr: nowhere known. `now`:
+    // seconds, of any clock
+    const Guns& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now);
+
+private:
+    struct PadState {
+        bool was = false;                  // plugged in at the last step
+        float aim[2] = {0.5f, 0.5f};       // its sight
+        float full_tilt = 0;               // seconds a stick has been held all the way
+        bool locked = false;               // the aim assist: on a target at the last step,
+        float lock[2] = {0, 0};            // ... whose middle was here
+        bool blocked = false;              // its triggers are not read until let go
+        bool fire_was = false, reload_was = false;
+        bool pulled_was[2] = {false, false};   // its two triggers, pulled past half
+        double used = -1e9;                // when it was last touched
+    };
+    void assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& pull_x, float& pull_y) const;
+
+    Guns d_;
+    double last_ = -1;
+    float at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was last pointed
+    int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
+    float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
+    bool mouse_blocked_ = false;          // its buttons are not read until let go
+    double coin_until_ = -1;              // a pad's coin stays in for a moment
+    PadState pad_[nico::Devices::PADS];
+};
+
+}   // namespace game

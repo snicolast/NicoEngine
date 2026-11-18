@@ -211,6 +211,7 @@ void live_before_build(R3DSceneBuilder& b, float wide) {
     r3d_set_swt_duel(g_swt_duel);
     r3d_set_swt_stage(g_swt_top_state);
 }
+void live_after_build(const R3DScene&) {}
 
 // The sound first, then the keyboard's page, the mouse's and the pad's, its vibration before the rest
 std::vector<nico::Setting> live_settings() {

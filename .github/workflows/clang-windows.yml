@@ -65,7 +65,7 @@ jobs:
       - name: Every game was built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "sr2_drive_test.exe", "swt_lever_test.exe", "sr2_hud_test.exe") {
+          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "live_test_lw.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "sr2_drive_test.exe", "swt_lever_test.exe", "lw_guns_test.exe", "sr2_hud_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test

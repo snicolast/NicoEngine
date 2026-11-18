@@ -28,6 +28,7 @@
 #include "image_io.h"
 #include "live_game.h"
 #include "nico_frame.h"
+#include "r3d_scene.h"
 #include "real3d_memory.h"
 #include "runtime.h"
 #include "source.h"
@@ -63,6 +64,14 @@ void live_devices(nico::Devices* all) {
 static int g_before_builds = 0;
 static float g_built_wide = 0;
 void live_before_build(R3DSceneBuilder&, float wide) { g_before_builds++, g_built_wide = wide; }
+// (... and reads what the builder made of the frame: how many views, here)
+static int g_after_builds = 0;
+static size_t g_built_views = 0;
+void live_after_build(const R3DScene& scene) {
+    g_after_builds++;
+    // (after its own build, and before the next one's)
+    if (g_after_builds == g_before_builds) g_built_views = scene.viewports.size();
+}
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
 static float g_pointer[2] = {0, 0};
@@ -195,11 +204,13 @@ int live_test_main() {
     CHECK(!live->frame({}, f));
     // (the game was asked how its builder is to be set, once, before the build)
     CHECK(game::g_before_builds == 1);
+    // (... and given what the builder made of it, once, after)
+    CHECK(game::g_after_builds == 1 && game::g_built_views == 1);
     // The same frame asked for with the texture pack (there is none here): made again
     nico::Frame again;
     CHECK(live->frame(nico::PackUse::all(), again) && again.number == 4242 && again.vertices.size() == 18 && again.behind == first.behind);
     CHECK(!live->frame(nico::PackUse::all(), again));
-    CHECK(game::g_before_builds == 2);   // (each time it is built)
+    CHECK(game::g_before_builds == 2 && game::g_after_builds == 2);   // (each time it is built)
     CHECK(live->frame({}, again) && !live->frame({}, again));
     // ... or for a picture of another width: made again, once
     live->wide(1.5f);

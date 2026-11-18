@@ -1,0 +1,296 @@
+#include "live_guns.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <utility>
+
+namespace game {
+
+namespace {
+
+// Windows' virtual-key codes (nico::Live::controls gives the keys and the mouse's buttons by them)
+constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72, MOUSE_LEFT = 0x01, MOUSE_RIGHT = 0x02;
+
+// As the game's own window reads a pad (its gamepad.cpp)
+constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f;
+constexpr float TRIGGER_DOWN = 0.35f;
+constexpr float SCREEN_W = 496.0f, SCREEN_H = 384.0f;   // the game's screen
+constexpr float SCREEN_ASPECT = SCREEN_W / SCREEN_H;    // the sight moves as many pixels up as across
+constexpr float STICK_SPEED = 1.3f;                     // screen widths a second, at speed 5
+constexpr double COIN_HELD = 0.1;                       // seconds a pad's coin stays in: the game reads it 57.5 times a second
+constexpr double USED = 60;                             // seconds a pad counts as in a player's hands after it was last touched
+
+// 1..10 around 5 = 1: each step about 19% faster
+float speed_step(int v) { return std::exp2(float(std::clamp(v, 1, 10) - 5) / 4.0f); }
+
+// The keys that are always the same
+constexpr struct {
+    const char* id;
+    const char* name;
+    int key;
+} FIXED_KEYS[] = {{"key_coin_2", "Coin, player 2", '6'}, {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
+constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
+constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
+
+// Every setting of the controls with where its value is kept (nullptr: one that is always the same)
+template <class C, class F>
+void each_setting(C& c, const Controls& first, F&& f) {
+    using nico::Setting;
+    auto setting = [](std::string id, const char* group, std::string label, Setting::Kind kind, int value, int initial) {
+        Setting s;
+        s.id = std::move(id), s.group = group, s.label = std::move(label), s.kind = kind, s.value = value, s.initial = initial;
+        return s;
+    };
+    f(setting("key_coin", "Keyboard", "Coin", Setting::Kind::Key, c.key_coin, first.key_coin), &c.key_coin);
+    f(setting("key_start", "Keyboard", "START", Setting::Kind::Key, c.key_start, first.key_start), &c.key_start);
+    for (const auto& k : FIXED_KEYS) {
+        Setting s = setting(k.id, "Keyboard", k.name, Setting::Kind::Key, k.key, k.key);
+        s.fixed = true;
+        f(std::move(s), static_cast<decltype(&c.key_coin)>(nullptr));
+    }
+    Setting mouse = setting("mouse_aim", "Mouse", "Mouse gun", Setting::Kind::Switch, c.mouse, first.mouse);
+    mouse.hint = "Player 1's gun points where the mouse does: left button fires, right reloads";
+    f(std::move(mouse), &c.mouse);
+    Setting speed = setting("pad_stick_speed", "Pad", "Stick speed", Setting::Kind::Level, c.stick_speed, first.stick_speed);
+    speed.least = 1, speed.most = 10, speed.step = 1;
+    speed.hint = "How fast the sticks move the gun's sight";
+    f(std::move(speed), &c.stick_speed);
+    Setting assist = setting("pad_aim_assist", "Pad", "Aim assist", Setting::Kind::Choice, c.assist, first.assist);
+    assist.choices.assign(std::begin(ASSIST), std::end(ASSIST));
+    assist.hint = "Over a dinosaur the sight slows down, follows it and is drawn to its middle";
+    f(std::move(assist), &c.assist);
+    for (int i = 0; i < Controls::ALSO; i++)
+        f(setting(std::string("pad_fire") + ALSO_ID[i], "Pad", i ? "Fire, also" : "Fire", Setting::Kind::PadInput, c.pad_fire[i], first.pad_fire[i]), &c.pad_fire[i]);
+    for (int i = 0; i < Controls::ALSO; i++)
+        f(setting(std::string("pad_reload") + ALSO_ID[i], "Pad", i ? "Reload, also" : "Reload", Setting::Kind::PadInput, c.pad_reload[i], first.pad_reload[i]),
+          &c.pad_reload[i]);
+    f(setting("pad_coin", "Pad", "Coin", Setting::Kind::PadInput, c.pad_coin, first.pad_coin), &c.pad_coin);
+    f(setting("pad_start", "Pad", "Join the game", Setting::Kind::PadInput, c.pad_start, first.pad_start), &c.pad_start);
+}
+
+// A pad's two sticks as one push, each with a round dead zone and its travel
+// on a curve that is gentle by the centre (fine aim) and steep at the edge;
+// `tilt`: how far the one pushed the most is, 0..1
+void push(const nico::Pad& pad, float& x, float& y, float& tilt) {
+    x = y = tilt = 0;
+    for (const auto& s : pad.stick) {
+        const float m = std::sqrt(s[0] * s[0] + s[1] * s[1]);
+        if (m < STICK_DEAD) continue;
+        const float t = std::min((m - STICK_DEAD) / (STICK_FULL - STICK_DEAD), 1.0f), c = 0.2f * t + 0.8f * t * t * t;
+        x += s[0] / m * c, y += s[1] / m * c;
+        tilt = std::max(tilt, t);
+    }
+}
+
+}   // namespace
+
+std::vector<nico::Setting> Shooters::settings() const {
+    std::vector<nico::Setting> out;
+    each_setting(controls, Controls{}, [&](nico::Setting s, const int*) { out.push_back(std::move(s)); });
+    return out;
+}
+
+bool Shooters::set(const std::string& id, int value) {
+    bool done = false;
+    each_setting(controls, Controls{}, [&](const nico::Setting& s, int* where) {
+        if (s.id != id || !where || !s.takes(value)) return;
+        *where = value;
+        done = true;
+    });
+    return done;
+}
+
+std::vector<std::string> Shooters::lines() const {
+    const Controls& c = controls;
+    auto key = [&](int k) { return k ? nico::key_name(k) : std::string("none"); };
+    auto pad = [&](int input) { return input >= 0 ? nico::pad_input_name(input) : std::string("none"); };
+    auto any = [&](const int* inputs) {
+        std::string out;
+        for (int i = 0; i < Controls::ALSO; i++)
+            if (inputs[i] >= 0) out += (out.empty() ? "" : " or ") + pad(inputs[i]);
+        return out.empty() ? std::string("none") : out;
+    };
+    std::vector<std::string> out = {key(c.key_coin) + ": coin   " + key(c.key_start) + ": START   6 and 2: player 2's   F2: TEST   F3: SERVICE"};
+    if (c.mouse) out.push_back("Mouse: player 1's gun; left fires, right reloads (so does a shot outside the picture)");
+    out.push_back("Pad: the sticks move the sight, " + any(c.pad_fire) + " fires,");
+    out.push_back("  " + any(c.pad_reload) + " reloads, " + pad(c.pad_coin) + " coin, " + pad(c.pad_start) + " joins the game");
+    out.push_back("  The first pad is player 1's, with the mouse; the others are player 2's");
+    return out;
+}
+
+// The aim assist on the target under a pad's sight, or within a few pixels
+// of it, as the game's own window has it: the sticks slow down over it, the
+// sight follows it as it moves, and while a stick is pushed it is drawn
+// gently towards its middle. `dx`, `dy` (what the sticks move the sight by)
+// are scaled in place; `pull_x`, `pull_y` is what to add
+void Shooters::assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& pull_x, float& pull_y) const {
+    static const float STRENGTH[4] = {0.0f, 0.5f, 0.8f, 1.0f};
+    const float k = STRENGTH[std::clamp(controls.assist, 0, 3)];
+    constexpr float MARGIN = 14;   // pixels of the game's screen
+    const Target* best = nullptr;
+    float best_d = MARGIN;
+    auto area = [](const Target& t) { return (t.x1 - t.x0) * (t.y1 - t.y0); };
+    if (seen.targets)
+        for (const Target& t : *seen.targets) {   // how far the sight is from the box (0: inside)
+            const float ox = std::max({t.x0 - pad.aim[0], 0.0f, pad.aim[0] - t.x1}) * SCREEN_W;
+            const float oy = std::max({t.y0 - pad.aim[1], 0.0f, pad.aim[1] - t.y1}) * SCREEN_H;
+            const float d = std::sqrt(ox * ox + oy * oy);
+            // (of the boxes the sight is in, the smallest: the nearer one in front)
+            if (d < best_d || (d == 0 && best_d == 0 && area(t) < area(*best))) best = &t, best_d = d;
+        }
+    if (k <= 0 || !best) {
+        pad.locked = false;
+        return;
+    }
+    const float nearness = 1 - best_d / MARGIN;   // 1 on the target, 0 at the edge of the margin
+    const float cx = (best->x0 + best->x1) / 2, cy = (best->y0 + best->y1) / 2;
+    const float slow = 1 - 0.55f * k * nearness;
+    dx *= slow, dy *= slow;
+    // Following: what the target moved since the last step, if it is the same one
+    if (pad.locked && std::fabs(cx - pad.lock[0]) * SCREEN_W < 25 && std::fabs(cy - pad.lock[1]) * SCREEN_H < 25) {
+        pull_x += (cx - pad.lock[0]) * 0.7f * k * nearness;
+        pull_y += (cy - pad.lock[1]) * 0.7f * k * nearness;
+    }
+    if (tilt > 0) {
+        const float f = std::min(1.0f, 4.0f * dt) * 0.35f * k * nearness * tilt;
+        pull_x += (cx - pad.aim[0]) * f;
+        pull_y += (cy - pad.aim[1]) * f;
+    }
+    pad.locked = true;
+    pad.lock[0] = cx, pad.lock[1] = cy;
+}
+
+const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now) {
+    Guns& d = d_;
+    const float dt = last_ < 0 ? 0.0f : std::clamp(float(now - last_), 0.0f, 0.05f);
+    last_ = now;
+    for (Guns::Gun& g : d.gun) g.aims = g.join = g.trigger = g.reload = false;
+    for (Guns::PadSays& p : d.pad) p = Guns::PadSays{};
+    d.coin[0] = d.coin[1] = d.start[0] = d.start[1] = d.test = d.service = false;
+    if (!keys) {   // nothing is held; the guns stay where they point
+        // (the click or the button that brings the game back fires no shot)
+        mouse_blocked_ = true;
+        for (PadState& s : pad_) s.blocked = true, s.full_tilt = 0;
+        coin_until_ = -1;
+        return d;
+    }
+
+    const Controls& c = controls;
+    const float reach = std::max(0.0f, seen.reach);
+    auto down = [&](int vk) { return vk > 0 && (*keys)(vk); };
+    d.start[0] = down(c.key_start);
+    d.coin[1] = down('6'), d.start[1] = down('2');
+    d.test = down(KEY_F2), d.service = down(KEY_F3);
+
+    // The mouse is player 1's gun: once it moves it aims, and its buttons are the gun's
+    if (c.mouse) {
+        bool fire = down(MOUSE_LEFT), reload = down(MOUSE_RIGHT);
+        if (mouse_blocked_) {
+            if (fire || reload) fire = reload = false;
+            else mouse_blocked_ = false;
+        }
+        if (pointer) {
+            if (std::fabs(pointer[0] - pointer_[0]) > 1e-4f || std::fabs(pointer[1] - pointer_[1]) > 1e-4f) first_pad_aims_ = -1;
+            pointer_[0] = pointer[0], pointer_[1] = pointer[1];
+            if (first_pad_aims_ < 0) {
+                at_[0][0] = pointer[0], at_[0][1] = pointer[1];
+                d.gun[0].aims = true;
+                // A shot outside the picture, or on its very edge (where a
+                // light gun puts one that misses the screen), reloads
+                if (fire && (pointer[0] <= -reach || pointer[1] <= 0 || pointer[0] >= 1 + reach || pointer[1] >= 1)) fire = false, reload = true;
+            }
+        }
+        d.gun[0].trigger = fire, d.gun[0].reload = reload;
+    }
+
+    // The pads: the first one plugged in is player 1's, the others player 2's
+    int first = -1;
+    for (int i = 0; i < nico::Devices::PADS; i++) {
+        PadState& s = pad_[i];
+        const nico::Pad* pad = devices ? &devices->pad(i) : nullptr;
+        if (!pad || !pad->connected) {
+            if (first_pad_aims_ == i) first_pad_aims_ = -1;   // unplugged: the mouse aims again
+            // (its sight stays, for when it comes back)
+            s.was = s.locked = s.blocked = s.fire_was = s.reload_was = s.pulled_was[0] = s.pulled_was[1] = false;
+            s.full_tilt = 0;
+            continue;
+        }
+        const int p = first < 0 ? 0 : 1;
+        if (first < 0) first = i;
+        Guns::PadSays& says = d.pad[i];
+        Guns::Gun& gun = d.gun[p];
+        says.player = p;
+        s.was = true;
+        // A button went down since the pads were last read; a trigger, since the last step
+        const bool pulled[2] = {pad->trigger[0] > 0.5f, pad->trigger[1] > 0.5f};
+        auto went = [&](int input) {
+            if (input >= nico::Pad::LeftTrigger && input < nico::Pad::INPUTS) return pulled[input - nico::Pad::LeftTrigger] && !s.pulled_was[input - nico::Pad::LeftTrigger];
+            return input >= 0 && input < nico::Pad::BUTTONS && pad->pressed[input];
+        };
+        auto held = [&](const int* inputs) {
+            for (int k = 0; k < Controls::ALSO; k++)
+                if (pad->amount(inputs[k]) > TRIGGER_DOWN) return true;
+            return false;
+        };
+
+        // The sticks move the sight: so many screen widths a second, up to
+        // 70% faster after a moment all the way over
+        float x, y, tilt;
+        push(*pad, x, y, tilt);
+        bool touched = tilt > 0 || pad->trigger[0] > TRIGGER_DOWN || pad->trigger[1] > TRIGGER_DOWN;
+        for (bool b : pad->down) touched = touched || b;
+        if (touched) s.used = now;
+        says.used = now - s.used < USED;
+        s.full_tilt = tilt >= 1.0f ? s.full_tilt + dt : 0.0f;
+        const float speed = STICK_SPEED * speed_step(c.stick_speed) * (1.0f + 0.7f * std::clamp((s.full_tilt - 0.12f) / 0.3f, 0.0f, 1.0f));
+        float dx = x * speed * dt, dy = y * speed * dt * SCREEN_ASPECT;
+        bool aimed = false;   // moved on purpose at this step
+        if (pad->pressed[nico::Pad::LeftStick] || pad->pressed[nico::Pad::RightStick]) {
+            s.aim[0] = s.aim[1] = 0.5f;
+            aimed = true;
+        }
+        float pull_x = 0, pull_y = 0;
+        assist(s, seen, dt, tilt, dx, dy, pull_x, pull_y);
+        dx += pull_x, dy += pull_y;
+        if (dx != 0 || dy != 0) {
+            s.aim[0] = std::clamp(s.aim[0] + dx, -reach, 1 + reach);   // the whole picture, the sides of a wide one too
+            s.aim[1] = std::clamp(s.aim[1] + dy, 0.0f, 1.0f);
+            if (tilt > 0) aimed = true;
+        }
+        if (p == 0 && aimed) first_pad_aims_ = i;
+        if (p == 1 || first_pad_aims_ == i) {
+            at_[p][0] = s.aim[0], at_[p][1] = s.aim[1];
+            gun.aims = true;
+        } else {   // the mouse aims: the pad's sight waits where the gun points
+            s.aim[0] = std::clamp(at_[0][0], -reach, 1 + reach);
+            s.aim[1] = std::clamp(at_[0][1], 0.0f, 1.0f);
+        }
+
+        bool fire = held(c.pad_fire), reload = held(c.pad_reload);
+        if (s.blocked) {
+            if (fire || reload) fire = reload = false;
+            else s.blocked = false;
+        }
+        gun.trigger = gun.trigger || fire;
+        gun.reload = gun.reload || reload;
+        says.fired = fire && !s.fire_was;
+        says.reloaded = !says.fired && reload && !s.reload_was;
+        s.fire_was = fire, s.reload_was = reload;
+
+        if (went(c.pad_coin)) coin_until_ = now + COIN_HELD;
+        if (went(c.pad_start)) {
+            // (player 1's: this pad has the gun from now on, not the mouse)
+            if (p == 0) first_pad_aims_ = i;
+            if (!seen.playing[p]) gun.join = true;
+        }
+        s.pulled_was[0] = pulled[0], s.pulled_was[1] = pulled[1];
+    }
+
+    // (credits are shared: a pad's coin goes in the first slot, as the key's)
+    d.coin[0] = down(c.key_coin) || now < coin_until_;
+    for (int p = 0; p < 2; p++) d.gun[p].x = at_[p][0], d.gun[p].y = at_[p][1];
+    return d;
+}
+
+}   // namespace game

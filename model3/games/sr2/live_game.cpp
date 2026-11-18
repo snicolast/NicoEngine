@@ -229,6 +229,7 @@ std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(
 // (said each time: a snapshot's frame built in between turns the remade dust
 // off, game_scene.h. Going from one to the other the builder starts it anew)
 void live_before_build(R3DSceneBuilder&, float) { r3d_set_sr2_dust(g_dust != 0); }
+void live_after_build(const R3DScene&) {}
 
 // The sound first, then the keyboard's page and the pad's, its vibration before its buttons
 std::vector<nico::Setting> live_settings() {

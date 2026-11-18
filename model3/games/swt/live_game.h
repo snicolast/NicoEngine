@@ -11,6 +11,7 @@
 #include "settings.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
+struct R3DScene;
 
 namespace game {
 
@@ -36,6 +37,8 @@ std::vector<std::string> live_keys();
 // game is told how wide, so that it draws what the sides show, and the
 // builder what the game is at (a stage, a duel), as the game's own window does
 void live_before_build(R3DSceneBuilder& b, float wide);
+// Right after it: `scene` is what the builder made of that frame. Nothing here is read from it
+void live_after_build(const R3DScene& scene);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the keys, the mouse, a pad's sticks, buttons and vibration
 std::vector<nico::Setting> live_settings();

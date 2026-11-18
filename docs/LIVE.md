@@ -7,12 +7,14 @@ the game's own renderer or window is used. **F5** again holds the game where
 it is, and the frame it was held on is one you can fly around, pick models in
 and look at exactly as a snapshot.
 
-Two games run so far. Sega Rally 2 came first and has the most: the
+The three Model 3 games run. Sega Rally 2 came first and has the most: the
 cabinet's game, played with the keyboard, a gamepad or a steering wheel, with
-what its own program adds to the picture. Star Wars Trilogy is a first
-version, the cabinet's game played with the keyboard, the mouse or a gamepad:
-[Star Wars Trilogy](#star-wars-trilogy) has what is its own, and most of this
-page, written for Sega Rally 2, holds for both. See
+what its own program adds to the picture. Star Wars Trilogy and The Lost
+World are first versions, the cabinet's game of each: the first played with
+the keyboard, the mouse or a gamepad, the second with the mouse as a gun and
+gamepads. [Star Wars Trilogy](#star-wars-trilogy) and [The Lost
+World](#the-lost-world) have what is their own, and most of this page,
+written for Sega Rally 2, holds for the three. See
 [What it does not do yet](#what-it-does-not-do-yet).
 
 ## What is run
@@ -41,7 +43,7 @@ One viewer holds every game that can run, each one's emulator and program
 whole. The C++ of each is compiled inside a namespace of that game, so two
 games' files of the same name do not meet. Their C has no namespace (the
 68000 and Z80 cores, the music board's MP3 decoder), and each game brings its
-own copy: in the build of a game each of those names gets the game's id in
+own copy (The Lost World's 68000 is not even set up as the others'): in the build of a game each of those names gets the game's id in
 front (`model3/c_names.txt` lists them). Only one game runs in a run of the
 viewer.
 
@@ -49,7 +51,8 @@ The gamepads are the engine's to read, once for every game (`input/`, with
 SDL3, the same library the games use): a game is given them as they are, the
 sticks, the triggers and the buttons by their place on the pad
 (`frame/controls.h`), and its adapter says what each does in that game
-(`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`). The
+(`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`,
+`model3/games/lw/live_guns.h`). The
 mouse is given the same way: where it points over the game's own screen
 (`nico::Live::pointer`), its buttons among the keys. The steering wheel is not the engine's
 yet: it is read by the game's own code (its `src\runtime\wheel.cpp`,
@@ -90,8 +93,8 @@ Two CMake options:
 
 Run `NicoViewer.exe` and press **F5**, with a snapshot of the game open, or
 start it with `--play` (no snapshot is needed then). What follows is Sega
-Rally 2; Star Wars Trilogy's controls and options are [further
-down](#star-wars-trilogy).
+Rally 2; the controls and options of [Star Wars Trilogy](#star-wars-trilogy)
+and of [The Lost World](#the-lost-world) are further down.
 
 The game goes through the cabinet's power-on tests first, unseen and at full
 speed: the window shows nothing new for a few seconds, then the SEGA logo.
@@ -324,6 +327,58 @@ the sight to the sides of it. The HUD stays in the 4:3 middle.
 What the game keeps is in `save\nico_engine` inside Star Wars Trilogy's own
 folder: `settings.ini` and the cabinet's `eeprom.bin`.
 
+### The Lost World
+
+The cabinet's game from its SEGA logo: a coin, START, and the course select
+with the gun. The cabinet has two light guns; here the mouse is player 1's
+and a gamepad is a gun too.
+
+| While the game runs | |
+|---|---|
+| 5, 1 | a coin, START (6 and 2: player 2's) |
+| Mouse | player 1's gun: it points where the mouse does |
+| Left, right button | fire, reload |
+| F2, F3 | the cabinet's TEST and SERVICE buttons |
+| Pad: the sticks | move the gun's sight, which stays where it is left |
+| Pad: a stick pressed | the sight back to the middle |
+| Pad: RT, RB or A | fire |
+| Pad: LT, LB or X | reload |
+| Pad: START | join the game: a credit and START |
+| Pad: BACK | a coin |
+
+The viewer's own keys (F5, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
+for Sega Rally 2.
+
+A shot outside the picture, or on its very edge, reloads, as a light gun
+pointed away from the cabinet's screen does: so does the right button
+anywhere. The game draws its own X where each gun points.
+
+The first pad plugged in is player 1's, and shares that gun with the mouse:
+whichever of the two moved last aims, and the buttons of both fire. Every
+other pad is player 2's. A pad's START gets a player who is not in the game
+into it, with the credit that takes (a coin and then START, as the game's
+own program gives them); pressed by the first pad it also takes the gun from
+the mouse. Over a dinosaur a pad's sight slows down,
+follows it as it moves and is drawn gently to its middle (the aim assist, as
+in the game's own program; the mouse has none). A pad shakes with each shot
+and each reload, and the pads of a player who loses a life with a longer
+jolt.
+
+In a window wider than 4:3 the guns cover the whole picture, its sides too:
+the game is told how far beyond its own screen they reach, as its own window
+tells it, and aims there. The HUD stays in the 4:3 middle.
+
+| Page of the options | What it has |
+| --- | --- |
+| Picture, Effects | as for every game. The effects were made for Sega Rally 2 and are off here until turned on: none was tried on this game |
+| Sound | how loud the game is, 0 to 10: 5 is the cabinet's |
+| Keyboard | the keys of the coin and of START |
+| Mouse | **Mouse gun**: off, the mouse and its buttons are not read |
+| Pad | its vibration; **Stick speed**, 1 to 10; **Aim assist** (off, low, medium, high); the buttons and triggers that fire and the ones that reload, three of each; the coin's and the one that joins the game |
+
+What the game keeps is in `save\nico_engine` inside The Lost World's own
+folder: `settings.ini` and the cabinet's `eeprom.bin`.
+
 ### Where the models are, frame by frame
 
 To look at what the game does with something else than the eye (which way a
@@ -356,7 +411,22 @@ or pictures. `frame/model_log.h`.
 
 ## What it does not do yet
 
-- **The Lost World is not run yet.**
+- **The Lost World was never run where it was written**, as Star Wars
+  Trilogy below: it compiles, links and its tests pass, and the game itself
+  is first started on another PC. Besides what is said for Sega Rally 2:
+  - Player 2 needs a gamepad: the second mouse (or light gun) the game's own
+    program reads as player 2's gun is not read here.
+  - No gyroscope: a pad's sticks and buttons only.
+  - The crosshairs the game's own program draws over the picture (its own
+    and the ones from a file) are not drawn: the game's X is.
+  - What its own program adds to the cabinet's game is left out: the survival
+    mode, the boss mode, the shuffled encounters, the weather with its rain
+    and thunder, the subtitles' choice, the records. An arena reached here
+    unlocks nothing there.
+  - What only its own renderer draws is not drawn: its rain, and scenery
+    dissolving into the distance.
+  - The HUD does not go out to the corners of a wider picture, and the black
+    bars of its cinematics stay.
 - **Star Wars Trilogy was never run where it was written.** No ROM and no
   graphics card there: the whole viewer compiles and links with the game's
   emulator in it, and the tests check the way from the emulator's shared
@@ -409,7 +479,10 @@ wheel do to Sega Rally 2's cabinet, with no device and no game, and the same
 once the controls were given other keys and buttons; `swt_lever_test` does
 so for Star Wars Trilogy's lever with the keyboard, the mouse and a pad:
 where the lever is held for the sight to be under the pointer, how fast a
-stick moves the sight, which of the mouse and the pad aims. `settings_test` checks
+stick moves the sight, which of the mouse and the pad aims; `lw_guns_test`
+for The Lost World's two guns: the mouse as player 1's, a shot outside the
+picture, whose gun each pad is, the aim assist over targets made up by hand.
+`settings_test` checks
 the options by themselves: what a value may be, the file, and the menu key by
 key and with a pad made up by hand, and the pages a game keeps by itself.
 `sr2_wheel_test` plugs in a wheel that SDL makes up and goes through Sega
@@ -426,5 +499,7 @@ shader takes them, and which of them the graphics card keeps).
 `live_test_<game>` (CTest's `live_<game>`) checks the step from the
 emulator's shared state to Nico Frames without running a game: it puts a
 frame in the Real3D board's memory and the 2D layers' by hand and asks for
-frames. Where the recompiled program is there, it is linked with it; on
+frames. It also checks what a game is told on the way: where the mouse
+points, how wide the picture is before a frame is built, and what the
+builder made of it after. Where the recompiled program is there, it is linked with it; on
 GitHub, with the stand-in.

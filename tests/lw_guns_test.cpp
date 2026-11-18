@@ -1,0 +1,777 @@
+// What the keyboard, the mouse and the gamepads do to The Lost World's two
+// guns inside the engine (model3/games/lw/live_guns.h), with no game and no
+// device: the keys, the mouse, the pads and what there is to shoot at are
+// made up here.
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "controls.h"
+#include "live_guns.h"
+
+using game::Guns;
+using game::Seen;
+using game::Shooters;
+using game::Target;
+using nico::Pad;
+
+static int g_failed = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
+
+namespace {
+
+constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72, MOUSE_LEFT = 0x01, MOUSE_RIGHT = 0x02, MOUSE_MIDDLE = 0x04;
+// A stick all the way over moves the sight so far in a sixtieth of a second, at the speed the controls start with
+constexpr float STEP = 1.3f / 60;
+constexpr float ASPECT = 496.0f / 384.0f;
+
+bool near(float a, float b, float by = 1e-5f) { return std::fabs(a - b) <= by; }
+
+// Pads made up by hand
+class Pads final : public nico::Devices {
+public:
+    Pad pads[PADS];
+    const Pad& pad(int i) const override { return pads[i]; }
+    void rumble(int, float, float, int) override {}
+    void rumble_triggers(int, float, float, int) override {}
+    bool joysticks(nico::Joysticks*) override { return false; }
+};
+
+struct Keys {
+    std::set<int> down;
+    std::function<bool(int)> held = [this](int vk) { return down.count(vk) != 0; };
+};
+
+// A game in the test's hands: the shooters, what they are given and the clock
+struct Bench {
+    Shooters shooters;
+    Keys keys;
+    Pads pads;
+    Seen seen;
+    double t = 10;
+    bool mouse = false;
+    float pointer[2] = {0.5f, 0.5f};
+    const Guns& step(double dt = 1.0 / 60) { return shooters.step(&keys.held, &pads, mouse ? pointer : nullptr, seen, t += dt); }
+    const Guns& held(double dt = 1.0 / 60) { return shooters.step(nullptr, nullptr, mouse ? pointer : nullptr, seen, t += dt); }
+    void point(float x, float y) { mouse = true, pointer[0] = x, pointer[1] = y; }
+};
+
+void test_keyboard() {
+    Bench b;
+    // Nothing held, nothing plugged in: the cabinet at rest, no gun pointed anywhere new
+    Guns d = b.step();
+    CHECK(!d.coin[0] && !d.coin[1] && !d.start[0] && !d.start[1] && !d.test && !d.service);
+    for (const Guns::Gun& g : d.gun) CHECK(!g.aims && !g.trigger && !g.reload && !g.join && g.x == 0.5f && g.y == 0.5f);
+    for (const Guns::PadSays& p : d.pad) CHECK(p.player == -1 && !p.fired && !p.reloaded && !p.used);
+
+    // The buttons are held as the keys are
+    b.keys.down = {'5', '2', KEY_F2};
+    d = b.step();
+    CHECK(d.coin[0] && !d.coin[1] && !d.start[0] && d.start[1] && d.test && !d.service);
+    b.keys.down = {'6', '1', KEY_F3};
+    d = b.step();
+    CHECK(!d.coin[0] && d.coin[1] && d.start[0] && !d.start[1] && !d.test && d.service);
+    CHECK(!d.gun[0].trigger && !d.gun[1].trigger);   // (no key is a trigger)
+
+    // The window behind another, or the game held: nothing is
+    b.keys.down = {'5', '1', '6', '2', KEY_F2, KEY_F3, MOUSE_LEFT, MOUSE_RIGHT};
+    d = b.held();
+    CHECK(!d.coin[0] && !d.coin[1] && !d.start[0] && !d.start[1] && !d.test && !d.service);
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload && !d.gun[0].aims);
+    // ... and the game goes on with the keys as they are
+    d = b.step();
+    CHECK(d.coin[0] && d.coin[1] && d.start[0] && d.start[1] && d.test && d.service);
+}
+
+void test_mouse() {
+    Bench b;
+    b.step();
+    // The gun points where the mouse does, as it is given: the game's own screen and beyond
+    b.point(0.25f, 0.75f);
+    Guns d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.25f && d.gun[0].y == 0.75f && !d.gun[0].trigger && !d.gun[0].reload);
+    CHECK(!d.gun[1].aims && d.gun[1].x == 0.5f && d.gun[1].y == 0.5f);   // (player 2 has no gun)
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.25f);   // (said at every step, moved or not)
+
+    // The left button fires, the right one reloads, the middle one is nothing
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload && !d.gun[1].trigger);
+    b.keys.down = {MOUSE_RIGHT};
+    d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload && !d.gun[1].reload);
+    b.keys.down = {MOUSE_MIDDLE};
+    d = b.step();
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload);
+
+    // A shot outside the game's picture, or on its very edge, reloads
+    b.keys.down = {MOUSE_LEFT};
+    const float out[][2] = {{0.0f, 0.5f}, {-0.2f, 0.5f}, {1.0f, 0.5f}, {1.3f, 0.5f}, {0.5f, 0.0f}, {0.5f, -0.1f}, {0.5f, 1.0f}, {0.5f, 1.2f}};
+    for (const auto& at : out) {
+        b.point(at[0], at[1]);
+        d = b.step();
+        CHECK(!d.gun[0].trigger && d.gun[0].reload && d.gun[0].aims && d.gun[0].x == at[0] && d.gun[0].y == at[1]);
+    }
+    const float in[][2] = {{0.001f, 0.5f}, {0.999f, 0.5f}, {0.5f, 0.001f}, {0.5f, 0.999f}};
+    for (const auto& at : in) {
+        b.point(at[0], at[1]);
+        d = b.step();
+        CHECK(d.gun[0].trigger && !d.gun[0].reload);
+    }
+    // A wider picture: its sides are the gun's too, as far as they reach and no farther
+    b.seen.reach = 0.25f;
+    b.point(1.2f, 0.5f);
+    CHECK(b.step().gun[0].trigger);
+    b.point(-0.2f, 0.5f);
+    CHECK(b.step().gun[0].trigger);
+    b.point(1.25f, 0.5f);
+    d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload);
+    b.point(-0.25f, 0.5f);
+    d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload);
+    b.point(1.2f, 1.0f);   // (never above or below)
+    d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload);
+    b.seen.reach = 0;
+
+    // The mouse nowhere known: its buttons are still the gun's, which stays where it points
+    b.point(1.3f, 0.5f);
+    b.step();
+    b.mouse = false;
+    d = b.step();
+    CHECK(!d.gun[0].aims && d.gun[0].x == 1.3f && d.gun[0].trigger && !d.gun[0].reload);
+
+    // The game held, then going on with a button still down (the click that
+    // closed a menu): no shot until it is let go
+    b.point(0.5f, 0.5f);
+    b.keys.down = {MOUSE_LEFT};
+    d = b.held();
+    CHECK(!d.gun[0].trigger && !d.gun[0].aims);
+    d = b.step();
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload && d.gun[0].aims);
+    b.keys.down = {MOUSE_RIGHT};   // (the other one down before the first is up: still held)
+    d = b.step();
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload);
+    b.keys.down.clear();
+    b.step();
+    b.keys.down = {MOUSE_LEFT};
+    CHECK(b.step().gun[0].trigger);
+
+    // The mouse turned off: neither its place nor its buttons are read
+    CHECK(b.shooters.set("mouse_aim", 0));
+    b.point(0.1f, 0.1f);
+    d = b.step();
+    CHECK(!d.gun[0].aims && !d.gun[0].trigger && d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+}
+
+void test_pad_sight() {
+    Bench b;
+    b.seen.reach = 5;   // (a picture with room to move in)
+    Pad& pad = b.pads.pads[1];   // (in the second place: the first one plugged in all the same)
+    pad.connected = true;
+    Guns d = b.step();
+    // The first pad is player 1's; left alone, it points the gun nowhere
+    CHECK(d.pad[1].player == 0 && d.pad[0].player == -1 && d.pad[2].player == -1 && !d.pad[1].used);
+    CHECK(!d.gun[0].aims && !d.gun[1].aims);
+
+    // A stick all the way over moves the sight at the game's speed, across
+    // and down by as many pixels
+    pad.stick[0][0] = 1.0f;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.5f + STEP) && d.gun[0].y == 0.5f && d.pad[1].used);
+    pad.stick[0][0] = 0, pad.stick[0][1] = -1.0f;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.5f + STEP) && near(d.gun[0].y, 0.5f - STEP * ASPECT));
+    // Let go: the sight stays where it was left, and the pad still has the gun
+    pad.stick[0][1] = 0;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.5f + STEP) && near(d.gun[0].y, 0.5f - STEP * ASPECT));
+    // Inside the dead zone: nothing
+    pad.stick[1][0] = 0.14f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + STEP));
+    // Half way: a fifth of the speed (fine aim near the centre)
+    pad.stick[1][0] = 0.15f + 0.77f / 2;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + STEP + STEP * 0.2f));
+    // The two sticks together: each one's push
+    pad.stick[1][0] = 0;
+    pad.stick[0][0] = -1.0f, pad.stick[1][0] = -1.0f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + STEP * 1.2f - 2 * STEP));
+    pad.stick[0][0] = pad.stick[1][0] = 0;
+
+    // A stick pressed: the sight back in the middle
+    pad.pressed[Pad::RightStick] = true;
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+    pad.pressed[Pad::RightStick] = false;
+
+    // Held all the way for a while: up to 70% faster
+    pad.stick[0][0] = 1.0f;
+    float was = b.step().gun[0].x, now = was;
+    for (int i = 0; i < 6; i++) {   // (not at once)
+        now = b.step().gun[0].x;
+        CHECK(near(now - was, STEP));
+        was = now;
+    }
+    for (int i = 0; i < 40; i++) was = now, now = b.step().gun[0].x;
+    CHECK(near(now - was, STEP * 1.7f));
+    pad.stick[0][0] = 0.9f;   // (not quite all the way: the speed it started with)
+    was = b.step().gun[0].x;
+    pad.stick[0][0] = 1.0f;
+    CHECK(near(b.step().gun[0].x - was, STEP));
+    pad.stick[0][0] = 0;
+
+    // The speed a player sets: twice as fast every four steps up
+    CHECK(b.shooters.set("pad_stick_speed", 9));
+    pad.pressed[Pad::LeftStick] = true;
+    b.step();
+    pad.pressed[Pad::LeftStick] = false;
+    pad.stick[0][0] = -1.0f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f - 2 * STEP));
+    CHECK(b.shooters.set("pad_stick_speed", 1));
+    was = d.gun[0].x;
+    CHECK(near(b.step().gun[0].x - was, -STEP / 2));
+    CHECK(b.shooters.set("pad_stick_speed", 5));
+
+    // The sight goes as far as the picture does: its sides, never above or below
+    b.seen.reach = 0.25f;
+    for (int i = 0; i < 200; i++) d = b.step();
+    CHECK(d.gun[0].x == -0.25f);
+    pad.stick[0][0] = 1.0f, pad.stick[0][1] = 1.0f;
+    for (int i = 0; i < 300; i++) d = b.step();
+    CHECK(d.gun[0].x == 1.25f && d.gun[0].y == 1.0f);
+    pad.stick[0][1] = -1.0f;
+    for (int i = 0; i < 300; i++) d = b.step();
+    CHECK(d.gun[0].y == 0.0f);
+    b.seen.reach = 0;   // (the game's own picture: at the next push the sight is inside it)
+    pad.stick[0][0] = 1.0f, pad.stick[0][1] = 0;
+    CHECK(b.step().gun[0].x == 1.0f);
+    pad.stick[0][0] = 0;
+}
+
+void test_mouse_and_pad() {
+    Bench b;
+    Pad& pad = b.pads.pads[0];
+    pad.connected = true;
+    b.step();
+    // The mouse aims until the pad moves the sight, which starts from where the gun points
+    b.point(0.2f, 0.8f);
+    Guns d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.2f && d.gun[0].y == 0.8f);
+    pad.stick[0][0] = 1.0f;
+    d = b.step();   // (the mouse still, said to be where it was)
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.2f + STEP) && d.gun[0].y == 0.8f);
+    pad.stick[0][0] = 0;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.2f + STEP));   // (the pad has it)
+    // The mouse moves, if only up or down: it aims again, and the pad's sight goes with the gun
+    b.point(0.2f, 0.7f);
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.2f && d.gun[0].y == 0.7f);
+    b.point(0.6f, 0.4f);
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.6f && d.gun[0].y == 0.4f);
+    b.point(1.7f, -0.3f);   // (outside the picture: the pad's sight waits on its edge)
+    b.step();
+    pad.stick[0][1] = 1.0f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 1.0f) && near(d.gun[0].y, STEP * ASPECT));
+    pad.stick[0][1] = 0;
+
+    // A pad's buttons do not take the gun from the mouse, but they are the gun's
+    b.point(0.3f, 0.3f);
+    b.step();
+    b.keys.down = {MOUSE_LEFT};   // (the mouse's own, with the pad left alone)
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload && !d.pad[0].fired);
+    b.keys.down.clear();
+    pad.trigger[1] = 1.0f;
+    d = b.step();
+    CHECK(d.gun[0].trigger && d.gun[0].x == 0.3f && d.gun[0].y == 0.3f && d.pad[0].fired);
+    pad.trigger[1] = 0;
+    // ... nor does a shot of the pad's outside the picture reload (the mouse's does)
+    b.point(1.0f, 0.5f);
+    b.step();
+    pad.down[Pad::South] = true;
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload);
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(d.gun[0].trigger && d.gun[0].reload);   // (the mouse reloading, the pad firing)
+    pad.down[Pad::South] = false;
+    b.keys.down.clear();
+
+    // A stick pressed takes the gun from the mouse, to the middle
+    b.point(0.35f, 0.3f);
+    CHECK(b.step().gun[0].x == 0.35f);
+    pad.pressed[Pad::RightStick] = true;
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+    pad.pressed[Pad::RightStick] = false;
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+
+    // The pad's START gives it the gun, whether its player is in a game or not
+    b.point(1.0f, 0.3f);   // (the mouse on the picture's edge, where its shots reload)
+    CHECK(b.step().gun[0].x == 1.0f);
+    pad.pressed[Pad::Start] = true;
+    d = b.step();
+    CHECK(d.gun[0].join);
+    pad.pressed[Pad::Start] = false;
+    d = b.step();
+    CHECK(!d.gun[0].join && d.gun[0].aims && d.gun[0].x == 1.0f && d.gun[0].y == 0.3f);
+    // (the gun is the pad's now: the mouse's button fires it where the pad
+    // points, and where the mouse is counts for nothing)
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload);
+    b.keys.down.clear();
+    b.point(1.0f, 0.3f);   // (the mouse has not moved)
+    pad.stick[0][0] = -1.0f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 1.0f - STEP));
+    pad.stick[0][0] = 0;
+    b.point(0.9f, 0.9f);
+    CHECK(b.step().gun[0].x == 0.9f);
+    b.seen.playing[0] = true;
+    pad.pressed[Pad::Start] = true;
+    d = b.step();
+    CHECK(!d.gun[0].join);   // (in a game already: no credit, no START)
+    pad.pressed[Pad::Start] = false;
+    b.point(0.9f, 0.9f);
+    pad.pressed[Pad::LeftStick] = true;
+    d = b.step();
+    CHECK(d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);   // (the pad has the gun)
+    pad.pressed[Pad::LeftStick] = false;
+
+    // The pad unplugged: the mouse aims again, moved or not
+    pad.connected = false;
+    b.step();
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.9f && d.gun[0].y == 0.9f && d.pad[0].player == -1);
+    // ... and plugged in again: its sight is where it left it, for when it moves
+    pad.connected = true;
+    b.step();
+    b.mouse = false;
+    pad.stick[0][0] = -1.0f;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.9f - STEP) && near(d.gun[0].y, 0.9f));
+}
+
+void test_two_players() {
+    Bench b;
+    Pad &one = b.pads.pads[0], &two = b.pads.pads[2], &three = b.pads.pads[3];
+    one.connected = two.connected = true;
+    b.point(0.1f, 0.1f);
+    Guns d = b.step();
+    // The first pad is player 1's, with the mouse; any other is player 2's,
+    // and has that gun whether it moves or not
+    CHECK(d.pad[0].player == 0 && d.pad[1].player == -1 && d.pad[2].player == 1 && d.pad[3].player == -1);
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.1f && d.gun[1].aims && d.gun[1].x == 0.5f && d.gun[1].y == 0.5f);
+    two.stick[1][0] = 1.0f;
+    d = b.step();
+    CHECK(near(d.gun[1].x, 0.5f + STEP) && d.gun[0].x == 0.1f);
+    two.stick[1][0] = 0;
+    // Each pad's buttons are its player's gun's
+    two.down[Pad::RightShoulder] = true;
+    one.trigger[0] = 0.5f;
+    d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload && d.gun[1].trigger && !d.gun[1].reload);
+    CHECK(d.pad[0].reloaded && !d.pad[0].fired && d.pad[2].fired && !d.pad[2].reloaded);
+    two.down[Pad::RightShoulder] = false, one.trigger[0] = 0;
+    b.step();
+    // ... and its START its player's way into the game
+    two.pressed[Pad::Start] = true;
+    b.seen.playing[0] = true;
+    d = b.step();
+    CHECK(d.gun[1].join && !d.gun[0].join);
+    two.pressed[Pad::Start] = false;
+    d = b.step();
+    CHECK(!d.gun[1].join && d.gun[0].aims && d.gun[0].x == 0.1f);   // (the mouse still has player 1's gun)
+    b.seen.playing[1] = true;
+    two.pressed[Pad::Start] = true;
+    CHECK(!b.step().gun[1].join);
+    two.pressed[Pad::Start] = false;
+    // The mouse does not move player 2's sight, nor the first pad's stick
+    b.point(0.7f, 0.2f);
+    one.stick[0][1] = 1.0f;
+    d = b.step();
+    CHECK(near(d.gun[1].x, 0.5f + STEP) && d.gun[1].y == 0.5f);
+    one.stick[0][1] = 0;
+
+    // A third pad is player 2's as well
+    three.connected = true;
+    three.down[Pad::West] = true;
+    d = b.step();
+    CHECK(d.pad[3].player == 1 && d.gun[1].reload && d.pad[3].reloaded && !d.pad[2].reloaded);
+    three.down[Pad::West] = false;
+    three.connected = false;
+    // A pad unplugged and plugged in again has its sight where it left it,
+    // and a trigger it comes back with held is a new pull
+    two.down[Pad::South] = true;
+    CHECK(b.step().pad[2].fired);
+    CHECK(!b.step().pad[2].fired);
+    two.connected = false;
+    d = b.step();
+    CHECK(d.pad[2].player == -1 && !d.gun[1].aims && !d.gun[1].trigger);
+    two.connected = true;
+    d = b.step();
+    CHECK(d.gun[1].aims && near(d.gun[1].x, 0.5f + STEP) && d.gun[1].y == 0.5f && d.gun[1].trigger && d.pad[2].fired);
+    two.down[Pad::South] = false;
+    // The first pad unplugged: the next one is the first, with the mouse, and player 2 has no gun
+    one.connected = false;
+    b.point(0.3f, 0.6f);
+    d = b.step();
+    CHECK(d.pad[0].player == -1 && d.pad[2].player == 0);
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.3f && d.gun[0].y == 0.6f && !d.gun[1].aims);
+    // No pads read at all (the game held): no pad is anyone's
+    d = b.held();
+    CHECK(d.pad[2].player == -1 && !d.gun[0].aims && !d.gun[1].aims);
+}
+
+void test_pad_buttons() {
+    Bench b;
+    Pad& pad = b.pads.pads[0];
+    pad.connected = true;
+    Guns d = b.step();
+    // Each of the inputs that fire, and each that reloads; pulled once, said once
+    struct {
+        int input;
+        bool fires;
+    } const all[] = {{Pad::RightTrigger, true}, {Pad::RightShoulder, true}, {Pad::South, true}, {Pad::LeftTrigger, false}, {Pad::LeftShoulder, false}, {Pad::West, false}};
+    for (const auto& a : all) {
+        auto press = [&](float how) {
+            if (a.input >= Pad::BUTTONS) pad.trigger[a.input - Pad::LeftTrigger] = how;
+            else pad.down[a.input] = how > 0;
+        };
+        press(1.0f);
+        d = b.step();
+        CHECK(d.gun[0].trigger == a.fires && d.gun[0].reload == !a.fires && d.pad[0].fired == a.fires && d.pad[0].reloaded == !a.fires && d.pad[0].used);
+        d = b.step();
+        CHECK(d.gun[0].trigger == a.fires && d.gun[0].reload == !a.fires && !d.pad[0].fired && !d.pad[0].reloaded);
+        press(0);
+        d = b.step();
+        CHECK(!d.gun[0].trigger && !d.gun[0].reload && !d.pad[0].fired && !d.pad[0].reloaded);
+    }
+    pad.down[Pad::East] = pad.down[Pad::North] = true;   // (nothing, until a player says so)
+    d = b.step();
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload && !d.gun[1].trigger);
+    pad.down[Pad::East] = pad.down[Pad::North] = false;
+    // A trigger is down past a third of its travel
+    pad.trigger[1] = 0.3f;
+    CHECK(!b.step().gun[0].trigger);
+    pad.trigger[1] = 0.4f;
+    CHECK(b.step().gun[0].trigger);
+    // Reloading while the trigger is held: both are, and only the shot was felt
+    pad.trigger[0] = 1.0f;
+    d = b.step();
+    CHECK(d.gun[0].trigger && d.gun[0].reload && !d.pad[0].fired && d.pad[0].reloaded);
+    pad.trigger[0] = pad.trigger[1] = 0;
+    b.step();
+    pad.trigger[0] = pad.trigger[1] = 1.0f;   // (the two at once: the shot)
+    d = b.step();
+    CHECK(d.pad[0].fired && !d.pad[0].reloaded);
+    pad.trigger[0] = pad.trigger[1] = 0;
+    b.step();
+
+    // The game held with the trigger down, then going on: no shot until it is let go
+    pad.trigger[1] = 1.0f;
+    b.held();
+    d = b.step();
+    CHECK(!d.gun[0].trigger && !d.pad[0].fired);
+    pad.trigger[1] = 0;
+    b.step();
+    pad.trigger[1] = 1.0f;
+    d = b.step();
+    CHECK(d.gun[0].trigger && d.pad[0].fired);
+    pad.trigger[1] = 0;
+
+    // BACK is a coin, in for a tenth of a second however short the press
+    pad.pressed[Pad::Back] = true;
+    d = b.step(0.01);
+    CHECK(d.coin[0] && !d.coin[1] && !d.gun[0].join);
+    pad.pressed[Pad::Back] = false;
+    CHECK(b.step(0.05).coin[0]);
+    CHECK(b.step(0.03).coin[0]);
+    CHECK(!b.step(0.03).coin[0]);
+    // ... and the game held meanwhile takes it out
+    pad.pressed[Pad::Back] = true;
+    CHECK(b.step(0.01).coin[0]);
+    pad.pressed[Pad::Back] = false;
+    b.held(0.01);
+    CHECK(!b.step(0.01).coin[0]);
+    // START joins the game: a credit and START are the game's own to give
+    pad.pressed[Pad::Start] = true;
+    d = b.step();
+    CHECK(d.gun[0].join && !d.gun[1].join && !d.start[0] && !d.coin[0]);
+    pad.pressed[Pad::Start] = false;
+    CHECK(!b.step().gun[0].join);
+
+    // A control on a trigger is pressed when the trigger goes past half way, once
+    CHECK(b.shooters.set("pad_start", Pad::LeftTrigger) && b.shooters.set("pad_reload", -1));
+    pad.trigger[0] = 0.4f;
+    CHECK(!b.step().gun[0].join);
+    pad.trigger[0] = 0.6f;
+    CHECK(b.step().gun[0].join);
+    CHECK(!b.step().gun[0].join);
+    pad.trigger[0] = 0;
+    b.step();
+    CHECK(b.shooters.set("pad_coin", Pad::RightTrigger) && b.shooters.set("pad_fire", -1));
+    pad.trigger[1] = 0.6f;
+    d = b.step();
+    CHECK(d.coin[0] && !d.gun[0].trigger);
+    pad.trigger[1] = 0;
+
+    // A pad left alone for a minute is in nobody's hands; any touch and it is again
+    Bench c;
+    Pad& idle = c.pads.pads[0];
+    idle.connected = true;
+    CHECK(!c.step().pad[0].used);
+    idle.down[Pad::North] = true;
+    CHECK(c.step().pad[0].used);
+    idle.down[Pad::North] = false;
+    CHECK(c.step(59).pad[0].used);
+    CHECK(!c.step(2).pad[0].used);
+    idle.stick[1][1] = 0.5f;
+    CHECK(c.step().pad[0].used);
+    idle.stick[1][1] = 0;
+    c.step(100);
+    idle.trigger[0] = 0.5f;
+    CHECK(c.step().pad[0].used);
+}
+
+void test_aim_assist() {
+    // Medium, as it starts: eight tenths of the whole
+    const float K = 0.8f;
+    std::vector<Target> targets = {{0.4f, 0.4f, 0.6f, 0.6f}};
+    Bench b;
+    b.seen.targets = &targets;
+    Pad& pad = b.pads.pads[0];
+    pad.connected = true;
+    b.step();
+    // On a target, in its middle: the stick moves the sight slower
+    pad.stick[0][0] = 1.0f;
+    Guns d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + STEP * (1 - 0.55f * K)));
+    pad.stick[0][0] = 0;
+    // ... and off its middle, the sight is drawn to it while a stick is pushed
+    pad.pressed[Pad::LeftStick] = true;
+    b.step();
+    pad.pressed[Pad::LeftStick] = false;
+    targets[0] = {0.45f, 0.3f, 0.75f, 0.6f};   // (its middle: 0.6, 0.45; it has moved too far to be followed)
+    pad.stick[0][1] = 1.0f;
+    d = b.step();
+    const float f = (4.0f / 60) * 0.35f * K;
+    CHECK(near(d.gun[0].x, 0.5f + 0.1f * f) && near(d.gun[0].y, 0.5f + STEP * ASPECT * (1 - 0.55f * K) - 0.05f * f));
+    pad.stick[0][1] = 0;
+    // With no stick pushed the sight is not drawn anywhere
+    float x = d.gun[0].x, y = d.gun[0].y;
+    d = b.step();
+    CHECK(d.gun[0].x == x && d.gun[0].y == y);
+    // The target moves: the sight goes with it, most of the way
+    targets[0] = {0.46f, 0.32f, 0.76f, 0.62f};
+    d = b.step();
+    CHECK(near(d.gun[0].x, x + 0.01f * 0.7f * K) && near(d.gun[0].y, y + 0.02f * 0.7f * K));
+    // ... but not when it jumps (another one in its place)
+    x = d.gun[0].x, y = d.gun[0].y;
+    targets[0] = {0.40f, 0.32f, 0.70f, 0.62f};   // (0.06 of the screen's width: 30 pixels)
+    d = b.step();
+    CHECK(d.gun[0].x == x && d.gun[0].y == y);
+    targets[0] = {0.40f, 0.25f, 0.70f, 0.55f};   // (0.07 of its height: 27 pixels)
+    d = b.step();
+    CHECK(d.gun[0].x == x && d.gun[0].y == y);
+
+    // Near a target, it is followed as much less as it is far
+    {
+        Bench h;
+        std::vector<Target> list = {{0.3f, 0.5f + 7.0f / 384, 0.7f, 0.9f}};   // (7 pixels under the sight)
+        h.seen.targets = &list;
+        Pad& q = h.pads.pads[0];
+        q.connected = true;
+        q.pressed[Pad::LeftStick] = true;   // (the pad has the gun, in the middle)
+        h.step();
+        q.pressed[Pad::LeftStick] = false;
+        h.step();
+        list[0].x0 = 0.31f, list[0].x1 = 0.71f;
+        d = h.step();
+        CHECK(near(d.gun[0].x, 0.5f + 0.01f * 0.7f * K * 0.5f) && d.gun[0].y == 0.5f);
+        // A target that comes where another was a moment ago is not that one: nothing to follow
+        x = d.gun[0].x;
+        list.clear();
+        CHECK(h.step().gun[0].x == x);
+        list = {{0.32f, 0.5f + 7.0f / 384, 0.72f, 0.9f}};
+        CHECK(h.step().gun[0].x == x);
+        list[0].x0 = 0.33f, list[0].x1 = 0.73f;   // (... from then on it is)
+        CHECK(near(h.step().gun[0].x, x + 0.01f * 0.7f * K * 0.5f));
+    }
+
+    // Following a target does not take the gun from the mouse
+    b.point(0.5f, 0.5f);
+    d = b.step();
+    CHECK(d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+    targets[0] = {0.41f, 0.25f, 0.71f, 0.55f};
+    d = b.step();
+    CHECK(d.gun[0].x == 0.5f && d.gun[0].y == 0.5f);
+    b.mouse = false;
+
+    // Near a target, within 14 pixels of it: as much less as it is far
+    Bench c;
+    std::vector<Target> one = {{0.6f, 0.0f, 0.9f, 1.0f}};
+    c.seen.targets = &one;
+    Pad& p = c.pads.pads[0];
+    p.connected = true;
+    c.step();
+    one[0].x0 = 0.5f + 7.0f / 496;   // (7 pixels to the right of the sight)
+    p.stick[0][1] = -1.0f;
+    d = c.step();
+    CHECK(near(d.gun[0].y, 0.5f - STEP * ASPECT * (1 - 0.55f * K * 0.5f)));
+    // (... and drawn to its middle, half as much)
+    CHECK(near(d.gun[0].x, 0.5f + ((one[0].x0 + 0.9f) / 2 - 0.5f) * (4.0f / 60) * 0.35f * K * 0.5f));
+    // Farther than that: as if there were nothing
+    p.pressed[Pad::LeftStick] = true;
+    p.stick[0][1] = 0;
+    c.step();
+    p.pressed[Pad::LeftStick] = false;
+    one[0].x0 = 0.5f + 15.0f / 496;
+    p.stick[0][1] = -1.0f;
+    d = c.step();
+    CHECK(near(d.gun[0].y, 0.5f - STEP * ASPECT) && d.gun[0].x == 0.5f);
+    p.stick[0][1] = 0;
+    // Up and down count in the screen's own pixels
+    p.pressed[Pad::LeftStick] = true;
+    c.step();
+    p.pressed[Pad::LeftStick] = false;
+    one[0] = {0.0f, 0.5f + 7.0f / 384, 1.0f, 0.9f};
+    p.stick[0][0] = 1.0f;
+    d = c.step();
+    CHECK(near(d.gun[0].x, 0.5f + STEP * (1 - 0.55f * K * 0.5f)));
+    p.stick[0][0] = 0;
+
+    // Inside two targets: the smaller one (the nearer, in front), whichever comes first
+    for (int order = 0; order < 2; order++) {
+        Bench e;
+        const Target big = {0.0f, 0.0f, 1.0f, 1.0f}, small = {0.45f, 0.45f, 0.65f, 0.65f};
+        std::vector<Target> two = order ? std::vector<Target>{big, small} : std::vector<Target>{small, big};
+        e.seen.targets = &two;
+        Pad& q = e.pads.pads[0];
+        q.connected = true;
+        e.step();
+        q.stick[0][1] = 1.0f;   // (down: what it is drawn across by tells which one)
+        d = e.step();
+        CHECK(near(d.gun[0].x, 0.5f + 0.05f * (4.0f / 60) * 0.35f * K));
+    }
+
+    // The strength a player sets, and none at all
+    const float strength[4] = {0.0f, 0.5f, 0.8f, 1.0f};
+    for (int level = 0; level < 4; level++) {
+        Bench e;
+        std::vector<Target> mid = {{0.4f, 0.4f, 0.6f, 0.6f}};
+        e.seen.targets = &mid;
+        CHECK(e.shooters.set("pad_aim_assist", level));
+        Pad& q = e.pads.pads[0];
+        q.connected = true;
+        e.step();
+        q.stick[0][0] = 1.0f;
+        d = e.step();
+        CHECK(near(d.gun[0].x, 0.5f + STEP * (1 - 0.55f * strength[level])));
+        q.stick[0][0] = 0;
+        mid[0] = {0.41f, 0.4f, 0.61f, 0.6f};
+        x = d.gun[0].x;
+        d = e.step();
+        CHECK(near(d.gun[0].x, x + 0.01f * 0.7f * strength[level]));
+    }
+    // Nothing to shoot at, said or not: the sticks as they are
+    Bench g;
+    Pad& q = g.pads.pads[0];
+    q.connected = true;
+    g.step();
+    q.stick[0][0] = 1.0f;
+    CHECK(near(g.step().gun[0].x, 0.5f + STEP));
+    std::vector<Target> none;
+    g.seen.targets = &none;
+    CHECK(near(g.step().gun[0].x, 0.5f + 2 * STEP));
+}
+
+void test_settings() {
+    Shooters s;
+    const std::vector<nico::Setting> all = s.settings();
+    const char* ids[] = {"key_coin",   "key_start",  "key_coin_2", "key_start_2",  "key_test",     "key_service",  "mouse_aim", "pad_stick_speed", "pad_aim_assist",
+                         "pad_fire",   "pad_fire_2", "pad_fire_3", "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start"};
+    CHECK(all.size() == std::size(ids));
+    for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
+        const nico::Setting& a = all[i];
+        CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
+        CHECK(a.group == (i < 6 ? "Keyboard" : i == 6 ? "Mouse" : "Pad"));
+        CHECK(a.fixed == (i >= 2 && i < 6));
+    }
+    CHECK(all[0].value == '5' && all[1].value == '1' && all[2].value == '6' && all[3].value == '2' && all[4].value == KEY_F2 && all[5].value == KEY_F3);
+    CHECK(all[6].kind == nico::Setting::Kind::Switch && all[6].value == 1);
+    CHECK(all[7].kind == nico::Setting::Kind::Level && all[7].value == 5 && all[7].least == 1 && all[7].most == 10);
+    CHECK(all[8].kind == nico::Setting::Kind::Choice && all[8].value == 2 && all[8].choices.size() == 4);
+    CHECK(all[9].value == Pad::RightTrigger && all[10].value == Pad::RightShoulder && all[11].value == Pad::South);
+    CHECK(all[12].value == Pad::LeftTrigger && all[13].value == Pad::LeftShoulder && all[14].value == Pad::West);
+    CHECK(all[15].value == Pad::Back && all[16].value == Pad::Start);
+
+    // Set by its id, with a value of its own; the ones that are always the same are not set
+    CHECK(s.set("key_coin", 'C') && s.set("key_start", 'S') && s.set("pad_reload_3", Pad::East) && s.set("pad_fire_2", -1));
+    CHECK(!s.set("key_coin_2", 'X') && !s.set("key_test", 'T') && !s.set("no_such", 1));
+    CHECK(!s.set("pad_stick_speed", 0) && !s.set("pad_stick_speed", 11) && !s.set("pad_aim_assist", 4) && !s.set("mouse_aim", 2) && !s.set("pad_fire", Pad::INPUTS));
+    const std::vector<nico::Setting> now = s.settings();
+    CHECK(now[0].value == 'C' && now[0].initial == '5' && now[1].value == 'S' && now[14].value == Pad::East && now[14].initial == Pad::West && now[10].value == -1);
+    CHECK(now[7].value == 5 && now[8].value == 2 && now[6].value == 1);
+
+    // ... and the controls are then those
+    Bench b;
+    b.shooters = s;
+    Pad& pad = b.pads.pads[0];
+    pad.connected = true;
+    b.keys.down = {'5', '1'};
+    Guns d = b.step();
+    CHECK(!d.coin[0] && !d.start[0]);
+    b.keys.down = {'C', 'S'};
+    d = b.step();
+    CHECK(d.coin[0] && d.start[0]);
+    pad.down[Pad::East] = true;
+    CHECK(b.step().gun[0].reload);
+    pad.down[Pad::East] = false;
+    pad.down[Pad::RightShoulder] = true;   // (no longer a trigger)
+    CHECK(!b.step().gun[0].trigger);
+
+    // What they are, in words: the keys and the buttons as they are now
+    std::string text;
+    for (const std::string& line : s.lines()) text += line + "\n";
+    CHECK(text.find("C: coin") != std::string::npos && text.find("S: START") != std::string::npos && text.find("Mouse") != std::string::npos);
+    CHECK(text.find(nico::pad_input_name(Pad::East) + " reloads") != std::string::npos);
+    CHECK(text.find(nico::pad_input_name(Pad::RightTrigger) + " or " + nico::pad_input_name(Pad::South) + " fires") != std::string::npos);
+    CHECK(s.set("mouse_aim", 0) && s.set("pad_fire", -1) && s.set("pad_fire_3", -1));
+    text.clear();
+    for (const std::string& line : s.lines()) text += line + "\n";
+    CHECK(text.find("Mouse:") == std::string::npos && text.find("none fires") != std::string::npos);
+}
+
+}   // namespace
+
+int main() {
+    test_keyboard();
+    test_mouse();
+    test_pad_sight();
+    test_mouse_and_pad();
+    test_two_players();
+    test_pad_buttons();
+    test_aim_assist();
+    test_settings();
+    if (g_failed) {
+        printf("%d checks failed\n", g_failed);
+        return 1;
+    }
+    printf("lw_guns_test: all as expected\n");
+    return 0;
+}

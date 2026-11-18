@@ -513,6 +513,24 @@ nico_model3_live(swt "${SWT_DIR}"
     INCLUDE third_party/z80 third_party/minimp3
     MUSASHI third_party/musashi)
 
+# (the cabinet's game alone: the survival mode, the shuffled encounters and
+# the records of its PC edition are not compiled, live_host.cpp stands for
+# them. No music board and no Z80 in this one)
+nico_model3_live(lw "${LW_DIR}"
+    ENGINE_SOURCES model3/games/lw/live_guns.cpp
+    SOURCES
+        runtime/runtime.cpp
+        runtime/eeprom.cpp
+        runtime/disk_writer.cpp
+        runtime/inputs.cpp
+        runtime/scsi53c810.cpp
+        audio/audio_out.cpp
+        audio/audio_stream.cpp
+        audio/scsp.cpp
+        audio/sound_board.cpp
+        audio/weather_sound.cpp
+    MUSASHI third_party/musashi)
+
 # The games the viewer is built with: nico_games() in nico_games.h
 set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <memory>\n#include <vector>\n\n#include \"source.h\"\n\n")
 set(list)
@@ -649,6 +667,10 @@ if(NICO_TESTS)
     add_executable(swt_lever_test tests/swt_lever_test.cpp model3/games/swt/live_lever.cpp frame/settings.cpp)
     target_include_directories(swt_lever_test PRIVATE frame model3/games/swt)
     add_test(NAME swt_lever COMMAND swt_lever_test)
+    # ... and the mouse, the keyboard and the pads to The Lost World's two guns: no game, no device
+    add_executable(lw_guns_test tests/lw_guns_test.cpp model3/games/lw/live_guns.cpp frame/settings.cpp)
+    target_include_directories(lw_guns_test PRIVATE frame model3/games/lw)
+    add_test(NAME lw_guns COMMAND lw_guns_test)
     # Sega Rally 2's wheel as a page of the menu: the game's own code for it as it
     # is, the engine's devices, and a wheel that SDL makes up. No game runs
     if("sr2" IN_LIST NICO_LIVE_GAMES)
@@ -683,5 +705,7 @@ if(NICO_TESTS)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)
         target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(lw_guns_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(lw_guns_test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endif()

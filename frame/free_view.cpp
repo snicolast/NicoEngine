@@ -479,6 +479,15 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         v.translucent.first = uint32_t(out.vertices.size());
         list(src.translucent, &Model::translucent, gone[1]);
         v.translucent.count = uint32_t(out.vertices.size()) - v.translucent.first;
+        // The far side of a vehicle that has the view to itself, whole and
+        // from wherever it is looked at: not to be drawn, but there for a
+        // renderer that casts the vehicle's shadow (what a tool has hidden
+        // is not)
+        if (seen.vehicle(src)) {
+            const size_t at = out.vertices.size();
+            for (Range r : without(src.culled, gone[2])) append(out.vertices, seen.vertices, r);
+            v.culled = {uint32_t(at), uint32_t(out.vertices.size() - at)};
+        }
         if (opt.mode == Shading::Flat)
             for (size_t k = v.opaque.first; k < out.vertices.size(); k++) out.vertices[k].material = derived.flat(out.vertices[k].material);
         out.views.push_back(v);

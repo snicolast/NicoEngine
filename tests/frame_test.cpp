@@ -675,6 +675,103 @@ static void test_to_show() {
 // What a frame holds besides its views (the pictures behind and over them,
 // the texture memory) goes through both tools untouched and uncopied, and the
 // options say which pictures are drawn
+// A vehicle in a view of its own: its far side stays whole beside what is
+// drawn, for a renderer that casts its shadow
+static void test_vehicle() {
+    Frame base = test_frame();
+    Layout lay{496, 2, 1, 0, 0, 0};
+    Options opt;
+    Frame shown;
+    // (the world's view is no vehicle's: test_to_show has it with no culled faces)
+    CHECK(!base.vehicle(base.views[WORLD]) && !base.vehicle(base.views[HUD]));
+    base.materials[TEXTURED].flags |= Material::Bodywork;
+    base.views[WORLD].role = View::Role::WithWorld;
+    CHECK(base.vehicle(base.views[WORLD]) && !base.vehicle(base.views[BACKDROP]) && !base.vehicle(base.views[HUD]));
+    View none = base.views[WORLD];
+    none.opaque = {};
+    CHECK(!base.vehicle(none));
+    none.opaque = {B_QUAD, 0};   // (nothing drawn, where a car's bodywork begins)
+    CHECK(!base.vehicle(none));
+    none.opaque = {4000, 3};
+    CHECK(!base.vehicle(none));
+    base.vertices[B_QUAD].material = 99;   // (a first vertex of no material)
+    CHECK(!base.vehicle(base.views[WORLD]));
+    base.vertices[B_QUAD].material = TEXTURED;
+
+    auto whole = [&](const Frame& f, Range r, std::initializer_list<uint32_t> sources) {
+        if (r.count != sources.size() * 3 || size_t(r.first) + r.count > f.vertices.size()) return false;
+        size_t at = r.first;
+        for (uint32_t source : sources)
+            for (uint32_t k = 0; k < 3; k++, at++) {
+                // (as it is in the frame it was made of, each triangle with its area)
+                if (f.vertices[at].source != source + k) return false;
+            }
+        return count_drawn(f, r) == r.count / 3;
+    };
+    // From the game's camera: drawn as before (none of the far side), and the far side after the lists
+    to_show(base, opt, lay, shown);
+    const View* w = &shown.views[WORLD];
+    CHECK(w->opaque.first == 3 && w->opaque.count == 18 && w->translucent.first == 21 && w->translucent.count == 3);
+    CHECK(count_drawn(shown, w->opaque) == 4);
+    CHECK(w->culled.first == 24 && whole(shown, w->culled, {B_BACK, A_BACK}));
+    CHECK(shown.views[HUD].opaque.first == 30 && shown.views[HUD].opaque.count == 3 && shown.views[HUD].culled.count == 0);
+    CHECK(shown.views[BACKDROP].culled.count == 0 && shown.vertices.size() == VERTICES + 6);
+    CHECK(shown.vehicle(*w));   // (a renderer knows it the same way)
+    // From behind, where they are drawn too: whole all the same
+    Frame behind;
+    seen_from(base, camera_behind(), behind);
+    to_show(behind, opt, lay, shown);
+    w = &shown.views[WORLD];
+    CHECK(count_drawn(shown, w->opaque) == 6 && whole(shown, w->culled, {B_BACK, A_BACK}));
+    // With the culled faces not shown they are not drawn, and still there for the shadow
+    opt.culled = false;
+    to_show(behind, opt, lay, shown);
+    w = &shown.views[WORLD];
+    CHECK(w->opaque.count == 12 && count_drawn(shown, w->opaque) == 4 && whole(shown, w->culled, {B_BACK, A_BACK}));
+    opt.culled = true;
+    // Without its textures too
+    opt.mode = Shading::Flat;
+    to_show(base, opt, lay, shown);
+    w = &shown.views[WORLD];
+    CHECK(whole(shown, w->culled, {B_BACK, A_BACK}) && shown.vehicle(*w));
+    {
+        // (the far side too: a face of it with a texture has none)
+        Frame painted = base;
+        for (uint32_t k = 0; k < 3; k++) painted.vertices[B_BACK + k].material = TEXTURED;
+        to_show(painted, opt, lay, shown);
+        const Range far_side = shown.views[WORLD].culled;
+        CHECK(far_side.count == 6);
+        for (uint32_t k = far_side.first; k < far_side.end() && k < shown.vertices.size(); k++) {
+            const Material& m = shown.material(shown.vertices[k]);
+            CHECK(!m.is(Material::Textured) && m.texture == 0);
+            CHECK(m.is(Material::Bodywork) == (k < far_side.first + 3));
+        }
+        opt.mode = Shading::Normal;
+        to_show(painted, opt, lay, shown);
+        CHECK(shown.material(shown.vertices[shown.views[WORLD].culled.first]).is(Material::Textured));
+    }
+    // In wire frame there are only lines: none
+    opt.mode = Shading::Wire;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[WORLD].culled.count == 0);
+    opt.mode = Shading::Normal;
+    // A model a tool has hidden casts nothing: its far side is not there
+    base.models[MODEL_B].hidden = true;
+    to_show(base, opt, lay, shown);
+    CHECK(whole(shown, shown.views[WORLD].culled, {A_BACK}));
+    base.models[MODEL_A].hidden = true;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[WORLD].culled.count == 0);
+    base.models[MODEL_B].hidden = base.models[MODEL_A].hidden = false;
+    // The view alone, or not shown at all
+    opt.solo = HUD;
+    to_show(base, opt, lay, shown);
+    CHECK(shown.views[WORLD].culled.count == 0 && shown.views[WORLD].opaque.count == 0);
+    opt.solo = WORLD;
+    to_show(base, opt, lay, shown);
+    CHECK(whole(shown, shown.views[WORLD].culled, {B_BACK, A_BACK}));
+}
+
 static void test_pictures() {
     Frame base = test_frame();
     auto behind = std::make_shared<Picture>();
@@ -1522,6 +1619,7 @@ int main() {
     test_seen_from();
     test_pick();
     test_to_show();
+    test_vehicle();
     test_pictures();
     test_materials();
     test_mod();
@@ -1529,6 +1627,6 @@ int main() {
     test_model_log();
     test_moved_along();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
     return 0;
 }

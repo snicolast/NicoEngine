@@ -45,28 +45,37 @@ inline uint32_t traits(uint32_t flags) {
            ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u);
 }
 
-// The builder as the adapter wants it: the frame as the arcade board drew it
+// The game's shadow under each car: black, self-lit, see-through polygons
+// with no texture, in the world (several shapes laid over each other). The
+// builder's own rule for them (its r3d_scene.cpp, which hides them when its
+// program traces the cars' shadows; here whoever draws the frame does)
+inline bool drawn_shadow(const R3DVertex& x) {
+    return (x.flags & (R3D_WORLD | R3D_LUMINOUS | R3D_TEXTURED)) == (R3D_WORLD | R3D_LUMINOUS) && (x.color & 0x00FFFFFFu) == 0 &&
+           (x.color >> 24) < 255;
+}
+
+// The renderer's extras (render/extras.h) were made for this game: they are
+// on where a player never said otherwise, as in the game's own program
+constexpr bool EXTRAS = true;
+
+// The builder as the adapter wants it: the frame as the game's own program
+// has it but for the dust
 inline void setup_builder(R3DSceneBuilder&) {
     r3d_set_sr2_dust(false);   // (the remade dust lives from frame to frame: the game's own is drawn)
-    // The scenery where the arcade's game puts it. For the real shadows its
-    // own renderer casts, the game's builder sets things down onto the ground
-    // (the foot of the roadside boards, the people and the cars, which the
-    // arcade keeps a little above the road over a dark patch): not the
-    // arcade's picture, and measured again each frame, so that a board on a
-    // bank went up and down. The builder has a switch for each, which it
-    // reads the first time it builds a frame (its r3d_world.cpp, r3d_scene.cpp).
-    // One is left as the builder has it: the cars in a viewport of their own
-    // (the player's and the rivals near it; SR2_CAR_AS_IS) are set down on
-    // the road, their patch with them. The arcade keeps them up to 25 cm
-    // over it, which shows whenever the camera is low (the one that goes
-    // round the car at the end of a stage)
-    for (const char* as_is : {"SR2_SCENERY_AS_IS", "SR2_ACTORS_AS_IS"}) {
-#ifdef _WIN32
-        _putenv_s(as_is, "1");
-#else
-        setenv(as_is, "1", 1);
-#endif
-    }
+    // The builder sets things down onto the ground, which the arcade keeps a
+    // little above it over a dark patch: the foot of the roadside boards,
+    // the people, the cars (the player's and the rivals near it, in a
+    // viewport of their own, their patch with them; the others in the
+    // world). It does so for the shadows the renderer casts, which begin at
+    // a thing's foot: a board 10 cm over the road has a strip of sun under
+    // it, a car 25 cm over it flies. So it is left to: the picture is the
+    // game's own program's, with the renderer's extras on or off.
+    // (The adapter kept the scenery and the people where the arcade has them
+    // while the builder measured the ground under some of them anew each
+    // frame and a board on a bank went up and down; the builder now gives
+    // the same answer every frame.) The builder reads a switch for each the
+    // first time it builds a frame, for whoever wants the arcade's places:
+    // SR2_SCENERY_AS_IS, SR2_ACTORS_AS_IS, SR2_CAR_AS_IS in the environment
 }
 
 // A viewport the common rule (real3d_to_frame) would leave where the game drew

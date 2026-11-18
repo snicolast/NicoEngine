@@ -214,10 +214,13 @@ A snapshot is what the game drew in one frame, not the whole track or stage:
 
 ## What the picture is
 
-The engine's renderer draws the frame as the arcade board's rules say, and
-none of the extra effects the games have (shadows, reflections, bloom, ray
-tracing) are on: several of them follow the game's camera from one frame to
-the next and have no meaning in a still.
+The engine's renderer draws the frame as the arcade board's rules say. What
+it can add to that (the sun's shadows, haze, bloom, ambient occlusion, light
+traced through the world on a graphics card that can) is the **Effects**
+page of the options (**F1**), a switch for each: all on for Sega Rally 2, the
+game they were made for, as in its own program, and all off for the other
+two games, where they were never tried. They are drawn in a still as in the
+game running, from the free camera too; in wire frame there are none.
 
 It began as Sega Rally 2 Native's renderer, so a Sega Rally 2 snapshot looks
 as it did in that game's own viewer. Star Wars Trilogy Native's renderer had
@@ -236,14 +239,21 @@ to the arcade's picture (its rain, its weather and its skies) was never part
 of a snapshot; the scenery that its builder marks as still fading in from the
 distance is drawn whole, and the black bars of its cinematics are left in.
 
-The scenery is where the arcade's game puts it. Sega Rally 2 Native's scene
-builder sets the roadside boards, the people and the cars down onto the
-ground, for the real shadows its own renderer casts; the engine asks it not
-to, but for the player's car and the rivals near it. The arcade keeps those
-up to 25 cm above the road, over a dark patch at the height of the tyres:
-nothing shows from the camera behind the car, and the car hovers as soon as
-the camera is low (the one that goes round it at the end of a stage). They
-are set down on the road, their patch with them, as in the game's own program.
+Sega Rally 2 Native's scene builder sets the roadside boards, the people and
+the cars down onto the ground: the arcade keeps them a little above it (a
+board 10 cm, a car up to 25) over a dark patch, and a shadow cast from there
+begins away from the thing's foot. The engine leaves the builder to it, as
+the game's own program does, so the picture is that program's. Two things
+follow in a frame looked at from elsewhere: the faces the game had left out
+of a board, a person or a far car are where the arcade had them, a little
+above the rest of it (the player's car and the rivals near it are whole);
+and whoever wants the arcade's places sets `SR2_SCENERY_AS_IS`,
+`SR2_ACTORS_AS_IS` and `SR2_CAR_AS_IS` in the environment, as for the game.
+
+The dark patch under each car is the game's shadow for it. With the sun's
+shadows traced (**Sun shadows** on and **Ray tracing** not off) every car
+casts its own and the patches are left out; without, they are the cars'
+shadow, as in the arcade.
 
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars

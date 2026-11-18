@@ -131,6 +131,6 @@ std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSo
 }   // namespace
 
 const nico::Game& game_entry() {
-    static const nico::Game entry{game::NAME, game::ID, game::REPO, game::EXE, make_source};
+    static const nico::Game entry{game::NAME, game::ID, game::REPO, game::EXE, make_source, game::EXTRAS};
     return entry;
 }

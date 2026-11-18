@@ -1,0 +1,113 @@
+#include "extras.h"
+
+#include <algorithm>
+#include <iterator>
+
+namespace nico {
+
+namespace {
+
+// (Sega Rally 2's own: its settings_bridge.cpp and app.cpp)
+constexpr float BLOOM[4] = {0.0f, 0.6f, 1.0f, 1.6f};
+constexpr float SHARPEN = 0.5f;
+constexpr const char* NEEDS_RAYS = "Needs a graphics card with ray tracing (NVIDIA RTX, AMD RX 6000 or newer)";
+
+// A switch of the page: its id and the value it is
+struct Switch {
+    const char* id;
+    bool Extras::* value;
+    const char* label;
+    const char* hint;
+    bool rays;   // only with ray queries
+};
+constexpr Switch SWITCHES[] = {
+    {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
+    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under the cars and on the ground around things", false},
+    {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight", false},
+    {"fx_shadows", &Extras::shadows, "Sun shadows", "Cars, trees and scenery cast shadows away from the sun", false},
+    {"fx_soft_particles", &Extras::soft, "Soft particles", "Dust, smoke and spray blend softly where they touch the ground and the cars", false},
+    {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
+    {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
+    {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
+    {"fx_sharpen", &Extras::sharpen, "Sharpen", "Brings back texture detail after the edge smoothing, without halos", false},
+};
+// The order they are listed in: as the game's own menu has them
+constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_ray_tracing", "fx_soft_particles",
+                                 "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_sharpen"};
+
+}   // namespace
+
+Extras Extras::all() {
+    Extras e;
+    e.haze = e.occlusion = e.sun = e.shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = true;
+    e.bloom = 2;
+    e.ray_tracing = 2;
+    return e;
+}
+
+std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries) {
+    std::vector<Setting> out;
+    auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int first, const char* hint, bool rays) -> Setting& {
+        Setting& s = out.emplace_back();
+        s.id = id, s.group = EXTRAS_PAGE, s.label = label, s.kind = kind, s.value = value, s.initial = first, s.hint = hint;
+        if (rays && !ray_queries) s.value = 0, s.fixed = true, s.hint = NEEDS_RAYS;
+        return s;
+    };
+    for (const char* id : ORDER) {
+        const std::string name = id;
+        if (name == "fx_bloom") {
+            add(id, "Bloom", Setting::Kind::Choice, now.bloom, initial.bloom, "Soft glow around the sun, lights and bright reflections", false).choices = {
+                "Off", "Low", "Medium", "High"};
+        } else if (name == "fx_ray_tracing") {
+            add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
+                "The sun's shadows, and the ambient occlusion, traced through the world", true)
+                .choices = {"Off", "Shadows", "Shadows + AO"};
+        } else if (name == "fx_saturation") {
+            Setting& s = add(id, "Colour saturation", Setting::Kind::Level, now.saturation, initial.saturation, "How vivid the colours are (100% = original)", false);
+            s.least = 0, s.most = 200, s.step = 10, s.unit = "%";
+        } else if (name == "fx_gamma") {
+            Setting& s = add(id, "Gamma", Setting::Kind::Level, now.gamma, initial.gamma, "Brightness of the mid-tones (100% = original)", false);
+            s.least = 50, s.most = 150, s.step = 5, s.unit = "%";
+        } else {
+            for (const Switch& w : SWITCHES)
+                if (name == w.id) add(id, w.label, Setting::Kind::Switch, now.*w.value, initial.*w.value, w.hint, w.rays);
+        }
+    }
+    return out;
+}
+
+bool set_extra(Extras& extras, const std::string& id, int value) {
+    // (what a value may be is the setting's own word)
+    for (const Setting& s : extras_settings(extras, extras, true)) {
+        if (s.id != id) continue;
+        if (!s.takes(value)) return false;
+        if (id == "fx_bloom") extras.bloom = value;
+        else if (id == "fx_ray_tracing") extras.ray_tracing = value;
+        else if (id == "fx_saturation") extras.saturation = value;
+        else if (id == "fx_gamma") extras.gamma = value;
+        else
+            for (const Switch& w : SWITCHES)
+                if (id == w.id) extras.*w.value = value != 0;
+        return true;
+    }
+    return false;
+}
+
+bool traces_shadows(const Extras& extras, bool ray_queries) { return extras.shadows && extras.ray_tracing >= 1 && ray_queries; }
+
+ExtraLevels levels_of(const Extras& e) {
+    ExtraLevels l;
+    l.haze = e.haze ? 1.0f : 0.0f;
+    l.bloom = BLOOM[std::clamp(e.bloom, 0, int(std::size(BLOOM)) - 1)];
+    l.occlusion = e.occlusion ? 1.0f : 0.0f;
+    l.shadows = e.shadows ? 1.0f : 0.0f;
+    l.sharpen = e.sharpen ? SHARPEN : 0.0f;
+    l.saturation = float(std::clamp(e.saturation, 0, 200)) / 100.0f;
+    l.gamma = float(std::clamp(e.gamma, 50, 150)) / 100.0f;
+    l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
+    l.bounced = e.bounced ? 1 : 0;
+    l.sun = e.sun, l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections;
+    return l;
+}
+
+}   // namespace nico

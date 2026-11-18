@@ -89,8 +89,11 @@ struct Options {
 };
 
 // What is drawn: `seen` (seen_from's) with the options applied. The culled
-// faces that are shown are among the opaque ones of `out`, which has none of
-// its own, and its models are gone (the triangles are not where they were)
+// faces that are shown are among the opaque ones of `out`, and its models
+// are gone (the triangles are not where they were). The only culled faces
+// `out` has as such are a vehicle's in a view of its own (Frame::vehicle),
+// all of them, shown or not: not to be drawn, but what closes its body for
+// a renderer that casts its shadow. None in wire frame
 void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& out);
 
 struct Pick {

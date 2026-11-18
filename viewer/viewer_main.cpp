@@ -372,6 +372,7 @@ private:
     // The menu (F1): what the program lets a player set and what the game does
     nico::Live* game_live();
     std::vector<nico::Setting> own_settings() const;
+    nico::Extras first_extras() const;
     std::vector<nico::Setting> all_settings();
     bool set_own(const std::string& id, int value);
     void load_settings();
@@ -414,6 +415,8 @@ private:
     // menu's two switches; T is both at once)
     bool has_pack_ = false;
     nico::PackUse pack_ = nico::PackUse::all();
+    // What the renderer adds to the frames (render/extras.h), as the menu has it
+    nico::Extras extras_;
     std::string capture_path_;
 
     // The snapshot's frame: as the game's camera saw it, as the free camera
@@ -536,8 +539,14 @@ std::vector<nico::Setting> Viewer::own_settings() const {
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
     Setting& widest = add("widest_picture", "Widest picture", Setting::Kind::Choice, width, 1, "How wide the picture may get in a wide window. 4:3 is the game's own screen");
     for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
+    // The renderer's extras, a page of their own
+    for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
 }
+
+// The extras where a player never said: all of them for a game they were
+// made for, none for another
+nico::Extras Viewer::first_extras() const { return game_ && game_->extras ? nico::Extras::all() : nico::Extras{}; }
 
 std::vector<nico::Setting> Viewer::all_settings() {
     std::vector<nico::Setting> all = own_settings();
@@ -560,6 +569,10 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
+    if (nico::set_extra(extras_, id, value)) {
+        scene_dirty_ = true;   // (the renderer has them with the next picture: refresh)
+        return true;
+    }
     return false;
 }
 
@@ -579,6 +592,8 @@ void Viewer::load_settings() {
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
+        } else if (nico::set_extra(extras_, s.id, it->second)) {
+            scene_dirty_ = true;
         } else if (live) live->set(s.id, it->second);
     }
 }
@@ -710,6 +725,8 @@ bool Viewer::use_game(const std::string& folder) {
     textures_dir_ = args_.textures_dir.empty() ? "textures" : args_.textures_dir;
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     pack_ = nico::PackUse::all();
+    extras_ = first_extras();
+    scene_dirty_ = true;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
     drop_spare();
     if (menu_.is_open()) menu_.close(), menu_game();
@@ -1082,6 +1099,9 @@ void Viewer::refresh() {
     own_.clear();
     if (mod_on_) nico::apply(mod_, seen_, nico::Hidden::Marked, &own_);
     nico::to_show(seen_, opt_, layout(), shown_);
+    // (wire frame is lines alone: nothing is added to them)
+    const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{} : extras_;
+    if (!(extras == renderer_.extras())) renderer_.set_extras(extras);
     renderer_.show(shown_);
     scene_dirty_ = false;
 }
@@ -1830,6 +1850,7 @@ int Viewer::run(const Args& args) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
     }
+    printf("Ray tracing: %s\n", renderer_.ray_queries() ? "the graphics card has it" : "not on this graphics card (the effects that need it are left out)");
     ui_ok_ = ui_.init(presenter_);
     devices_.init();   // (no gamepads this run if it cannot: it says why)
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");

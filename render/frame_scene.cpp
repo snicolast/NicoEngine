@@ -58,7 +58,7 @@ bool bands_to_splits(const Frame& frame, int splits[3]) {
     return known;
 }
 
-void frame_to_scene(const Frame& frame, R3DScene& out) {
+void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.frame = frame.number;
     out.polygons = frame.polygons;
     out.moving = 0;
@@ -67,16 +67,15 @@ void frame_to_scene(const Frame& frame, R3DScene& out) {
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);
     static const Material none;
-    out.vertices.resize(frame.vertices.size());
-    for (size_t i = 0; i < frame.vertices.size(); i++) {
-        const Vertex& v = frame.vertices[i];
+    auto put = [&](const Vertex& v, R3DVertex& x) {
         const bool known = v.material < frame.materials.size();
         const Material& m = known ? frame.materials[v.material] : none;
-        R3DVertex& x = out.vertices[i];
         memcpy(x.pos, v.pos, sizeof(x.pos));
         memcpy(x.nrm, v.normal, sizeof(x.nrm));
         memcpy(x.uv, v.uv, sizeof(x.uv));
         x.color = v.color;
+        // (a patch that is not wanted: there, and nothing of it to see)
+        if (!drawn_shadows && m.is(Material::DrawnShadow)) x.color &= 0x00FFFFFFu;
         x.tex = m.texture;
         x.flags = known ? flags[v.material] : 0;
         x.shade = v.shade;
@@ -84,7 +83,9 @@ void frame_to_scene(const Frame& frame, R3DScene& out) {
         x.spec = m.specular;
         x.replace = m.replacement;
         memcpy(x.prev, v.pos, sizeof(x.prev));
-    }
+    };
+    out.vertices.resize(frame.vertices.size());
+    for (size_t i = 0; i < frame.vertices.size(); i++) put(frame.vertices[i], out.vertices[i]);
 
     int splits[3];
     const bool sides = bands_to_splits(frame, splits);
@@ -126,6 +127,17 @@ void frame_to_scene(const Frame& frame, R3DScene& out) {
         };
         range(view.opaque, v.opaque_first, v.opaque_count);
         range(view.translucent, v.trans_first, v.trans_count);
+        // The far side of a body drawn in a view of its own, which the
+        // renderer's rays want whole (r3d_raytrace.cpp: the sun came out
+        // through the sides the game left out, into the body's own shadow)
+        if (frame.vehicle(view)) {
+            uint32_t first, count;
+            range(view.culled, first, count);
+            v.back_first = uint32_t(out.backs.size());
+            v.back_count = count - count % 3;
+            out.backs.resize(out.backs.size() + v.back_count);
+            for (uint32_t k = 0; k < v.back_count; k++) put(frame.vertices[first + k], out.backs[v.back_first + k]);
+        }
         v.world = view.role == View::Role::World;
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));
         memcpy(v.camera, view.eye, sizeof(v.camera));

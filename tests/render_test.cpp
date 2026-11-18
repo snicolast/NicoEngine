@@ -6,9 +6,12 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "extras.h"
 #include "frame_scene.h"
 #include "nico_frame.h"
 #include "real3d_textures.h"
@@ -147,6 +150,256 @@ static void test_scene() {
     // No frame at all
     frame_to_scene(Frame{}, s);
     CHECK(s.vertices.empty() && s.viewports.empty() && s.frame == 0);
+}
+
+// A car in a view of its own, its far side culled, over the patch the game
+// draws for its shadow in the world
+static Frame car_frame() {
+    Frame f;
+    f.screen_w = 496, f.screen_h = 384;
+    Material road, patch, paint, glow;
+    road.flags = Material::InWorld | Material::Textured;
+    patch.flags = Material::InWorld | Material::SelfLit | Material::DrawnShadow;
+    paint.flags = Material::Bodywork | Material::Textured;
+    glow.flags = Material::InWorld | Material::SelfLit;   // (dark and see-through too, and no shadow's patch: smoke)
+    f.materials = {road, patch, paint, glow};
+    auto triangle = [&](uint32_t material, float z, uint32_t color) {
+        for (int k = 0; k < 3; k++) {
+            Vertex v;
+            v.pos[0] = float(k), v.pos[1] = float(k * k), v.pos[2] = z;
+            v.uv[0] = 0.25f * float(k);
+            v.color = color;
+            v.material = material;
+            f.vertices.push_back(v);
+        }
+    };
+    triangle(0, -20, 0xFF808080u);   // 0: the road
+    triangle(1, -9, 0xB3102030u);    // 3: the patch (black in the game that has one: the colour is not looked at)
+    triangle(3, -8, 0x60000000u);    // 6: smoke
+    triangle(0, -30, 0xFF808080u);   // 9: the road's culled face
+    triangle(2, -10, 0xFF2040C0u);   // 12: the car's near side
+    triangle(2, -11, 0xFF2040C1u);   // 15, 18: its far side, culled
+    triangle(2, -12, 0xFF2040C2u);
+    f.vertices.push_back(f.vertices.back());   // 21: (a vertex of no triangle at the end of them)
+    View world, car;
+    world.role = View::Role::World;
+    world.w = 496, world.h = 384;
+    world.opaque = {0, 3}, world.translucent = {3, 6}, world.culled = {9, 3};
+    car = world;
+    car.role = View::Role::WithWorld;
+    car.opaque = {12, 3}, car.translucent = {}, car.culled = {15, 7};
+    f.views = {world, car};
+    return f;
+}
+
+static void test_shadows() {
+    const Frame f = car_frame();
+    R3DScene s;
+    // As the game drew it: the patch is there
+    frame_to_scene(f, s);
+    CHECK(s.vertices.size() == f.vertices.size());
+    for (size_t i = 0; i < s.vertices.size() && i < f.vertices.size(); i++) CHECK(s.vertices[i].color == f.vertices[i].color);
+    // A renderer that casts the shadow itself: the patch is in its place in
+    // the lists with nothing of it to see, and it alone
+    R3DScene bare;
+    frame_to_scene(f, bare, false);
+    CHECK(bare.vertices.size() == f.vertices.size() && bare.viewports.size() == 2);
+    for (size_t i = 0; i < bare.vertices.size() && i < f.vertices.size(); i++) {
+        const bool patch = i >= 3 && i < 6;
+        CHECK(bare.vertices[i].color == (patch ? 0x00102030u : f.vertices[i].color));
+        CHECK(bare.vertices[i].flags == s.vertices[i].flags && memcmp(bare.vertices[i].pos, s.vertices[i].pos, 12) == 0);
+    }
+    CHECK(bare.viewports[0].trans_first == 3 && bare.viewports[0].trans_count == 6);
+
+    // The car's far side beside the scene, whole triangles of it, as its
+    // vertices are in the frame; the world's culled faces are not wanted
+    for (const R3DScene* scene : {&s, &bare}) {
+        const R3DViewport &w = scene->viewports[0], &c = scene->viewports[1];
+        CHECK(w.back_count == 0);
+        CHECK(c.back_first == 0 && c.back_count == 6 && scene->backs.size() == 6);
+        for (size_t k = 0; k < scene->backs.size() && k < 6; k++) {
+            const R3DVertex& x = scene->backs[k];
+            const Vertex& v = f.vertices[15 + k];
+            CHECK(memcmp(x.pos, v.pos, 12) == 0 && memcmp(x.prev, v.pos, 12) == 0 && x.color == v.color && memcmp(x.uv, v.uv, 8) == 0);
+            CHECK(x.flags == (R3D_CAR | R3D_TEXTURED));
+        }
+    }
+    // A scene made again has the backs of the frame it is made of, no others
+    frame_to_scene(f, s);
+    CHECK(s.backs.size() == 6);
+    // Two cars: each its own part of them
+    Frame two = f;
+    two.views.push_back(two.views[1]);
+    two.views[2].culled = {18, 3};
+    frame_to_scene(two, s);
+    CHECK(s.backs.size() == 9 && s.viewports[1].back_first == 0 && s.viewports[1].back_count == 6);
+    CHECK(s.viewports[2].back_first == 6 && s.viewports[2].back_count == 3 && s.backs[6].color == 0xFF2040C2u);
+    // A range of them past the frame's end is cut
+    two.views[2].culled = {21, 300};
+    frame_to_scene(two, s);
+    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 6);
+    two.views[2].culled = {4000, 3};
+    frame_to_scene(two, s);
+    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 6);
+    // A view that does not begin with a car's bodywork is not a car's
+    Frame other = f;
+    other.views[1].opaque = {0, 3};
+    frame_to_scene(other, s);
+    CHECK(s.backs.empty() && s.viewports[1].back_count == 0);
+}
+
+// The extras as values, as a menu's settings and as what the renderer is told
+static void test_extras() {
+    const Extras none, all = Extras::all();
+    // None of them: the picture as the board's
+    const ExtraLevels off = levels_of(none);
+    CHECK(off == ExtraLevels{});
+    CHECK(off.haze == 0 && off.bloom == 0 && off.occlusion == 0 && off.shadows == 0 && off.sharpen == 0 && off.saturation == 1 && off.gamma == 1);
+    CHECK(off.ray_tracing == 0 && off.bounced == 0 && !off.sun && !off.soft && !off.hdr && !off.reflections);
+    // All of them, at the strengths the game's own program gives them
+    const ExtraLevels on = levels_of(all);
+    CHECK(on.haze == 1 && on.bloom == 1 && on.occlusion == 1 && on.shadows == 1 && on.sharpen == 0.5f && on.saturation == 1 && on.gamma == 1);
+    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun && on.soft && on.hdr && on.reflections);
+    // Each one by itself: its setting sets it and nothing else, and the
+    // renderer is told of it and of nothing else
+    {
+        struct Case {
+            const char* id;
+            int value;
+            Extras extras;
+            ExtraLevels levels;
+        };
+        auto ex = [](void (*change)(Extras&)) {
+            Extras x;
+            change(x);
+            return x;
+        };
+        auto lv = [](void (*change)(ExtraLevels&)) {
+            ExtraLevels l;
+            change(l);
+            return l;
+        };
+        const Case cases[] = {
+            {"fx_haze", 1, ex([](Extras& x) { x.haze = true; }), lv([](ExtraLevels& l) { l.haze = 1; })},
+            {"fx_bloom", 1, ex([](Extras& x) { x.bloom = 1; }), lv([](ExtraLevels& l) { l.bloom = 0.6f; })},
+            {"fx_bloom", 3, ex([](Extras& x) { x.bloom = 3; }), lv([](ExtraLevels& l) { l.bloom = 1.6f; })},
+            {"fx_occlusion", 1, ex([](Extras& x) { x.occlusion = true; }), lv([](ExtraLevels& l) { l.occlusion = 1; })},
+            {"fx_sun", 1, ex([](Extras& x) { x.sun = true; }), lv([](ExtraLevels& l) { l.sun = true; })},
+            {"fx_shadows", 1, ex([](Extras& x) { x.shadows = true; }), lv([](ExtraLevels& l) { l.shadows = 1; })},
+            {"fx_ray_tracing", 1, ex([](Extras& x) { x.ray_tracing = 1; }), lv([](ExtraLevels& l) { l.ray_tracing = 1; })},
+            {"fx_ray_tracing", 2, ex([](Extras& x) { x.ray_tracing = 2; }), lv([](ExtraLevels& l) { l.ray_tracing = 2; })},
+            {"fx_soft_particles", 1, ex([](Extras& x) { x.soft = true; }), lv([](ExtraLevels& l) { l.soft = true; })},
+            {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
+            {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
+            {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
+            {"fx_saturation", 0, ex([](Extras& x) { x.saturation = 0; }), lv([](ExtraLevels& l) { l.saturation = 0; })},
+            {"fx_saturation", 200, ex([](Extras& x) { x.saturation = 200; }), lv([](ExtraLevels& l) { l.saturation = 2; })},
+            {"fx_gamma", 50, ex([](Extras& x) { x.gamma = 50; }), lv([](ExtraLevels& l) { l.gamma = 0.5f; })},
+            {"fx_gamma", 150, ex([](Extras& x) { x.gamma = 150; }), lv([](ExtraLevels& l) { l.gamma = 1.5f; })},
+            {"fx_sharpen", 1, ex([](Extras& x) { x.sharpen = true; }), lv([](ExtraLevels& l) { l.sharpen = 0.5f; })},
+        };
+        std::set<std::string> met;
+        for (const Case& c : cases) {
+            Extras x;
+            CHECK(set_extra(x, c.id, c.value));
+            CHECK(x == c.extras);
+            CHECK(levels_of(x) == c.levels);
+            // (and back: a switch off again, a level at its first value)
+            CHECK(set_extra(x, c.id, std::string(c.id) == "fx_saturation" || std::string(c.id) == "fx_gamma" ? 100 : 0) && x == none);
+            met.insert(c.id);
+        }
+        CHECK(met.size() == extras_settings(none, none, true).size());   // (every one of the page)
+    }
+    Extras e;
+    const float bloom[4] = {0, 0.6f, 1, 1.6f};
+    for (int k = 0; k < 4; k++) {
+        e.bloom = k;
+        CHECK(levels_of(e).bloom == bloom[k]);
+    }
+    e.bloom = 9, e.ray_tracing = 7, e.saturation = 1000, e.gamma = 1;   // (values no menu gives)
+    CHECK(levels_of(e).bloom == 1.6f && levels_of(e).ray_tracing == 2 && levels_of(e).saturation == 2 && levels_of(e).gamma == 0.5f);
+    e = none;
+    e.saturation = 150, e.gamma = 85;
+    CHECK(levels_of(e).saturation == 1.5f && std::fabs(levels_of(e).gamma - 0.85f) < 1e-6f);
+
+    // The page: every setting once, with a name a file can keep, the value
+    // it has and the one it had at first
+    const std::vector<Setting> page = extras_settings(all, none, true);
+    CHECK(page.size() == 13);
+    std::set<std::string> ids;
+    for (const Setting& s : page) {
+        CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);
+        CHECK(s.group == EXTRAS_PAGE && !s.label.empty() && !s.hint.empty() && s.hint.size() <= 86 && !s.fixed);
+        CHECK(s.takes(s.value) && s.takes(s.initial));
+        const bool level = s.kind == Setting::Kind::Level;
+        CHECK(level ? s.value == 100 && s.initial == 100 : s.value > 0 && s.initial == 0);
+        // Each one set by itself is that one and no other
+        Extras one = none;
+        CHECK(set_extra(one, s.id, level ? s.least : s.value));
+        CHECK(!(one == none));
+        int differ = 0;
+        const std::vector<Setting> now = extras_settings(one, none, true);
+        for (size_t k = 0; k < now.size() && k < page.size(); k++) {
+            const Setting first = extras_settings(none, none, true)[k];
+            differ += now[k].value != first.value;
+            CHECK(now[k].id != s.id || now[k].value == (level ? s.least : s.value));
+        }
+        CHECK(differ == 1);
+        // ...and what it does not take leaves them as they were
+        Extras kept = all;
+        CHECK(!set_extra(kept, s.id, -1) && !set_extra(kept, s.id, level ? s.most + s.step : 9) && kept == all);
+        if (level) {
+            CHECK(!set_extra(kept, s.id, s.least + 1) && kept == all);
+        }
+    }
+    // Set one by one from the page, they are the values the page was made of
+    Extras made;
+    for (const Setting& s : page) CHECK(set_extra(made, s.id, s.value));
+    CHECK(made == all);
+    for (const Setting& s : extras_settings(none, all, true)) CHECK(set_extra(made, s.id, s.value));
+    CHECK(made == none);
+    Extras same = all;
+    CHECK(!set_extra(same, "fx_nothing", 1) && !set_extra(same, "hd_textures", 0) && !set_extra(same, "", 0) && same == all);
+    // What they are: the game's own menu's
+    auto find = [&](const char* id) -> const Setting* {
+        for (const Setting& s : page)
+            if (s.id == id) return &s;
+        return nullptr;
+    };
+    const Setting *bl = find("fx_bloom"), *rt = find("fx_ray_tracing"), *sat = find("fx_saturation"), *gamma = find("fx_gamma"), *sh = find("fx_shadows");
+    CHECK(bl && rt && sat && gamma && sh);
+    if (!bl || !rt || !sat || !gamma || !sh) return;
+    CHECK(bl->kind == Setting::Kind::Choice && bl->choices.size() == 4 && bl->value == 2 && bl->text() == "Medium");
+    CHECK(rt->kind == Setting::Kind::Choice && rt->choices.size() == 3 && rt->value == 2 && rt->text() == "Shadows + AO");
+    CHECK(sat->least == 0 && sat->most == 200 && sat->step == 10 && sat->text() == "100%");
+    CHECK(gamma->least == 50 && gamma->most == 150 && gamma->step == 5 && gamma->text() == "100%");
+    CHECK(sh->kind == Setting::Kind::Switch && sh->text() == "on");
+
+    // A graphics card that traces no rays: what needs them is listed, off,
+    // and cannot be changed; the values a player had are still theirs
+    int fixed = 0;
+    for (const Setting& s : extras_settings(all, all, false)) {
+        const bool rays = s.id == "fx_ray_tracing" || s.id == "fx_reflections" || s.id == "fx_bounced_light";
+        CHECK(s.fixed == rays);
+        fixed += s.fixed;
+        if (s.fixed) {
+            CHECK(s.value == 0 && s.hint.find("ray tracing") != std::string::npos && s.hint.size() <= 86);
+        } else {
+            CHECK(s.value == find(s.id.c_str())->value);
+        }
+    }
+    CHECK(fixed == 3);
+
+    // The sun's shadows are traced with shadows on, ray tracing on and a card that can
+    CHECK(traces_shadows(all, true) && !traces_shadows(all, false) && !traces_shadows(none, true));
+    e = all;
+    e.shadows = false;
+    CHECK(!traces_shadows(e, true));
+    e = all;
+    e.ray_tracing = 0;
+    CHECK(!traces_shadows(e, true));
+    e.ray_tracing = 1;
+    CHECK(traces_shadows(e, true));
 }
 
 static void test_layers() {
@@ -470,10 +723,12 @@ int main() {
     test_sharp();
     test_empty();
     test_scene();
+    test_shadows();
+    test_extras();
     test_bands();
     test_layers();
     test_textures();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, the extras as settings, its bands of the screen, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
     return 0;
 }

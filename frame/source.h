@@ -118,6 +118,10 @@ struct Game {
     const char* repo;   // its folder's name, where nothing says otherwise
     const char* exe;    // the game's own program: what tells its folder from another game's
     std::unique_ptr<Source> (*source)();
+    // What a renderer may add to the game's frames that the game did not
+    // draw (shadows, haze, a glow) is on where a player never said: it was
+    // made for this game. false: off until a player turns it on
+    bool extras = false;
 };
 
 }   // namespace nico

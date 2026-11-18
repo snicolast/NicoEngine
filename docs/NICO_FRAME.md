@@ -98,5 +98,7 @@ through a copy of the frame.
 
 The marks a game's scene builder puts on its vertices for its own renderer
 alone reach a frame only where the engine has a word for them: Sega Rally 2's
-cars are `Material::Bodywork`; Star Wars Trilogy's explosions and sand have
-none yet.
+cars are `Material::Bodywork`, and the dark patch it draws under each car
+for its shadow is `Material::DrawnShadow`, which a renderer that casts that
+shadow itself leaves out; Star Wars Trilogy's explosions and sand have none
+yet.

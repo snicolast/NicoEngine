@@ -493,6 +493,8 @@ const nico::Model* Viewer::selected() const {
 // texture pack it names
 void Viewer::build_scene() {
     if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
+    // (the skies as the game has them set, there in a snapshot too)
+    if (nico::Live* live = game_live()) source_->skies(live->skies());
     source_->frame(pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(std::move(images));
@@ -674,7 +676,9 @@ void Viewer::menu_done() {
     for (const std::string& id : menu_.take_changed())
         for (const nico::Setting& s : menu_.settings()) {
             if (s.id != id) continue;
-            if (!set_own(id, s.value) && game_live()) game_live()->set(id, s.value);
+            if (!set_own(id, s.value) && game_live() && game_live()->set(id, s.value) && !playing_ && source_ && !capture_path_.empty() &&
+                !live_frame_)
+                build_scene();   // (what the game sets may be of the picture: the snapshot's sky)
             keep(id, s.value);
         }
     if (!menu_.is_open() && playing_) live_->hold(false);

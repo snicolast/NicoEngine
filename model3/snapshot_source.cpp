@@ -73,6 +73,7 @@ public:
     }
 
     void wide(float by) override { wide_ = by; }
+    void skies(bool on) override { skies_ = on; }
 
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
@@ -91,10 +92,11 @@ public:
         // The 2D layers: the tile generator's picture below the 3D image,
         // wider than the screen for a wide window, and the one above it
         const bool sharp = use.screen && screen_.active();
-        if (!composed_ || sharp != sharp_) {
-            screen_.compose(capture_.vram.data(), sharp, layers_);
+        if (!composed_ || sharp != sharp_ || skies_ != skies_drawn_) {
+            screen_.compose(capture_.vram.data(), sharp, layers_, skies_);
             composed_ = true;
             sharp_ = sharp;
+            skies_drawn_ = skies_;
         }
         out.texels = texels_;
         screen_to_frame(&scene_, layers_, out);
@@ -124,6 +126,7 @@ private:
     ScreenPack screen_;
     Layers layers_;                          // the open snapshot's 2D...
     bool composed_ = false, sharp_ = false;   // ...once drawn, and whether with the pack
+    bool skies_ = false, skies_drawn_ = false;   // the game's skies drawn anew: asked for, and in that 2D
 };
 
 std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSource>(); }

@@ -72,6 +72,7 @@ public:
     }
 
     void wide(float by) override { wide_ = by; }
+    bool skies() const override { return game::live_skies(); }
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }

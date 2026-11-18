@@ -29,6 +29,7 @@
 #include "live_wheel.h"
 #include "options.h"
 #include "ppc_rt.h"
+#include "r3d_dust.h"
 #include "runtime.h"   // (and with it the game's sound: src/audio)
 
 extern Options g_opt;   // live_host.cpp: the cabinet as its EEPROM says
@@ -59,6 +60,9 @@ constexpr float VIBRATION[4] = {0.0f, 0.45f, 0.75f, 1.0f};
 int g_vibration = 2, g_trigger_percent = 100;
 // The sound boards' gains, 0..10: 5 is the cabinet's own
 int g_volume = 5, g_music = 5;
+// The dust behind the wheels: 0 the arcade's flat fans, 1 the game's own
+// program's clouds and stones (its DUST: ENHANCED, as it starts)
+int g_dust = 1;
 
 // The settings that are not the driver's own, with where each value is kept
 template <class F>
@@ -72,6 +76,13 @@ void each_setting(F&& f) {
     };
     f(level("volume", "Sound", "Sound", g_volume, 5, 10, 1, "", "The engine, the co-driver and the rest: 5 is as loud as the cabinet"), &g_volume);
     f(level("music", "Sound", "Music", g_music, 5, 10, 1, "", "The music board: 5 is as loud as the cabinet"), &g_music);
+    // (on the page of the renderer's extras, render/extras.h: it is one more of the picture's)
+    Setting dust;
+    dust.id = "dust", dust.group = "Effects", dust.label = "Dust", dust.kind = Setting::Kind::Choice;
+    dust.choices = {"Original", "Enhanced"};
+    dust.value = g_dust, dust.initial = 1;
+    dust.hint = "Clouds that hang over the road and stones from the wheels, or the arcade's flat fans";
+    f(std::move(dust), &g_dust);
     Setting vibration;
     vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
@@ -214,6 +225,10 @@ void live_ask(const nico::Ask& what) {
 }
 
 std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(in_front); }
+
+// (said each time: a snapshot's frame built in between turns the remade dust
+// off, game_scene.h. Going from one to the other the builder starts it anew)
+void live_before_build() { r3d_set_sr2_dust(g_dust != 0); }
 
 // The sound first, then the keyboard's page and the pad's, its vibration before its buttons
 std::vector<nico::Setting> live_settings() {

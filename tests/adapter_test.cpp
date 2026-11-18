@@ -146,10 +146,11 @@ static size_t count_flag(const ::R3DScene& s, uint32_t flag) {
 // World has not); and Sega Rally 2's cars. The rest is the game's own
 // renderer's (bit 17 is an explosion in Star Wars Trilogy and a drop of rain
 // in The Lost World, bit 22 the first one's sand, the top byte how far some
-// scenery of the second has faded in)
+// scenery of the second has faded in). Bit 23 is a particle of Sega Rally
+// 2's remade dust, which the engine's renderer draws
 static uint32_t engine_flags(uint32_t flags) {
     const bool sr2 = strcmp(game::ID, "sr2") == 0, lw = strcmp(game::ID, "lw") == 0;
-    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18)) | (lw ? 0u : flags & (1u << 20)) | (sr2 ? flags & (1u << 17) : 0u);
+    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18)) | (lw ? 0u : flags & (1u << 20)) | (sr2 ? flags & (1u << 17 | 1u << 23) : 0u);
 }
 // A vertex the engine's renderer is given against the game's it was made from, but for where it is
 static bool same_surface(const ::R3DVertex& d, const R3DVertex& from) {
@@ -596,6 +597,229 @@ static void test_drawn_shadow() {
     }
 }
 
+// A viewport a builder adds with what it draws by itself names the models'
+// list of the one it was made from: the models are the first one's, and no
+// model has a part of the second one's lists
+static void test_shared_models() {
+    R3DScene scene;
+    for (int k = 0; k < 9; k++) {
+        R3DVertex x{};
+        x.pos[0] = float(k % 3), x.pos[1] = float(k / 3), x.pos[2] = -10;
+        x.color = 0x80FFFFFFu;
+        scene.vertices.push_back(x);
+    }
+    R3DViewport v{};
+    v.w = SCREEN_W, v.h = SCREEN_H;
+    v.proj[0] = 1, v.proj[5] = -1;
+    v.world = true;
+    v.build_index = 0;
+    v.trans_first = 0, v.trans_count = 3;
+    scene.viewports.push_back(v);
+    v.world = false;
+    v.trans_first = 3, v.trans_count = 6;
+    scene.viewports.push_back(v);
+    R3DInstance in{};
+    in.start = MODEL, in.key = 7, in.polygons = 1;
+    in.trans[0] = 0, in.trans[1] = 3;
+    const std::vector<std::vector<R3DInstance>> instances = {{in}};
+    nico::Frame frame;
+    real3d_to_frame(scene, ViewBacks{}, instances, frame);
+    CHECK(frame.views.size() == 2 && frame.models.size() == 1);
+    if (frame.views.size() != 2 || frame.models.size() != 1) return;
+    CHECK(frame.models[0].view == 0 && frame.models[0].id == MODEL && frame.models[0].translucent.first == 0 && frame.models[0].translucent.count == 3);
+    CHECK(frame.views[1].translucent.first == 3 && frame.views[1].translucent.count == 6);
+    // (each its own list: each its models)
+    scene.viewports[1].build_index = 1;
+    real3d_to_frame(scene, ViewBacks{}, {{in}, {in}}, frame);
+    CHECK(frame.models.size() == 2 && frame.models[1].view == 1 && frame.models[1].translucent.first == 3);
+}
+
+#if __has_include("r3d_dust.h")
+// Sega Rally 2's remade dust (its builder's r3d_dust.cpp, which only that
+// game has): the builder takes the game's flat fan of dust behind a wheel out
+// and puts particles in its place, in a viewport of their own after the
+// world's. Here the builder's own code makes them, from a fan made by hand as
+// the game draws one: a strip on the ground behind a wheel 20 units ahead, in
+// a car's viewport, twelve rungs of it from the wheel (the highest u) back.
+// `ahead`: how far the wheel has gone on
+static R3DScene dust_scene(uint64_t number, float ahead, std::vector<std::vector<R3DInstance>>& instances) {
+    R3DScene s;
+    s.frame = number;
+    constexpr int RUNGS = 12;
+    auto corner = [&](int rung, float x) {
+        R3DVertex v{};
+        v.pos[0] = x, v.pos[1] = -1, v.pos[2] = -20 - ahead + 0.5f * float(rung);
+        v.nrm[1] = 1;
+        v.uv[0] = 1.0f - 0.05f * float(rung), v.uv[1] = 0;
+        v.color = 0x806090B0u;   // (the ground's colour: a light brown)
+        v.flags = R3D_TEXTURED | R3D_TEX_ALPHA | R3D_FIXED_SHADE;
+        v.tex = 0x1234;
+        v.fog = 1;
+        memcpy(v.prev, v.pos, sizeof(v.prev));
+        s.vertices.push_back(v);
+    };
+    for (int r = 0; r + 1 < RUNGS; r++) {
+        corner(r, -0.3f), corner(r, 0.3f), corner(r + 1, -0.3f);
+        corner(r, 0.3f), corner(r + 1, 0.3f), corner(r + 1, -0.3f);
+    }
+    R3DViewport world{};
+    world.w = SCREEN_W, world.h = SCREEN_H;
+    world.proj[0] = 1, world.proj[5] = -float(SCREEN_W) / float(SCREEN_H), world.proj[11] = -1;
+    world.world = true;
+    world.world_axes[0] = world.world_axes[4] = world.world_axes[8] = 1;
+    world.camera[2] = -ahead;   // (the camera follows the car)
+    world.sun[1] = 1, world.sun_intensity = 0.8f, world.ambient = 0.4f;
+    world.fog_density = 0.002f, world.scroll_fog = 0.5f;
+    world.build_index = 0;
+    R3DViewport car = world;
+    car.world = false;
+    car.build_index = 1;
+    car.trans_first = 0, car.trans_count = uint32_t(s.vertices.size());
+    s.viewports = {world, car};
+    // The fan's model, in polygon RAM and in the world's own axes
+    R3DInstance fan{};
+    fan.start = fan.model = 0x4000, fan.key = 9, fan.polygons = 2 * (RUNGS - 1);
+    fan.axes[0] = fan.axes[4] = fan.axes[8] = 1;
+    fan.origin[2] = -ahead;
+    fan.trans[0] = 0, fan.trans[1] = car.trans_count;
+    instances = {{}, {fan}};
+    return s;
+}
+
+static void test_dust() {
+    using nico::Material;
+    R3DTextureRam ram;
+    std::vector<std::vector<R3DInstance>> instances;
+    const uint32_t FAN = 66;
+    auto fan_alpha = [](const R3DScene& s) {
+        uint32_t most = 0;
+        for (uint32_t i = 0; i < 66 && i < s.vertices.size(); i++) most = std::max(most, s.vertices[i].color >> 24);
+        return most;
+    };
+    // A frame by itself (the builder as the adapter sets it up): the game's fan
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    R3DScene s = dust_scene(100, 0, instances);
+    CHECK(s.vertices.size() == FAN);
+    r3d_sr2_dust(s, instances, &ram);
+    CHECK(s.viewports.size() == 2 && s.vertices.size() == FAN && fan_alpha(s) == 0x80);
+
+    // The dust remade, as a game that runs has it: the fan is there with
+    // nothing of it to see, and the cloud it has left so far is in a viewport
+    // after the car's, the world's but for being the world
+    r3d_set_sr2_dust(true);
+    r3d_sr2_dust(s, instances, &ram);
+    CHECK(s.viewports.size() == 3 && s.vertices.size() > FAN && fan_alpha(s) == 0);
+    if (s.viewports.size() != 3 || s.vertices.size() <= FAN) {
+        game::setup_builder(builder);
+        return;
+    }
+    const R3DViewport& own = s.viewports[2];
+    const uint32_t particles = own.trans_count;
+    CHECK(!own.world && own.build_index == 0 && own.opaque_count == 0 && own.trans_first == FAN && particles == s.vertices.size() - FAN);
+    CHECK(particles >= 6 * 20 && particles % 6 == 0);
+    bool puffs = false, lumps = false;
+    for (uint32_t i = FAN; i < s.vertices.size(); i++) {
+        CHECK(s.vertices[i].flags == (R3D_DUST | R3D_WORLD | R3D_NO_SHADOW));
+        ((s.vertices[i].tex & 3) == 0 ? puffs : lumps) = true;
+    }
+    CHECK(puffs && lumps);
+
+    // In the frame: a view that goes with the world, of particles each with
+    // the builder's words about it, and no model has a part of it
+    ViewBacks backs;
+    backs.viewports.resize(s.viewports.size());
+    backs.models = {{}, {{0, 0}}};
+    nico::Frame frame;
+    real3d_to_frame(s, backs, instances, frame);
+    CHECK(frame.views.size() == 3 && frame.vertices.size() == s.vertices.size() && frame.models.size() == 1);
+    if (frame.views.size() != 3 || frame.vertices.size() != s.vertices.size() || frame.models.size() != 1) {
+        game::setup_builder(builder);
+        return;
+    }
+    const nico::View& view = frame.views[2];
+    CHECK(view.role == nico::View::Role::WithWorld && view.layer == frame.views[0].layer && frame.full_width(view));
+    CHECK(view.opaque.count == 0 && view.translucent.first == FAN && view.translucent.count == particles && view.culled.count == 0);
+    CHECK(view.fog.behind == 0 && view.fog.density == frame.views[0].fog.density && view.light_strength == 0.8f);
+    CHECK(frame.models[0].view == 1 && frame.models[0].translucent.first == 0 && frame.models[0].translucent.count == FAN);
+    for (uint32_t i = 0; i < frame.vertices.size(); i++) {
+        const nico::Vertex& x = frame.vertices[i];
+        const Material& m = frame.material(x);
+        CHECK(frame.particle(x) == (i >= FAN));
+        if (i < FAN) continue;
+        CHECK(m.flags == (Material::Particle | Material::InWorld | Material::NoShadow));
+        CHECK(m.texture == s.vertices[i].tex && m.specular == s.vertices[i].spec && m.fog == 1 && m.replacement == 0 && x.shade == s.vertices[i].shade);
+        CHECK(x.shade >= 0 && x.shade <= 1 && std::fabs(x.uv[0]) == 1 && std::fabs(x.uv[1]) == 1);
+    }
+    // The renderer is given each as the game's own renderer is
+    ::R3DScene drawn;
+    nico::frame_to_scene(frame, drawn);
+    CHECK(drawn.vertices.size() == s.vertices.size() && drawn.viewports.size() == 3);
+    if (drawn.vertices.size() != s.vertices.size() || drawn.viewports.size() != 3) {
+        game::setup_builder(builder);
+        return;
+    }
+    for (uint32_t i = FAN; i < s.vertices.size(); i++) {
+        const ::R3DVertex& d = drawn.vertices[i];
+        CHECK(same_surface(d, s.vertices[i]) && memcmp(d.pos, s.vertices[i].pos, 12) == 0 && memcmp(d.nrm, s.vertices[i].nrm, 12) == 0);
+        CHECK(d.flags == (::R3D_DUST | ::R3D_WORLD | ::R3D_NO_SHADOW));
+    }
+    const ::R3DViewport &w = drawn.viewports[0], &d = drawn.viewports[2];
+    CHECK(w.world && !d.world && d.priority == w.priority && d.opaque_count == 0 && d.trans_first == FAN && d.trans_count == particles && d.back_count == 0);
+    CHECK(memcmp(d.proj, w.proj, sizeof(d.proj)) == 0 && memcmp(d.sun, w.sun, sizeof(d.sun)) == 0 && d.sun_intensity == w.sun_intensity &&
+          d.ambient == w.ambient && d.fog_density == w.fog_density && d.scroll_fog == 0 && w.scroll_fog == 0.5f);
+    CHECK(memcmp(d.world_axes, w.world_axes, sizeof(d.world_axes)) == 0 && memcmp(d.camera, w.camera, sizeof(d.camera)) == 0);
+    // From a camera of one's own every one of them is turned to it: a puff
+    // faces it, a stone's streak (which lies along its flight) as much as it
+    // faced the game's
+    auto facing = [](const nico::Vertex* q) {   // (-1: too small to have a side)
+        float c[3], n[3];
+        for (int k = 0; k < 3; k++) c[k] = 0.5f * (q[0].pos[k] + q[2].pos[k]);
+        const float e1[3] = {q[1].pos[0] - q[0].pos[0], q[1].pos[1] - q[0].pos[1], q[1].pos[2] - q[0].pos[2]};
+        const float e2[3] = {q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1], q[2].pos[2] - q[0].pos[2]};
+        n[0] = e1[1] * e2[2] - e1[2] * e2[1], n[1] = e1[2] * e2[0] - e1[0] * e2[2], n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+        const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), cl = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+        return nl < 1e-9f || cl < 1e-3f ? -1.0f : std::fabs(n[0] * c[0] + n[1] * c[1] + n[2] * c[2]) / (nl * cl);
+    };
+    nico::Camera cam;
+    cam.pos[0] = 15, cam.pos[1] = 4, cam.pos[2] = -18;
+    nico::Frame seen;
+    nico::seen_from(frame, cam, seen);
+    size_t turned = 0;
+    for (uint32_t i = FAN; i + 5 < seen.vertices.size(); i += 6) {
+        const float was = facing(&frame.vertices[i]), now = facing(&seen.vertices[i]);
+        if (was < 0 || now < 0) continue;
+        CHECK(std::fabs(now - was) < 1e-2f);
+        if ((frame.material(frame.vertices[i]).texture & 3) == 0) CHECK(now > 0.999f);
+        turned += memcmp(seen.vertices[i].normal, frame.vertices[i].normal, 12) != 0;
+    }
+    CHECK(turned >= 20);
+
+    // The next frame of the game, the wheel half a unit on: the cloud goes
+    // on (what was raised is still there, older); the same frame built again
+    // raises nothing new
+    R3DScene next = dust_scene(101, 0.5f, instances);
+    r3d_sr2_dust(next, instances, &ram);
+    CHECK(next.viewports.size() == 3 && next.viewports[2].trans_count >= 6 * 20);
+    const size_t then = next.vertices.size();
+    next = dust_scene(101, 0.5f, instances);
+    r3d_sr2_dust(next, instances, &ram);
+    CHECK(next.vertices.size() == then);
+    // Off again (a snapshot's frame built in between): the fan, and nothing kept
+    game::setup_builder(builder);
+    next = dust_scene(102, 1.0f, instances);
+    r3d_sr2_dust(next, instances, &ram);
+    CHECK(next.viewports.size() == 2 && next.vertices.size() == FAN && fan_alpha(next) == 0x80);
+    real3d_to_frame(next, ViewBacks{}, instances, frame);
+    CHECK(frame.views.size() == 2);
+    for (const nico::Vertex& x : frame.vertices) CHECK(!frame.particle(x));
+}
+static const char* const DUST = " of particles";
+#else
+static void test_dust() {}   // (a game whose builder has no dust of its own)
+static const char* const DUST = "";
+#endif
+
 // The door the viewer comes through (frame/source.h): the snapshot's frame
 // with all a renderer needs in it, its pictures and its texture memory too
 static void test_source() {
@@ -1029,11 +1253,13 @@ int adapter_test_main() {
     test_roles();
     test_scene();
     test_drawn_shadow();
+    test_shared_models();
+    test_dust();
     test_vrom_backs();
     test_source();
     test_wide();
     test_sharp();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture and a pack's letters and pictures all as expected\n", game::NAME, DUST);
     return 0;
 }

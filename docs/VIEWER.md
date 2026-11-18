@@ -255,6 +255,11 @@ shadows traced (**Sun shadows** on and **Ray tracing** not off) every car
 casts its own and the patches are left out; without, they are the cars'
 shadow, as in the arcade.
 
+Sega Rally 2's clouds of dust (**Dust** on the Effects page) are raised by
+the wheels from one frame of the game to the next, so only the game running
+has them ([LIVE.md](LIVE.md)): a snapshot shows the arcade's flat fans of
+dust, as the game's own viewer does.
+
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
 Trilogy's explosions and sand are not.

@@ -28,8 +28,12 @@ void live_devices(nico::Devices* all);
 // The cabinet's controls from the keyboard and the devices (nico::Live::controls)
 void live_controls(const std::function<bool(int)>* held);
 std::vector<std::string> live_keys();
+// Right before each frame of the running game is built by the game's scene
+// builder: what the builder is told of the settings (the dust remade or the
+// arcade's own), which a frame by itself is built without (game_scene.h)
+void live_before_build();
 // What a player may set of the game (nico::Live::settings, set): the sound,
-// the keys, a pad's buttons and its vibration
+// the dust, the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();
 bool live_set(const std::string& id, int value);
 // The pages of a menu the game keeps by itself (nico::Live::pages, rows,

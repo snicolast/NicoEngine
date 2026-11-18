@@ -30,32 +30,36 @@ uint32_t r3d_flags(const Material& m) {
 
 }   // namespace
 
-bool bands_to_splits(const Frame& frame, int splits[3]) {
-    // (the shader's rows: R3DRenderer::SR2_HUD_TOP_ROWS, SR2_HUD_LEFT_ROWS, SR2_HUD_BOTTOM_ROW)
-    constexpr float TOP = 128, LEFT = 200, BOTTOM = 264;
+bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
     const float wide = frame.screen_w, tall = frame.screen_h;
-    int s[3] = {0, 0, 0};
-    float below = 0;   // where the band under the top one parts
+    // The top band, the one under it that keeps its left end, and the bottom one
+    const Band *top = nullptr, *under = nullptr, *bottom = nullptr;
     bool known = wide == float(SCREEN_W) && tall == float(SCREEN_H);
+    // (the shader is told rows and columns two by two)
+    auto row = [](float y) { return y >= 0 && y == float(int(y)) && int(y) % 2 == 0; };
+    auto parts = [&](const Band& b) { return b.left > 0 || b.right < wide; };
     for (const Band& b : frame.bands) {
-        const bool to_right = b.right < wide;
-        if (b.left < 0 || b.right < b.left || b.right > wide) {
-            known = false;
-        } else if (b.y0 == 0 && b.y1 == TOP) {
-            s[0] = int(b.left);
-            s[1] = to_right ? int(b.right) : 0;
-        } else if (b.y0 == TOP && b.y1 == LEFT && !to_right) {
-            below = b.left;
-        } else if (b.y0 == BOTTOM && b.y1 == tall && b.left == b.right) {
-            s[2] = int(b.left);
-        } else {
-            known = false;
-        }
+        if (b.left < 0 || b.right < b.left || b.right > wide || !row(b.y0) || !row(b.y1) || b.y1 <= b.y0 || b.y1 > tall) known = false;
+        else if (b.y0 == 0 && parts(b) && !top) top = &b;
     }
-    // (rows 128 to 199 have no column of their own in the shader)
-    known = known && int(below) == s[0] && (s[0] > 0 || s[1] > 0 || s[2] > 0);
-    for (int k = 0; k < 3; k++) splits[k] = known ? s[k] : 0;
-    return known;
+    for (const Band& b : frame.bands) {
+        if (!known || &b == top || !parts(b)) continue;
+        if (top && !under && b.y0 == top->y1 && b.right == wide && int(b.left) == int(top->left)) under = &b;
+        else if (!bottom && b.y0 > 0 && b.y1 == tall && b.left == b.right) bottom = &b;
+        else known = false;
+    }
+    known = known && (top || bottom) && !(under && bottom && bottom->y0 < under->y1);
+    for (int k = 0; k < 3; k++) splits[k] = 0;
+    rows[0] = rows[1] = 0, rows[2] = int(tall);
+    if (!known) return false;
+    if (top) {
+        splits[0] = int(top->left);
+        splits[1] = top->right < wide ? int(top->right) : 0;
+        rows[0] = rows[1] = int(top->y1);
+    }
+    if (under) rows[1] = int(under->y1);
+    if (bottom) splits[2] = int(bottom->left), rows[2] = int(bottom->y0);
+    return true;
 }
 
 void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
@@ -87,8 +91,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.vertices.resize(frame.vertices.size());
     for (size_t i = 0; i < frame.vertices.size(); i++) put(frame.vertices[i], out.vertices[i]);
 
-    int splits[3];
-    const bool sides = bands_to_splits(frame, splits);
+    int splits[3], rows[3];
+    const bool sides = bands_to_splits(frame, splits, rows);
     out.viewports.resize(frame.views.size());
     for (size_t i = 0; i < frame.views.size(); i++) {
         const View& view = frame.views[i];

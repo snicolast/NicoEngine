@@ -91,9 +91,9 @@ void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
     frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()));
     r3d_.set_scene(&scene_);
-    int splits[3];
-    r3d_.set_hud_band(bands_to_splits(frame, splits));
-    r3d_.set_sr2_hud_splits(splits);
+    int splits[3], rows[3];
+    r3d_.set_hud_band(bands_to_splits(frame, splits, rows));
+    r3d_.set_hud_splits(splits, rows);
     if (frame.texels != texels_) {
         texels_ = frame.texels;
         if (texels_ && texels_->w == TEXTURE_SIDE && texels_->h == TEXTURE_SIDE &&

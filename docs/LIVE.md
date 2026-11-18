@@ -151,7 +151,8 @@ screen; 16:9; 21:9; 32:9), and `--aspect` sets it from the start.
 Which parts of the HUD go where is Sega Rally 2's own rule, the one its own
 program has (`model3/games/sr2/race_hud.h`); that a part of the screen can
 belong to a side is the engine's, for any game (a frame's bands:
-[NICO_FRAME.md](NICO_FRAME.md)). The game itself still draws for a 4:3
+[NICO_FRAME.md](NICO_FRAME.md)): The Lost World's scores go out by a rule of
+its own. The game itself still draws for a 4:3
 screen, here as in its own program: far to the sides a piece of scenery may
 appear a moment late.
 
@@ -366,7 +367,15 @@ jolt.
 
 In a window wider than 4:3 the guns cover the whole picture, its sides too:
 the game is told how far beyond its own screen they reach, as its own window
-tells it, and aims there. The HUD stays in the 4:3 middle.
+tells it, and aims there. The HUD goes out to the sides, as in the game's own
+program: the scores across the top, each half to its side, while those rows
+are a HUD (nearly nothing in their middle: not over a picture, nor with a
+boss's name plate up between them), and the ammunition, which is 3D drawn at
+a side of the screen. No further than a 16:9 picture's edges. What is lower
+on the screen (the lives, the credits, the messages) stays in the 4:3
+middle, as there. The black bars of the game's cinematics are taken out, as
+its own program does by itself: they are as wide as the cabinet's screen and
+no wider.
 
 | Page of the options | What it has |
 | --- | --- |
@@ -425,8 +434,8 @@ or pictures. `frame/model_log.h`.
     unlocks nothing there.
   - What only its own renderer draws is not drawn: its rain, and scenery
     dissolving into the distance.
-  - The HUD does not go out to the corners of a wider picture, and the black
-    bars of its cinematics stay.
+  - Its own program's procedural skies are not drawn: the cabinet's own
+    pictures are.
 - **Star Wars Trilogy was never run where it was written.** No ROM and no
   graphics card there: the whole viewer compiles and links with the game's
   emulator in it, and the tests check the way from the emulator's shared

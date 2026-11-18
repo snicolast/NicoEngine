@@ -26,8 +26,12 @@
 // that moves; the rest is drawn over the picture (the HUD's 3D gauges, the
 // countdown). With no world viewport (menus) every one goes with the camera.
 // The frame's pictures and texture memory are not the scene's: they stay as they are
+// `wide`: how much wider than the game's screen the picture is. What the
+// game says goes out with a side of it (game::side: The Lost World's
+// ammunition, 3D in a view that takes the whole screen) is moved across by as
+// much as the sides go out (nico::sides_out), the frame's vertices themselves
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
-                     nico::Frame& out);
+                     nico::Frame& out, float wide = 1);
 
 // The frame's 2D, once it has its triangles: the pictures behind and over
 // them and what the pack draws sharp in their place (screen_pack.h), and

@@ -23,7 +23,7 @@ struct Layout {
     float ox = 0, oy = 0;    // window position of the picture
     float game_x0 = 0;       // where the game's own screen starts inside the picture, in the screen's pixels
     // How far the ends of the frame's bands (Frame::bands) go out to the
-    // sides, in the screen's pixels: to the picture's edges at most
+    // sides, in the screen's pixels: to the picture's edges at most (sides_out)
     float side_x = 0;
 };
 

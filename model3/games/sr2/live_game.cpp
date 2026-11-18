@@ -183,7 +183,7 @@ void live_devices(nico::Devices* all) {
 // car feels back: the game's force feedback goes to the wheel by itself
 // (the emulator's runtime.cpp to wheel.cpp) and to the pad that drives as
 // vibration, as in the game's own window
-void live_controls(const std::function<bool(int)>* held) {
+void live_controls(const std::function<bool(int)>* held, const float*) {
     const bool driving = held != nullptr;
     const WheelNow wheel = wheel_drive(driving);
     const Drive& d = g_driver.step(held, driving ? g_devices : nullptr, wheel, g_car_select, qpc_seconds());
@@ -228,7 +228,7 @@ std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(
 
 // (said each time: a snapshot's frame built in between turns the remade dust
 // off, game_scene.h. Going from one to the other the builder starts it anew)
-void live_before_build() { r3d_set_sr2_dust(g_dust != 0); }
+void live_before_build(R3DSceneBuilder&, float) { r3d_set_sr2_dust(g_dust != 0); }
 
 // The sound first, then the keyboard's page and the pad's, its vibration before its buttons
 std::vector<nico::Setting> live_settings() {

@@ -820,6 +820,21 @@ static void test_dust() {}   // (a game whose builder has no dust of its own)
 static const char* const DUST = "";
 #endif
 
+// Star Wars Trilogy's builder is told what the game is at (which stage, a
+// duel) by the game that runs, before each of its frames; a frame by itself
+// is built knowing nothing of it, whatever a game that ran before left said
+#if __has_include("r3d_explosions.h")
+static void test_alone() {
+    r3d_set_swt_stage(3);
+    r3d_set_swt_duel(true);
+    R3DSceneBuilder b;
+    game::setup_builder(b);
+    CHECK(r3d_swt_stage() == -1);
+}
+#else
+static void test_alone() {}
+#endif
+
 // The door the viewer comes through (frame/source.h): the snapshot's frame
 // with all a renderer needs in it, its pictures and its texture memory too
 static void test_source() {
@@ -1255,6 +1270,7 @@ int adapter_test_main() {
     test_drawn_shadow();
     test_shared_models();
     test_dust();
+    test_alone();
     test_vrom_backs();
     test_source();
     test_wide();

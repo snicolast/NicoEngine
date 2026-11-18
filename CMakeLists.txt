@@ -412,6 +412,20 @@ const int g_fn_count = 1;
         SOURCES ${GEN_SOURCES})
     add_library(live_${id} OBJECT ${sources} ${program} ${c_sources})
     add_library(live_game_${id} OBJECT ${game_source})
+    # The game's C (the 68000 and Z80 cores, the MP3 decoder) has no namespace
+    # to be compiled in, and every game brings its own: its names are given
+    # the game's id, in every file of the game that says them (model3/c_names.txt)
+    file(STRINGS ${CMAKE_SOURCE_DIR}/model3/c_names.txt names REGEX "^[A-Za-z_]")
+    set(text "// Made by CMakeLists.txt (nico_model3_live) from model3/c_names.txt: the game's C names, with its id.\n")
+    foreach(name ${names})
+        string(APPEND text "#define ${name} nico_${id}_${name}\n")
+    endforeach()
+    file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/live-${id}/c_names.h CONTENT "${text}" @ONLY)
+    if(MSVC)
+        target_compile_options(live_${id} PRIVATE "/FI${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+    else()
+        target_compile_options(live_${id} PRIVATE -include "${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+    endif()
     if(NICO_LIVE_STANDIN)
         target_compile_definitions(live_game_${id} PRIVATE NICO_LIVE_STANDIN)
     endif()
@@ -468,6 +482,27 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/drive_board.cpp
         runtime/inputs.cpp
         runtime/wheel.cpp
+        runtime/scsi53c810.cpp
+        audio/audio_out.cpp
+        audio/audio_stream.cpp
+        audio/scsp.cpp
+        audio/sound_board.cpp
+        audio/dsb2.cpp
+    C_SOURCES third_party/z80/z80.c
+    INCLUDE third_party/z80 third_party/minimp3
+    MUSASHI third_party/musashi)
+
+# (its video's r3d_explosions.cpp, which the adapter has, plays its sounds
+# through audio/explosion_sound.cpp: that one is the adapter's already)
+nico_model3_live(swt "${SWT_DIR}"
+    ENGINE_SOURCES model3/games/swt/live_lever.cpp
+    SOURCES
+        runtime/runtime.cpp
+        runtime/eeprom.cpp
+        runtime/disk_writer.cpp
+        runtime/jtag.cpp
+        runtime/drive_board.cpp
+        runtime/inputs.cpp
         runtime/scsi53c810.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
@@ -610,6 +645,10 @@ if(NICO_TESTS)
     add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp frame/settings.cpp)
     target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_drive COMMAND sr2_drive_test)
+    # ... and the keyboard, the mouse and a pad to Star Wars Trilogy's: no game, no device
+    add_executable(swt_lever_test tests/swt_lever_test.cpp model3/games/swt/live_lever.cpp frame/settings.cpp)
+    target_include_directories(swt_lever_test PRIVATE frame model3/games/swt)
+    add_test(NAME swt_lever COMMAND swt_lever_test)
     # Sega Rally 2's wheel as a page of the menu: the game's own code for it as it
     # is, the engine's devices, and a wheel that SDL makes up. No game runs
     if("sr2" IN_LIST NICO_LIVE_GAMES)
@@ -642,5 +681,7 @@ if(NICO_TESTS)
         target_compile_options(settings_test PRIVATE /W4 /utf-8)
         target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endif()

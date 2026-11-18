@@ -80,6 +80,11 @@ public:
     // are taken as they are. nullptr: nothing is held on the keyboard or on
     // a device (the window is behind another, the game is held)
     virtual void controls(const std::function<bool(int)>* held) = 0;
+    // Where the mouse points, for the controls() that comes next: across and
+    // down the game's own screen, 0..1 each (beyond: in the sides of a wider
+    // picture, or outside it). Not said before a controls(): nowhere known.
+    // Its buttons are among the keys (`held`, by their virtual-key codes)
+    virtual void pointer(float x, float y) { (void)x, (void)y; }
     // As Source's
     virtual void wide(float by) = 0;
     // What the keys and the devices do, a line each, for whoever shows them

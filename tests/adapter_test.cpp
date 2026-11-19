@@ -877,12 +877,12 @@ static void test_source() {
     // With the renderer casting the sun's shadows: none of its textures has
     // a shadow painted in, so the same frame. A pack with no pictures and
     // nothing painted to leave out is not used
-    source->sun_shadows(true);
+    source->lighting({false, true});
     nico::Frame lit;
     source->frame({}, lit);
     CHECK(lit.vertices.size() == f.vertices.size() && lit.materials.size() == f.materials.size() && source->take_images().empty());
     for (size_t i = 0; i < f.materials.size() && i < lit.materials.size(); i++) CHECK(lit.materials[i].texture == f.materials[i].texture);
-    source->sun_shadows(false);
+    source->lighting({});
     {
         TexturePack none;
         CHECK(!game::pack_for(none, false, false) && !game::pack_for(none, true, false));

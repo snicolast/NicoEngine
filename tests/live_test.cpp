@@ -66,7 +66,8 @@ void live_devices(nico::Devices* all) {
 // (the real one tells the game's builder what the settings say: live_game.h)
 static int g_before_builds = 0;
 static float g_built_wide = 0;
-void live_before_build(R3DSceneBuilder&, float wide) { g_before_builds++, g_built_wide = wide; }
+nico::Lighting g_built_lit;
+void live_before_build(R3DSceneBuilder&, float wide, nico::Lighting lit) { g_before_builds++, g_built_wide = wide, g_built_lit = lit; }
 // (... and reads what the builder made of the frame: how many views, here)
 static int g_after_builds = 0;
 static size_t g_built_views = 0;
@@ -230,12 +231,20 @@ int live_test_main() {
     CHECK(!live->frame({}, again));
     live->wide(1.0f);
     CHECK(live->frame({}, again) && !live->frame({}, again));
+    // ... or for a renderer that adds other light: made again, once, and the game is told it with the builder
+    CHECK(game::g_built_lit == nico::Lighting{});
+    live->lighting({true, true});
+    CHECK(live->frame({}, again) && !live->frame({}, again) && game::g_built_lit == (nico::Lighting{true, true}));
+    live->lighting({true, true});
+    CHECK(!live->frame({}, again));
+    live->lighting({});
+    CHECK(live->frame({}, again) && game::g_built_lit == nico::Lighting{});
 
     // A setting of the game's changed: the same frame again, made with it,
     // once. One that was not taken: nothing
     CHECK(live->set("volume", 3) && live->frame({}, again) && again.number == 4242 && again.vertices.size() == 18 && !live->frame({}, again));
     CHECK(!live->set("volume", 11) && !live->set("dust", 1) && !live->frame({}, again));
-    CHECK(game::g_before_builds == 6);   // (a build each time one was made: for the pack, twice, for the width, twice, and this)
+    CHECK(game::g_before_builds == 8);   // (a build each time one was made: for the pack, twice, for the width, twice, for the light, twice, and this)
     // The game's skies drawn anew or not, a player's choice: the 2D of the
     // same vblank is made again with it said, once, and with nothing set
     // since it stays (there is no sky in this picture: no frame has any)

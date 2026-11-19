@@ -248,7 +248,14 @@ on another they are listed as off and cannot be changed, and the sun's
 shadows come from a shadow map. With the shadows traced, the dark patch the
 game draws under each car is left out: the car casts its own. With the sun's
 shadows on, the textures Sega Rally 2 has with a shadow painted in (FOREST's
-road) are drawn as the plain one, so the shadow does not come twice. **Dust** is
+road) are drawn as the plain one, so the shadow does not come twice. On
+FOREST, as the game runs, its builder is told what the renderer adds to the
+light (the **Sun** and **Sun shadows** switches): it lights FOREST's world with
+more ambient light, as the other courses have, leaves out the dark band the
+game paints across the road under the start's arch while the sun casts its
+shadows, and keeps the car's shadow patch above the road. A snapshot of
+FOREST is drawn as the game lit it: it holds nothing that says which course
+it is. **Dust** is
 the game's own doing, not the renderer's: enhanced, the game's builder takes
 the arcade's fans of dust out and raises clouds in their place, frame after
 frame, so switched in the middle of a race the clouds begin anew behind the

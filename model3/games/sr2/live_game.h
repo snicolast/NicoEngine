@@ -10,6 +10,7 @@
 
 #include "controls.h"
 #include "settings.h"
+#include "source.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
 class TexturePack;       // ... and its texture_pack.h
@@ -37,8 +38,9 @@ std::vector<std::string> live_keys();
 // Right before each frame of the running game is built by the game's scene
 // builder `b`, for a picture `wide` times as wide as the game's screen: what
 // the builder is told of the settings (the dust remade or the arcade's own),
-// which a frame by itself is built without (game_scene.h)
-void live_before_build(R3DSceneBuilder& b, float wide);
+// which a frame by itself is built without (game_scene.h), and on FOREST what
+// the renderer adds to the light (`lit`), which its world is lit to fit
+void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting lit);
 // Once, when the game starts, to the builder that makes its frames: models of
 // the game's own program with pictures of its own, loaded into `pictures`
 // (Sega Rally 2's FOREST card)

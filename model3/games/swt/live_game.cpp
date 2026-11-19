@@ -204,7 +204,7 @@ std::vector<nico::Menu::Key> live_in_menu(bool) { return {}; }
 // wide the picture is (it widens what it keeps of the scene, and the lever
 // takes the sight to the sides of it), the builder how much the game widened
 // its view by, and what the game is at
-void live_before_build(R3DSceneBuilder& b, float wide) {
+void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
     g_wide_view = wide;
     b.set_fov_widened(g_wide_applied);
     b.set_view_wide(std::max(1.0f, wide));

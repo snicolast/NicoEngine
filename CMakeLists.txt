@@ -483,6 +483,8 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/inputs.cpp
         runtime/wheel.cpp
         runtime/scsi53c810.cpp
+        runtime/game_hooks.cpp
+        runtime/pad_rumble.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp

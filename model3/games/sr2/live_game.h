@@ -12,6 +12,7 @@
 #include "settings.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
+class TexturePack;       // ... and its texture_pack.h
 struct R3DScene;
 
 namespace game {
@@ -38,6 +39,10 @@ std::vector<std::string> live_keys();
 // the builder is told of the settings (the dust remade or the arcade's own),
 // which a frame by itself is built without (game_scene.h)
 void live_before_build(R3DSceneBuilder& b, float wide);
+// Once, when the game starts, to the builder that makes its frames: models of
+// the game's own program with pictures of its own, loaded into `pictures`
+// (Sega Rally 2's FOREST card)
+void live_builder(R3DSceneBuilder& b, TexturePack& pictures);
 // Right after it: `scene` is what the builder made of that frame. Nothing here is read from it
 void live_after_build(const R3DScene& scene);
 // Whether the game's skies are to be drawn anew (game_scene.h, DRAWN_SKIES): this game has none such

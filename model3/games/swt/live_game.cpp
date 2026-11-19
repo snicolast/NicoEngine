@@ -212,6 +212,7 @@ void live_before_build(R3DSceneBuilder& b, float wide) {
     r3d_set_swt_stage(g_swt_top_state);
 }
 void live_after_build(const R3DScene&) {}
+void live_builder(R3DSceneBuilder&, TexturePack&) {}
 bool live_skies() { return false; }
 
 // The sound first, then the keyboard's page, the mouse's and the pad's, its vibration before the rest

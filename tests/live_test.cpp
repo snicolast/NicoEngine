@@ -77,6 +77,8 @@ void live_after_build(const R3DScene& scene) {
 }
 // (whether the game's skies are drawn anew: a player's choice)
 static bool g_skies = false;
+int g_builders = 0;   // (live_builder: once, when the game starts)
+void live_builder(R3DSceneBuilder&, TexturePack&) { g_builders++; }
 bool live_skies() { return g_skies; }
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
@@ -180,7 +182,7 @@ int live_test_main() {
 
     // A game that cannot start says why, and is still not started
     std::string error;
-    CHECK(!live->start("no_rom", "save", error) && error == "no ROM in no_rom" && g_starts == 0);
+    CHECK(!live->start("no_rom", "save", error) && error == "no ROM in no_rom" && g_starts == 0 && game::g_builders == 0);
     CHECK(!live->frame({}, f) && f.number == 42);
 
     // Started, before the game has closed a frame: the 2D layers alone
@@ -188,7 +190,7 @@ int live_test_main() {
     CHECK(!live->set_texture_pack("live_test_no_such_folder", 64));
     error.clear();
     CHECK(live->start("data", "save", error) && error.empty() && g_starts == 1);
-    CHECK(!live->start("data", "save", error) && !error.empty() && g_starts == 1);   // (once)
+    CHECK(!live->start("data", "save", error) && !error.empty() && g_starts == 1 && game::g_builders == 1);   // (once)
     vblank(3, 0);
     CHECK(live->frame({}, f));
     CHECK(f.number == 0 && f.views.empty() && f.vertices.empty() && f.screen_w == SCREEN_W && f.screen_h == SCREEN_H);

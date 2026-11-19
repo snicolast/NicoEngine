@@ -11,6 +11,7 @@
 #include "settings.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
+class TexturePack;       // ... and its texture_pack.h
 struct R3DScene;
 
 namespace game {
@@ -36,6 +37,10 @@ std::vector<std::string> live_keys();
 // builder `b`, for a picture `wide` times as wide as the game's screen: the
 // game is told how far beyond its own screen the guns reach
 void live_before_build(R3DSceneBuilder& b, float wide);
+// Once, when the game starts, to the builder that makes its frames: models of
+// the game's own program with pictures of its own, loaded into `pictures`
+// (Sega Rally 2's FOREST card)
+void live_builder(R3DSceneBuilder& b, TexturePack& pictures);
 // Right after it: `scene` is what the builder made of that frame. The game is
 // told whether its stage select screen is up, where it reads the guns another way
 void live_after_build(const R3DScene& scene);

@@ -53,6 +53,7 @@ public:
         started_ = true;
         game::setup_builder(builder_);
         builder_.set_vrom(g_vrom.data(), g_vrom.size());
+        game::live_builder(builder_, pack_);
         return true;
     }
 

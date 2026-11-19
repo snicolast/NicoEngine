@@ -24,10 +24,13 @@
 
 #include "disk_writer.h"
 #include "eeprom.h"
+#include "game_hooks.h"
 #include "inputs.h"
 #include "live_drive.h"
 #include "live_wheel.h"
 #include "options.h"
+#include "pack2d.h"
+#include "pad_rumble.h"
 #include "ppc_rt.h"
 #include "r3d_dust.h"
 #include "runtime.h"   // (and with it the game's sound: src/audio)
@@ -63,6 +66,19 @@ int g_volume = 5, g_music = 5;
 // The dust behind the wheels: 0 the arcade's flat fans, 1 the game's own
 // program's clouds and stones (its DUST: ENHANCED, as it starts)
 int g_dust = 1;
+// How far ahead, in metres, the course's spectators, cameramen and signs are
+// put in the scene (the game's own program's OBJECT DISTANCE, 250 as it
+// starts; the cabinet's is 100: game_hooks.cpp)
+int g_objects = 250;
+// SELECT COURSE (practice) with the game's own program's fifth card, FOREST,
+// the stage the ROM has but no select reaches (on as it starts: game_hooks.cpp)
+int g_forest = 1;
+
+// What the hooks of the game's own program read (game_hooks.cpp): as set here
+void apply_options() {
+    g_opt.object_distance = g_objects;
+    g_opt.forest = g_forest != 0;
+}
 
 // The settings that are not the driver's own, with where each value is kept
 template <class F>
@@ -83,6 +99,16 @@ void each_setting(F&& f) {
     dust.value = g_dust, dust.initial = 1;
     dust.hint = "Clouds that hang over the road and stones from the wheels, or the arcade's flat fans";
     f(std::move(dust), &g_dust);
+    Setting objects = level("object_distance", "Effects", "Object distance", g_objects, 250, 250, 50, " m",
+                            "How far ahead the spectators, cameramen and signs appear: 100 m is the cabinet's");
+    objects.least = 100;
+    f(std::move(objects), &g_objects);
+    Setting forest;
+    forest.id = "forest", forest.group = "Game", forest.label = "Forest", forest.kind = Setting::Kind::Choice;
+    forest.choices = {"Off", "On"};
+    forest.value = g_forest, forest.initial = 1;
+    forest.hint = "A fifth course in practice: the stage the ROM has but no select reaches";
+    f(std::move(forest), &g_forest);
     Setting vibration;
     vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
@@ -128,6 +154,9 @@ bool live_start(const std::string& data_dir, const std::string& save_dir, std::s
     else printf("[sound] no music board (dsb_program / dsb_mpeg missing)\n");
     g_sound.set_volume(float(g_volume));
     g_sound.set_music_gain(float(g_music));
+    apply_options();
+    // (the 2D pictures' "when" lines read the game's RAM: FOREST's start screen)
+    Pack2D::set_ram_reader([](uint32_t addr) { return rd32(addr); });
     Scsp::set_cubic(g_opt.cubic_samples);
     g_sound.set_rear_boost(g_opt.rear_boost);
     g_audio.set_speakers(AudioStream::Speakers(g_opt.speakers));
@@ -197,12 +226,13 @@ void live_controls(const std::function<bool(int)>* held, const float*) {
     if (d.press_coin) press_coin();
     if (d.press_start) press_start();
     if (driving) press_update();   // (a pad's coin and START stay down for a moment)
-    // The shakes of the force feedback and what the triggers feel, since they were last taken
-    const float shake = std::min(1.0f, g_ffb_shake.exchange(0.0f) * 2.5f);
+    // What the pad's motors and its triggers feel since they were last taken:
+    // the game's own program works it out from the player's car (pad_rumble.cpp)
+    const float low = g_pad_motor[0].exchange(0.0f), high = g_pad_motor[1].exchange(0.0f);
     const float left = g_trigger_rumble[0].exchange(0.0f), right = g_trigger_rumble[1].exchange(0.0f);
     const float strength = VIBRATION[std::clamp(g_vibration, 0, 3)], triggers = strength * float(g_trigger_percent) / 100.0f;
     if (d.pad >= 0 && g_devices && strength > 0) {
-        if (shake > 0.08f) g_devices->rumble(d.pad, strength * shake, strength * 0.6f * shake, 60);
+        if (low > 0.08f || high > 0.08f) g_devices->rumble(d.pad, strength * low, strength * high, 60);
         if (triggers * left > 0.05f || triggers * right > 0.05f) g_devices->rumble_triggers(d.pad, triggers * left, triggers * right, 60);
     }
 }
@@ -229,6 +259,17 @@ std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(
 // (said each time: a snapshot's frame built in between turns the remade dust
 // off, game_scene.h. Going from one to the other the builder starts it anew)
 void live_before_build(R3DSceneBuilder&, float) { r3d_set_sr2_dust(g_dust != 0); }
+
+// SELECT COURSE's FOREST card, as the game's own window has it (its app.cpp):
+// a copy of DESERT's card in VROM no one uses (game_hooks.cpp), with the
+// picture and the name band of the game's res/forest/card.png, its PROTOTYPE
+// badge over it
+void live_builder(R3DSceneBuilder& b, TexturePack& pictures) {
+    b.set_own_models(SR2_OWN_VROM);
+    b.set_own_pictures(&pictures);
+    b.own_texture(0x04F00100, {"res/forest/card.png", 0.0f, 2.0f / 3.0f, true, "res/forest/prototype.png"});
+    b.own_texture(0x02F80100, {"res/forest/card.png", 2.0f / 3.0f, 1.0f, true, "res/forest/prototype.png"});
+}
 void live_after_build(const R3DScene&) {}
 bool live_skies() { return false; }
 
@@ -256,6 +297,7 @@ bool live_set(const std::string& id, int value) {
         if (id == "volume") g_sound.set_volume(float(value));
         if (id == "music") g_sound.set_music_gain(float(value));
     });
+    if (done) apply_options();   // (the game thread's next frame)
     return done;
 }
 

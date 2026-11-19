@@ -20,7 +20,8 @@ namespace nico {
 // The culled faces are not drawn: a tool that wants them shown puts them
 // among the opaque ones (nico::to_show). Those of a view that is a vehicle's
 // alone (Material::Bodywork) are given beside the scene (R3DScene::backs),
-// for the rays the renderer traces: its body is closed to them.
+// for the rays the renderer traces: its body is closed to them. So are the
+// world view's, for the world's shadows (the far side of a hill casts one).
 // drawn_shadows false: the patches a game draws in the place of a shadow
 // (Material::DrawnShadow) are in the scene with nothing of them to see, for a
 // renderer that casts those shadows itself.

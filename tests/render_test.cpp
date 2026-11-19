@@ -93,7 +93,7 @@ static void test_scene() {
     s.backs.resize(4);   // (whatever it held)
     s.moving = 3;
     frame_to_scene(f, s);
-    CHECK(s.frame == 77 && s.polygons == 5 && s.moving == 0 && s.backs.empty());
+    CHECK(s.frame == 77 && s.polygons == 5 && s.moving == 0 && s.backs.size() == 3);   // (the world's culled face, for its shadow)
     CHECK(s.vertices.size() == 15 && s.viewports.size() == 2);
     if (s.vertices.size() != 15 || s.viewports.size() != 2) return;
     // Every vertex where it is in the frame, with its material's all
@@ -112,7 +112,7 @@ static void test_scene() {
     CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE));
     // A tool's mark: self-lit whatever shading it asks for, and still in the world
     CHECK(mark.flags == (R3D_LUMINOUS | R3D_WORLD));
-    CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists)
+    CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists, and among the backs)
 
     const R3DViewport &w = s.viewports[0], &g = s.viewports[1];
     const View& view = f.views[0];
@@ -125,7 +125,7 @@ static void test_scene() {
     CHECK(w.spot_color[1] == 1 && w.spot_color[0] == 0 && w.spot_center[0] == 0.2f && w.spot_center[1] == -0.1f);
     CHECK(w.spot_radius[0] == 0.5f && w.spot_radius[1] == 0.25f && w.spot_start == 0.04f && w.spot_extent == 30);
     CHECK(memcmp(w.world_axes, view.world_axes, 36) == 0 && memcmp(w.camera, view.eye, 12) == 0 && w.ground == 1.5f && w.scenery_far == 400);
-    CHECK(w.opaque_first == 0 && w.opaque_count == 3 && w.trans_first == 3 && w.trans_count == 3 && w.back_count == 0);
+    CHECK(w.opaque_first == 0 && w.opaque_count == 3 && w.trans_first == 3 && w.trans_count == 3 && w.back_first == 0 && w.back_count == 3);
     CHECK(g.priority == 3 && g.x == 16 && g.y == 300 && g.w == 96 && g.h == 64 && g.opaque_first == 9 && g.opaque_count == 6);
     CHECK(g.trans_count == 0 && g.sun_intensity == 0 && g.fog_density == 0 && g.spot_radius[0] == 1 && g.proj[0] == 1 && g.proj[5] == -1);
 
@@ -211,41 +211,42 @@ static void test_shadows() {
     }
     CHECK(bare.viewports[0].trans_first == 3 && bare.viewports[0].trans_count == 6);
 
-    // The car's far side beside the scene, whole triangles of it, as its
-    // vertices are in the frame; the world's culled faces are not wanted
+    // The world's culled faces and the car's far side beside the scene, whole
+    // triangles of them, as their vertices are in the frame: what the world's
+    // far side and the car's cast of shadow
     for (const R3DScene* scene : {&s, &bare}) {
         const R3DViewport &w = scene->viewports[0], &c = scene->viewports[1];
-        CHECK(w.back_count == 0);
-        CHECK(c.back_first == 0 && c.back_count == 6 && scene->backs.size() == 6);
-        for (size_t k = 0; k < scene->backs.size() && k < 6; k++) {
+        CHECK(w.back_first == 0 && w.back_count == 3);
+        CHECK(c.back_first == 3 && c.back_count == 6 && scene->backs.size() == 9);
+        for (size_t k = 0; k < scene->backs.size() && k < 9; k++) {
             const R3DVertex& x = scene->backs[k];
-            const Vertex& v = f.vertices[15 + k];
+            const Vertex& v = f.vertices[k < 3 ? 9 + k : 12 + k];
             CHECK(memcmp(x.pos, v.pos, 12) == 0 && memcmp(x.prev, v.pos, 12) == 0 && x.color == v.color && memcmp(x.uv, v.uv, 8) == 0);
-            CHECK(x.flags == (R3D_CAR | R3D_TEXTURED));
+            CHECK(x.flags == (k < 3 ? (R3D_WORLD | R3D_TEXTURED) : (R3D_CAR | R3D_TEXTURED)));
         }
     }
     // A scene made again has the backs of the frame it is made of, no others
     frame_to_scene(f, s);
-    CHECK(s.backs.size() == 6);
+    CHECK(s.backs.size() == 9);
     // Two cars: each its own part of them
     Frame two = f;
     two.views.push_back(two.views[1]);
     two.views[2].culled = {18, 3};
     frame_to_scene(two, s);
-    CHECK(s.backs.size() == 9 && s.viewports[1].back_first == 0 && s.viewports[1].back_count == 6);
-    CHECK(s.viewports[2].back_first == 6 && s.viewports[2].back_count == 3 && s.backs[6].color == 0xFF2040C2u);
+    CHECK(s.backs.size() == 12 && s.viewports[1].back_first == 3 && s.viewports[1].back_count == 6);
+    CHECK(s.viewports[2].back_first == 9 && s.viewports[2].back_count == 3 && s.backs[9].color == 0xFF2040C2u);
     // A range of them past the frame's end is cut
     two.views[2].culled = {21, 300};
     frame_to_scene(two, s);
-    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 6);
+    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 9);
     two.views[2].culled = {4000, 3};
     frame_to_scene(two, s);
-    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 6);
+    CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 9);
     // A view that does not begin with a car's bodywork is not a car's
     Frame other = f;
     other.views[1].opaque = {0, 3};
     frame_to_scene(other, s);
-    CHECK(s.backs.empty() && s.viewports[1].back_count == 0);
+    CHECK(s.backs.size() == 3 && s.viewports[1].back_count == 0);   // (the world's alone)
 }
 
 // The extras as values, as a menu's settings and as what the renderer is told
@@ -295,7 +296,7 @@ static void test_particles() {
         }
         // (and nothing else of the frame is one)
         for (uint32_t i = 0; i < first; i++) CHECK(!(s.vertices[i].flags & R3D_DUST));
-        CHECK(s.backs.size() == 6);   // (the car's far side, as without them)
+        CHECK(s.backs.size() == 9);   // (the world's culled faces and the car's far side, as without them)
     }
 }
 

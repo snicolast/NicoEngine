@@ -134,8 +134,9 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         range(view.translucent, v.trans_first, v.trans_count);
         // The far side of a body drawn in a view of its own, which the
         // renderer's rays want whole (r3d_raytrace.cpp: the sun came out
-        // through the sides the game left out, into the body's own shadow)
-        if (frame.vehicle(view)) {
+        // through the sides the game left out, into the body's own shadow),
+        // and of the world, for its shadows (the rays' and the shadow map's)
+        if (frame.vehicle(view) || view.role == View::Role::World) {
             uint32_t first, count;
             range(view.culled, first, count);
             v.back_first = uint32_t(out.backs.size());

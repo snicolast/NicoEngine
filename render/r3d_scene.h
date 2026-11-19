@@ -43,6 +43,11 @@ enum : uint32_t {
     R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people
     R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)
     R3D_DUST = 1 << 23,        // DUST: ENHANCED: a particle drawn by r3d.frag's dust()
+    // Fading in or out by the game's LOD (drawn translucent only for that): it
+    // still casts a traced sun shadow, as solid as the top 6 bits say (0..63).
+    // (As Sega Rally 2's own; no frame says so yet: r3d_raytrace.cpp)
+    R3D_LOD_FADE = 1 << 25,
+    R3D_LOD_SHADOW_SHIFT = 26,
 };
 
 struct R3DViewport {
@@ -71,7 +76,8 @@ struct R3DViewport {
     uint32_t opaque_first = 0, opaque_count = 0;
     uint32_t trans_first = 0, trans_count = 0;
     // Its solid one-sided polygons turned away from the camera, which are not
-    // drawn (R3DScene::backs): the traced sun shadows need the whole car
+    // drawn (R3DScene::backs): the traced sun shadows need the whole car, and
+    // the world's far side casts shadow too (the rays' and the shadow map's)
     uint32_t back_first = 0, back_count = 0;
     // Atmosphere: the viewport showing the game world gets its orientation
     // and a camera position tracked from the scenery
@@ -88,7 +94,8 @@ struct R3DScene {
     // The polygons the back-face test left out (R3DViewport::back_first), as
     // triangles, never drawn: the ray tracer takes the player's car's, whose
     // shadow otherwise had holes where the sun's rays left the car through
-    // its sides turned away from the camera
+    // its sides turned away from the camera, and both shadows take the
+    // world's (a hill's far side shades the road beyond it)
     std::vector<R3DVertex> backs;
     uint64_t frame = 0;
     size_t polygons = 0;

@@ -221,7 +221,7 @@ and RB for the pages.
 | Page | What it has |
 | --- | --- |
 | Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
-| Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **Sharpen**; and, of the game's own, its **Dust** (enhanced: clouds that hang over the road and stones thrown up by the wheels, as its own program starts with; or original: the arcade's flat fans behind the wheels) and its **Object distance** (how far ahead the spectators, cameramen and signs appear: 100 to 250 m, 250 as its own program starts; the cabinet's 100) |
+| Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **FXAA**, **Sharpen**; and, of the game's own, its **Dust** (enhanced: clouds that hang over the road and stones thrown up by the wheels, as its own program starts with; or original: the arcade's flat fans behind the wheels) and its **Object distance** (how far ahead the spectators, cameramen and signs appear: 100 to 250 m, 250 as its own program starts; the cabinet's 100) |
 | Game | **Forest**: the fifth course in practice, the stage the ROM has but no select reaches, as the game's own program adds it (on); its card has the game's own picture |
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
@@ -236,13 +236,19 @@ F2, F3) and the viewer's own (F1, F5, Esc, Tab, F7, F11, F12, M, T) can be
 given to nothing. **Esc** stops the waiting, which also ends by itself after
 five seconds.
 
-The effects are on from the first, as in the game's own program. A switch
-changes the picture under the menu at once, which is the way to see what
-each one does. **Ray tracing**, **RT reflections** and **Global
-illumination** need a graphics card that traces rays (NVIDIA RTX, AMD RX 6000
-or newer): on another they are listed as off and cannot be changed, and the
-sun's shadows come from a shadow map. With the shadows traced, the dark patch
-the game draws under each car is left out: the car casts its own. **Dust** is
+The effects are on from the first, as in the game's own program, but for
+**FXAA**: the game gives it to a card without DLSS in the place of MSAA, and
+the engine draws with MSAA (`--msaa`). Started with `--msaa 1`, FXAA takes
+its place, far cheaper on an older card. A switch changes the picture under
+the menu at once, which is the way to see what each one does. **Ray
+tracing**, **RT reflections** and **Global illumination** need a graphics
+card that traces rays fast enough (NVIDIA RTX 30, AMD RX 7000 or newer, Intel
+Arc; `NICO_RT_ANY_GPU=1` offers them on any card whose driver traces rays):
+on another they are listed as off and cannot be changed, and the sun's
+shadows come from a shadow map. With the shadows traced, the dark patch the
+game draws under each car is left out: the car casts its own. With the sun's
+shadows on, the textures Sega Rally 2 has with a shadow painted in (FOREST's
+road) are drawn as the plain one, so the shadow does not come twice. **Dust** is
 the game's own doing, not the renderer's: enhanced, the game's builder takes
 the arcade's fans of dust out and raises clouds in their place, frame after
 frame, so switched in the middle of a race the clouds begin anew behind the

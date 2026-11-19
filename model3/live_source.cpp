@@ -73,6 +73,7 @@ public:
     }
 
     void wide(float by) override { wide_ = by; }
+    void sun_shadows(bool on) override { shadows_ = on; }
     bool skies() const override { return game::live_skies(); }
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
@@ -111,7 +112,7 @@ public:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_)
+        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_ && shadows_ == made_shadows_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
         // (... and when a player has the game's skies drawn anew, or no longer)
@@ -132,7 +133,7 @@ public:
         out.clear();
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
         if (state) {
-            TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
+            TexturePack* pack = game::pack_for(pack_, use.textures, shadows_);
             builder_.set_texture_pack(pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
             game::live_before_build(builder_, wide_);
@@ -144,6 +145,7 @@ public:
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
         made_wide_ = wide_;
+        made_shadows_ = shadows_;
         state_ = std::move(state);
         use_ = use;
         made_ = true;
@@ -173,6 +175,7 @@ private:
     float pointer_[2] = {0, 0};   // where the mouse points, said since the controls were last given
     bool pointed_ = false;
     nico::PackUse use_;
+    bool shadows_ = false, made_shadows_ = false;   // the renderer casts the sun's shadows: asked for, and the last frame's
     float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)

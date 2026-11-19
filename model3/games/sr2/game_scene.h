@@ -149,4 +149,14 @@ inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots
     pack.set_max_slots(slots);
 }
 
+// The pack as a frame is made with it: its pictures in the place of the
+// game's textures (`textures`), and with the sun's shadows cast by the
+// renderer (`sun_shadows`) the road's textures with shadows painted in drawn
+// as the plain one (FOREST's start: texture_pack.h). nullptr: nothing of it
+inline TexturePack* pack_for(TexturePack& pack, bool textures, bool sun_shadows) {
+    pack.set_use_files(textures);
+    pack.set_unpaint_shadows(sun_shadows);
+    return pack.active() ? &pack : nullptr;
+}
+
 }   // namespace game

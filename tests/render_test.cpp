@@ -306,11 +306,11 @@ static void test_extras() {
     const ExtraLevels off = levels_of(none);
     CHECK(off == ExtraLevels{});
     CHECK(off.haze == 0 && off.bloom == 0 && off.occlusion == 0 && off.shadows == 0 && off.sharpen == 0 && off.saturation == 1 && off.gamma == 1);
-    CHECK(off.ray_tracing == 0 && off.bounced == 0 && !off.sun && !off.soft && !off.hdr && !off.reflections);
+    CHECK(off.ray_tracing == 0 && off.bounced == 0 && !off.sun && !off.soft && !off.hdr && !off.reflections && !off.fxaa);
     // All of them, at the strengths the game's own program gives them
     const ExtraLevels on = levels_of(all);
     CHECK(on.haze == 1 && on.bloom == 1 && on.occlusion == 1 && on.shadows == 1 && on.sharpen == 0.5f && on.saturation == 1 && on.gamma == 1);
-    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun && on.soft && on.hdr && on.reflections);
+    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun && on.soft && on.hdr && on.reflections && !on.fxaa);
     // Each one by itself: its setting sets it and nothing else, and the
     // renderer is told of it and of nothing else
     {
@@ -347,6 +347,7 @@ static void test_extras() {
             {"fx_saturation", 200, ex([](Extras& x) { x.saturation = 200; }), lv([](ExtraLevels& l) { l.saturation = 2; })},
             {"fx_gamma", 50, ex([](Extras& x) { x.gamma = 50; }), lv([](ExtraLevels& l) { l.gamma = 0.5f; })},
             {"fx_gamma", 150, ex([](Extras& x) { x.gamma = 150; }), lv([](ExtraLevels& l) { l.gamma = 1.5f; })},
+            {"fx_fxaa", 1, ex([](Extras& x) { x.fxaa = true; }), lv([](ExtraLevels& l) { l.fxaa = true; })},
             {"fx_sharpen", 1, ex([](Extras& x) { x.sharpen = true; }), lv([](ExtraLevels& l) { l.sharpen = 0.5f; })},
         };
         std::set<std::string> met;
@@ -373,10 +374,14 @@ static void test_extras() {
     e.saturation = 150, e.gamma = 85;
     CHECK(levels_of(e).saturation == 1.5f && std::fabs(levels_of(e).gamma - 0.85f) < 1e-6f);
 
+    // (all of them on: FXAA is not among what the game starts with)
+    Extras most = all;
+    most.fxaa = true;
+    CHECK(!all.fxaa);
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
-    const std::vector<Setting> page = extras_settings(all, none, true);
-    CHECK(page.size() == 13);
+    const std::vector<Setting> page = extras_settings(most, none, true);
+    CHECK(page.size() == 14);
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);
@@ -397,20 +402,20 @@ static void test_extras() {
         }
         CHECK(differ == 1);
         // ...and what it does not take leaves them as they were
-        Extras kept = all;
-        CHECK(!set_extra(kept, s.id, -1) && !set_extra(kept, s.id, level ? s.most + s.step : 9) && kept == all);
+        Extras kept = most;
+        CHECK(!set_extra(kept, s.id, -1) && !set_extra(kept, s.id, level ? s.most + s.step : 9) && kept == most);
         if (level) {
-            CHECK(!set_extra(kept, s.id, s.least + 1) && kept == all);
+            CHECK(!set_extra(kept, s.id, s.least + 1) && kept == most);
         }
     }
     // Set one by one from the page, they are the values the page was made of
     Extras made;
     for (const Setting& s : page) CHECK(set_extra(made, s.id, s.value));
-    CHECK(made == all);
-    for (const Setting& s : extras_settings(none, all, true)) CHECK(set_extra(made, s.id, s.value));
+    CHECK(made == most);
+    for (const Setting& s : extras_settings(none, most, true)) CHECK(set_extra(made, s.id, s.value));
     CHECK(made == none);
-    Extras same = all;
-    CHECK(!set_extra(same, "fx_nothing", 1) && !set_extra(same, "hd_textures", 0) && !set_extra(same, "", 0) && same == all);
+    Extras same = most;
+    CHECK(!set_extra(same, "fx_nothing", 1) && !set_extra(same, "hd_textures", 0) && !set_extra(same, "", 0) && same == most);
     // What they are: the game's own menu's
     auto find = [&](const char* id) -> const Setting* {
         for (const Setting& s : page)
@@ -429,7 +434,7 @@ static void test_extras() {
     // A graphics card that traces no rays: what needs them is listed, off,
     // and cannot be changed; the values a player had are still theirs
     int fixed = 0;
-    for (const Setting& s : extras_settings(all, all, false)) {
+    for (const Setting& s : extras_settings(most, most, false)) {
         const bool rays = s.id == "fx_ray_tracing" || s.id == "fx_reflections" || s.id == "fx_bounced_light";
         CHECK(s.fixed == rays);
         fixed += s.fixed;

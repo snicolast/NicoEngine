@@ -47,6 +47,11 @@ public:
     // Whether the game's skies are drawn anew, as the game that can run has
     // them set (Live::skies), for the frames made from now on
     virtual void skies(bool on) { (void)on; }
+    // Whether the renderer casts the sun's shadows, for the frames made from
+    // now on: a texture the game has with a shadow painted in is then drawn
+    // as the one without it, or the shadow came twice (Sega Rally 2's FOREST
+    // road)
+    virtual void sun_shadows(bool on) { (void)on; }
     // The frame of the open snapshot, with what is asked of the pack: the
     // pictures it then names are handed over by take_images
     virtual void frame(PackUse pack, Frame& out) = 0;
@@ -90,6 +95,7 @@ public:
     virtual void pointer(float x, float y) { (void)x, (void)y; }
     // As Source's
     virtual void wide(float by) = 0;
+    virtual void sun_shadows(bool on) { (void)on; }
     // Whether a player has the game's skies drawn anew (one of its settings)
     virtual bool skies() const { return false; }
     // What the keys and the devices do, a line each, for whoever shows them

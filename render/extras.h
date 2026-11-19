@@ -29,6 +29,9 @@ struct Extras {
     bool bounced = false;      // the sun's light bounced once off the world (with ray tracing)
     bool soft = false;         // dust and smoke fade where they meet what is behind them
     bool hdr = false;          // light above white is kept and rolled off, the exposure adapts
+    // Edges smoothed over the finished picture (FXAA): what a card without
+    // DLSS gets in Sega Rally 2 in the place of MSAA. Not in Extras::all()
+    bool fxaa = false;
     bool sharpen = false;
     int saturation = 100;      // of the colours, in %: 0 grey, 100 as they are
     int gamma = 100;           // in %: 100 as it is, more is brighter mid-tones
@@ -59,7 +62,7 @@ struct ExtraLevels {
     float haze = 0, bloom = 0, occlusion = 0, shadows = 0, sharpen = 0;
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
-    bool sun = false, soft = false, hdr = false, reflections = false;
+    bool sun = false, soft = false, hdr = false, reflections = false, fxaa = false;
     bool operator==(const ExtraLevels&) const = default;
 };
 ExtraLevels levels_of(const Extras& extras);

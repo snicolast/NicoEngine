@@ -91,4 +91,9 @@ inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots
     pack.set_slot_limit(slots);
 }
 
+// The pack as a frame is made with it: its pictures in the place of the
+// game's textures (`textures`). It has no shadows painted into its textures.
+// nullptr: nothing of it
+inline TexturePack* pack_for(TexturePack& pack, bool textures, bool) { return textures && pack.active() ? &pack : nullptr; }
+
 }   // namespace game

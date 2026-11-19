@@ -74,13 +74,14 @@ public:
 
     void wide(float by) override { wide_ = by; }
     void skies(bool on) override { skies_ = on; }
+    void sun_shadows(bool on) override { shadows_ = on; }
 
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
     void frame(nico::PackUse use, nico::Frame& out) override {
         out.clear();
         if (!capture_.state) return;
-        TexturePack* pack = use.textures && pack_.active() ? &pack_ : nullptr;
+        TexturePack* pack = game::pack_for(pack_, use.textures, shadows_);
         R3DSceneBuilder builder;
         game::setup_builder(builder);
         builder.set_vrom(vrom_.data(), vrom_.size());
@@ -127,6 +128,7 @@ private:
     Layers layers_;                          // the open snapshot's 2D...
     bool composed_ = false, sharp_ = false;   // ...once drawn, and whether with the pack
     bool skies_ = false, skies_drawn_ = false;   // the game's skies drawn anew: asked for, and in that 2D
+    bool shadows_ = false;   // the renderer casts the sun's shadows (sun_shadows)
 };
 
 std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSource>(); }

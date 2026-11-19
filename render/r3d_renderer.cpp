@@ -1924,7 +1924,7 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     const bool sr2_on = sr2_hud_on();
     ComposePush pc{.scale = {lay.view_w * lay.scale * lay.px_aspect / W, SCREEN_H * lay.scale / H},
                    .offset = {lay.ox / W, lay.oy / H},
-                   .sharpen = {sharpen_, 0},
+                   .sharpen = {sharpen_, fxaa() ? 1.0f : 0.0f},
                    .window = {W, H},
                    .layer2d = {lay.game_x0 / lay.view_w, SCREEN_W / lay.view_w},
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},

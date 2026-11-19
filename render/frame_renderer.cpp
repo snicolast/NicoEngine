@@ -61,6 +61,7 @@ void Renderer::set_extras(const Extras& extras) {
     r3d_.set_reflections(l.reflections);
     r3d_.set_global_illumination(l.bounced);
     r3d_.set_sharpen(l.sharpen);
+    r3d_.set_fxaa(l.fxaa);
 }
 
 void Renderer::add_images(std::vector<Image>&& images) {

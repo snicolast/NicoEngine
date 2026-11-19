@@ -10,7 +10,7 @@ namespace {
 // (Sega Rally 2's own: its settings_bridge.cpp and app.cpp)
 constexpr float BLOOM[4] = {0.0f, 0.6f, 1.0f, 1.6f};
 constexpr float SHARPEN = 0.5f;
-constexpr const char* NEEDS_RAYS = "Needs a graphics card with ray tracing (NVIDIA RTX, AMD RX 6000 or newer)";
+constexpr const char* NEEDS_RAYS = "Needs ray tracing on the card: NVIDIA RTX 30, AMD RX 7000 or newer, Intel Arc";
 
 // A switch of the page: its id and the value it is
 struct Switch {
@@ -29,11 +29,12 @@ constexpr Switch SWITCHES[] = {
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
+    {"fx_fxaa", &Extras::fxaa, "FXAA", "Smooths the edges over the finished picture: cheaper than MSAA on older cards", false},
     {"fx_sharpen", &Extras::sharpen, "Sharpen", "Brings back texture detail after the edge smoothing, without halos", false},
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_sharpen"};
+                                 "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
 
 }   // namespace
 
@@ -106,7 +107,7 @@ ExtraLevels levels_of(const Extras& e) {
     l.gamma = float(std::clamp(e.gamma, 50, 150)) / 100.0f;
     l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
     l.bounced = e.bounced ? 1 : 0;
-    l.sun = e.sun, l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections;
+    l.sun = e.sun, l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     return l;
 }
 

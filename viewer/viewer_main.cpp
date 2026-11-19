@@ -495,6 +495,8 @@ void Viewer::build_scene() {
     if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
     // (the skies as the game has them set, there in a snapshot too)
     if (nico::Live* live = game_live()) source_->skies(live->skies());
+    // (a texture with a shadow painted in drawn without it, where the renderer casts the sun's)
+    source_->sun_shadows(extras_.shadows);
     source_->frame(pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(std::move(images));
@@ -573,6 +575,8 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (nico::set_extra(extras_, id, value)) {
         scene_dirty_ = true;   // (the renderer has them with the next picture: refresh)
+        // (the sun's shadows: a game's textures with shadows painted in, made again without them or with)
+        if (id == "fx_shadows" && !playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
         return true;
     }
     return false;
@@ -979,7 +983,9 @@ void Viewer::log_models() {
 
 // The newest frame of the running game, if it made one, in the place of the one in hand
 void Viewer::take_live_frame() {
-    if (!live_ || !live_->frame(pack_, base_)) return;
+    if (!live_) return;
+    live_->sun_shadows(extras_.shadows);
+    if (!live_->frame(pack_, base_)) return;
     log_models();
     if (!live_seen_) panel_dirty_ = true;
     live_seen_ = true;

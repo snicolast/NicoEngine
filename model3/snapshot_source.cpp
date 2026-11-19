@@ -74,7 +74,7 @@ public:
 
     void wide(float by) override { wide_ = by; }
     void skies(bool on) override { skies_ = on; }
-    void sun_shadows(bool on) override { shadows_ = on; }
+    void lighting(nico::Lighting lit) override { shadows_ = lit.shadows; }
 
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
@@ -128,7 +128,7 @@ private:
     Layers layers_;                          // the open snapshot's 2D...
     bool composed_ = false, sharp_ = false;   // ...once drawn, and whether with the pack
     bool skies_ = false, skies_drawn_ = false;   // the game's skies drawn anew: asked for, and in that 2D
-    bool shadows_ = false;   // the renderer casts the sun's shadows (sun_shadows)
+    bool shadows_ = false;   // the renderer casts the sun's shadows (lighting)
 };
 
 std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSource>(); }

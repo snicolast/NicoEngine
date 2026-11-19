@@ -228,7 +228,7 @@ std::vector<nico::Menu::Key> live_in_menu(bool) { return {}; }
 // the sides of a wide one too, and the game is told how far beyond its own
 // screen that is (it then aims its shots and draws its X from where the gun
 // points, not from the eight bits the cabinet's gun gives)
-void live_before_build(R3DSceneBuilder&, float wide) { g_aim_reach = std::max(0.0f, (wide - 1.0f) / 2.0f); }
+void live_before_build(R3DSceneBuilder&, float wide, nico::Lighting) { g_aim_reach = std::max(0.0f, (wide - 1.0f) / 2.0f); }
 
 // The stage select screen marks the gun with a small textured dot in its top
 // view (in a stage the game draws an X with no texture): the game maps the

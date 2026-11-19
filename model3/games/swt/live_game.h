@@ -9,6 +9,7 @@
 
 #include "controls.h"
 #include "settings.h"
+#include "source.h"
 
 class R3DSceneBuilder;   // the game's own (its src/video/r3d_scene.h)
 class TexturePack;       // ... and its texture_pack.h
@@ -37,7 +38,7 @@ std::vector<std::string> live_keys();
 // builder `b`, for a picture `wide` times as wide as the game's screen: the
 // game is told how wide, so that it draws what the sides show, and the
 // builder what the game is at (a stage, a duel), as the game's own window does
-void live_before_build(R3DSceneBuilder& b, float wide);
+void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting lit);
 // Once, when the game starts, to the builder that makes its frames: models of
 // the game's own program with pictures of its own, loaded into `pictures`
 // (Sega Rally 2's FOREST card)

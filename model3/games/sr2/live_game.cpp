@@ -258,7 +258,15 @@ std::vector<nico::Menu::Key> live_in_menu(bool in_front) { return wheel_in_menu(
 
 // (said each time: a snapshot's frame built in between turns the remade dust
 // off, game_scene.h. Going from one to the other the builder starts it anew)
-void live_before_build(R3DSceneBuilder&, float) { r3d_set_sr2_dust(g_dust != 0); }
+// FOREST (its race, by the round the game keeps at 0x22CF48: the course's id
+// and 6 times the kind, FOREST's id 1) lit with more ambient light, and its
+// road's shadows painted with a grey colour left out where the renderer casts
+// the sun's: R3DSceneBuilder::set_forest, as the game's own window tells it
+void live_before_build(R3DSceneBuilder& b, float, nico::Lighting lit) {
+    r3d_set_sr2_dust(g_dust != 0);
+    const uint32_t round = rd32(0x22CF48);
+    b.set_forest(round < 18 && round % 6 == 1, lit.sun, lit.shadows);
+}
 
 // SELECT COURSE's FOREST card, as the game's own window has it (its app.cpp):
 // a copy of DESERT's card in VROM no one uses (game_hooks.cpp), with the

@@ -82,6 +82,10 @@ struct Options {
     // edges, in a colour of their own, and a click picks them. Off: nothing
     // of them is drawn or picked
     bool traces = false;
+    // The world's far side, whole, kept in its View::culled for a renderer
+    // that casts the world's shadows (not drawn): about half the scenery
+    // faces away from the camera, and left out it cast no shadow
+    bool world_backs = false;
 
     bool shows(const Frame& frame, size_t view) const {
         if (view >= frame.views.size() || (solo >= 0 && size_t(solo) != view)) return false;

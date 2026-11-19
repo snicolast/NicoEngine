@@ -1100,6 +1100,8 @@ void Viewer::refresh() {
     opt_.traces = !playing_;
     // (an edit to every copy of the model: all of them lit, the selected one the most)
     opt_.copies = !one_copy_;
+    // (the world's far side for the renderer's shadows: not drawn)
+    opt_.world_backs = true;
     own_.clear();
     if (mod_on_) nico::apply(mod_, seen_, nico::Hidden::Marked, &own_);
     nico::to_show(seen_, opt_, layout(), shown_);

@@ -516,11 +516,13 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         v.translucent.first = uint32_t(out.vertices.size());
         list(src.translucent, &Model::translucent, gone[1]);
         v.translucent.count = uint32_t(out.vertices.size()) - v.translucent.first;
-        // The far side of a vehicle that has the view to itself, whole and
-        // from wherever it is looked at: not to be drawn, but there for a
-        // renderer that casts the vehicle's shadow (what a tool has hidden
-        // is not)
-        if (seen.vehicle(src)) {
+        // The far side of a vehicle that has the view to itself, and of the
+        // world when asked (Options::world_backs), whole and from wherever it
+        // is looked at: not to be drawn, but there for a renderer that casts
+        // their shadows (what a tool has hidden is not). Without the world's,
+        // as the camera turned the hills' sides came and went, their shadows
+        // sweeping over the road in chunks (Sega Rally 2's issue 131)
+        if (seen.vehicle(src) || (opt.world_backs && src.role == View::Role::World)) {
             const size_t at = out.vertices.size();
             for (Range r : without(src.culled, gone[2])) append(out.vertices, seen.vertices, r);
             v.culled = {uint32_t(at), uint32_t(out.vertices.size() - at)};

@@ -233,6 +233,7 @@ void live_before_build(R3DSceneBuilder&, float wide) { g_aim_reach = std::max(0.
 // The stage select screen marks the gun with a small textured dot in its top
 // view (in a stage the game draws an X with no texture): the game maps the
 // gun another way there, and keeps its dot on its own 4:3 picture
+void live_builder(R3DSceneBuilder&, TexturePack&) {}
 bool live_skies() { return g_sky != 0; }
 
 void live_after_build(const R3DScene& scene) {

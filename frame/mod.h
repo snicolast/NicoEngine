@@ -50,15 +50,34 @@ struct Which {
     bool operator==(const Which& o) const { return id == o.id && around == o.around; }
 };
 
-// What a Mod does to it
+// A turn as Edit::turn has it (degrees about x, y and z: z first, then x,
+// then y) as a matrix of rows, and back (x within a quarter round either way)
+void turn_matrix(const float degrees[3], double r[9]);
+void turn_degrees(const double r[9], float degrees[3]);
+// A turn, then `by` degrees more about its own `axis` (0 x, 1 y, 2 z) as it is turned
+void turn_more(const float degrees[3], int axis, float by, float out[3]);
+
+// What a Mod does to it: an Entity of the Scene the editor shows, with its
+// Components (a name; Transform: moved, turned, scaled; Visible)
 struct Edit : Which {
-    bool hidden = false;         // nothing of it is drawn
-    float move[3] = {0, 0, 0};   // along its own x, y and z axes (Model::axes), in the frame's unit
+    std::string name;             // what the person called it ("": none given)
+    bool hidden = false;          // nothing of it is drawn
+    float move[3] = {0, 0, 0};    // along its own x, y and z axes as the game has them (Model::axes), in the frame's unit
+    // Turned about its own origin, in degrees about its own axes: z, then x,
+    // then y (as Unity), and scaled along them, before it is moved. Its axes
+    // are left as the game has them: a move is along those
+    float turn[3] = {0, 0, 0};
+    float scale[3] = {1, 1, 1};
 
     bool moved() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
-    bool none() const { return !hidden && !moved(); }
+    bool turned() const { return turn[0] != 0 || turn[1] != 0 || turn[2] != 0; }
+    bool scaled() const { return scale[0] != 1 || scale[1] != 1 || scale[2] != 1; }
+    bool shaped() const { return turned() || scaled(); }   // its triangles change, not only where they are
+    bool none() const { return name.empty() && !hidden && !moved() && !shaped(); }
     bool operator==(const Edit& o) const {
-        return Which::operator==(o) && hidden == o.hidden && move[0] == o.move[0] && move[1] == o.move[1] && move[2] == o.move[2];
+        for (int i = 0; i < 3; i++)
+            if (move[i] != o.move[i] || turn[i] != o.turn[i] || scale[i] != o.scale[i]) return false;
+        return Which::operator==(o) && name == o.name && hidden == o.hidden;
     }
 };
 
@@ -75,6 +94,11 @@ public:
 
     void hide(const Which& which, bool hidden);
     void move(const Which& which, const float by[3]);   // on top of what it was moved already
+    // Its Transform as a whole: where it is moved, how turned and scaled
+    // (a scale is kept between 0.001 and 1000)
+    void place(const Which& which, const float move[3], const float turn[3], const float scale[3]);
+    // Its name in the Scene ("": none; a '#' or the end of a line is left out)
+    void name(const Which& which, const std::string& name);
     void restore(const Which& which);                   // as the game has it
     void clear() { edits_.clear(); }
 
@@ -120,13 +144,20 @@ void in_frame(const Model& model, const float move[3], float step[3]);
 //   game sr2
 //   hide 0x1A2B3C
 //   move 0x1A2B3C 0.5 0 -2
+//   turn 0x1A2B3C 0 90 0             (version 3, as the two below)
+//   scale 0x1A2B3C 1 2 1
+//   name 0x1A2B3C Cone at the third bend
 // and, with edits to one copy alone (then it says `nico mod 2`), a block a copy:
 //   one 0x1A2B3C
 //   by 1.5 0 -2.25        (a Spot of it, a line each)
 //   by -3 0.125 4
 //   hide
 //   move 0.5 0 -2
-// (# starts a comment). Nothing of a game is in it: it can be shared
+//   turn 0 45 0
+//   scale 2 2 2
+//   name The left one
+// (# starts a comment). Nothing of a game is in it: it can be shared. A
+// name, a turn or a scale makes it `nico mod 3`
 std::string mod_text(const Mod& mod);
 // false with the reason in `error` (a line that is not understood: the file
 // may be of a later version, and is better left alone), and `mod` is left as it was
@@ -143,6 +174,9 @@ public:
     void before(const Mod& mod);   // just before a change to it
     bool undo(Mod& mod);           // false: nothing to undo
     bool redo(Mod& mod);
+    // A change begun (before) that left the Mod as it was: no step of the
+    // undo after all. true: so it was, and the step is gone
+    bool forget(const Mod& mod);
     void clear() { past_.clear(), future_.clear(); }
 
 private:

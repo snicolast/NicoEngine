@@ -10,7 +10,7 @@ namespace nico {
 
 namespace {
 
-constexpr int VERSION = 1, VERSION_COPIES = 2;   // (the second: with edits to one copy alone)
+constexpr int VERSION = 1, VERSION_COPIES = 2, VERSION_SHAPES = 3;   // (with edits to one copy alone; with names, turns and scales)
 constexpr size_t HISTORY = 256;
 
 // What names a copy: so many of the places around it at most, chosen among
@@ -159,6 +159,55 @@ private:
     std::vector<std::pair<uint32_t, uint32_t>> ids_;     // and by what they are
 };
 
+std::string trimmed_name(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+// An edit's turn and scale done to a model's triangles, about its origin
+// along its axes (its normals turned alike, and their length kept)
+void shape(Frame& frame, const Model& m, const Edit& e) {
+    const Axes axes(m);
+    double r[9];
+    turn_matrix(e.turn, r);
+    for (Range range : {m.opaque, m.translucent, m.culled}) {
+        if (range.first >= frame.vertices.size()) continue;
+        const size_t end = std::min<size_t>(frame.vertices.size(), size_t(range.first) + range.count);
+        for (size_t i = range.first; i < end; i++) {
+            Vertex& v = frame.vertices[i];
+            float d[3], l[3], out[3];
+            for (int c = 0; c < 3; c++) d[c] = v.pos[c] - m.origin[c];
+            axes.in(d, l);
+            for (int c = 0; c < 3; c++) l[c] *= e.scale[c];
+            const float t[3] = {float(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]), float(r[3] * l[0] + r[4] * l[1] + r[5] * l[2]),
+                                float(r[6] * l[0] + r[7] * l[1] + r[8] * l[2])};
+            axes.out(t, out);
+            for (int c = 0; c < 3; c++) v.pos[c] = m.origin[c] + out[c];
+            // (a normal: the scale's inverse, so it stays square to the surface)
+            const float length = std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2]);
+            if (!(length > 0)) continue;
+            axes.in(v.normal, l);
+            for (int c = 0; c < 3; c++) l[c] /= e.scale[c];
+            const float n[3] = {float(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]), float(r[3] * l[0] + r[4] * l[1] + r[5] * l[2]),
+                                float(r[6] * l[0] + r[7] * l[1] + r[8] * l[2])};
+            axes.out(n, out);
+            const float now = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+            if (now > 0)
+                for (int c = 0; c < 3; c++) v.normal[c] = out[c] * length / now;
+        }
+    }
+}
+
+float kept_scale(float s) { return std::isfinite(s) ? std::clamp(s, 0.001f, 1000.0f) : 1.0f; }
+
+// A name as a line of the file can hold it
+std::string fit_name(const std::string& name) {
+    std::string out;
+    for (char c : name)
+        if (c != '#' && c != '\n' && c != '\r') out += c == '\t' ? ' ' : c;
+    return trimmed_name(out);
+}
+
 struct ById {
     bool operator()(const Edit& e, uint32_t id) const { return e.id < id; }
     bool operator()(uint32_t id, const Edit& e) const { return id < e.id; }
@@ -197,7 +246,68 @@ bool to_number(const std::string& word, float& value) {
     return !word.empty() && !*end && std::isfinite(value);
 }
 
+// A line after its first `words` words (a # and what follows it left out)
+std::string rest_of(const std::string& line, int words) {
+    std::string text = line.substr(0, line.find('#'));
+    size_t at = 0;
+    for (int i = 0; i < words; i++) {
+        at = text.find_first_not_of(" \t\r\n", at);
+        if (at == std::string::npos) return "";
+        at = text.find_first_of(" \t\r\n", at);
+        if (at == std::string::npos) return "";
+    }
+    return trimmed(text.substr(at));
+}
+
 }   // namespace
+
+void turn_matrix(const float degrees[3], double r[9]) {
+    const double k = 3.14159265358979323846 / 180.0;
+    const double cx = std::cos(degrees[0] * k), sx = std::sin(degrees[0] * k);
+    const double cy = std::cos(degrees[1] * k), sy = std::sin(degrees[1] * k);
+    const double cz = std::cos(degrees[2] * k), sz = std::sin(degrees[2] * k);
+    const double rx[9] = {1, 0, 0, 0, cx, -sx, 0, sx, cx};
+    const double ry[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
+    const double rz[9] = {cz, -sz, 0, sz, cz, 0, 0, 0, 1};
+    double xz[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            xz[i * 3 + j] = rx[i * 3] * rz[j] + rx[i * 3 + 1] * rz[3 + j] + rx[i * 3 + 2] * rz[6 + j];
+        }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) r[i * 3 + j] = ry[i * 3] * xz[j] + ry[i * 3 + 1] * xz[3 + j] + ry[i * 3 + 2] * xz[6 + j];
+}
+
+
+void turn_degrees(const double r[9], float degrees[3]) {
+    // R = Ry Rx Rz: r[5] = -sin x, r[2] = sin y cos x, r[8] = cos y cos x, r[3] = cos x sin z, r[4] = cos x cos z
+    const double k = 180.0 / 3.14159265358979323846;
+    const double sx = std::clamp(-r[5], -1.0, 1.0);
+    double x = std::asin(sx), y, z;
+    if (std::sqrt(r[3] * r[3] + r[4] * r[4]) > 1e-6) {
+        y = std::atan2(r[2], r[8]);
+        z = std::atan2(r[3], r[4]);
+    } else {   // (x a quarter round: y and z turn about the same line, all of it y)
+        y = std::atan2(-r[6], r[0]);
+        z = 0;
+    }
+    const double out[3] = {x * k, y * k, z * k};
+    for (int i = 0; i < 3; i++) {
+        degrees[i] = float(out[i]);
+        if (std::fabs(degrees[i]) < 1e-4f) degrees[i] = 0;   // (no -0 nor 1e-15 left over)
+    }
+}
+
+void turn_more(const float degrees[3], int axis, float by, float out[3]) {
+    double r[9], q[9], t[9];
+    turn_matrix(degrees, r);
+    float about[3] = {0, 0, 0};
+    about[std::clamp(axis, 0, 2)] = by;
+    turn_matrix(about, q);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) t[i * 3 + j] = r[i * 3] * q[j] + r[i * 3 + 1] * q[3 + j] + r[i * 3 + 2] * q[6 + j];
+    turn_degrees(t, out);
+}
 
 bool Mod::copies() const {
     for (const Edit& e : edits_)
@@ -239,6 +349,23 @@ void Mod::move(const Which& which, const float by[3]) {
     tidy(it);
 }
 
+void Mod::place(const Which& which, const float move[3], const float turn[3], const float scale[3]) {
+    const Which it = which;
+    Edit& e = at(it);
+    for (int i = 0; i < 3; i++) {
+        if (std::isfinite(move[i])) e.move[i] = move[i];
+        if (std::isfinite(turn[i])) e.turn[i] = std::fmod(turn[i], 360.0f);
+        e.scale[i] = kept_scale(scale[i]);
+    }
+    tidy(it);
+}
+
+void Mod::name(const Which& which, const std::string& name) {
+    const Which it = which;
+    at(it).name = fit_name(name);
+    tidy(it);
+}
+
 void Mod::restore(const Which& which) {
     if (const Edit* e = find(which)) edits_.erase(edits_.begin() + (e - edits_.data()));
 }
@@ -265,6 +392,27 @@ size_t apply(const Mod& mod, Frame& frame, Hidden hidden, std::vector<int>* own)
         if (!all && !one) continue;
         changed++;
         const bool hide = (all && all->hidden) || (one && one->hidden);
+        const bool gone = hide && hidden == Hidden::Gone;
+        if (!gone && ((all && all->shaped()) || (one && one->shaped()))) {
+            // Turned or scaled: each edit in its turn (every copy's, then
+            // this one's), shaped about where the model is then and moved
+            for (const Edit* e : {all, one}) {
+                if (!e) continue;
+                if (e->shaped()) shape(frame, m, *e);
+                if (!e->moved()) continue;
+                float step[3];
+                Axes(m).out(e->move, step);
+                for (int i = 0; i < 3; i++) m.origin[i] += step[i], m.moved[i] += step[i];
+                for (Range r : {m.opaque, m.translucent, m.culled}) {
+                    if (r.first >= frame.vertices.size()) continue;
+                    const size_t end = std::min<size_t>(frame.vertices.size(), size_t(r.first) + r.count);
+                    for (size_t i = r.first; i < end; i++)
+                        for (int c = 0; c < 3; c++) frame.vertices[i].pos[c] += step[c];
+                }
+            }
+            m.hidden = hide;
+            continue;
+        }
         float step[3] = {0, 0, 0};
         if ((all && all->moved()) || (one && one->moved())) {
             float move[3] = {0, 0, 0};
@@ -272,7 +420,6 @@ size_t apply(const Mod& mod, Frame& frame, Hidden hidden, std::vector<int>* own)
             Axes(m).out(move, step);
             for (int i = 0; i < 3; i++) m.origin[i] += step[i], m.moved[i] += step[i];
         }
-        const bool gone = hide && hidden == Hidden::Gone;
         m.hidden = hide && !gone;
         for (Range r : {m.opaque, m.translucent, m.culled}) {
             if (r.first >= frame.vertices.size()) continue;
@@ -357,7 +504,9 @@ void in_frame(const Model& model, const float move[3], float step[3]) { Axes(mod
 
 std::string mod_text(const Mod& mod) {
     char line[160];
-    snprintf(line, sizeof(line), "nico mod %d\n", mod.copies() ? VERSION_COPIES : VERSION);
+    bool shapes = false;
+    for (const Edit& e : mod.edits()) shapes = shapes || e.shaped() || !e.name.empty();
+    snprintf(line, sizeof(line), "nico mod %d\n", shapes ? VERSION_SHAPES : mod.copies() ? VERSION_COPIES : VERSION);
     std::string text = "# Nico Engine: what this Mod changes of the game. A line a model, named by its id\n";
     text += line;
     if (!mod.game.empty()) text += "game " + mod.game + "\n";
@@ -370,6 +519,18 @@ std::string mod_text(const Mod& mod) {
         if (e.moved()) {
             snprintf(line, sizeof(line), "move 0x%06X %.9g %.9g %.9g\n", e.id, double(e.move[0]), double(e.move[1]), double(e.move[2]));
             text += line;
+        }
+        if (e.turned()) {
+            snprintf(line, sizeof(line), "turn 0x%06X %.9g %.9g %.9g\n", e.id, double(e.turn[0]), double(e.turn[1]), double(e.turn[2]));
+            text += line;
+        }
+        if (e.scaled()) {
+            snprintf(line, sizeof(line), "scale 0x%06X %.9g %.9g %.9g\n", e.id, double(e.scale[0]), double(e.scale[1]), double(e.scale[2]));
+            text += line;
+        }
+        if (!e.name.empty()) {
+            snprintf(line, sizeof(line), "name 0x%06X ", e.id);
+            text += line + e.name + "\n";
         }
     }
     // One copy of a model alone: the one with a model at each of these places from it
@@ -386,8 +547,35 @@ std::string mod_text(const Mod& mod) {
             snprintf(line, sizeof(line), "move %.9g %.9g %.9g\n", double(e.move[0]), double(e.move[1]), double(e.move[2]));
             text += line;
         }
+        if (e.turned()) {
+            snprintf(line, sizeof(line), "turn %.9g %.9g %.9g\n", double(e.turn[0]), double(e.turn[1]), double(e.turn[2]));
+            text += line;
+        }
+        if (e.scaled()) {
+            snprintf(line, sizeof(line), "scale %.9g %.9g %.9g\n", double(e.scale[0]), double(e.scale[1]), double(e.scale[2]));
+            text += line;
+        }
+        if (!e.name.empty()) text += "name " + e.name + "\n";
     }
     return text;
+}
+
+// A line "turn" or "scale" of the file: that part of the edit's transform,
+// the rest kept. false: a scale that is not more than 0
+static bool set_shape(Mod& mod, const Which& which, bool turn, const float v[3]) {
+    const Edit* e = mod.find(which);
+    float move[3] = {0, 0, 0}, turned[3] = {0, 0, 0}, scale[3] = {1, 1, 1};
+    for (int i = 0; i < 3 && e; i++) {
+        move[i] = e->move[i];
+        turned[i] = e->turn[i];
+        scale[i] = e->scale[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        if (!turn && !(v[i] > 0)) return false;
+        (turn ? turned : scale)[i] = v[i];
+    }
+    mod.place(which, move, turned, scale);
+    return true;
 }
 
 bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
@@ -409,8 +597,9 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
         if (w.empty()) continue;
         if (!headed) {
             if (w.size() != 3 || w[0] != "nico" || w[1] != "mod") return bad("not a Mod of Nico Engine (it starts with \"nico mod 1\")");
-            if (atoi(w[2].c_str()) != VERSION && atoi(w[2].c_str()) != VERSION_COPIES)
-                return bad("a Mod of version " + w[2] + ": this engine reads up to version " + std::to_string(VERSION_COPIES));
+            const int version = atoi(w[2].c_str());
+            if (version < VERSION || version > VERSION_SHAPES)
+                return bad("a Mod of version " + w[2] + ": this engine reads up to version " + std::to_string(VERSION_SHAPES));
             headed = true;
         } else if (w[0] == "game" && w.size() == 2) {
             read.game = w[1];
@@ -425,6 +614,17 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
             for (int i = 0; i < 3; i++)
                 if (!to_number(w[size_t(2 + i)], by[i])) return bad("\"" + w[size_t(2 + i)] + "\" is not a number");
             read.move(id, by);
+        } else if ((w[0] == "turn" || w[0] == "scale") && w.size() == 5) {
+            uint32_t id;
+            float v[3];
+            if (!to_id(w[1], id)) return bad("\"" + w[1] + "\" is not a model's id");
+            for (int i = 0; i < 3; i++)
+                if (!to_number(w[size_t(2 + i)], v[i])) return bad("\"" + w[size_t(2 + i)] + "\" is not a number");
+            if (!set_shape(read, id, w[0] == "turn", v)) return bad("a scale is more than 0");
+        } else if (!copy && w[0] == "name" && w.size() >= 3) {
+            uint32_t id;
+            if (!to_id(w[1], id)) return bad("\"" + w[1] + "\" is not a model's id");
+            read.name(id, rest_of(line, 2));
         } else if (w[0] == "one" && w.size() == 2) {
             uint32_t id;
             if (!to_id(w[1], id)) return bad("\"" + w[1] + "\" is not a model's id");
@@ -438,6 +638,17 @@ bool mod_from_text(const std::string& text, Mod& mod, std::string& error) {
                 if (!to_number(w[size_t(1 + i)], spot.at[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
             if (done) return bad("\"by\" comes before what is done to the copy");
             one.around.push_back(spot);
+        } else if (copy && (((w[0] == "turn" || w[0] == "scale") && w.size() == 4) || (w[0] == "name" && w.size() >= 2))) {
+            if (!one.one()) return bad("a copy is told by the models around it: lines \"by\" come first");
+            if (w[0] == "name") {
+                read.name(one, rest_of(line, 1));
+            } else {
+                float v[3];
+                for (int i = 0; i < 3; i++)
+                    if (!to_number(w[size_t(1 + i)], v[i])) return bad("\"" + w[size_t(1 + i)] + "\" is not a number");
+                if (!set_shape(read, one, w[0] == "turn", v)) return bad("a scale is more than 0");
+            }
+            done = true;
         } else if ((w[0] == "hide" && w.size() == 1) || (w[0] == "move" && w.size() == 4)) {
             if (!copy) return bad("\"" + trimmed(line) + "\" does not say which model");
             if (!one.one()) return bad("a copy is told by the models around it: lines \"by\" come first");
@@ -497,6 +708,12 @@ void History::before(const Mod& mod) {
     if (past_.size() >= HISTORY) past_.erase(past_.begin());
     past_.push_back(mod);
     future_.clear();
+}
+
+bool History::forget(const Mod& mod) {
+    if (past_.empty() || !(past_.back() == mod)) return false;
+    past_.pop_back();
+    return true;
 }
 
 bool History::undo(Mod& mod) {

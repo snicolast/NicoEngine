@@ -120,6 +120,10 @@ bool view_ray(const Frame& frame, const View& v, const Layout& lay, float win_x,
 // wider than the game's)
 void view_angles(const Frame& frame, const View& v, const Layout& lay, float& across, float& down);
 
+// Where a point of a view (as the camera sees it) is drawn in the window:
+// view_ray the other way. false: it is not in front of the camera
+bool to_window(const Frame& frame, const View& v, const Layout& lay, const float point[3], float& win_x, float& win_y);
+
 // How much of the view one pixel of the window covers, at distance 1 from the
 // camera (times the distance: the size of a pixel there)
 float pixel_size(const View& v, const Layout& lay);

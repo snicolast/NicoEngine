@@ -555,6 +555,15 @@ bool view_ray(const Frame& frame, const View& v, const Layout& lay, float win_x,
     return true;
 }
 
+bool to_window(const Frame& frame, const View& v, const Layout& lay, const float point[3], float& win_x, float& win_y) {
+    if (!(point[2] < -1e-4f) || lay.scale <= 0) return false;
+    const Place p = place_of(frame, v, lay);
+    const float nx = (p.l0 * point[0] + p.l2 * point[2]) / -point[2], ny = (v.lens[1] * point[1] + v.lens[3] * point[2]) / -point[2];
+    win_x = lay.ox + (p.x + (nx + 1) / 2 * p.w) * lay.scale * lay.px_aspect;
+    win_y = lay.oy + (v.y + (ny + 1) / 2 * v.h) * lay.scale;
+    return std::isfinite(win_x) && std::isfinite(win_y);
+}
+
 void view_angles(const Frame& frame, const View& v, const Layout& lay, float& across, float& down) {
     float l0 = std::fabs(place_of(frame, v, lay).l0), l1 = std::fabs(v.lens[1]);
     across = l0 > 1e-9f ? 1.0f / l0 : 0.0f;

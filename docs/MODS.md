@@ -106,6 +106,29 @@ then what is done to it. A Mod with such a block says `nico mod 2`:
     hide
     move 0.5 0 -2
 
+An edit can also turn and scale the model, about its own origin, and give it
+a name (an Entity of the editor's Scene). A Mod with any of these says
+`nico mod 3`:
+
+    nico mod 3
+    game sr2
+    move 0x1A2B3C 0.5 0 -2
+    turn 0x1A2B3C 0 45 0
+    scale 0x1A2B3C 1 2 1
+    name 0x1A2B3C Gate on the left
+    one 0x2B3C4D
+    by 1.5 0 -2.25
+    by -3 0.125 4
+    by 6 0 0.5
+    turn 0 90 0
+    name The sign by the bridge
+
+`turn` is in degrees about the model's own x, y and z axes, z first, then x,
+then y (as Unity has it); `scale` is along those axes, more than 0. Both are
+done before the move, and leave the model's axes as the game has them: `move`
+is along those still. A name is the rest of the line (no `#` in it). A Mod
+with none of these is written as before, so an older engine still reads it.
+
 There is nothing of a game in it, so unlike a snapshot it can be shared. It
 is yours, not the repository's: `mods/` is not committed.
 
@@ -128,7 +151,9 @@ are along `View::world_axes`.
 A hidden model keeps its place in the frame. For a renderer its triangles
 are shrunk to points; for the viewer it is only marked (`Model::hidden`), and
 what the viewer shows leaves it out or draws its trace (`to_show`,
-`Options::traces`). A moved one has its vertices moved, and remembers by how much
+`Options::traces`). A turned or scaled one has its vertices turned and scaled
+about its origin along its axes, and its normals with them (by the scale's
+inverse, so they stay square to the faces, their length kept). A moved one has its vertices moved, and remembers by how much
 (`Model::moved`): the faces the game's camera could not see (**B**) were left
 out by the game as seen from where the model was, and are shown from where it
 is now.

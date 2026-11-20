@@ -630,6 +630,7 @@ add_executable(NicoViewer
     viewer/editor.cpp
     viewer/widgets.cpp
     frame/entities.cpp
+    frame/gizmo.cpp
     frame/free_view.cpp
     frame/mod.cpp
     frame/model_log.cpp
@@ -677,7 +678,7 @@ endif()
 
 if(NICO_TESTS)
     # Nico Frame and its tools by themselves: no game is compiled in
-    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp)
+    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp frame/gizmo.cpp)
     target_include_directories(frame_test PRIVATE frame)
     add_test(NAME frame COMMAND frame_test)
     # The settings a player may change, their file and the menu that lists them: no game, no window

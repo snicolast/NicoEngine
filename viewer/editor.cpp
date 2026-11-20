@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include <dwmapi.h>
+
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_win32.h"
@@ -162,6 +164,18 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     if (windows_font("segoeui.ttf")) {
         bold_ = windows_font("seguisb.ttf");
         mono_ = windows_font("consola.ttf");
+    }
+
+    // Windows' own bar over the window dark too, in the editor's bar colour
+    // where Windows 11 lets it be set (Windows 10 has its own dark grey)
+    {
+        const BOOL dark = TRUE;
+        DwmSetWindowAttribute(presenter.hwnd(), 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+        const COLORREF bar = RGB(0x17, 0x18, 0x1B), text = RGB(0xE6, 0xE8, 0xEB);
+        DwmSetWindowAttribute(presenter.hwnd(), 35 /* DWMWA_CAPTION_COLOR */, &bar, sizeof(bar));
+        DwmSetWindowAttribute(presenter.hwnd(), 36 /* DWMWA_TEXT_COLOR */, &text, sizeof(text));
+        // (a window already on screen draws its bar again only when told)
+        SetWindowPos(presenter.hwnd(), nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 
     if (!ImGui_ImplWin32_Init(presenter.hwnd())) return false;

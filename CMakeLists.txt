@@ -628,6 +628,7 @@ add_executable(NicoViewer
     viewer/viewer_main.cpp
     viewer/panel.cpp
     viewer/editor.cpp
+    viewer/widgets.cpp
     frame/entities.cpp
     frame/free_view.cpp
     frame/mod.cpp

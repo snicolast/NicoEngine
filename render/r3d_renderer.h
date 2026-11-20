@@ -83,6 +83,9 @@ public:
 
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
+    // The part of the window the picture goes in (an editor's panels around
+    // it), in window pixels; a width or height of 0: the whole window
+    void set_area(float x, float y, float w, float h) { area_[0] = x, area_[1] = y, area_[2] = w, area_[3] = h; }
     void set_pixel_aspect(float a) { px_aspect_ = a; }   // Options::pixel_aspect
     // true: 2D layers upscaled with xBR; false: plain square pixels
     void set_smooth_2d(bool smooth) { smooth_2d_ = smooth; }
@@ -344,6 +347,7 @@ private:
     VkPipeline alpha_taa_ = VK_NULL_HANDLE;
     VkFormat compose_format_ = VK_FORMAT_UNDEFINED;
     float max_aspect_ = 16.0f / 9.0f;
+    float area_[4] = {0, 0, 0, 0};   // set_area
     float px_aspect_ = 1.0f;
     bool smooth_2d_ = true;
     bool hud_edges_ = true, hud_band_ = true;

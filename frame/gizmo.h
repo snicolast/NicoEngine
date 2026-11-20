@@ -28,6 +28,7 @@ struct Gizmo {
     bool usable[3] = {};
     bool toward[3] = {};
     float unit[3] = {1, 1, 1};    // Move: the frame's unit along the axis per unit of Edit::move
+    bool mirrored = false;        // its axes are a mirror's (the game's often are): a turn goes the other way round
     std::vector<std::array<float, 2>> ring[3];   // Turn: the ring about each axis, a line through these points
 };
 

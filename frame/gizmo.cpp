@@ -34,6 +34,8 @@ Gizmo gizmo_of(const Frame& seen, size_t model, const Edit* edit, Tool tool, con
     if (!to_window(seen, v, lay, m.origin, g.centre[0], g.centre[1])) return g;
     g.length = pixels * pixel_size(v, lay) * -m.origin[2];
     if (!(g.length > 0)) return g;
+    const float* ax = m.axes;
+    g.mirrored = ax[0] * (ax[4] * ax[8] - ax[5] * ax[7]) - ax[1] * (ax[3] * ax[8] - ax[5] * ax[6]) + ax[2] * (ax[3] * ax[7] - ax[4] * ax[6]) < 0;
     // Its axes, as the camera sees them: the game's (Move), or turned as the edit turns it
     float dir[3][3];
     double r[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -124,6 +126,8 @@ void gizmo_drag(const Gizmo& g, int handle, float x0, float y0, float x, float y
         // (the window's y goes down: a turn the right way round about an axis
         // that points at the camera goes the other way on the screen)
         if (g.toward[handle]) by = -by;
+        // (and a turn about an axis of a mirror's goes the other way round)
+        if (g.mirrored) by = -by;
         if (snap) by = snapped(by, 15);
         if (by != 0) turn_more(from.turn, handle, by, turn);
         return;

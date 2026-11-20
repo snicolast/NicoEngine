@@ -2110,6 +2110,28 @@ static void test_gizmo() {
         const uint32_t corner = B_QUAD + 1;   // (x + 1, y - 1 from its origin)
         CHECK(close_to(f.vertices[corner].pos[0] - 6, 1, 1e-4f) && close_to(f.vertices[corner].pos[1], 1, 1e-4f));
     }
+    {   // The same with axes of a mirror's (its x to the left, as the game's models often are): what is to
+        // the right of it still goes up when the pointer goes round from the right to the top
+        Frame mirror = base;
+        const float left_x[9] = {-1, 0, 0, 0, 1, 0, 0, 0, 1};
+        memcpy(mirror.models[MODEL_B].axes, left_x, sizeof(left_x));
+        const Gizmo g = gizmo_of(mirror, MODEL_B, nullptr, Tool::Turn, lay, 100);
+        CHECK(g.mirrored && !gizmo_of(base, MODEL_B, nullptr, Tool::Turn, lay, 100).mirrored && g.usable[2]);
+        gizmo_drag(g, 2, g.centre[0] + 100, g.centre[1], g.centre[0], g.centre[1] - 100, plain, false, move, turn, scale);
+        Mod mod;
+        const float none[3] = {0, 0, 0}, unit[3] = {1, 1, 1};
+        mod.place(Which(0x400), none, turn, unit);
+        Frame f = mirror;
+        apply(mod, f);
+        const uint32_t corner = B_QUAD + 1;
+        CHECK(close_to(f.vertices[corner].pos[0] - 6, 1, 1e-4f) && close_to(f.vertices[corner].pos[1], 1, 1e-4f));
+        // (and the other way round, down)
+        gizmo_drag(g, 2, g.centre[0] + 100, g.centre[1], g.centre[0], g.centre[1] + 100, plain, false, move, turn, scale);
+        mod.place(Which(0x400), none, turn, unit);
+        f = mirror;
+        apply(mod, f);
+        CHECK(close_to(f.vertices[corner].pos[0] - 6, -1, 1e-4f) && close_to(f.vertices[corner].pos[1], -1, 1e-4f));
+    }
 }
 
 int main() {

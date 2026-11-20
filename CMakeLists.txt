@@ -433,6 +433,10 @@ const int g_fn_count = 1;
         target_include_directories(${lib} PRIVATE ${include})
         # (a game's own code for its wheel reads it with SDL)
         target_link_libraries(${lib} PRIVATE SDL3::SDL3-static)
+        if(WIN32)
+            # (Sega Rally 2's telemetry sends by UDP: runtime/telemetry.cpp)
+            target_link_libraries(${lib} PRIVATE ws2_32)
+        endif()
         if(MSVC)
             # /bigobj: the recompiled files hold many functions. As the game builds them
             target_compile_options(${lib} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/bigobj /W4 /wd4146 /wd4102 /fp:strict /utf-8>)
@@ -485,6 +489,7 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/scsi53c810.cpp
         runtime/game_hooks.cpp
         runtime/pad_rumble.cpp
+        runtime/telemetry.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp

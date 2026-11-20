@@ -289,14 +289,11 @@ FetchContent_Declare(SDL3
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(SDL3)
 
-# Dear ImGui (its docking branch): the editor's panels (viewer/editor.*), drawn
-# over the frame with its Win32 and Vulkan back ends. Fetched with git at a
-# fixed commit, its tag v1.92.4-docking. It has no CMakeLists.txt of its own:
-# the library is made here from its sources
-FetchContent_Declare(imgui
-    GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG 6e42d802fad80cd83de5e0d0bff1465f5f5615a2)
-FetchContent_MakeAvailable(imgui)
+# Dear ImGui (its docking branch, v1.92.4-docking): the editor's panels
+# (viewer/editor.*), drawn over the frame with its Win32 and Vulkan back ends.
+# Its few files are kept in this repository (third_party/imgui): nothing to
+# download. It has no CMakeLists.txt of its own: the library is made below
+set(imgui_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
 
 # nico_model3_live(<id> <folder> SOURCES <the game's own files, from its src>...
 #                  [ENGINE_SOURCES <the engine's own for that game, besides its live_host.cpp>...]

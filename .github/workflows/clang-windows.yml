@@ -18,6 +18,7 @@ on:
       - input/**
       - viewer/**
       - tests/**
+      - third_party/**
       - .github/workflows/clang-windows.yml
   workflow_dispatch:
 

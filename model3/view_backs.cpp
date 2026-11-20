@@ -101,6 +101,18 @@ bool same_triangle(const R3DVertex* a, const R3DVertex* b) {
     return true;
 }
 
+// The triangles of `whole` in [b, b_end) that are not those of `base` in
+// [a, a_end), which are some of them in the same order, added to `out`.
+// false: not every one of `base` was found again
+bool culled_of(const R3DScene& base, size_t a, size_t a_end, const R3DScene& whole, size_t b, size_t b_end,
+               std::vector<R3DVertex>& out) {
+    for (; b + 3 <= b_end; b += 3) {
+        if (a + 3 <= a_end && same_triangle(&base.vertices[a], &whole.vertices[b])) a += 3;
+        else out.insert(out.end(), whole.vertices.begin() + ptrdiff_t(b), whole.vertices.begin() + ptrdiff_t(b + 3));
+    }
+    return a + 3 > a_end;
+}
+
 // What the two-sided build drew of each model that the frame's own build did
 // not: the first is a part of the second, in the same order
 void second_build(const R3DFrameState& state, std::vector<uint8_t>& vrom, TexturePack* pack, R3DTextureRam& ram,
@@ -128,20 +140,31 @@ void second_build(const R3DFrameState& state, std::vector<uint8_t>& vrom, Textur
         if (mine.size() != theirs.size()) continue;
         const size_t v_end = std::min<size_t>(size_t(v.opaque_first) + v.opaque_count, base.vertices.size());
         const size_t w_end = std::min<size_t>(size_t(w->opaque_first) + w->opaque_count, whole.vertices.size());
+        const size_t vt_end = std::min<size_t>(size_t(v.trans_first) + v.trans_count, base.vertices.size());
+        const size_t wt_end = std::min<size_t>(size_t(w->trans_first) + w->trans_count, whole.vertices.size());
         for (size_t n = 0; n < mine.size(); n++) {
             const uint32_t from = uint32_t(out.vertices.size()) - out.viewports[i].first;
             out.models[v.build_index][n] = {from, from};
             if (mine[n].start != theirs[n].start) continue;
-            size_t a = v.opaque_first + mine[n].opaque[0], a_end = std::min<size_t>(v.opaque_first + mine[n].opaque[1], v_end);
-            size_t b = w->opaque_first + theirs[n].opaque[0], b_end = std::min<size_t>(w->opaque_first + theirs[n].opaque[1], w_end);
             const size_t mark = out.vertices.size();
-            for (; b + 3 <= b_end; b += 3) {
-                if (a + 3 <= a_end && same_triangle(&base.vertices[a], &whole.vertices[b])) a += 3;
-                else out.vertices.insert(out.vertices.end(), whole.vertices.begin() + ptrdiff_t(b), whole.vertices.begin() + ptrdiff_t(b + 3));
-            }
             // Not every face of the frame found again: the builds differ in
             // more than the culled faces, and nothing here can be trusted
-            if (a + 3 <= a_end) out.vertices.resize(mark);
+            if (!culled_of(base, v.opaque_first + mine[n].opaque[0], std::min<size_t>(v.opaque_first + mine[n].opaque[1], v_end), whole,
+                           w->opaque_first + theirs[n].opaque[0], std::min<size_t>(w->opaque_first + theirs[n].opaque[1], w_end),
+                           out.vertices))
+                out.vertices.resize(mark);
+            // ... and the see-through ones: a model fading in or out as the
+            // camera nears it is drawn see-through, all of it (Star Wars
+            // Trilogy's Endor: the ground nearby, with holes where its faces
+            // were culled). Those whole in alpha are a solid polygon's whose
+            // texture has holes, in both lists: found in the solid one
+            std::vector<R3DVertex> seen_through;
+            if (culled_of(base, v.trans_first + mine[n].trans[0], std::min<size_t>(v.trans_first + mine[n].trans[1], vt_end), whole,
+                          w->trans_first + theirs[n].trans[0], std::min<size_t>(w->trans_first + theirs[n].trans[1], wt_end),
+                          seen_through))
+                for (size_t t = 0; t + 3 <= seen_through.size(); t += 3)
+                    if ((seen_through[t].color >> 24) < 0xFF)
+                        out.vertices.insert(out.vertices.end(), seen_through.begin() + ptrdiff_t(t), seen_through.begin() + ptrdiff_t(t + 3));
             out.models[v.build_index][n][1] = uint32_t(out.vertices.size()) - out.viewports[i].first;
         }
         out.viewports[i].count = uint32_t(out.vertices.size()) - out.viewports[i].first;

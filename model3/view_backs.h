@@ -4,7 +4,8 @@
 // its far side. They are found next to the scene; the Model 3 adapter
 // (real3d_frame.h) puts them in the frame, as each view's culled faces.
 //
-// Opaque ones only: a translucent face that was left out is not kept.
+// Solid and see-through alike (a model fading in or out is see-through, all
+// of it): a see-through one has less than a whole alpha in its colour.
 #pragma once
 #include <algorithm>
 #include <array>

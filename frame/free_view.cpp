@@ -496,6 +496,9 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             if (sel) tint(*sel, TINT_SELECTED);
         };
         list(src.opaque, &Model::opaque, gone[0]);
+        // (the culled faces shown that are see-through, a model's fading in
+        // or out, by the alpha in their colour: drawn with the see-through ones)
+        std::vector<Vertex> seen_through;
         if (culled) {
             // The ones the camera is in front of. The others stay in the
             // list, each shrunk to a point: nothing of them is drawn, and
@@ -505,7 +508,10 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
             const GameEyes eyes(seen, i);
             for (size_t k = at; k + 2 < out.vertices.size(); k += 3) {
                 Vertex* tri = &out.vertices[k];
-                if (faces_camera(eyes.of(src.culled.first + uint32_t(k - at)), tri)) continue;
+                const bool shown = faces_camera(eyes.of(src.culled.first + uint32_t(k - at)), tri);
+                const uint32_t alpha = tri[0].color >> 24;   // (0: none said, as solid)
+                if (shown && (alpha == 0 || alpha == 0xFF)) continue;
+                if (shown) seen_through.insert(seen_through.end(), tri, tri + 3);
                 memcpy(tri[1].pos, tri[0].pos, sizeof(tri[0].pos));
                 memcpy(tri[2].pos, tri[0].pos, sizeof(tri[0].pos));
             }
@@ -515,6 +521,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         v.opaque.count = uint32_t(out.vertices.size()) - v.opaque.first;
         v.translucent.first = uint32_t(out.vertices.size());
         list(src.translucent, &Model::translucent, gone[1]);
+        out.vertices.insert(out.vertices.end(), seen_through.begin(), seen_through.end());
         v.translucent.count = uint32_t(out.vertices.size()) - v.translucent.first;
         // The far side of a vehicle that has the view to itself, and of the
         // world when asked (Options::world_backs), whole and from wherever it

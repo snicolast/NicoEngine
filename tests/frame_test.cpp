@@ -501,6 +501,20 @@ static void test_to_show() {
         CHECK(from_behind.vertices.size() == VERTICES && b.opaque.first == 3 && b.opaque.count == 18);
         CHECK(count_drawn(from_behind, b.opaque) == 6 && from_behind.vertices[3 + 12].source == B_BACK);
         for (size_t k = 0; k < 3; k++) CHECK(memcmp(from_behind.vertices[3 + 12 + k].pos, behind.vertices[B_BACK + k].pos, 12) == 0);
+        // A's culled triangle see-through (a model fading in): drawn with
+        // the see-through ones, after them, and left a point among the opaque
+        Frame fading = base, fading_behind, fading_shown;
+        for (uint32_t k = A_BACK; k < A_BACK + 3; k++) fading.vertices[k].color = 0x80808080u;
+        seen_from(fading, camera_behind(), fading_behind);
+        to_show(fading_behind, opt, lay, fading_shown);
+        const View& fb = fading_shown.views[WORLD];
+        CHECK(fb.opaque.count == 18 && count_drawn(fading_shown, fb.opaque) == 5);
+        CHECK(fb.translucent.first == 21 && fb.translucent.count == 6 && count_drawn(fading_shown, fb.translucent) == 2);
+        CHECK(fading_shown.vertices.size() == VERTICES + 3 && fading_shown.vertices[fb.translucent.first + 3].source == A_BACK);
+        CHECK(fading_shown.vertices[fb.translucent.first + 3].color == 0x80808080u);
+        // (from the game's camera it is not drawn, as the solid ones)
+        to_show(fading, opt, lay, fading_shown);
+        CHECK(fading_shown.views[WORLD].translucent.count == 3 && fading_shown.vertices.size() == VERTICES);
         // (a step aside is not the far side)
         const float up[3] = {0, 1, 0};
         Camera aside;

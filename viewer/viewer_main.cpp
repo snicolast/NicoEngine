@@ -484,6 +484,9 @@ private:
     nico::PackUse pack_ = nico::PackUse::all();
     // What the renderer adds to the frames (render/extras.h), as the menu has it
     nico::Extras extras_;
+    // L: every model the frame's memory holds, near or far (a whole course),
+    // then what the game turned off too, then as the game draws it (Source::whole)
+    int whole_ = 0;
     std::string capture_path_;
 
     // The snapshot's frame: as the game's camera saw it, as the free camera
@@ -568,6 +571,7 @@ void Viewer::build_scene() {
     if (nico::Live* live = game_live()) source_->skies(live->skies());
     // (a texture with a shadow painted in drawn without it, where the renderer casts the sun's)
     source_->lighting(lighting());
+    source_->whole(whole_ > 0, whole_ > 1);
     source_->frame(pack_, base_);
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(std::move(images));
@@ -1097,6 +1101,7 @@ void Viewer::log_models() {
 void Viewer::take_live_frame() {
     if (!live_) return;
     live_->lighting(lighting());
+    live_->whole(whole_ > 0 && !playing_, whole_ > 1);   // (going, the game as it draws it)
     if (!live_->frame(pack_, base_)) return;
     log_models();
     if (!live_seen_) panel_dirty_ = true;
@@ -1321,6 +1326,14 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case 'K': opt_.behind = !opt_.behind; break;
     case 'T': toggle_pack(); break;
     case 'V': next_viewport(); break;
+    case 'L':
+        whole_ = (whole_ + 1) % 3;
+        select(nico::Pick{});   // (the models are others, in another order)
+        say(whole_ == 1   ? "The whole of the frame's memory: every model near or far, at its nearest detail (L: and what the game turned off)"
+            : whole_ == 2 ? "The whole of the frame's memory, with what the game turned off (L: as the game draws it)"
+                          : "As the game draws it from where its camera is");
+        if (!playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+        break;
     case 'Q': case 'W': case 'E': case 'R':
         // The editor's tools; flying, the keys are the camera's (poll). Without
         // the editor R is the game's camera, as it always was
@@ -1956,6 +1969,9 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("2D backdrop", "K", opt_.behind)) key('K', false);
         if (ImGui::MenuItem("Texture pack", "T", has_pack_ && !(pack_ == nico::PackUse{}), has_pack_)) key('T', false);
         if (ImGui::MenuItem(opt_.solo < 0 ? "Viewports: all (next alone)" : "Viewports: the next one", "V")) key('V', false);
+        if (ImGui::MenuItem(whole_ == 0 ? "The whole course (all of the memory)" : whole_ == 1 ? "The whole course, and what the game turned off" : "As the game draws it", "L",
+                            whole_ > 0))
+            key('L', false);
         ImGui::Separator();
         if (ImGui::MenuItem("The game's camera", "Home", !cam_.moved())) key(VK_HOME, false);
         if (ImGui::MenuItem("Wider lens", "+")) key(VK_ADD, false);
@@ -2107,6 +2123,10 @@ void Viewer::draw_scene_tools() {
             ImGui::SameLine(0, 6);
             if (ui::chip("HD pack", !(pack_ == nico::PackUse{}), "T: the pack's textures, sharp letters and HUD")) key('T', false);
         }
+        ImGui::SameLine(0, 6);
+        if (ui::chip(whole_ == 2 ? "Whole + off" : "Whole course", whole_ > 0,
+                     "L: every model the frame's memory holds, near or far; again: what the game turned off too"))
+            key('L', false);
         ImGui::SameLine(0, 6);
         if (ui::chip(opt_.solo < 0 ? "Viewports: all" : strf("Viewport %d alone", opt_.solo).c_str(), opt_.solo >= 0, "V: all, then each one alone")) key('V', false);
         below_view = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() + 6;
@@ -2743,6 +2763,7 @@ void Viewer::draw_help() {
     table("View", {{"1 2 3", "as the game, no textures, wire frame"},
                    {"B H K T", "culled faces, HUD, 2D backdrop, pack"},
                    {"V", "viewports: all, then each alone"},
+                   {"L", "the whole course, then with what is turned off"},
                    {"F7", "how wide the picture may get"},
                    {"F11", "full screen"},
                    {"F12", "a picture of the window"}});

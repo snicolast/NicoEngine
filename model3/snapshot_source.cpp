@@ -18,6 +18,7 @@
 #include "real3d_frame.h"
 #include "source.h"
 #include "view_backs.h"
+#include "whole_world.h"
 
 #include "r3d_scene.h"
 #include "r3d_state.h"
@@ -75,6 +76,7 @@ public:
     void wide(float by) override { wide_ = by; }
     void skies(bool on) override { skies_ = on; }
     void lighting(nico::Lighting lit) override { shadows_ = lit.shadows; }
+    void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
 
     // (a builder of its own each time: it keeps the previous frame to tell
     // what moved, and a snapshot has none)
@@ -87,8 +89,10 @@ public:
         builder.set_vrom(vrom_.data(), vrom_.size());
         builder.set_texture_pack(pack, &ram_);
         game::set_wide(builder, wide_);
-        builder.build(*capture_.state, scene_);
-        view_find_backs(*capture_.state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
+        // (the whole course: every node of the memory told not to cull)
+        const std::shared_ptr<const R3DFrameState> state = whole_ ? whole_world(capture_.state, discarded_) : capture_.state;
+        builder.build(*state, scene_);
+        view_find_backs(*state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
         real3d_to_frame(scene_, backs_, builder.instances(), out, wide_);
         // The 2D layers: the tile generator's picture below the 3D image,
         // wider than the screen for a wide window, and the one above it
@@ -121,6 +125,7 @@ private:
     TexturePack pack_;
     Capture capture_;   // (its texels are the frame's: texels_)
     float wide_ = 1;    // the picture's width over the game's screen
+    bool whole_ = false, discarded_ = false;   // the whole of the memory, and what the game turned off too (Source::whole)
     R3DScene scene_;
     ViewBacks backs_;
     std::shared_ptr<const nico::Texels> texels_;

@@ -61,6 +61,11 @@ public:
     // is drawn as the one without it, or the shadow came twice (Sega Rally
     // 2's FOREST road)
     virtual void lighting(Lighting lit) { (void)lit; }
+    // Every model the board's memory holds, near or far, at its nearest
+    // level of detail (a whole course), and not only what the game draws from
+    // where its camera is; `discarded`: what the game turned off as well. For
+    // the frames made from now on
+    virtual void whole(bool on, bool discarded) { (void)on, (void)discarded; }
     // The frame of the open snapshot, with what is asked of the pack: the
     // pictures it then names are handed over by take_images
     virtual void frame(PackUse pack, Frame& out) = 0;
@@ -106,6 +111,8 @@ public:
     virtual void wide(float by) = 0;
     // As Source's, and the game's builder is told (game::live_before_build)
     virtual void lighting(Lighting lit) { (void)lit; }
+    // As Source's (a frame the game is held on)
+    virtual void whole(bool on, bool discarded) { (void)on, (void)discarded; }
     // Whether a player has the game's skies drawn anew (one of its settings)
     virtual bool skies() const { return false; }
     // What the keys and the devices do, a line each, for whoever shows them

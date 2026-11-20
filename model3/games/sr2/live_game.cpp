@@ -73,11 +73,16 @@ int g_objects = 250;
 // SELECT COURSE (practice) with the game's own program's fifth card, FOREST,
 // the stage the ROM has but no select reaches (on as it starts: game_hooks.cpp)
 int g_forest = 1;
+// The game's own program's TELEMETRY (EXPERIENCE > EXPERIMENTAL): the player's
+// car sent by UDP to this PC, for SimHub, motion rigs and dashboards
+// (its runtime/telemetry.h), at the port its settings start with. Off as it starts
+int g_telemetry = 0;
 
 // What the hooks of the game's own program read (game_hooks.cpp): as set here
 void apply_options() {
     g_opt.object_distance = g_objects;
     g_opt.forest = g_forest != 0;
+    g_opt.telemetry = g_telemetry != 0;   // (the socket opens or closes at the next frame)
 }
 
 // The settings that are not the driver's own, with where each value is kept
@@ -109,6 +114,12 @@ void each_setting(F&& f) {
     forest.value = g_forest, forest.initial = 1;
     forest.hint = "A fifth course in practice: the stage the ROM has but no select reaches";
     f(std::move(forest), &g_forest);
+    Setting telemetry;
+    telemetry.id = "telemetry", telemetry.group = "Game", telemetry.label = "Telemetry", telemetry.kind = Setting::Kind::Choice;
+    telemetry.choices = {"Off", "On"};
+    telemetry.value = g_telemetry, telemetry.initial = 0;
+    telemetry.hint = "The car sent by UDP (port 20777) to SimHub, motion rigs and dashboards";
+    f(std::move(telemetry), &g_telemetry);
     Setting vibration;
     vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};

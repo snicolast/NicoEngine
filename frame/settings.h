@@ -159,6 +159,15 @@ public:
     // window up: Left and Right choose among its choices, Accept answers,
     // Back asks the game to take it away, and nothing else is done
     void key(Key k);
+    // A pointer's way of doing the same: a page gone to (as its keys would
+    // get there), a setting of the page in hand chosen (by its place in
+    // settings(); not one that is fixed), one given a value it may have (a
+    // switch, a choice, a level), a row of the game's own page chosen. A
+    // listening is let go of; with the game's window up nothing is done
+    void go_to(int page);
+    void choose(int setting);
+    void set(int setting, int value);
+    void choose_row(int row);
     // Whether the chosen setting waits for a key or for a pad's input
     bool listening() const { return listening_; }
     // What was pressed while it listened: a key's code or a pad's input. One

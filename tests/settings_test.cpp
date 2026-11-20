@@ -612,6 +612,67 @@ void test_own_pages() {
     CHECK(m.own() == -1 && m.page() == 0 && m.chosen() == 0);
 }
 
+// A pointer: pages gone to, settings chosen and given values, rows of the game's own page chosen
+void test_pointer() {
+    using Key = Menu::Key;
+    Menu m;
+    m.go_to(1);   // (closed: nothing)
+    CHECK(m.page() == 0);
+    m.open(some(), {}, {"Wheel"});
+    m.go_to(1);
+    CHECK(m.page() == 1 && m.chosen() == 2);   // Sound, its first
+    m.go_to(7);
+    m.go_to(-1);
+    CHECK(m.page() == 1);
+    m.choose(3);
+    CHECK(m.chosen() == 3);
+    m.choose(0);   // (not on this page)
+    CHECK(m.chosen() == 3);
+    m.set(2, 7);
+    CHECK(m.chosen() == 2 && of(m, "volume").value == 7);
+    m.set(2, 11);   // (more than it may be)
+    m.set(3, 55);   // (not a step of it)
+    CHECK(of(m, "volume").value == 7 && of(m, "share").value == 100 && m.chosen() == 3);
+    std::vector<std::string> changed = m.take_changed();
+    CHECK(changed.size() == 1 && changed[0] == "volume");
+    m.go_to(0);
+    m.set(1, 2);
+    m.set(0, 0);
+    CHECK(of(m, "width").value == 2 && of(m, "sharp").value == 0 && m.chosen() == 0);
+    // Keys: chosen, never given a value this way; a fixed one is not chosen
+    m.go_to(2);
+    m.choose(6);
+    CHECK(m.chosen() == 4);
+    m.choose(5);
+    m.key(Key::Accept);
+    CHECK(m.listening() && m.chosen() == 5);
+    m.set(5, 0x41);
+    CHECK(!m.listening() && of(m, "key_brake").value == 0x28);
+    m.key(Key::Accept);
+    m.choose(4);   // (another chosen: the listening let go of)
+    CHECK(!m.listening() && m.chosen() == 4);
+    // The game's own page: its rows chosen
+    m.go_to(4);
+    CHECK(m.own() == 0);
+    nico::Row a, b;
+    a.label = "STEERING", b.label = "GAIN";
+    m.shows({a, b}, {});
+    m.choose_row(1);
+    CHECK(m.row() == 1);
+    m.choose_row(2);
+    CHECK(m.row() == 1);
+    // ...not while its window is up, and no page either
+    nico::Prompt p;
+    p.on = true, p.title = "TURN THE WHEEL";
+    m.shows({a, b}, p);
+    m.choose_row(0);
+    m.go_to(0);
+    CHECK(m.row() == 1 && m.page() == 4);
+    m.close();
+    m.go_to(1);
+    CHECK(!m.is_open());
+}
+
 }   // namespace
 
 int main() {
@@ -620,10 +681,11 @@ int main() {
     test_menu();
     test_pad();
     test_own_pages();
+    test_pointer();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;
     }
-    printf("settings: their values, their file, the menu by its keys and by a pad and the pages a game keeps by itself all as expected\n");
+    printf("settings: their values, their file, the menu by its keys and by a pad and the pages a game keeps by itself and a pointer's clicks all as expected\n");
     return 0;
 }

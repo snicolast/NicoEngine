@@ -52,7 +52,10 @@
 #include <thread>
 #include <vector>
 
+#include "editor.h"
+#include "entities.h"
 #include "free_view.h"
+#include "imgui.h"
 #include "frame_renderer.h"
 #include "image_io.h"
 #include "mod.h"
@@ -305,7 +308,11 @@ std::string strf(const char* fmt, ...) {
 // stopped on their way to the window's own procedure (Alt+Space, Alt+F4 and
 // Alt+Enter go on as before)
 WNDPROC g_window_proc = nullptr;
+// The editor's panels see every message first (a click on a panel is not a click on the picture)
+Editor* g_editor = nullptr;
+
 LRESULT CALLBACK alt_filter(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_editor && g_editor->message(hwnd, msg, wp, lp)) return 0;
     if (msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU && lp == 0) return 0;
     if (msg == WM_SYSCHAR && wp != VK_SPACE) return 0;
     return CallWindowProcA(g_window_proc, hwnd, msg, wp, lp);
@@ -391,6 +398,10 @@ private:
     void tell_wide(bool rebuild = true);
     void poll(float dt);
     void draw_panel();
+    // The editor (F2): the frame's Entities and the selected one's Inspector
+    void draw_editor();
+    void draw_entities(float x, float y, float w, float h);
+    void draw_inspector(float x, float y, float w, float h);
     void say(const std::string& message, bool warning = false) {
         status_ = message;
         status_warning_ = warning;
@@ -403,6 +414,12 @@ private:
     nico::Renderer renderer_;
     UiOverlay ui_;
     Panel panel_;
+    Editor editor_;
+    bool show_editor_ = true;
+    char entity_filter_[32] = {};
+    int listed_ = -1;            // the selected model the Entities list last went to
+    bool field_moving_ = false;  // the Inspector's offset is being dragged or typed in
+    nico::Which field_which_;    // ...and what that edit is to
     bool ui_ok_ = false;
 
     Args args_;
@@ -1240,6 +1257,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     case VK_F5: play(); break;
     case VK_F7: next_width(); break;
     case VK_TAB: show_panel_ = !show_panel_; break;
+    case VK_F2: show_editor_ = !show_editor_; break;
     case VK_F12: {
         CreateDirectoryA("out", nullptr);
         std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
@@ -1396,7 +1414,8 @@ void Viewer::poll(float dt) {
     const Drag with_alt[3] = {Drag::Orbit, Drag::Track, Drag::Dolly};
     for (int b = 0; b < 3; b++) {
         bool is_down = down(buttons[b]);
-        if (is_down && !was_down_[b] && drag_ == Drag::None) {
+        // (not one that began on one of the editor's panels)
+        if (is_down && !was_down_[b] && drag_ == Drag::None && !editor_.wants_mouse()) {
             Drag wanted = down(VK_MENU) ? with_alt[b] : b == 2 ? Drag::Look : Drag::None;
             POINT c = p;
             RECT rc;
@@ -1457,6 +1476,8 @@ void Viewer::poll(float dt) {
         panel_dirty_ = true;
     }
 
+    // (the keys are a field's while one of the editor's is typed in)
+    if (editor_.wants_keyboard()) return end_move();
     const float pace = (down(VK_SHIFT) ? 4.0f : 1.0f) * (down(VK_CONTROL) ? 0.25f : 1.0f);
     float right = float(down('D')) - float(down('A')), rise = float(down('E')) - float(down('Q')),
           ahead = float(down('W')) - float(down('S'));
@@ -1681,6 +1702,169 @@ void Viewer::draw_prompt(int x0, int y0, int w, int h, int font) {
     panel_.text(x, y, p.choices.empty() ? "Esc: stop" : p.choices.size() > 1 ? "Left Right: choose   Enter: answer   Esc: stop" : "Enter: answer   Esc: stop", DIM);
 }
 
+// The editor's panels, at the window's right side the first time (where they
+// are left is kept, NicoViewer-editor.ini): the frame's Entities above, the
+// selected one's Inspector below. Either can be docked into the other
+void Viewer::draw_editor() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float w = std::min(vp->WorkSize.x * 0.3f, 26 * ImGui::GetFontSize());
+    const float x = vp->WorkPos.x + vp->WorkSize.x - w, half = vp->WorkSize.y / 2;
+    draw_entities(x, vp->WorkPos.y, w, half);
+    draw_inspector(x, vp->WorkPos.y + half, w, vp->WorkSize.y - half);
+}
+
+// Every model of the frame, by its viewport; a click selects it (as a click
+// on it in the picture), and one selected in the picture is gone to here
+void Viewer::draw_entities(float x, float y, float w, float h) {
+    ImGui::SetNextWindowPos({x, y}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({w, h}, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Entities")) return ImGui::End();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##filter", "Filter by id (hex)", entity_filter_, sizeof(entity_filter_));
+    const std::vector<nico::EntityGroup> groups = nico::entity_groups(base_, entity_filter_);
+    size_t listed = 0;
+    for (const nico::EntityGroup& g : groups) listed += g.models.size();
+    ImGui::TextDisabled("%zu of %zu models, %zu viewports", listed, base_.models.size(), groups.size());
+    // (the selection changed in the picture: its viewport opens and the list goes to it)
+    const int go_to = opt_.selected != listed_ ? opt_.selected : -1;
+    listed_ = opt_.selected;
+    if (ImGui::BeginChild("models")) {
+        for (const nico::EntityGroup& g : groups) {
+            const nico::View& v = base_.views[g.view];
+            const char* role = v.role == nico::View::Role::World       ? "world"
+                               : v.role == nico::View::Role::WithWorld ? "with the world"
+                               : v.role == nico::View::Role::Backdrop  ? "far away"
+                                                                       : "HUD";
+            bool here = false;
+            for (uint32_t i : g.models) here |= int(i) == go_to;
+            if (here) ImGui::SetNextItemOpen(true);
+            else ImGui::SetNextItemOpen(v.role == nico::View::Role::World, ImGuiCond_Once);
+            ImGui::PushID(int(g.view));
+            const bool open = ImGui::TreeNodeEx("view", ImGuiTreeNodeFlags_SpanAvailWidth, "Viewport %u  (%s, %zu)", g.view, role, g.models.size());
+            if (open) {
+                ImGuiListClipper clipper;
+                clipper.Begin(int(g.models.size()));
+                int at = -1;
+                for (size_t k = 0; k < g.models.size(); k++)
+                    if (int(g.models[k]) == go_to) at = int(k);
+                if (at >= 0) clipper.IncludeItemByIndex(at);
+                while (clipper.Step()) {
+                    for (int k = clipper.DisplayStart; k < clipper.DisplayEnd; k++) {
+                        const uint32_t i = g.models[size_t(k)];
+                        const nico::Model& m = base_.models[i];
+                        const bool hidden = mod_on_ && i < seen_.models.size() && seen_.models[i].hidden;
+                        ImGui::PushID(int(i));
+                        if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+                        if (ImGui::Selectable(nico::entity_name(m).c_str(), opt_.selected == int(i))) {
+                            nico::Pick pick;
+                            pick.view = int(m.view);
+                            pick.model = int(i);
+                            select(pick);
+                            listed_ = opt_.selected;   // (picked here: no need to go to it)
+                        }
+                        if (hidden) ImGui::PopStyleColor();
+                        if (int(i) == go_to) ImGui::SetScrollHereY(0.3f);
+                        ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.45f);
+                        ImGui::TextDisabled("%u polygons%s", m.polygons, hidden ? ", hidden" : "");
+                        ImGui::PopID();
+                    }
+                }
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+// The selected model: what it is, its offset (a Mod's move along its own
+// axes, dragged or typed), hidden or not, and its textures
+void Viewer::draw_inspector(float x, float y, float w, float h) {
+    ImGui::SetNextWindowPos({x, y}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({w, h}, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Inspector")) return ImGui::End();
+    const nico::Model* m = selected();
+    if (!m) {
+        field_moving_ = false;
+        ImGui::TextDisabled("Click a model in the picture, or one in Entities");
+        return ImGui::End();
+    }
+    const nico::View& v = base_.views[m->view];
+    ImGui::Text("Model %s", nico::entity_name(*m).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", m->id < 0x100000 ? "polygon RAM" : "VROM");
+    ImGui::TextDisabled("%u polygons, %u vertices, %.1f m across", m->polygons, bounds_.vertices, bounds_.radius * 2);
+    ImGui::TextDisabled("Viewport %u, priority %d%s", m->view, v.layer, role_name(v.role));
+    ImGui::TextDisabled("Instance %08X, %zu of it in this frame", m->key, copies(m->id));
+
+    ImGui::SeparatorText("Edit");
+    if (ImGui::RadioButton("This copy", one_copy_) && !one_copy_) one_copy_ = true, scene_dirty_ = panel_dirty_ = true;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Every copy", !one_copy_) && one_copy_) one_copy_ = false, scene_dirty_ = panel_dirty_ = true;
+    // The edit the fields show: the one being made, or else the one C says
+    // a new change goes to
+    const nico::Edit* e = field_moving_ ? mod_.find(field_which_) : one_copy_ ? own_edit() : mod_.find(nico::Which(m->id));
+    bool hidden = false;
+    for (const nico::Edit* any : {own_edit(), mod_.find(nico::Which(m->id))}) hidden |= any && any->hidden;
+    if (ImGui::Checkbox("Hidden", &hidden)) hide_selected();
+    float offset[3] = {0, 0, 0};
+    if (e) memcpy(offset, e->move, sizeof(offset));
+    const float before[3] = {offset[0], offset[1], offset[2]};
+    const bool changed = ImGui::DragFloat3("Offset", offset, 0.01f, 0, 0, "%.2f m");
+    ImGui::SetItemTooltip("Along the model's own axes: drag, or Ctrl+click to type");
+    if (ImGui::IsItemActivated() && !field_moving_) {
+        end_move();
+        if (can_edit() && which(field_which_)) {
+            history_.before(mod_);
+            field_moving_ = true;
+        }
+    }
+    if (changed && field_moving_) {
+        const float by[3] = {offset[0] - before[0], offset[1] - before[1], offset[2] - before[2]};
+        mod_.move(field_which_, by);
+        measure();
+        scene_dirty_ = panel_dirty_ = true;
+    }
+    if (ImGui::IsItemDeactivated() && field_moving_) {
+        field_moving_ = false;
+        const nico::Edit* done = mod_.find(field_which_);
+        edited(done && done->moved() ? strf("Model 0x%06X moved %.2f, %.2f, %.2f along its own axes%s", m->id, done->move[0], done->move[1],
+                                            done->move[2], field_which_.one() ? ": this copy alone" : "")
+                                     : strf("Model 0x%06X back where the game has it", m->id));
+    }
+    if (ImGui::Button("As the game has it")) restore_selected();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!in_world(*m));
+    if (ImGui::Button("Go to it")) focus();
+    ImGui::EndDisabled();
+    if (!mod_on_) ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod is off (M): the frame as the game makes it");
+
+    ImGui::SeparatorText(textures_.empty() ? "No textures" : strf("Textures (%zu)", textures_.size()).c_str());
+    if (!textures_.empty() && ImGui::BeginTable("textures", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("File");
+        ImGui::TableSetupColumn("Size");
+        ImGui::TableSetupColumn("Triangles");
+        ImGui::TableHeadersRow();
+        for (const nico::real3d::TextureUse& t : textures_) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(nico::real3d::texture_file_name(t.hash).c_str());
+            if (t.in_pack) {
+                ImGui::SameLine();
+                ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "pack");
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%dx%d, format %u", t.word.w, t.word.h, t.word.format);
+            ImGui::TableNextColumn();
+            ImGui::Text("%u", t.triangles);
+        }
+        ImGui::EndTable();
+        if (ImGui::Button("Save them (X)")) export_textures();
+    }
+    ImGui::End();
+}
+
 void Viewer::draw_panel() {
     panel_dirty_ = false;
     panel_drawn_ = std::chrono::steady_clock::now();
@@ -1773,7 +1957,7 @@ void Viewer::draw_panel() {
     }
     y += lh / 2;
 
-    const int bottom = client_h_ - pad - 10 * lh;   // the help and the status line below
+    const int bottom = client_h_ - pad - 11 * lh;   // the help and the status line below
     if (const nico::Model* m = selected()) {
         const nico::View& v = base_.views[m->view];
         line("SELECTED MODEL", TITLE);
@@ -1816,6 +2000,7 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
+    line("F2: the editor's panels (Entities, Inspector)", DIM);
     line(width_line() + "   F11: full screen", DIM);
     line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
     line("C: this copy alone, or every copy of the model", DIM);
@@ -1867,6 +2052,9 @@ int Viewer::run(const Args& args) {
     ui_ok_ = ui_.init(presenter_);
     devices_.init();   // (no gamepads this run if it cannot: it says why)
     if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
+    // (the places the panels are left in are kept beside the program)
+    if (editor_.init(presenter_, exe_folder() + "NicoViewer-editor.ini")) g_editor = &editor_;
+    else printf("The editor's panels could not be started\n");
     presenter_.set_cursor_visible(true);
 
     if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;
@@ -1968,9 +2156,15 @@ int Viewer::run(const Args& args) {
         // (the menu at once: it answers a key)
         if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(menu_.is_open() ? 15 : 120)) draw_panel();
 
+        // The editor's panels: made anew every picture (not while the game goes or under the menu)
+        editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
+        if (show_editor_ && !playing_ && !menu_.is_open()) draw_editor();
+        editor_.end();
+
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
             if (ui_ok_) ui_.record(cmd, view, extent);
+            editor_.record(cmd, view, extent);
         });
     }
     // A game that ran is parked first: its sound stops, what it keeps is written
@@ -1979,6 +2173,9 @@ int Viewer::run(const Args& args) {
     drop_spare();
     if (ran) live_->stop();
     devices_.shutdown();
+    g_editor = nullptr;
+    if (editor_.ok()) vkDeviceWaitIdle(presenter_.device());
+    editor_.shutdown();
     if (ui_ok_) ui_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();

@@ -23,7 +23,7 @@ changed:
 - `screen_2d.h` has the few numbers the renderer took from the game's tile generator and packs.
 - `r3d_renderer.*` read those two, and `set_text_atlas` takes a picture, not the game's text pack.
 - `image_io.h`: a pack's picture is the frame's `nico::Image`.
-- `vk_presenter.cpp` names the application Nico Engine.
+- `vk_presenter.cpp` names the application Nico Engine; `vk_presenter.h` tells its queue family and image count (the editor's ImGui needs them).
 - `r3d_raytrace.cpp` leaves out the triangles shrunk to a point: a frame that is shown keeps what is not to
   be seen that way, and the rays have nothing to meet in them.
 - `shaders/r3d.frag` draws a self-lit see-through sprite of the world (fire, an explosion) whole in the

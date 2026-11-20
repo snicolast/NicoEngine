@@ -289,6 +289,15 @@ FetchContent_Declare(SDL3
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(SDL3)
 
+# Dear ImGui (its docking branch): the editor's panels (viewer/editor.*), drawn
+# over the frame with its Win32 and Vulkan back ends. Fetched with git at a
+# fixed commit, its tag v1.92.4-docking. It has no CMakeLists.txt of its own:
+# the library is made here from its sources
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG 6e42d802fad80cd83de5e0d0bff1465f5f5615a2)
+FetchContent_MakeAvailable(imgui)
+
 # nico_model3_live(<id> <folder> SOURCES <the game's own files, from its src>...
 #                  [ENGINE_SOURCES <the engine's own for that game, besides its live_host.cpp>...]
 #                  [C_SOURCES <the game's C files, from its folder>...]
@@ -602,11 +611,27 @@ foreach(variant r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.vert:RAY_TRAC
 endforeach()
 add_custom_target(shaders DEPENDS ${shader_headers})
 
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
+                                        ${NICO_THIRD_PARTY}/vulkan-headers/include ${NICO_THIRD_PARTY}/volk)
+# (Vulkan through volk, as the renderer: the functions it loaded)
+target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR
+                                        IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+target_link_libraries(imgui PUBLIC imm32 dwmapi)
+
 # NicoViewer: the capture viewer, with every game that was found. A console
 # program: what it loads and what is selected is also printed
 add_executable(NicoViewer
     viewer/viewer_main.cpp
     viewer/panel.cpp
+    viewer/editor.cpp
+    frame/entities.cpp
     frame/free_view.cpp
     frame/mod.cpp
     frame/model_log.cpp
@@ -643,7 +668,7 @@ foreach(id ${NICO_LIVE_GAMES})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoViewer PRIVATE SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+target_link_libraries(NicoViewer PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
 if(MSVC)
     target_compile_options(NicoViewer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
     target_compile_definitions(NicoViewer PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -654,7 +679,7 @@ endif()
 
 if(NICO_TESTS)
     # Nico Frame and its tools by themselves: no game is compiled in
-    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp)
+    add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp)
     target_include_directories(frame_test PRIVATE frame)
     add_test(NAME frame COMMAND frame_test)
     # The settings a player may change, their file and the menu that lists them: no game, no window

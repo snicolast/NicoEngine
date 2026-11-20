@@ -26,6 +26,9 @@ changed:
 - `vk_presenter.cpp` names the application Nico Engine.
 - `r3d_raytrace.cpp` leaves out the triangles shrunk to a point: a frame that is shown keeps what is not to
   be seen that way, and the rays have nothing to meet in them.
+- `shaders/r3d.frag` draws a self-lit see-through sprite of the world (fire, an explosion) whole in the
+  translucent pass, out of the ambient occlusion and the depth the soft particles fade against (Star Wars
+  Trilogy's explosions came out grainy with them).
 
 What is the engine's own is `frame_renderer.*` and `frame_scene.*`: a frame turned into the scene and the 2D layers
 the renderer takes; and `extras.*`: the effects the renderer adds to a frame, as values, as a menu's settings and

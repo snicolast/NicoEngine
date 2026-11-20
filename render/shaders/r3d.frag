@@ -518,8 +518,16 @@ void main() {
         return;
     }
     // Texture alpha (spec 7.2): solid texels belong to the opaque pass, the
-    // see-through ones to the translucent pass
-    if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 : c.a >= 1.0)) discard;
+    // see-through ones to the translucent pass.
+    // A self-lit see-through sprite of the world (fire, an explosion, a lamp's
+    // halo) goes whole to the translucent pass: its solid texels drawn opaque
+    // took the ambient occlusion (a grain over Star Wars Trilogy's
+    // explosions) and stood in the depth the soft particles fade against (a
+    // ragged rim where its solid and see-through texels meet). Not in the sun
+    // shadows' pass (fog_color.w < 0), which keeps its rules
+    bool effect = vp.fog_color.w >= 0.0 &&
+                  (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR | ACTOR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
+    if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
 
     vec3 n = normal;
     float s = 0.0;

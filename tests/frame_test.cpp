@@ -1382,7 +1382,7 @@ static void test_mod() {
     const Mod kept = read;
     CHECK(!mod_from_text("", read, error) && error.find("line 1") != std::string::npos);
     CHECK(!mod_from_text("hide 0x10\n", read, error) && error.find("line 1") != std::string::npos);
-    CHECK(!mod_from_text("nico mod 3\nhide 0x10\n", read, error) && error.find("version 3") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 4\nhide 0x10\n", read, error) && error.find("version 4") != std::string::npos);
     CHECK(!mod_from_text("nico mod 1\nhide 0x10\nturn 0x10 90\n", read, error) && error.find("line 3") != std::string::npos);
     CHECK(!mod_from_text("nico mod 1\nhide sign\n", read, error) && !mod_from_text("nico mod 1\nhide -4\n", read, error));
     CHECK(!mod_from_text("nico mod 1\nmove 0x10 1 2\n", read, error) && !mod_from_text("nico mod 1\nmove 0x10 1 2 nan\n", read, error));
@@ -1859,6 +1859,145 @@ static void test_moved_along() {
     }
 }
 
+// Turned and scaled: an Entity's Transform beyond a move
+static void test_shapes() {
+    Frame base = test_frame();
+    for (Vertex& v : base.vertices) v.normal[0] = 0, v.normal[1] = 0, v.normal[2] = 2;
+    const uint32_t MODEL = 0x400;
+    const float none[3] = {0, 0, 0}, unit[3] = {1, 1, 1};
+    auto offset = [](const Frame& f, size_t model, uint32_t i, int c) { return f.vertices[i].pos[c] - f.models[model].origin[c]; };
+
+    // Scaled: about its origin, along its axes; the normals as they were
+    Mod mod;
+    const float twice[3] = {2, 2, 2};
+    mod.place(MODEL, none, none, twice);
+    CHECK(mod.edits().size() == 1 && mod.find(MODEL)->scaled() && !mod.find(MODEL)->turned() && !mod.find(MODEL)->moved());
+    {
+        Frame f = base;
+        CHECK(apply(mod, f) == 2);
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++)
+            for (int c = 0; c < 3; c++) {
+                CHECK(close_to(offset(f, MODEL_B, i, c), 2 * offset(base, MODEL_B, i, c), 1e-5f));
+                CHECK(close_to(f.vertices[i].normal[c], base.vertices[i].normal[c], 1e-6f));
+            }
+        for (uint32_t i = GAUGE; i < VERTICES; i++) CHECK(memcmp(f.vertices[i].pos, base.vertices[i].pos, 12) == 0);
+        for (int c = 0; c < 3; c++) CHECK(f.models[MODEL_B].origin[c] == base.models[MODEL_B].origin[c]);
+    }
+
+    // Turned a quarter about its y: x to -z, z to x. The same for A turned a
+    // quarter about the world's up, as its y is the world's
+    const float quarter_y[3] = {0, 90, 0};
+    mod.place(MODEL, none, quarter_y, unit);
+    CHECK(mod.find(MODEL)->turned() && !mod.find(MODEL)->scaled());
+    Frame turned = base;
+    const float quarter[9] = {0, 0, -1, 0, 1, 0, 1, 0, 0};
+    memcpy(turned.models[MODEL_A].axes, quarter, sizeof(quarter));
+    {
+        Frame f = turned;
+        CHECK(apply(mod, f) == 2);
+        for (auto [model, first] : {std::pair<size_t, uint32_t>{MODEL_B, B_QUAD}, {MODEL_A, A_QUAD}})
+            for (uint32_t i = first; i < first + 6; i++) {
+                const float d[3] = {offset(turned, model, i, 0), offset(turned, model, i, 1), offset(turned, model, i, 2)};
+                CHECK(close_to(offset(f, model, i, 0), d[2], 1e-5f) && close_to(offset(f, model, i, 1), d[1], 1e-5f) &&
+                      close_to(offset(f, model, i, 2), -d[0], 1e-5f));
+                CHECK(close_to(f.vertices[i].normal[0], 2, 1e-5f) && close_to(f.vertices[i].normal[2], 0, 1e-5f));
+            }
+    }
+    // z first, then x: (x, y, z) to (-y, -z, x)
+    const float z_then_x[3] = {90, 0, 90};
+    mod.place(MODEL, none, z_then_x, unit);
+    {
+        Frame f = base;
+        apply(mod, f);
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++) {
+            const float d[3] = {offset(base, MODEL_B, i, 0), offset(base, MODEL_B, i, 1), offset(base, MODEL_B, i, 2)};
+            CHECK(close_to(offset(f, MODEL_B, i, 0), -d[1], 1e-5f) && close_to(offset(f, MODEL_B, i, 1), -d[2], 1e-5f) &&
+                  close_to(offset(f, MODEL_B, i, 2), d[0], 1e-5f));
+        }
+    }
+    // Scaled along one axis: a slanted normal leans away from it, its length kept
+    const float wide[3] = {2, 1, 1};
+    mod.place(MODEL, none, none, wide);
+    {
+        Frame f = base;
+        const float slant = 3 / std::sqrt(2.0f);
+        f.vertices[B_QUAD].normal[0] = slant, f.vertices[B_QUAD].normal[1] = slant, f.vertices[B_QUAD].normal[2] = 0;
+        apply(mod, f);
+        const float* n = f.vertices[B_QUAD].normal;
+        CHECK(close_to(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 3, 1e-5f) && close_to(n[1], 2 * n[0], 1e-5f) && n[0] > 0);
+        CHECK(close_to(offset(f, MODEL_B, B_QUAD, 0), 2 * offset(base, MODEL_B, B_QUAD, 0), 1e-5f));
+    }
+    // Turned and moved: shaped where it is, then moved along the game's axes
+    const float right[3] = {1, 0, 0};
+    mod.place(MODEL, right, quarter_y, unit);
+    {
+        Frame f = base;
+        apply(mod, f);
+        CHECK(close_to(f.models[MODEL_B].origin[0], base.models[MODEL_B].origin[0] + 1) && close_to(f.models[MODEL_B].moved[0], 1));
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++) {
+            CHECK(close_to(offset(f, MODEL_B, i, 0), offset(base, MODEL_B, i, 2), 1e-5f));
+            CHECK(close_to(offset(f, MODEL_B, i, 2), -offset(base, MODEL_B, i, 0), 1e-5f));
+        }
+        // (and hidden: still not drawn, wherever it is)
+        Mod both = mod;
+        both.hide(MODEL, true);
+        Frame g = base;
+        apply(both, g);
+        CHECK(count_drawn(g, g.views[WORLD].opaque) == 0);
+    }
+
+    // What is kept: a turn within a round, a scale neither 0 nor huge, a name
+    // as one line holds it; and nothing when nothing is changed
+    const float odd_turn[3] = {450, -90, 720}, odd_scale[3] = {0, 1e9f, NAN};
+    mod.place(MODEL, none, odd_turn, odd_scale);
+    const Edit* e = mod.find(MODEL);
+    CHECK(e && e->turn[0] == 90 && e->turn[1] == -90 && e->turn[2] == 0);
+    CHECK(e->scale[0] == 0.001f && e->scale[1] == 1000 && e->scale[2] == 1);
+    mod.place(MODEL, none, none, unit);
+    CHECK(mod.empty());
+    mod.name(MODEL, "  Gate #2\tleft\r\n ");
+    CHECK(mod.edits().size() == 1 && mod.find(MODEL)->name == "Gate 2 left" && !mod.find(MODEL)->none());
+    mod.move(MODEL, right);
+    mod.place(MODEL, none, none, unit);
+    CHECK(mod.find(MODEL) && mod.find(MODEL)->name == "Gate 2 left");   // (named: an Entity still)
+    mod.name(MODEL, " \t");
+    CHECK(mod.empty());
+
+    // In the file: version 3, every copy's and one copy's
+    Mod wrote;
+    wrote.game = "sr2";
+    const float at[3] = {1, 2, 3}, some_turn[3] = {0, 45.5f, -90}, some_scale[3] = {1, 2, 0.5f};
+    wrote.place(MODEL, at, some_turn, some_scale);
+    wrote.name(MODEL, "Gate left");
+    Spot spot;
+    spot.at[0] = 4, spot.at[2] = -1.5f;
+    const Which copy(0x500, {spot});
+    wrote.place(copy, none, some_turn, unit);
+    wrote.name(copy, "0x12 sign");
+    wrote.hide(7, true);
+    const std::string text = mod_text(wrote);
+    CHECK(text.find("nico mod 3\n") != std::string::npos && text.find("turn 0x000400 0 45.5 -90\n") != std::string::npos);
+    CHECK(text.find("scale 0x000400 1 2 0.5\n") != std::string::npos && text.find("name 0x000400 Gate left\n") != std::string::npos);
+    CHECK(text.find("by 4 0 -1.5\nturn 0 45.5 -90\nname 0x12 sign\n") != std::string::npos);
+    Mod read;
+    std::string error;
+    CHECK(mod_from_text(text, read, error) && read == wrote);
+    // (by hand, a part a line: each keeps the others)
+    CHECK(mod_from_text("nico mod 3\nscale 0x10 2 2 2\nturn 0x10 0 90 0\nmove 0x10 1 0 0\n", read, error));
+    e = read.find(0x10);
+    CHECK(e && e->scale[1] == 2 && e->turn[1] == 90 && e->move[0] == 1 && e->turn[0] == 0);
+    const Mod kept = read;
+    CHECK(!mod_from_text("nico mod 3\nscale 0x10 1 0 1\n", read, error) && error.find("line 2") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 3\none 0x10\nby 1 0 0\nscale 1 -1 1\n", read, error) && error.find("line 4") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 3\none 0x10\nturn 0 90 0\n", read, error) && error.find("line 3") != std::string::npos);
+    CHECK(!mod_from_text("nico mod 3\nturn 0x10 0 90\n", read, error));
+    CHECK(read == kept);
+    // (a Mod with none of these is written as before)
+    Mod plain;
+    plain.move(MODEL, at);
+    CHECK(mod_text(plain).find("nico mod 1\n") != std::string::npos);
+}
+
 int main() {
     test_empty();
     test_camera();
@@ -1872,10 +2011,11 @@ int main() {
     test_materials();
     test_mod();
     test_one_copy();
+    test_shapes();
     test_model_log();
     test_moved_along();
     test_entities();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits, models set down, the models' log and the editor's list of them all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits (turned and scaled too), models set down, the models' log and the editor's list of them all as expected\n");
     return 0;
 }

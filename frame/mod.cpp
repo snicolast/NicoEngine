@@ -164,25 +164,6 @@ std::string trimmed_name(const std::string& s) {
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);
 }
 
-// A turn of Edit::turn as a matrix (rows), about the axes x, y, z: z first,
-// then x, then y
-void turn_matrix(const float degrees[3], double r[9]) {
-    const double k = 3.14159265358979323846 / 180.0;
-    const double cx = std::cos(degrees[0] * k), sx = std::sin(degrees[0] * k);
-    const double cy = std::cos(degrees[1] * k), sy = std::sin(degrees[1] * k);
-    const double cz = std::cos(degrees[2] * k), sz = std::sin(degrees[2] * k);
-    const double rx[9] = {1, 0, 0, 0, cx, -sx, 0, sx, cx};
-    const double ry[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
-    const double rz[9] = {cz, -sz, 0, sz, cz, 0, 0, 0, 1};
-    double xz[9];
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) {
-            xz[i * 3 + j] = rx[i * 3] * rz[j] + rx[i * 3 + 1] * rz[3 + j] + rx[i * 3 + 2] * rz[6 + j];
-        }
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) r[i * 3 + j] = ry[i * 3] * xz[j] + ry[i * 3 + 1] * xz[3 + j] + ry[i * 3 + 2] * xz[6 + j];
-}
-
 // An edit's turn and scale done to a model's triangles, about its origin
 // along its axes (its normals turned alike, and their length kept)
 void shape(Frame& frame, const Model& m, const Edit& e) {
@@ -279,6 +260,54 @@ std::string rest_of(const std::string& line, int words) {
 }
 
 }   // namespace
+
+void turn_matrix(const float degrees[3], double r[9]) {
+    const double k = 3.14159265358979323846 / 180.0;
+    const double cx = std::cos(degrees[0] * k), sx = std::sin(degrees[0] * k);
+    const double cy = std::cos(degrees[1] * k), sy = std::sin(degrees[1] * k);
+    const double cz = std::cos(degrees[2] * k), sz = std::sin(degrees[2] * k);
+    const double rx[9] = {1, 0, 0, 0, cx, -sx, 0, sx, cx};
+    const double ry[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
+    const double rz[9] = {cz, -sz, 0, sz, cz, 0, 0, 0, 1};
+    double xz[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            xz[i * 3 + j] = rx[i * 3] * rz[j] + rx[i * 3 + 1] * rz[3 + j] + rx[i * 3 + 2] * rz[6 + j];
+        }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) r[i * 3 + j] = ry[i * 3] * xz[j] + ry[i * 3 + 1] * xz[3 + j] + ry[i * 3 + 2] * xz[6 + j];
+}
+
+
+void turn_degrees(const double r[9], float degrees[3]) {
+    // R = Ry Rx Rz: r[5] = -sin x, r[2] = sin y cos x, r[8] = cos y cos x, r[3] = cos x sin z, r[4] = cos x cos z
+    const double k = 180.0 / 3.14159265358979323846;
+    const double sx = std::clamp(-r[5], -1.0, 1.0);
+    double x = std::asin(sx), y, z;
+    if (std::sqrt(r[3] * r[3] + r[4] * r[4]) > 1e-6) {
+        y = std::atan2(r[2], r[8]);
+        z = std::atan2(r[3], r[4]);
+    } else {   // (x a quarter round: y and z turn about the same line, all of it y)
+        y = std::atan2(-r[6], r[0]);
+        z = 0;
+    }
+    const double out[3] = {x * k, y * k, z * k};
+    for (int i = 0; i < 3; i++) {
+        degrees[i] = float(out[i]);
+        if (std::fabs(degrees[i]) < 1e-4f) degrees[i] = 0;   // (no -0 nor 1e-15 left over)
+    }
+}
+
+void turn_more(const float degrees[3], int axis, float by, float out[3]) {
+    double r[9], q[9], t[9];
+    turn_matrix(degrees, r);
+    float about[3] = {0, 0, 0};
+    about[std::clamp(axis, 0, 2)] = by;
+    turn_matrix(about, q);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) t[i * 3 + j] = r[i * 3] * q[j] + r[i * 3 + 1] * q[3 + j] + r[i * 3 + 2] * q[6 + j];
+    turn_degrees(t, out);
+}
 
 bool Mod::copies() const {
     for (const Edit& e : edits_)
@@ -679,6 +708,12 @@ void History::before(const Mod& mod) {
     if (past_.size() >= HISTORY) past_.erase(past_.begin());
     past_.push_back(mod);
     future_.clear();
+}
+
+bool History::forget(const Mod& mod) {
+    if (past_.empty() || !(past_.back() == mod)) return false;
+    past_.pop_back();
+    return true;
 }
 
 bool History::undo(Mod& mod) {

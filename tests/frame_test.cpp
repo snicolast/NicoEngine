@@ -13,6 +13,7 @@
 
 #include "entities.h"
 #include "free_view.h"
+#include "gizmo.h"
 #include "mod.h"
 #include "model_log.h"
 #include "nico_frame.h"
@@ -158,17 +159,6 @@ static Frame test_frame() {
     gauge.opaque = {GAUGE, 3};
     f.models = {b, a, gauge};
     return f;
-}
-
-// Where a point of a view is drawn in the window: the lens as nico_frame.h
-// says, the widening of the full-width views as free_view.h says
-static void to_window(const Frame& f, const View& v, const Layout& lay, const float* p, float& x, float& y) {
-    bool full = f.full_width(v);
-    float widen = full ? lay.view_w / f.screen_w : 1.0f;
-    float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
-    float nx = (v.lens[0] / widen * p[0] + v.lens[2] / widen * p[2]) / -p[2], ny = (v.lens[1] * p[1] + v.lens[3] * p[2]) / -p[2];
-    x = lay.ox + (vx + (nx + 1) / 2 * vw) * lay.scale * lay.px_aspect;
-    y = lay.oy + (v.y + (ny + 1) / 2 * v.h) * lay.scale;
 }
 
 // The triangles of a list that have an area (one shrunk to a point is not drawn)
@@ -348,6 +338,14 @@ static void test_pick() {
     CHECK(view_ray(base, base.views[HUD], lay, 128, 128, dir) && !view_ray(base, base.views[HUD], lay, 300, 128, dir));
     // A pixel of the window, as the rays of two rows one apart tell it
     float lower[3];
+    // (to_window: view_ray the other way, for what is in front of the camera)
+    for (float wx : {120.0f, 496.0f, 801.5f}) {
+        CHECK(view_ray(base, world, lay, wx, 211, dir));
+        const float far[3] = {dir[0] * 7, dir[1] * 7, dir[2] * 7}, behind_eye[3] = {0, 0, 3};
+        float bx, by;
+        CHECK(to_window(base, world, lay, far, bx, by) && close_to(bx, wx, 1e-3f) && close_to(by, 211, 1e-3f));
+        CHECK(!to_window(base, world, lay, behind_eye, bx, by));
+    }
     CHECK(view_ray(base, world, lay, 496, 300, dir) && view_ray(base, world, lay, 496, 301, lower));
     CHECK(pixel_size(world, lay) > 0 && close_to(std::fabs(lower[1] - dir[1]), pixel_size(world, lay), 1e-6f));
 
@@ -1421,6 +1419,12 @@ static void test_mod() {
     history.before(now);   // a new change: what was undone is gone
     now.hide(3, true);
     CHECK(!history.redo(now) && history.undo(now) && now.edits().size() == 1 && now.find(1));
+    // (forget: a change begun that changed nothing leaves no step; one that did is kept)
+    history.before(now);
+    CHECK(history.forget(now) && !history.forget(now) && now.edits().size() == 1);
+    history.before(now);
+    now.hide(4, true);
+    CHECK(!history.forget(now) && history.undo(now) && !now.find(4) && now.find(1));
     history.clear();
     CHECK(!history.undo(now) && !history.redo(now));
 }
@@ -1998,6 +2002,116 @@ static void test_shapes() {
     CHECK(mod_text(plain).find("nico mod 1\n") != std::string::npos);
 }
 
+// Turns as matrices and back, and the gizmo's handles and drags
+static void test_gizmo() {
+    auto same_turn = [](const float* a, const float* b) {
+        double ra[9], rb[9];
+        turn_matrix(a, ra);
+        turn_matrix(b, rb);
+        for (int i = 0; i < 9; i++)
+            if (std::fabs(ra[i] - rb[i]) > 1e-4) return false;
+        return true;
+    };
+    for (const auto& d : {std::array<float, 3>{30, -50, 120}, {0, 0, 0}, {-80, 170, -10}, {89.5f, 10, 20}}) {
+        double r[9];
+        float back[3];
+        turn_matrix(d.data(), r);
+        turn_degrees(r, back);
+        for (int i = 0; i < 3; i++) CHECK(close_to(back[i], d[i], 1e-3f));
+    }
+    {   // (a quarter round about x: y and z are the same turn, told as y)
+        const float d[3] = {90, 40, 25};
+        double r[9];
+        float back[3];
+        turn_matrix(d, r);
+        turn_degrees(r, back);
+        CHECK(close_to(back[0], 90, 1e-3f) && back[2] == 0 && same_turn(back, d));
+    }
+    {   // More about its own axis as it is turned: the turn's matrix, then that
+        float out[3];
+        const float none[3] = {0, 0, 0}, y_quarter[3] = {0, 90, 0}, start[3] = {20, -35, 60};
+        turn_more(none, 1, 90, out);
+        CHECK(close_to(out[0], 0, 1e-3f) && close_to(out[1], 90, 1e-3f) && close_to(out[2], 0, 1e-3f));
+        turn_more(y_quarter, 2, 0, out);
+        CHECK(same_turn(out, y_quarter));
+        for (int axis = 0; axis < 3; axis++) {
+            turn_more(start, axis, 25, out);
+            double r[9], q[9], want[9], got[9];
+            float about[3] = {0, 0, 0};
+            about[axis] = 25;
+            turn_matrix(start, r);
+            turn_matrix(about, q);
+            turn_matrix(out, got);
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++) want[i * 3 + j] = r[i * 3] * q[j] + r[i * 3 + 1] * q[3 + j] + r[i * 3 + 2] * q[6 + j];
+            for (int i = 0; i < 9; i++) CHECK(std::fabs(want[i] - got[i]) < 1e-4);
+        }
+    }
+
+    // A ahead and B to the right of it, turned as the camera: x right, y up, z at the camera
+    const Frame base = test_frame();
+    const Layout lay{496, 2, 1, 0, 0, 0};
+    const Edit plain;
+    float move[3], turn[3], scale[3];
+    {
+        const Gizmo g = gizmo_of(base, MODEL_A, nullptr, Tool::Move, lay, 100);
+        float cx, cy;
+        CHECK(g.shown && to_window(base, base.views[WORLD], lay, base.models[MODEL_A].origin, cx, cy) && close_to(g.centre[0], cx) && close_to(g.centre[1], cy));
+        CHECK(g.usable[0] && g.usable[1] && !g.usable[2] && g.toward[2] && !g.toward[0]);
+        CHECK(g.tip[0][0] > g.centre[0] + 50 && close_to(g.tip[0][1], g.centre[1], 1e-3f));
+        CHECK(close_to(g.centre[1] - g.tip[1][1], 100, 0.5f) && close_to(g.tip[1][0], g.centre[0], 1e-3f));
+        CHECK(gizmo_handle(g, g.tip[0][0] - 3, g.tip[0][1] + 4, 6) == 0 && gizmo_handle(g, g.tip[1][0], g.tip[1][1] + 30, 6) == 1);
+        CHECK(gizmo_handle(g, g.centre[0], g.centre[1], 6) == -1 && gizmo_handle(g, g.centre[0] - 60, g.centre[1] + 60, 6) == -1);
+        // A handle's length to the right: as far along x as the handle is long (sideways is nothing)
+        gizmo_drag(g, 0, g.tip[0][0], g.tip[0][1], 2 * g.tip[0][0] - g.centre[0], g.tip[0][1] + 40, plain, false, move, turn, scale);
+        CHECK(close_to(move[0], g.length, 1e-4f) && move[1] == 0 && move[2] == 0 && scale[0] == 1 && turn[0] == 0);
+        Edit moved;
+        moved.move[0] = 0.5f;
+        gizmo_drag(g, 0, g.tip[0][0], g.tip[0][1], g.tip[0][0] + (g.tip[0][0] - g.centre[0]) * 0.333f, g.tip[0][1], moved, true, move, turn, scale);
+        CHECK(close_to(move[0], std::round((0.5f + 0.333f * g.length) * 10) / 10, 1e-5f));
+        // (behind the camera: none)
+        Frame behind = base;
+        behind.models[MODEL_B].origin[2] = 5;
+        CHECK(!gizmo_of(behind, MODEL_B, nullptr, Tool::Move, lay, 100).shown && !gizmo_of(base, MODEL_B, nullptr, Tool::Select, lay, 100).shown);
+    }
+    {   // Scale: an axis, a handle's length out is twice; the centre, all three
+        const Gizmo g = gizmo_of(base, MODEL_B, nullptr, Tool::Scale, lay, 100);
+        CHECK(gizmo_handle(g, g.centre[0] + 2, g.centre[1] - 3, 6) == 3 && gizmo_handle(g, g.tip[1][0], g.tip[1][1], 6) == 1);
+        gizmo_drag(g, 1, g.tip[1][0], g.tip[1][1], g.tip[1][0], 2 * g.tip[1][1] - g.centre[1], plain, false, move, turn, scale);
+        CHECK(close_to(scale[1], 2, 1e-4f) && scale[0] == 1 && scale[2] == 1 && move[1] == 0);
+        gizmo_drag(g, 3, 100, 100, 250, 100, plain, false, move, turn, scale);
+        for (int i = 0; i < 3; i++) CHECK(close_to(scale[i], 2.7182818f, 1e-4f));
+        // Turned a quarter about z: its x handle points up
+        Edit turned;
+        turned.turn[2] = 90;
+        const Gizmo t = gizmo_of(base, MODEL_B, &turned, Tool::Scale, lay, 100);
+        CHECK(close_to(t.centre[1] - t.tip[0][1], 100, 0.5f) && close_to(t.tip[0][0], t.centre[0], 1e-3f) && t.tip[1][0] < t.centre[0] - 50);
+        // (moving is along the game's axes still)
+        const Gizmo m = gizmo_of(base, MODEL_B, &turned, Tool::Move, lay, 100);
+        CHECK(m.tip[0][0] > m.centre[0] + 50);
+    }
+    {   // Turn: the ring about z faces the camera; from its right to its top is a quarter round about z
+        const Gizmo g = gizmo_of(base, MODEL_B, nullptr, Tool::Turn, lay, 100);
+        CHECK(g.usable[2] && g.ring[2].size() > 32);
+        const auto& right = g.ring[2][0];
+        CHECK(right[0] > g.centre[0] + 50 && gizmo_handle(g, right[0] + 2, right[1], 6) == 2);
+        CHECK(gizmo_handle(g, g.centre[0], g.centre[1], 6) == -1);
+        gizmo_drag(g, 2, right[0], right[1], g.centre[0], g.centre[1] - 100, plain, false, move, turn, scale);
+        CHECK(close_to(turn[0], 0, 1e-3f) && close_to(turn[1], 0, 1e-3f) && close_to(turn[2], 90, 1e-3f));
+        gizmo_drag(g, 2, right[0], right[1], g.centre[0] + 100, g.centre[1] - 30, plain, true, move, turn, scale);
+        CHECK(close_to(turn[2], 15, 1e-3f));   // (16.7 degrees, to the nearest 15)
+        // And so the Mod has it: what was to its right is above it
+        Mod mod;
+        const float none[3] = {0, 0, 0}, unit[3] = {1, 1, 1};
+        const float quarter[3] = {0, 0, 90};
+        mod.place(Which(0x400), none, quarter, unit);
+        Frame f = base;
+        apply(mod, f);
+        const uint32_t corner = B_QUAD + 1;   // (x + 1, y - 1 from its origin)
+        CHECK(close_to(f.vertices[corner].pos[0] - 6, 1, 1e-4f) && close_to(f.vertices[corner].pos[1], 1, 1e-4f));
+    }
+}
+
 int main() {
     test_empty();
     test_camera();
@@ -2012,10 +2126,11 @@ int main() {
     test_mod();
     test_one_copy();
     test_shapes();
+    test_gizmo();
     test_model_log();
     test_moved_along();
     test_entities();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits (turned and scaled too), models set down, the models' log and the editor's list of them all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits (turned and scaled too), the gizmo, models set down, the models' log and the editor's list of them all as expected\n");
     return 0;
 }

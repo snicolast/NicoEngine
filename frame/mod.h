@@ -50,6 +50,13 @@ struct Which {
     bool operator==(const Which& o) const { return id == o.id && around == o.around; }
 };
 
+// A turn as Edit::turn has it (degrees about x, y and z: z first, then x,
+// then y) as a matrix of rows, and back (x within a quarter round either way)
+void turn_matrix(const float degrees[3], double r[9]);
+void turn_degrees(const double r[9], float degrees[3]);
+// A turn, then `by` degrees more about its own `axis` (0 x, 1 y, 2 z) as it is turned
+void turn_more(const float degrees[3], int axis, float by, float out[3]);
+
 // What a Mod does to it: an Entity of the Scene the editor shows, with its
 // Components (a name; Transform: moved, turned, scaled; Visible)
 struct Edit : Which {
@@ -167,6 +174,9 @@ public:
     void before(const Mod& mod);   // just before a change to it
     bool undo(Mod& mod);           // false: nothing to undo
     bool redo(Mod& mod);
+    // A change begun (before) that left the Mod as it was: no step of the
+    // undo after all. true: so it was, and the step is gone
+    bool forget(const Mod& mod);
     void clear() { past_.clear(), future_.clear(); }
 
 private:

@@ -283,20 +283,36 @@ classic side panel (Tab).
   its corners: how it is drawn (as the game, no textures, wire frame) and what
   of it is shown (culled faces, HUD, 2D backdrop, the HD pack, the viewports)
   at the top left; the camera at the top right; the mouse's ways at the bottom.
-- **Entities** (left): every model of the frame, by its viewport (the world's
-  open). A click selects one, as a click on it in the picture does, and one
-  selected in the picture is gone to in the list. The field keeps only the ids
-  with those hex digits in them. A hidden model is struck through.
-- **Inspector** (right): the selected model, its id, polygons, size and
-  copies. **This copy** and **Every copy** are C's two choices. **Transform**:
-  X, Y and Z are the Mod's move along the model's own axes, dragged or typed
-  (double click or Ctrl+click), one change for Ctrl+Z each time one is let go;
-  **Reset** and **As the game has it** are Backspace. **Hidden** is Del. Then
-  where it is in the frame, and its textures with their pictures (**Save
-  them** is X). **Go to it** is F.
-- **Mod changes** and **Console** (below): the Mod's edits, a row each (a
-  click on the model selects it; **Remove** takes the edit away, Ctrl+Z brings
-  it back), and what the viewer said.
+- **The gizmo** over the selected model, as in today's engines: **W** arrows
+  to move it, **E** rings to rotate it, **R** handles to scale it (the square
+  in the middle: all of it at once), **Q** none. The tools are also under the
+  view's switches. The handle under the pointer lights up; a drag is one change
+  for Ctrl+Z, and Ctrl held while dragging goes in steps (a tenth of a metre,
+  15 degrees, a tenth of the size). Moving is along the model's axes as the game
+  has them; rotating and scaling are about its own axes as it is turned, so
+  those handles turn with it. In the editor W A S D Q E fly only with the right
+  button held, and the game's camera is Home (R without the editor).
+- **Scene** (left, above): the Entities the Mod keeps, a row each: its name,
+  or its model's id; whether it is every copy of the model or one; what it
+  changes (hidden, moved, rotated, scaled, or only named). A click selects it in
+  the frame in hand (C is set to match), the right button renames it or puts it
+  back as the game has it. **Add the selected model to the Scene** names a
+  model without changing it. The field keeps names or ids with those letters.
+- **Frame** (left, below): every model of the frame, by its viewport (the
+  world's open), with its name when it has one in the Scene. A click selects
+  one, as a click on it in the picture does, and one selected in the picture is
+  gone to in the list. The field keeps only the ids with those hex digits in
+  them. A hidden model is struck through.
+- **Inspector** (right): the selected model as an Entity. Its name (typing one
+  puts it in the Scene; Enter keeps it), its id, polygons and copies. **This
+  copy** and **Every copy** are C's two choices. Then its Components:
+  **Transform**, with **Position** (the move along the model's axes as the game
+  has them, in metres), **Rotation** (degrees about its own axes: z first, then
+  x, then y) and **Scale**, each dragged or typed (double click or Ctrl+click),
+  one change for Ctrl+Z each time one is let go; **Reset** and **As the game has
+  it** are Backspace. **Visible** is Del. **Model**: where it is in the frame,
+  and its textures with their pictures (**Save them** is X). **Go to it** is F.
+- **Console** (below): what the viewer said.
 - **The status line** (bottom): what is going on, the last thing said, where
   the Mod is kept, the pads, the pictures a second.
 

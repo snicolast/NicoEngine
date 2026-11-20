@@ -2128,7 +2128,15 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     Frame f{};
     f.cmd = cmd;
     f.extent = extent;
-    f.lay = compute_layout(float(extent.width), float(extent.height), max_aspect_, px_aspect_);
+    {   // (in the part of the window set_area gave, inside the window)
+        const float W = float(extent.width), H = float(extent.height);
+        const bool part = area_[2] >= 1 && area_[3] >= 1 && W > 1 && H > 1;
+        const float x = part ? std::clamp(area_[0], 0.0f, W - 1) : 0, y = part ? std::clamp(area_[1], 0.0f, H - 1) : 0;
+        const float w = part ? std::clamp(area_[2], 1.0f, W - x) : W, h = part ? std::clamp(area_[3], 1.0f, H - y) : H;
+        f.lay = compute_layout(w, h, max_aspect_, px_aspect_);
+        f.lay.ox += x;
+        f.lay.oy += y;
+    }
     f.up_w = std::max(1u, uint32_t(f.lay.view_w * f.lay.scale * f.lay.px_aspect * supersample_));
     f.up_h = std::max(1u, uint32_t(SCREEN_H * f.lay.scale * supersample_));
     f.out_w = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_w) / upscale_ + 0.5f)) : f.up_w;

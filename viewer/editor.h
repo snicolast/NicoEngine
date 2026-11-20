@@ -12,9 +12,14 @@
 #endif
 #include <windows.h>
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
+#include "imgui.h"
 #include "vk_presenter.h"
+
+struct ImTextureData;
 
 class Editor {
 public:
@@ -40,7 +45,34 @@ public:
     // Over the picture: within the presenter's frame, last
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
 
+    // The letters besides the plain ones: heavier (headings, names) and all
+    // as wide (ids, numbers). nullptr where Windows has none: the plain ones
+    ImFont* bold() const { return bold_; }
+    ImFont* mono() const { return mono_; }
+
+    // A picture for the panels (ImGui::Image), from `w` x `h` pixels of
+    // red, green, blue and alpha; the graphics card gets it when it is first
+    // drawn. It is kept until drop_pictures
+    ImTextureRef picture(const uint8_t* rgba, int w, int h);
+    // Every picture made so far, no longer drawn: let go of from the next
+    // frame on, once the card is done with them
+    void drop_pictures();
+
+    // The colours of the editor, for what the panels draw themselves
+    struct Colors {
+        ImU32 accent, accent_ink, select, text, dim, mid, field, panel, bar, line, raised, raised_hover;
+    };
+    static const Colors& colors();
+
 private:
+    void theme();
+
     bool ok_ = false, started_ = false, drawn_ = false;
     std::string settings_;   // (ImGui keeps a pointer to it)
+    ImFont* bold_ = nullptr;
+    ImFont* mono_ = nullptr;
+    int image_count_ = 2;
+    // The pictures: in use, let go of (from the next frame on) and waiting
+    // for the back end to take them off the card
+    std::vector<ImTextureData*> pictures_, dropped_, dying_;
 };

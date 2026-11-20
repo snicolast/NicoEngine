@@ -53,7 +53,10 @@ public:
         max_aspect_ = max_aspect;
         r3d_.set_max_aspect(max_aspect);
     }
-    // Where the picture is in a window of this size
+    // The part of the window the picture goes in, in its pixels (0 wide: all of it)
+    void set_area(float x, float y, float w, float h) { r3d_.set_area(x, y, w, h); }
+    // Where the picture is in a window of this size (in a part of it this
+    // size: then the part's corner is to be added to ox, oy)
     Layout layout(float win_w, float win_h) const;
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record(cmd, target, extent); }
 

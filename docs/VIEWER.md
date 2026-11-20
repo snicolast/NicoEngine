@@ -156,7 +156,7 @@ belong in this repository.
 | O | open another snapshot |
 | F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
 | Tab | the side panel, on or off |
-| F2 | the editor's panels, Entities and Inspector, on or off |
+| F2 | the editor (menus, panels about the picture) on or off: off, the classic side panel (Tab) |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | F11 | full screen |
@@ -268,23 +268,40 @@ The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
 Trilogy's explosions and sand are not.
 
-## The editor's panels
+## The editor
 
-The first piece of the editor (roadmap milestone 4), drawn with Dear ImGui over
-the picture, at the window's right side the first time. They can be moved,
-resized and docked into each other; where they are left is kept in
-`NicoViewer-editor.ini` beside the program.
+The editor (roadmap milestone 4) is drawn with Dear ImGui over the whole window
+while the game is held or a snapshot is looked at; while the game goes, the
+picture has the window to itself, as before. F2 turns it off, back to the
+classic side panel (Tab).
 
-- **Entities**: every model of the frame, by its viewport (the world's open).
-  A click selects one, as a click on it in the picture does, and one selected
-  in the picture is gone to in the list. The field above keeps only the ids
-  with those hex digits in them. A hidden model is greyed.
-- **Inspector**: the selected model (its id, polygons, viewport, instance and
-  copies), its edit and its textures. **This copy** and **Every copy** are C's
-  two choices; **Hidden** is Del; **Offset** is the Mod's move along the
-  model's own axes, dragged or typed (Ctrl+click), one change for Ctrl+Z each
-  time it is let go; **As the game has it** is Backspace; **Go to it** is F.
-  Every change goes to the Mod and its file at once, as with the keys.
+- **The top bar**: the menus (File, Edit, View, Game, Window, Help; each item
+  does what its key does, and names the key), what is in hand, the game's
+  button (F5) in the middle, and at the right the Mod (a click turns it off and
+  on, as M), undo, redo and the options (F1).
+- **The picture** is drawn in the hole the panels leave, not under them. Over
+  its corners: how it is drawn (as the game, no textures, wire frame) and what
+  of it is shown (culled faces, HUD, 2D backdrop, the HD pack, the viewports)
+  at the top left; the camera at the top right; the mouse's ways at the bottom.
+- **Entities** (left): every model of the frame, by its viewport (the world's
+  open). A click selects one, as a click on it in the picture does, and one
+  selected in the picture is gone to in the list. The field keeps only the ids
+  with those hex digits in them. A hidden model is struck through.
+- **Inspector** (right): the selected model, its id, polygons, size and
+  copies. **This copy** and **Every copy** are C's two choices. **Transform**:
+  X, Y and Z are the Mod's move along the model's own axes, dragged or typed
+  (double click or Ctrl+click), one change for Ctrl+Z each time one is let go;
+  **Reset** and **As the game has it** are Backspace. **Hidden** is Del. Then
+  where it is in the frame, and its textures with their pictures (**Save
+  them** is X). **Go to it** is F.
+- **Mod changes** and **Console** (below): the Mod's edits, a row each (a
+  click on the model selects it; **Remove** takes the edit away, Ctrl+Z brings
+  it back), and what the viewer said.
+- **The status line** (bottom): what is going on, the last thing said, where
+  the Mod is kept, the pads, the pictures a second.
 
-While a field is typed in, the keys are its own; a click or the wheel over a
-panel is not the picture's.
+The panels can be moved, resized, closed (Window brings them back) and docked
+elsewhere; where they are left is kept in `NicoViewer-editor.ini` beside the
+program, and Window > Reset layout puts them back. Every change goes to the
+Mod and its file at once, as with the keys. While a field is typed in, the
+keys are its own; a click or the wheel over a panel is not the picture's.

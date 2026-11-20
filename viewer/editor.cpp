@@ -1,10 +1,12 @@
 #include "editor.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "imgui.h"
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_win32.h"
+#include "imgui_internal.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -14,7 +16,132 @@ void check(VkResult result) {
     if (result != VK_SUCCESS) printf("The editor's drawing: Vulkan error %d\n", int(result));
 }
 
+constexpr ImU32 rgb(uint32_t hex, uint32_t alpha = 255) {
+    return IM_COL32((hex >> 16) & 0xFF, (hex >> 8) & 0xFF, hex & 0xFF, alpha);
+}
+ImVec4 color(uint32_t hex, float alpha = 1.0f) {
+    return {float((hex >> 16) & 0xFF) / 255.0f, float((hex >> 8) & 0xFF) / 255.0f, float(hex & 0xFF) / 255.0f, alpha};
+}
+
+// A font of Windows' own, when it is there
+ImFont* windows_font(const char* file) {
+    char windows[MAX_PATH] = {};
+    if (GetWindowsDirectoryA(windows, MAX_PATH) == 0) return nullptr;
+    const std::string path = std::string(windows) + "\\Fonts\\" + file;
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 16.0f);
+}
+
 }  // namespace
+
+// Dark greys a little blue, one warm colour for what is on or chosen
+// (amber, the cabinets' own) and a blue for the selection
+const Editor::Colors& Editor::colors() {
+    static const Colors c{
+        .accent = rgb(0xF2A93B),
+        .accent_ink = rgb(0x17181B),
+        .select = rgb(0x2F6FEB),
+        .text = rgb(0xE6E8EB),
+        .dim = rgb(0x9BA2AD),
+        .mid = rgb(0xC9CED6),
+        .field = rgb(0x121316),
+        .panel = rgb(0x1A1C20),
+        .bar = rgb(0x17181B),
+        .line = rgb(0x2A2D33),
+        .raised = rgb(0x202328),
+        .raised_hover = rgb(0x2A2E34),
+    };
+    return c;
+}
+
+void Editor::theme() {
+    ImGuiStyle& s = ImGui::GetStyle();
+    ImGui::StyleColorsDark(&s);
+    s.WindowPadding = {12, 12};
+    s.FramePadding = {8, 5};
+    s.ItemSpacing = {8, 7};
+    s.ItemInnerSpacing = {6, 6};
+    s.CellPadding = {8, 5};
+    s.IndentSpacing = 16;
+    s.ScrollbarSize = 12;
+    s.GrabMinSize = 10;
+    s.WindowBorderSize = 1;
+    s.ChildBorderSize = 1;
+    s.PopupBorderSize = 1;
+    s.FrameBorderSize = 0;
+    s.TabBorderSize = 0;
+    s.TabBarBorderSize = 1;
+    s.TabBarOverlineSize = 2;
+    s.DockingSeparatorSize = 1;
+    s.WindowRounding = 6;
+    s.ChildRounding = 8;
+    s.FrameRounding = 6;
+    s.PopupRounding = 8;
+    s.ScrollbarRounding = 6;
+    s.GrabRounding = 6;
+    s.TabRounding = 6;
+    s.WindowTitleAlign = {0.0f, 0.5f};
+    s.WindowMenuButtonPosition = ImGuiDir_None;   // (a docked panel's tab alone: no menu button beside it)
+    s.SeparatorTextBorderSize = 1;
+    s.SeparatorTextPadding = {0, 4};
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_Text] = color(0xE6E8EB);
+    c[ImGuiCol_TextDisabled] = color(0x9BA2AD);
+    c[ImGuiCol_WindowBg] = color(0x1A1C20);
+    c[ImGuiCol_ChildBg] = color(0x000000, 0.0f);
+    c[ImGuiCol_PopupBg] = color(0x1E2024);
+    c[ImGuiCol_Border] = color(0x2A2D33);
+    c[ImGuiCol_BorderShadow] = color(0x000000, 0.0f);
+    c[ImGuiCol_FrameBg] = color(0x121316);
+    c[ImGuiCol_FrameBgHovered] = color(0x1C1E22);
+    c[ImGuiCol_FrameBgActive] = color(0x24272C);
+    c[ImGuiCol_TitleBg] = color(0x17181B);
+    c[ImGuiCol_TitleBgActive] = color(0x17181B);
+    c[ImGuiCol_TitleBgCollapsed] = color(0x17181B);
+    c[ImGuiCol_MenuBarBg] = color(0x17181B);
+    c[ImGuiCol_ScrollbarBg] = color(0x000000, 0.0f);
+    c[ImGuiCol_ScrollbarGrab] = color(0x2A2D33);
+    c[ImGuiCol_ScrollbarGrabHovered] = color(0x3A3F47);
+    c[ImGuiCol_ScrollbarGrabActive] = color(0x4A505A);
+    c[ImGuiCol_CheckMark] = color(0xF2A93B);
+    c[ImGuiCol_SliderGrab] = color(0xF2A93B);
+    c[ImGuiCol_SliderGrabActive] = color(0xFFC56B);
+    c[ImGuiCol_Button] = color(0x202328);
+    c[ImGuiCol_ButtonHovered] = color(0x2A2E34);
+    c[ImGuiCol_ButtonActive] = color(0x34383F);
+    c[ImGuiCol_Header] = color(0x2F6FEB);
+    c[ImGuiCol_HeaderHovered] = color(0x24272C);
+    c[ImGuiCol_HeaderActive] = color(0x2F6FEB, 0.85f);
+    c[ImGuiCol_Separator] = color(0x2A2D33);
+    c[ImGuiCol_SeparatorHovered] = color(0xF2A93B, 0.6f);
+    c[ImGuiCol_SeparatorActive] = color(0xF2A93B);
+    c[ImGuiCol_ResizeGrip] = color(0x000000, 0.0f);
+    c[ImGuiCol_ResizeGripHovered] = color(0xF2A93B, 0.6f);
+    c[ImGuiCol_ResizeGripActive] = color(0xF2A93B);
+    c[ImGuiCol_InputTextCursor] = color(0xE6E8EB);
+    c[ImGuiCol_Tab] = color(0x17181B);
+    c[ImGuiCol_TabHovered] = color(0x24272C);
+    c[ImGuiCol_TabSelected] = color(0x1A1C20);
+    c[ImGuiCol_TabSelectedOverline] = color(0xF2A93B);
+    c[ImGuiCol_TabDimmed] = color(0x17181B);
+    c[ImGuiCol_TabDimmedSelected] = color(0x1A1C20);
+    c[ImGuiCol_TabDimmedSelectedOverline] = color(0x3A3F47);
+    c[ImGuiCol_DockingPreview] = color(0xF2A93B, 0.45f);
+    c[ImGuiCol_DockingEmptyBg] = color(0x0D0E10);
+    c[ImGuiCol_PlotLines] = color(0x9BA2AD);
+    c[ImGuiCol_PlotHistogram] = color(0xF2A93B);
+    c[ImGuiCol_TableHeaderBg] = color(0x17181B);
+    c[ImGuiCol_TableBorderStrong] = color(0x2A2D33);
+    c[ImGuiCol_TableBorderLight] = color(0x24272C);
+    c[ImGuiCol_TableRowBg] = color(0x000000, 0.0f);
+    c[ImGuiCol_TableRowBgAlt] = color(0xFFFFFF, 0.025f);
+    c[ImGuiCol_TextLink] = color(0xF2A93B);
+    c[ImGuiCol_TextSelectedBg] = color(0xF2A93B, 0.3f);
+    c[ImGuiCol_DragDropTarget] = color(0xF2A93B);
+    c[ImGuiCol_NavCursor] = color(0xF2A93B);
+    c[ImGuiCol_ModalWindowDimBg] = color(0x000000, 0.55f);
+}
 
 bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     IMGUI_CHECKVERSION();
@@ -28,17 +155,13 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     settings_ = settings;
     io.IniFilename = settings_.c_str();
-    ImGui::StyleColorsDark();
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 4.0f;
-    style.FrameRounding = 3.0f;
-    style.Colors[ImGuiCol_WindowBg].w = 0.92f;   // (a little of the picture shows through)
+    theme();
 
-    // Windows' own interface font when it is there; ImGui's small built-in one otherwise
-    char windows[MAX_PATH] = {};
-    if (GetWindowsDirectoryA(windows, MAX_PATH) > 0) {
-        const std::string segoe = std::string(windows) + "\\Fonts\\segoeui.ttf";
-        if (GetFileAttributesA(segoe.c_str()) != INVALID_FILE_ATTRIBUTES) io.Fonts->AddFontFromFileTTF(segoe.c_str(), 16.0f);
+    // Windows' own interface fonts when they are there (Segoe UI, its
+    // semibold and Consolas); ImGui's small built-in one otherwise
+    if (windows_font("segoeui.ttf")) {
+        bold_ = windows_font("seguisb.ttf");
+        mono_ = windows_font("consola.ttf");
     }
 
     if (!ImGui_ImplWin32_Init(presenter.hwnd())) return false;
@@ -49,11 +172,13 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     info.Device = presenter.device();
     info.QueueFamily = presenter.queue_family();
     info.Queue = presenter.queue();
-    info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
+    // (a set for the letters and one for each picture shown: a model's textures)
+    info.DescriptorPoolSize = 256;
     // (the presenter waits for a frame's work before it records the next:
     // two sets of buffers are plenty)
     info.MinImageCount = 2;
     info.ImageCount = presenter.image_count() > 2 ? presenter.image_count() : 2;
+    image_count_ = int(info.ImageCount);
     info.UseDynamicRendering = true;
     static VkFormat format;   // (read by the back end when it makes its pipeline)
     format = presenter.swap_format();
@@ -71,11 +196,32 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
 
 void Editor::shutdown() {
     if (ok_) {
-        ImGui_ImplVulkan_Shutdown();
+        ImGui_ImplVulkan_Shutdown();   // (the pictures still on the card too)
         ImGui_ImplWin32_Shutdown();
     }
     if (started_) ImGui::DestroyContext();
+    for (std::vector<ImTextureData*>* list : {&pictures_, &dropped_, &dying_}) {
+        for (ImTextureData* t : *list) IM_DELETE(t);
+        list->clear();
+    }
     ok_ = started_ = drawn_ = false;
+}
+
+ImTextureRef Editor::picture(const uint8_t* rgba, int w, int h) {
+    ImTextureRef ref;
+    if (!ok_ || !rgba || w <= 0 || h <= 0) return ref;
+    ImTextureData* t = IM_NEW(ImTextureData)();
+    t->Create(ImTextureFormat_RGBA32, w, h);
+    memcpy(t->GetPixels(), rgba, size_t(w) * size_t(h) * 4);
+    ImGui::RegisterUserTexture(t);
+    pictures_.push_back(t);
+    ref._TexData = t;
+    return ref;
+}
+
+void Editor::drop_pictures() {
+    dropped_.insert(dropped_.end(), pictures_.begin(), pictures_.end());
+    pictures_.clear();
 }
 
 bool Editor::message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -97,6 +243,21 @@ bool Editor::wants_keyboard() const { return ok_ && ImGui::GetIO().WantCaptureKe
 
 void Editor::begin(float font_px) {
     if (!ok_) return;
+    // The pictures let go of in the frame before: drawn no more, the back end
+    // takes them off the card at this frame's drawing (the frame before is
+    // done by then); one that never got there is simply gone
+    for (ImTextureData* t : dropped_) {
+        if (t->Status == ImTextureStatus_WantCreate && t->BackendUserData == nullptr) {
+            ImGui::UnregisterUserTexture(t);
+            IM_DELETE(t);
+            continue;
+        }
+        t->WantDestroyNextFrame = true;   // (so it stays Destroyed, not made again)
+        t->SetStatus(ImTextureStatus_WantDestroy);
+        t->UnusedFrames = image_count_;
+        dying_.push_back(t);
+    }
+    dropped_.clear();
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
@@ -106,6 +267,17 @@ void Editor::begin(float font_px) {
 void Editor::end() {
     if (!ok_) return;
     ImGui::PopFont();
+    // (those the back end took off the card at the last drawing: out of the list before this one is made)
+    for (size_t i = 0; i < dying_.size();) {
+        ImTextureData* t = dying_[i];
+        if (t->Status != ImTextureStatus_Destroyed) {
+            i++;
+            continue;
+        }
+        ImGui::UnregisterUserTexture(t);
+        IM_DELETE(t);
+        dying_.erase(dying_.begin() + std::ptrdiff_t(i));
+    }
     ImGui::Render();
     drawn_ = true;
 }

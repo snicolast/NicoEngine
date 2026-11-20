@@ -56,6 +56,7 @@
 #include "entities.h"
 #include "free_view.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "frame_renderer.h"
 #include "image_io.h"
 #include "mod.h"
@@ -69,6 +70,7 @@
 #include "source.h"
 #include "ui_overlay.h"
 #include "vk_presenter.h"
+#include "widgets.h"
 
 namespace {
 
@@ -398,14 +400,25 @@ private:
     void tell_wide(bool rebuild = true);
     void poll(float dt);
     void draw_panel();
-    // The editor (F2): the frame's Entities and the selected one's Inspector
+    // The editor (F2): menus, panels docked around the picture, a status line
+    bool editor_on() const { return show_editor_ && editor_.ok() && !playing_; }
     void draw_editor();
-    void draw_entities(float x, float y, float w, float h);
-    void draw_inspector(float x, float y, float w, float h);
+    void draw_top_bar();
+    void draw_status_bar();
+    void draw_scene_tools();
+    void draw_entities();
+    void draw_inspector();
+    void draw_changes();
+    void draw_console();
+    void draw_help();
+    void place_picture();
     void say(const std::string& message, bool warning = false) {
         status_ = message;
         status_warning_ = warning;
         panel_dirty_ = true;
+        console_.emplace_back(message, warning);
+        if (console_.size() > 400) console_.erase(console_.begin(), console_.begin() + 100);
+        console_scroll_ = true;
         printf("%s\n", message.c_str());
         fflush(stdout);
     }
@@ -416,6 +429,15 @@ private:
     Panel panel_;
     Editor editor_;
     bool show_editor_ = true;
+    bool show_entities_ = true, show_inspector_ = true, show_changes_ = true, show_console_ = true, show_help_ = false;
+    bool reset_layout_ = false;
+    float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in window pixels
+    float area_[4] = {0, 0, 0, 0};    // where the picture is drawn (0 wide: the whole window)
+    std::vector<std::pair<std::string, bool>> console_;   // what was said, and whether as a warning
+    bool console_scroll_ = false;
+    std::vector<ImTextureRef> thumbs_;   // the selected model's textures as the Inspector shows them...
+    std::vector<uint64_t> thumbs_of_;    // ...and which those are
+    float fps_ = 0;
     char entity_filter_[32] = {};
     int listed_ = -1;            // the selected model the Entities list last went to
     bool field_moving_ = false;  // the Inspector's offset is being dragged or typed in
@@ -500,7 +522,11 @@ private:
 };
 
 nico::Layout Viewer::layout() const {
-    return renderer_.layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)));
+    if (area_[2] < 1 || area_[3] < 1) return renderer_.layout(float(std::max(client_w_, 1)), float(std::max(client_h_, 1)));
+    nico::Layout lay = renderer_.layout(area_[2], area_[3]);   // (in the editor's hole)
+    lay.ox += area_[0];
+    lay.oy += area_[1];
+    return lay;
 }
 
 const nico::Model* Viewer::selected() const {
@@ -1279,6 +1305,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
     if (playing_ || menu_.is_open() || (show_panel_ && x < panel_w_)) return;
+    if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
     select(let_go ? nico::Pick{} : nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
@@ -1421,6 +1448,7 @@ void Viewer::poll(float dt) {
             RECT rc;
             ScreenToClient(hwnd, &c);
             GetClientRect(hwnd, &rc);
+            if (area_[2] >= 1) rc = {LONG(area_[0]), LONG(area_[1]), LONG(area_[0] + area_[2]), LONG(area_[1] + area_[3])};   // (the editor's hole)
             if (wanted != Drag::None && PtInRect(&rc, c)) {
                 drag_ = wanted;
                 drag_button_ = buttons[b];
@@ -1702,33 +1730,347 @@ void Viewer::draw_prompt(int x0, int y0, int w, int h, int font) {
     panel_.text(x, y, p.choices.empty() ? "Esc: stop" : p.choices.size() > 1 ? "Left Right: choose   Enter: answer   Esc: stop" : "Enter: answer   Esc: stop", DIM);
 }
 
-// The editor's panels, at the window's right side the first time (where they
-// are left is kept, NicoViewer-editor.ini): the frame's Entities above, the
-// selected one's Inspector below. Either can be docked into the other
+// Where the picture is drawn: in the hole the editor's panels leave while
+// the editor is shown, or else in the whole window. A change is a picture of
+// another shape: the game is told how wide, and the frame made again
+void Viewer::place_picture() {
+    float want[4] = {0, 0, 0, 0};
+    if (editor_on() && scene_[2] >= 64 && scene_[3] >= 48)
+        for (int i = 0; i < 4; i++) want[i] = std::round(scene_[i]);
+    if (memcmp(want, area_, sizeof(want)) == 0) return;
+    memcpy(area_, want, sizeof(area_));
+    renderer_.set_area(area_[0], area_[1], area_[2], area_[3]);
+    scene_dirty_ = panel_dirty_ = true;
+    tell_wide();
+}
+
+// The editor (F2), over the whole window while the game is held or a
+// snapshot is looked at: a bar of menus and the game's buttons along the top,
+// a status line along the bottom, and between them the panels docked around
+// the picture (Entities left, Inspector right, the Mod's changes and the
+// console below). The picture is drawn in the hole they leave (area_), with
+// the view's switches over its corners. Where the panels are left is kept
+// (NicoViewer-editor.ini); Window > Reset layout puts them back.
+// Under the menu (F1) it is drawn as it is and answers nothing
 void Viewer::draw_editor() {
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float w = std::min(vp->WorkSize.x * 0.3f, 26 * ImGui::GetFontSize());
-    const float x = vp->WorkPos.x + vp->WorkSize.x - w, half = vp->WorkSize.y / 2;
-    draw_entities(x, vp->WorkPos.y, w, half);
-    draw_inspector(x, vp->WorkPos.y + half, w, vp->WorkSize.y - half);
+    const bool under_menu = menu_.is_open();
+    if (under_menu) ImGui::BeginDisabled();
+    draw_top_bar();
+    draw_status_bar();
+
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImGuiID dock = ImHashStr("NicoEditorDock");
+    if (reset_layout_ || !ImGui::DockBuilderGetNode(dock)) {
+        reset_layout_ = false;
+        show_entities_ = show_inspector_ = show_changes_ = show_console_ = true;
+        ImGui::DockBuilderRemoveNode(dock);
+        ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
+        ImGuiID centre = dock;
+        const ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.19f, nullptr, &centre);
+        const ImGuiID right = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.29f, nullptr, &centre);
+        const ImGuiID below = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.26f, nullptr, &centre);
+        ImGui::DockBuilderDockWindow("Entities", left);
+        ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Mod changes", below);
+        ImGui::DockBuilderDockWindow("Console", below);
+        ImGui::DockBuilderFinish(dock);
+    }
+    ImGui::DockSpaceOverViewport(dock, vp, ImGuiDockNodeFlags_PassthruCentralNode);
+    // (the hole: the picture goes there, next time it is drawn)
+    if (const ImGuiDockNode* hole = ImGui::DockBuilderGetCentralNode(dock)) {
+        scene_[0] = hole->Pos.x, scene_[1] = hole->Pos.y, scene_[2] = hole->Size.x, scene_[3] = hole->Size.y;
+    } else {
+        scene_[0] = vp->WorkPos.x, scene_[1] = vp->WorkPos.y, scene_[2] = vp->WorkSize.x, scene_[3] = vp->WorkSize.y;
+    }
+
+    draw_scene_tools();
+    if (show_entities_) draw_entities();
+    if (show_inspector_) draw_inspector();
+    if (show_changes_) draw_changes();
+    if (show_console_) draw_console();
+    if (show_help_) draw_help();
+    if (under_menu) ImGui::EndDisabled();
+}
+
+// The bar along the top: the menus (each item does what its key does), what
+// is in hand and the game's button in the middle, the Mod and its undo at
+// the right
+void Viewer::draw_top_bar() {
+    const Editor::Colors& c = Editor::colors();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
+    ImGui::PushStyleColor(ImGuiCol_Header, c.raised_hover);   // (an open menu: not the selection's blue)
+    if (!ImGui::BeginMainMenuBar()) {
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        return;
+    }
+    const float h = ImGui::GetFrameHeight(), top = ImGui::GetCursorPosY();
+    {   // (the engine's mark and name)
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Cube, {at.x + h * 0.45f, at.y + h / 2}, ImGui::GetFontSize() * 1.25f, c.accent);
+        ImGui::Dummy({h * 0.9f, h});
+        ImGui::SameLine(0, 4);
+        ImGui::PushFont(editor_.bold(), 0.0f);
+        ImGui::TextUnformatted("Nico Engine");
+        ImGui::PopFont();
+        ImGui::SameLine(0, 18);
+    }
+    const bool snapshot = !live_frame_;
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Open a snapshot...", "O")) key('O', false);
+        if (ImGui::MenuItem("Save the textures", "X", false, !textures_.empty())) key('X', false);
+        if (ImGui::MenuItem("Save a picture of the window", "F12")) key(VK_F12, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Quit", "Alt+F4")) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !mod_bad_)) undo(false), scene_dirty_ = panel_dirty_ = true;
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !mod_bad_)) undo(true), scene_dirty_ = panel_dirty_ = true;
+        ImGui::Separator();
+        const bool has = selected() != nullptr;
+        if (ImGui::MenuItem("Hide it, or show it again", "Del", false, has)) key(VK_DELETE, false);
+        if (ImGui::MenuItem("As the game has it", "Backspace", false, has)) key(VK_BACK, false);
+        if (ImGui::MenuItem("Go to it", "F", false, has && in_world(*selected()))) key('F', false);
+        if (ImGui::MenuItem("Let go of it", "Esc", false, has)) key(VK_ESCAPE, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Edits to this copy alone", "C", one_copy_)) {
+            if (!one_copy_) key('C', false);
+        }
+        if (ImGui::MenuItem("Edits to every copy", "C", !one_copy_)) {
+            if (one_copy_) key('C', false);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Mod on", "M", mod_on_)) key('M', false);
+        if (ImGui::MenuItem("Empty the Mod", nullptr, false, !mod_.empty())) clear_mod(), scene_dirty_ = panel_dirty_ = true;
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("View")) {
+        if (ImGui::MenuItem("As the game draws it", "1", opt_.mode == nico::Shading::Normal)) key('1', false);
+        if (ImGui::MenuItem("No textures", "2", opt_.mode == nico::Shading::Flat)) key('2', false);
+        if (ImGui::MenuItem("Wire frame", "3", opt_.mode == nico::Shading::Wire)) key('3', false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Culled faces", "B", opt_.culled)) key('B', false);
+        if (ImGui::MenuItem("HUD", "H", opt_.overlays)) key('H', false);
+        if (ImGui::MenuItem("2D backdrop", "K", opt_.behind)) key('K', false);
+        if (ImGui::MenuItem("Texture pack", "T", has_pack_ && !(pack_ == nico::PackUse{}), has_pack_)) key('T', false);
+        if (ImGui::MenuItem(opt_.solo < 0 ? "Viewports: all (next alone)" : "Viewports: the next one", "V")) key('V', false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("The game's camera", "R", !cam_.moved())) key('R', false);
+        if (ImGui::MenuItem("Wider lens", "+")) key(VK_ADD, false);
+        if (ImGui::MenuItem("Narrower lens", "-")) key(VK_SUBTRACT, false);
+        std::string width = width_line().substr(4);   // ("F7: " off)
+        if (!width.empty()) width[0] = char(toupper((unsigned char)width[0]));
+        if (ImGui::MenuItem(width.c_str(), "F7")) key(VK_F7, false);
+        if (ImGui::MenuItem("Full screen", "F11")) PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Game")) {
+        const bool can_run = live_ || nico_can_run(game_);
+        if (ImGui::MenuItem(live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Run the game", "F5", false, can_run)) key(VK_F5, false);
+        if (ImGui::MenuItem("Options...", "F1")) key(VK_F1, false);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Window")) {
+        ImGui::MenuItem("Entities", nullptr, &show_entities_);
+        ImGui::MenuItem("Inspector", nullptr, &show_inspector_);
+        ImGui::MenuItem("Mod changes", nullptr, &show_changes_);
+        ImGui::MenuItem("Console", nullptr, &show_console_);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset layout")) reset_layout_ = true;
+        if (ImGui::MenuItem("Hide the editor", "F2")) key(VK_F2, false);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Help")) {
+        ImGui::MenuItem("Keys and mouse", nullptr, &show_help_);
+        ImGui::EndMenu();
+    }
+
+    // In the middle: what is in hand, and the game's button
+    const std::string what = strf("%s  ·  %s", game_->name,
+                                  snapshot ? base_name(capture_path_).c_str() : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
+    const bool can_run = live_ || nico_can_run(game_);
+    const char* play_name = live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Play";
+    const float what_w = ImGui::CalcTextSize(what.c_str()).x + h * 0.9f;
+    const float play_w = ImGui::GetFontSize() + ImGui::CalcTextSize(play_name).x + h * 0.9f;
+    const float middle = std::max(ImGui::GetCursorPosX() + 16, (ImGui::GetWindowWidth() - what_w - play_w - 10) / 2);
+    ImGui::SetCursorPosX(middle);
+    {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float pill_h = h - 10;
+        draw->AddRectFilled({at.x, at.y + 5}, {at.x + what_w, at.y + 5 + pill_h}, c.raised, pill_h / 2);
+        draw->AddRect({at.x, at.y + 5}, {at.x + what_w, at.y + 5 + pill_h}, c.line, pill_h / 2);
+        draw->AddCircleFilled({at.x + pill_h * 0.55f, at.y + h / 2}, 4, snapshot ? c.dim : c.accent);
+        draw->AddText({at.x + pill_h, at.y + (h - ImGui::GetFontSize()) / 2}, c.text, what.c_str());
+        ImGui::Dummy({what_w, h});
+    }
+    ImGui::SameLine(0, 10);
+    ImGui::BeginDisabled(!can_run);
+    {
+        ImGui::SetCursorPosY(top + 5);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
+        if (ui::icon_button("##play", ui::Icon::Play, live_ ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
+            key(VK_F5, false);
+        ImGui::PopStyleVar();
+    }
+    ImGui::EndDisabled();
+
+    // At the right: the Mod, its undo and redo, the options
+    const std::string mod = mod_bad_ ? "Mod: cannot be read" : mod_.empty() ? "Mod: no changes" : strf("Mod  ·  %zu changes%s", mod_.edits().size(), mod_on_ ? "" : " (off)");
+    const float mod_w = ImGui::CalcTextSize(mod.c_str()).x + 20;
+    const float right = ImGui::GetWindowWidth() - mod_w - 3 * h - 18;
+    if (right > ImGui::GetCursorPosX() + 12) {
+        ImGui::SameLine(right);
+        ImGui::SetCursorPosY(top);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const bool warm = !mod_.empty() && mod_on_;
+        if (ImGui::InvisibleButton("##mod", {mod_w, h})) key('M', false);
+        ImGui::SetItemTooltip("M: the Mod on or off (off: the frame as the game makes it)");
+        draw->AddRectFilled({at.x, at.y + 6}, {at.x + mod_w, at.y + h - 6}, warm ? IM_COL32(0x2A, 0x24, 0x18, 255) : c.raised, 6);
+        draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, mod_bad_ ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
+        ImGui::SameLine(0, 6);
+        if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) undo(false), scene_dirty_ = panel_dirty_ = true;
+        ImGui::SameLine(0, 0);
+        if (ui::icon_button("##redo", ui::Icon::Redo, "Redo (Ctrl+Y)")) undo(true), scene_dirty_ = panel_dirty_ = true;
+        ImGui::SameLine(0, 0);
+        if (ui::icon_button("##options", ui::Icon::Gear, "Options (F1): the picture, the sound, the controls")) key(VK_F1, false);
+    }
+    ImGui::EndMainMenuBar();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
+// The line along the bottom: what is going on, the last thing said, where
+// the Mod is kept, the pads, how fast the pictures come
+void Viewer::draw_status_bar() {
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {12, 4});
+    const bool open = ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), flags);
+    ImGui::PopStyleVar();
+    if (open && ImGui::BeginMenuBar()) {
+        ImGui::PushFont(nullptr, ui::em(0.85f));
+        const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(c.dim);
+        ImGui::TextColored(dim, "%s", live_frame_ ? "The game is held  ·  F5 goes on" : "A snapshot  ·  O opens another");
+        if (!status_.empty()) {
+            ImGui::SameLine(0, 24);
+            ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
+        }
+        std::string right = mod_path_.empty() ? std::string() : "Mod kept in " + mod_path_;
+        for (int i = 0; i < nico::Devices::PADS; i++)
+            if (devices_.pad(i).connected) right += strf("   ·   Pad %d", i + 1);
+        right += strf("   ·   %.0f fps", fps_);
+        const float w = ImGui::CalcTextSize(right.c_str()).x;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24, ImGui::GetWindowWidth() - w - 14));
+        ImGui::TextColored(dim, "%s", right.c_str());
+        ImGui::PopFont();
+        ImGui::EndMenuBar();
+    }
+    ImGui::End();
+}
+
+// Over the picture's corners: how it is drawn and what of it is shown at the
+// top left, the camera at the top right, the mouse's ways at the bottom
+void Viewer::draw_scene_tools() {
+    const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
+    if (w < 320 || h < 200) return;
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoMove;
+    const float m = 10;
+    auto corner = [&](const char* name, float px, float py, float ax, float ay) {
+        ImGui::SetNextWindowPos({px, py}, ImGuiCond_Always, {ax, ay});
+        ImGui::SetNextWindowBgAlpha(0.86f);
+        return ImGui::Begin(name, nullptr, flags);
+    };
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6, 6});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, c.bar);
+
+    if (corner("##view", x + m, y + m, 0, 0)) {
+        static const char* const modes[] = {"As the game", "No textures", "Wire frame"};
+        int mode = opt_.mode == nico::Shading::Normal ? 0 : opt_.mode == nico::Shading::Flat ? 1 : 2;
+        if (ui::segmented("shading", modes, 3, &mode)) key(WPARAM('1' + mode), false);
+        ImGui::SetItemTooltip("1 2 3");
+        ImGui::SameLine(0, 10);
+        if (ui::chip("Culled faces", opt_.culled, "B: the faces the game leaves out, in red")) key('B', false);
+        ImGui::SameLine(0, 6);
+        if (ui::chip("HUD", opt_.overlays, "H")) key('H', false);
+        ImGui::SameLine(0, 6);
+        if (ui::chip("2D backdrop", opt_.behind, "K")) key('K', false);
+        if (has_pack_) {
+            ImGui::SameLine(0, 6);
+            if (ui::chip("HD pack", !(pack_ == nico::PackUse{}), "T: the pack's textures, sharp letters and HUD")) key('T', false);
+        }
+        ImGui::SameLine(0, 6);
+        if (ui::chip(opt_.solo < 0 ? "Viewports: all" : strf("Viewport %d alone", opt_.solo).c_str(), opt_.solo >= 0, "V: all, then each one alone")) key('V', false);
+    }
+    ImGui::End();
+
+    std::string camera = cam_.moved() ? strf("Free camera  ·  %.0f m/s", speed_) : "The game's camera";
+    if (const nico::View* v = main_view()) {
+        float across, down;
+        nico::view_angles(seen_, *v, layout(), across, down);
+        camera += strf("  ·  %.0f°", std::atan(down) * 2 * 57.29578f);
+    }
+    if (corner("##camera", x + w - m, y + m, 1, 0)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "%s", camera.c_str());
+        if (cam_.moved()) {
+            ImGui::SameLine();
+            if (ui::icon_button("##reset_camera", ui::Icon::Camera, "R: back to the game's camera")) key('R', false);
+        }
+    }
+    ImGui::End();
+
+    ImGui::PushFont(nullptr, ui::em(0.85f));
+    if (corner("##mouse", x + m, y + h - m, 0, 1)) {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "Right button + W A S D: fly   ·   Alt + buttons: orbit, pan, zoom");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), selected() ? "Arrows, PgUp PgDn: move it   ·   Del: hide it   ·   F: go to it"
+                                                                              : "Click a model to select it   ·   Wheel: nearer, farther");
+    }
+    ImGui::End();
+    if (corner("##counts", x + w - m, y + h - m, 1, 1)) {
+        ImGui::PushFont(editor_.mono(), 0.0f);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%zu polygons  ·  %zu models", base_.polygons, base_.models.size());
+        ImGui::PopFont();
+    }
+    ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
 }
 
 // Every model of the frame, by its viewport; a click selects it (as a click
 // on it in the picture), and one selected in the picture is gone to here
-void Viewer::draw_entities(float x, float y, float w, float h) {
-    ImGui::SetNextWindowPos({x, y}, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize({w, h}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Entities")) return ImGui::End();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##filter", "Filter by id (hex)", entity_filter_, sizeof(entity_filter_));
+void Viewer::draw_entities() {
+    const Editor::Colors& c = Editor::colors();
+    if (!ImGui::Begin("Entities", &show_entities_)) return ImGui::End();
+    {   // (the filter, with a magnifying glass in front)
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float fh = ImGui::GetFrameHeight();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {fh, ImGui::GetStyle().FramePadding.y});
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##filter", "Search by id (hex)", entity_filter_, sizeof(entity_filter_));
+        ImGui::PopStyleVar();
+        ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Search, {at.x + fh / 2, at.y + fh / 2}, ImGui::GetFontSize() * 0.9f, c.dim);
+    }
     const std::vector<nico::EntityGroup> groups = nico::entity_groups(base_, entity_filter_);
     size_t listed = 0;
     for (const nico::EntityGroup& g : groups) listed += g.models.size();
-    ImGui::TextDisabled("%zu of %zu models, %zu viewports", listed, base_.models.size(), groups.size());
+    ImGui::PushFont(nullptr, ui::em(0.85f));
+    if (listed == base_.models.size()) ImGui::TextDisabled("%zu models in %zu viewports", listed, groups.size());
+    else ImGui::TextDisabled("%zu of %zu models, in %zu viewports", listed, base_.models.size(), groups.size());
+    ImGui::PopFont();
     // (the selection changed in the picture: its viewport opens and the list goes to it)
     const int go_to = opt_.selected != listed_ ? opt_.selected : -1;
     listed_ = opt_.selected;
     if (ImGui::BeginChild("models")) {
+        const float row_h = ImGui::GetTextLineHeight() + 8;
         for (const nico::EntityGroup& g : groups) {
             const nico::View& v = base_.views[g.view];
             const char* role = v.role == nico::View::Role::World       ? "world"
@@ -1740,35 +2082,65 @@ void Viewer::draw_entities(float x, float y, float w, float h) {
             if (here) ImGui::SetNextItemOpen(true);
             else ImGui::SetNextItemOpen(v.role == nico::View::Role::World, ImGuiCond_Once);
             ImGui::PushID(int(g.view));
-            const bool open = ImGui::TreeNodeEx("view", ImGuiTreeNodeFlags_SpanAvailWidth, "Viewport %u  (%s, %zu)", g.view, role, g.models.size());
+            ImGui::PushFont(editor_.bold(), 0.0f);
+            ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(0, 0, 0, 0));
+            const bool open = ImGui::TreeNodeEx("view", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding, "Viewport %u  ·  %s", g.view, role);
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+            {   // (how many, at the right end of the line)
+                const std::string n = strf("%zu", g.models.size());
+                const ImVec2 end = ImGui::GetItemRectMax();
+                ImGui::GetWindowDrawList()->AddText({end.x - ImGui::CalcTextSize(n.c_str()).x - 8, ImGui::GetItemRectMin().y + ImGui::GetStyle().FramePadding.y},
+                                                    c.dim, n.c_str());
+            }
             if (open) {
                 ImGuiListClipper clipper;
-                clipper.Begin(int(g.models.size()));
+                clipper.Begin(int(g.models.size()), row_h + 2);
                 int at = -1;
                 for (size_t k = 0; k < g.models.size(); k++)
                     if (int(g.models[k]) == go_to) at = int(k);
                 if (at >= 0) clipper.IncludeItemByIndex(at);
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 2});
+                ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0, 0.5f});
                 while (clipper.Step()) {
                     for (int k = clipper.DisplayStart; k < clipper.DisplayEnd; k++) {
                         const uint32_t i = g.models[size_t(k)];
                         const nico::Model& m = base_.models[i];
                         const bool hidden = mod_on_ && i < seen_.models.size() && seen_.models[i].hidden;
+                        const bool is = opt_.selected == int(i);
                         ImGui::PushID(int(i));
-                        if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-                        if (ImGui::Selectable(nico::entity_name(m).c_str(), opt_.selected == int(i))) {
+                        if (ImGui::Selectable("##row", is, ImGuiSelectableFlags_None, {0, row_h})) {
                             nico::Pick pick;
                             pick.view = int(m.view);
                             pick.model = int(i);
                             select(pick);
                             listed_ = opt_.selected;   // (picked here: no need to go to it)
                         }
-                        if (hidden) ImGui::PopStyleColor();
                         if (int(i) == go_to) ImGui::SetScrollHereY(0.3f);
-                        ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.45f);
-                        ImGui::TextDisabled("%u polygons%s", m.polygons, hidden ? ", hidden" : "");
+                        // The row drawn over it: a mark, the id in even letters, polygons at the right
+                        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                        ImDrawList* draw = ImGui::GetWindowDrawList();
+                        const ImU32 ink = is ? IM_COL32_WHITE : hidden ? IM_COL32(0x7C, 0x83, 0x8E, 255) : c.mid;
+                        const float fs = ImGui::GetFontSize();
+                        ui::icon(draw, ui::Icon::Cube, {a.x + 10 + fs * 0.4f, (a.y + b.y) / 2}, fs * 0.85f, ink);
+                        ImGui::PushFont(editor_.mono(), 0.0f);
+                        const std::string name = nico::entity_name(m);
+                        const float tx = a.x + 18 + fs, ty = (a.y + b.y - ImGui::GetFontSize()) / 2;
+                        draw->AddText({tx, ty}, ink, name.c_str());
+                        if (hidden) {
+                            const float tw = ImGui::CalcTextSize(name.c_str()).x;
+                            draw->AddLine({tx, (a.y + b.y) / 2}, {tx + tw, (a.y + b.y) / 2}, ink);
+                        }
+                        ImGui::PopFont();
+                        const std::string note = hidden ? std::string("hidden") : strf("%u pol.", m.polygons);
+                        ImGui::PushFont(nullptr, ui::em(0.85f));
+                        draw->AddText({b.x - ImGui::CalcTextSize(note.c_str()).x - 8, (a.y + b.y - ImGui::GetFontSize()) / 2}, is ? IM_COL32(255, 255, 255, 200) : c.dim,
+                                      note.c_str());
+                        ImGui::PopFont();
                         ImGui::PopID();
                     }
                 }
+                ImGui::PopStyleVar(2);
                 ImGui::TreePop();
             }
             ImGui::PopID();
@@ -1778,47 +2150,75 @@ void Viewer::draw_entities(float x, float y, float w, float h) {
     ImGui::End();
 }
 
-// The selected model: what it is, its offset (a Mod's move along its own
-// axes, dragged or typed), hidden or not, and its textures
-void Viewer::draw_inspector(float x, float y, float w, float h) {
-    ImGui::SetNextWindowPos({x, y}, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize({w, h}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Inspector")) return ImGui::End();
+// The selected model: what it is, where its edits go (this copy or every
+// one), its offset along its own axes (a Mod's move, dragged or typed),
+// hidden or not, where it is in the frame, and its textures with pictures
+void Viewer::draw_inspector() {
+    const Editor::Colors& c = Editor::colors();
+    if (!ImGui::Begin("Inspector", &show_inspector_)) return ImGui::End();
     const nico::Model* m = selected();
     if (!m) {
         field_moving_ = false;
-        ImGui::TextDisabled("Click a model in the picture, or one in Entities");
+        ImGui::Spacing();
+        ImGui::TextDisabled("Nothing selected");
+        ImGui::TextWrapped("Click a model in the picture, or one in Entities, to see what it is and change it.");
         return ImGui::End();
     }
     const nico::View& v = base_.views[m->view];
-    ImGui::Text("Model %s", nico::entity_name(*m).c_str());
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s", m->id < 0x100000 ? "polygon RAM" : "VROM");
-    ImGui::TextDisabled("%u polygons, %u vertices, %.1f m across", m->polygons, bounds_.vertices, bounds_.radius * 2);
-    ImGui::TextDisabled("Viewport %u, priority %d%s", m->view, v.layer, role_name(v.role));
-    ImGui::TextDisabled("Instance %08X, %zu of it in this frame", m->key, copies(m->id));
+    const size_t n = copies(m->id);
 
-    ImGui::SeparatorText("Edit");
-    if (ImGui::RadioButton("This copy", one_copy_) && !one_copy_) one_copy_ = true, scene_dirty_ = panel_dirty_ = true;
+    ui::caption("Inspector");
+    ImGui::PushFont(editor_.mono(), ui::em(1.2f));
+    ImGui::TextUnformatted(nico::entity_name(*m).c_str());
+    ImGui::PopFont();
     ImGui::SameLine();
-    if (ImGui::RadioButton("Every copy", !one_copy_) && one_copy_) one_copy_ = false, scene_dirty_ = panel_dirty_ = true;
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
+    ui::pill(m->id < 0x100000 ? "polygon RAM" : "VROM", c.raised, c.mid);
+    ImGui::TextDisabled("%u polygons  ·  %.1f m  ·  %zu in the frame", m->polygons, bounds_.radius * 2, n);
+    ImGui::Spacing();
+    {
+        const std::string every = n > 1 ? strf("Every copy (%zu)", n) : "Every copy";
+        const char* const scopes[] = {"This copy", every.c_str()};
+        int scope = one_copy_ ? 0 : 1;
+        if (ui::segmented("scope", scopes, 2, &scope, ImGui::GetContentRegionAvail().x, c.select, IM_COL32_WHITE) && (scope == 0) != one_copy_) key('C', false);
+        ImGui::SetItemTooltip("C: what an edit is to");
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
     // The edit the fields show: the one being made, or else the one C says
     // a new change goes to
     const nico::Edit* e = field_moving_ ? mod_.find(field_which_) : one_copy_ ? own_edit() : mod_.find(nico::Which(m->id));
-    bool hidden = false;
-    for (const nico::Edit* any : {own_edit(), mod_.find(nico::Which(m->id))}) hidden |= any && any->hidden;
-    if (ImGui::Checkbox("Hidden", &hidden)) hide_selected();
+    if (ui::heading(editor_.bold(), "Transform", "Reset")) restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    ImGui::TextDisabled("Moved along its own axes");
     float offset[3] = {0, 0, 0};
     if (e) memcpy(offset, e->move, sizeof(offset));
     const float before[3] = {offset[0], offset[1], offset[2]};
-    const bool changed = ImGui::DragFloat3("Offset", offset, 0.01f, 0, 0, "%.2f m");
-    ImGui::SetItemTooltip("Along the model's own axes: drag, or Ctrl+click to type");
-    if (ImGui::IsItemActivated() && !field_moving_) {
-        end_move();
-        if (can_edit() && which(field_which_)) {
-            history_.before(mod_);
-            field_moving_ = true;
+    const float gap = ImGui::GetStyle().ItemSpacing.x * 0.75f, field_w = (ImGui::GetContentRegionAvail().x - 2 * gap) / 3;
+    static const char* const axes[] = {"X", "Y", "Z"};
+    const ImU32 tags[] = {IM_COL32(0xE5, 0x53, 0x4B, 255), IM_COL32(0x57, 0xAB, 0x5A, 255), IM_COL32(0x53, 0x9B, 0xF5, 255)};
+    bool changed = false;
+    for (int i = 0; i < 3; i++) {
+        if (i > 0) ImGui::SameLine(0, gap);
+        ImGui::PushID(i);
+        changed |= ui::axis_field("##offset", axes[i], tags[i], field_w, &offset[i], 0.01f, "%.2f");
+        ImGui::SetItemTooltip("Metres along the model's own %s axis: drag, or double-click to type", axes[i]);
+        if (ImGui::IsItemActivated() && !field_moving_) {
+            end_move();
+            if (can_edit() && which(field_which_)) {
+                history_.before(mod_);
+                field_moving_ = true;
+            }
         }
+        if (ImGui::IsItemDeactivated() && field_moving_) {
+            field_moving_ = false;
+            const nico::Edit* done = mod_.find(field_which_);
+            edited(done && done->moved() ? strf("Model 0x%06X moved %.2f, %.2f, %.2f along its own axes%s", m->id, done->move[0], done->move[1],
+                                                done->move[2], field_which_.one() ? ": this copy alone" : "")
+                                         : strf("Model 0x%06X back where the game has it", m->id));
+        }
+        ImGui::PopID();
     }
     if (changed && field_moving_) {
         const float by[3] = {offset[0] - before[0], offset[1] - before[1], offset[2] - before[2]};
@@ -1826,42 +2226,243 @@ void Viewer::draw_inspector(float x, float y, float w, float h) {
         measure();
         scene_dirty_ = panel_dirty_ = true;
     }
-    if (ImGui::IsItemDeactivated() && field_moving_) {
-        field_moving_ = false;
-        const nico::Edit* done = mod_.find(field_which_);
-        edited(done && done->moved() ? strf("Model 0x%06X moved %.2f, %.2f, %.2f along its own axes%s", m->id, done->move[0], done->move[1],
-                                            done->move[2], field_which_.one() ? ": this copy alone" : "")
-                                     : strf("Model 0x%06X back where the game has it", m->id));
-    }
-    if (ImGui::Button("As the game has it")) restore_selected();
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!in_world(*m));
-    if (ImGui::Button("Go to it")) focus();
-    ImGui::EndDisabled();
+    ImGui::Spacing();
+    bool hidden = false;
+    for (const nico::Edit* any : {own_edit(), mod_.find(nico::Which(m->id))}) hidden |= any && any->hidden;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Hidden");
+    ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 2.25f);
+    if (ui::toggle("##hidden", &hidden)) hide_selected(), scene_dirty_ = panel_dirty_ = true;
+    ImGui::SetItemTooltip("Del");
     if (!mod_on_) ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod is off (M): the frame as the game makes it");
 
-    ImGui::SeparatorText(textures_.empty() ? "No textures" : strf("Textures (%zu)", textures_.size()).c_str());
-    if (!textures_.empty() && ImGui::BeginTable("textures", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("File");
-        ImGui::TableSetupColumn("Size");
-        ImGui::TableSetupColumn("Triangles");
-        ImGui::TableHeadersRow();
-        for (const nico::real3d::TextureUse& t : textures_) {
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ui::heading(editor_.bold(), "Where it is");
+    if (ImGui::BeginTable("where", 2, ImGuiTableFlags_SizingStretchSame)) {
+        auto row = [&](const char* name, const std::string& value, bool mono = false) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(nico::real3d::texture_file_name(t.hash).c_str());
-            if (t.in_pack) {
-                ImGui::SameLine();
-                ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "pack");
+            ImGui::TextDisabled("%s", name);
+            ImGui::TableNextColumn();
+            if (mono) ImGui::PushFont(editor_.mono(), 0.0f);
+            ImGui::TextUnformatted(value.c_str());
+            if (mono) ImGui::PopFont();
+        };
+        const char* role = v.role == nico::View::Role::World       ? "world"
+                           : v.role == nico::View::Role::WithWorld ? "with the world"
+                           : v.role == nico::View::Role::Backdrop  ? "far away"
+                                                                   : "HUD";
+        row("Viewport", strf("%u  ·  %s", m->view, role));
+        row("Priority", strf("%d", v.layer));
+        row("Vertices", strf("%u", bounds_.vertices));
+        row("Instance", strf("%08X", m->key), true);
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (ui::heading(editor_.bold(), textures_.empty() ? "No textures" : strf("Textures (%zu)", textures_.size()).c_str(),
+                    textures_.empty() ? nullptr : "Save them"))
+        export_textures();
+    // Their pictures, made again when the selection's textures are others
+    bool same = thumbs_of_.size() == textures_.size();
+    for (size_t i = 0; same && i < textures_.size(); i++) same = thumbs_of_[i] == textures_[i].hash;
+    if (!same) {
+        editor_.drop_pictures();
+        thumbs_.clear();
+        thumbs_of_.clear();
+        for (const nico::real3d::TextureUse& t : textures_) {
+            thumbs_.push_back(thumbs_.size() < 64 ? editor_.picture(t.rgba.data(), t.word.w, t.word.h) : ImTextureRef());
+            thumbs_of_.push_back(t.hash);
+        }
+    }
+    const float thumb = ImGui::GetFontSize() * 3.2f;
+    for (size_t i = 0; i < textures_.size(); i++) {
+        const nico::real3d::TextureUse& t = textures_[i];
+        ImGui::PushID(int(i));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float card_w = ImGui::GetContentRegionAvail().x, pad = 8, card_h = thumb + 2 * pad;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(at, {at.x + card_w, at.y + card_h}, c.field, 8);
+        draw->AddRect(at, {at.x + card_w, at.y + card_h}, c.line, 8);
+        {   // (its picture, its shape kept, over squares that show what is see-through)
+            const ImVec2 p{at.x + pad, at.y + pad};
+            const float cell = thumb / 6;
+            for (int yy = 0; yy < 6; yy++)
+                for (int xx = 0; xx < 6; xx++)
+                    draw->AddRectFilled({p.x + float(xx) * cell, p.y + float(yy) * cell}, {p.x + float(xx + 1) * cell, p.y + float(yy + 1) * cell},
+                                        (xx + yy) & 1 ? IM_COL32(0x60, 0x60, 0x60, 255) : IM_COL32(0x90, 0x90, 0x90, 255));
+            const float tw = float(std::max(1, int(t.word.w))), th = float(std::max(1, int(t.word.h)));
+            const float dw = tw >= th ? thumb : thumb * tw / th, dh = th >= tw ? thumb : thumb * th / tw;
+            const ImVec2 q{p.x + (thumb - dw) / 2, p.y + (thumb - dh) / 2};
+            if (i < thumbs_.size() && thumbs_[i]._TexData) draw->AddImage(thumbs_[i], q, {q.x + dw, q.y + dh});
+            draw->AddRect(p, {p.x + thumb, p.y + thumb}, c.line, 4);
+        }
+        const float tx = at.x + 2 * pad + thumb;
+        ImGui::SetCursorScreenPos({tx, at.y + pad - 2});
+        ImGui::BeginGroup();
+        ImGui::PushFont(editor_.mono(), ui::em(0.9f));
+        ImGui::TextUnformatted(nico::real3d::texture_file_name(t.hash).c_str());
+        ImGui::PopFont();
+        ImGui::PushFont(nullptr, ui::em(0.85f));
+        ImGui::TextDisabled("%d × %d  ·  format %u  ·  %u triangles", t.word.w, t.word.h, t.word.format, t.triangles);
+        if (t.in_pack) ui::pill("in the pack", IM_COL32(0x1F, 0x33, 0x26, 255), IM_COL32(0x78, 0xD8, 0x90, 255));
+        ImGui::PopFont();
+        ImGui::EndGroup();
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy({card_w, card_h});
+        ImGui::PopID();
+    }
+
+    ImGui::Spacing();
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+    ImGui::BeginDisabled(!in_world(*m));
+    if (ImGui::Button("Go to it (F)", {half, 0})) focus();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("As the game has it", {half, 0})) restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    ImGui::End();
+}
+
+// The Mod's edits, a row each: which model, to what, what it does; a click on
+// the model selects it, Remove takes the edit away (Ctrl+Z brings it back)
+void Viewer::draw_changes() {
+    if (!ImGui::Begin("Mod changes", &show_changes_)) return ImGui::End();
+    if (mod_bad_) {
+        ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod's file cannot be read: put it right or delete it");
+        ImGui::TextDisabled("%s", mod_path_.c_str());
+        return ImGui::End();
+    }
+    if (mod_.empty()) {
+        ImGui::TextDisabled("The Mod changes nothing yet. Select a model, then hide it (Del) or move it (the arrows, or the Inspector).");
+        return ImGui::End();
+    }
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+    int remove = -1;
+    if (ImGui::BeginTable("changes", 4, flags)) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("To", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Change", ImGuiTableColumnFlags_WidthStretch, 2.2f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Remove").x + 20);
+        ImGui::TableHeadersRow();
+        const std::vector<nico::Edit>& edits = mod_.edits();
+        for (size_t k = 0; k < edits.size(); k++) {
+            const nico::Edit& e = edits[k];
+            ImGui::TableNextRow();
+            ImGui::PushID(int(k));
+            ImGui::TableNextColumn();
+            // (the copy it is to, or the first of the model, in the frame in hand)
+            int in_frame = -1;
+            for (size_t i = 0; i < base_.models.size() && in_frame < 0; i++)
+                if (base_.models[i].id == e.id && (!e.one() || (i < own_.size() && own_[i] == int(k)))) in_frame = int(i);
+            ImGui::PushFont(editor_.mono(), 0.0f);
+            ImGui::BeginDisabled(in_frame < 0);
+            if (ImGui::Selectable(strf("0x%06X", e.id).c_str(), in_frame >= 0 && opt_.selected == in_frame, ImGuiSelectableFlags_SpanAllColumns |
+                                                                                                                  ImGuiSelectableFlags_AllowOverlap)) {
+                nico::Pick pick;
+                pick.view = int(base_.models[size_t(in_frame)].view);
+                pick.model = in_frame;
+                select(pick);
             }
+            ImGui::EndDisabled();
+            ImGui::PopFont();
+            if (in_frame < 0) ImGui::SetItemTooltip("Not in this frame");
             ImGui::TableNextColumn();
-            ImGui::Text("%dx%d, format %u", t.word.w, t.word.h, t.word.format);
+            ImGui::TextDisabled("%s", e.one() ? "this copy" : "every copy");
             ImGui::TableNextColumn();
-            ImGui::Text("%u", t.triangles);
+            std::string what = e.hidden ? "hidden" : "";
+            if (e.moved()) what += strf("%smoved %.2f, %.2f, %.2f", e.hidden ? ", " : "", e.move[0], e.move[1], e.move[2]);
+            ImGui::TextUnformatted(what.c_str());
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("Remove")) remove = int(k);
+            ImGui::PopID();
         }
         ImGui::EndTable();
-        if (ImGui::Button("Save them (X)")) export_textures();
     }
+    if (remove >= 0) {
+        end_move();
+        const nico::Which it = mod_.edits()[size_t(remove)];
+        history_.before(mod_);
+        mod_.restore(it);
+        edited(strf("Model 0x%06X is as the game has it again%s (Ctrl+Z undoes it)", it.id, it.one() ? ": that copy" : ""));
+    }
+    ImGui::End();
+}
+
+// What the viewer said, the last of it: the status line's messages one under another
+void Viewer::draw_console() {
+    if (!ImGui::Begin("Console", &show_console_)) return ImGui::End();
+    if (ui::link("Clear")) console_.clear();
+    ImGui::SameLine();
+    ImGui::TextDisabled("  what the viewer said; more is in its own console window");
+    ImGui::Separator();
+    if (ImGui::BeginChild("lines", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+        ImGui::PushFont(editor_.mono(), ui::em(0.9f));
+        for (const auto& [text, warning] : console_) {
+            if (warning) ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", text.c_str());
+            else ImGui::TextUnformatted(text.c_str());
+        }
+        ImGui::PopFont();
+        if (console_scroll_) ImGui::SetScrollHereY(1.0f), console_scroll_ = false;
+    }
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+// Help > Keys and mouse: every key of the viewer, in a window of its own
+void Viewer::draw_help() {
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 30}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, {0.5f, 0.5f});
+    if (!ImGui::Begin("Keys and mouse", &show_help_, ImGuiWindowFlags_NoDocking)) return ImGui::End();
+    struct Line {
+        const char* keys;
+        const char* what;
+    };
+    auto table = [&](const char* title, std::initializer_list<Line> lines) {
+        ui::heading(editor_.bold(), title);
+        if (ImGui::BeginTable(title, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            for (const Line& l : lines) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushFont(editor_.mono(), 0.0f);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Editor::colors().accent), "%s", l.keys);
+                ImGui::PopFont();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(l.what);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+    };
+    table("Camera", {{"Right button", "look around (wheel: how fast)"},
+                     {"W A S D Q E", "fly (Shift faster, Ctrl slower)"},
+                     {"Alt + buttons", "orbit, pan, zoom (Maya's)"},
+                     {"Wheel", "nearer, farther"},
+                     {"- +", "field of view"},
+                     {"R", "the game's camera"},
+                     {"F", "go to the selected model"}});
+    table("Models", {{"Click", "select (Ctrl+click, Esc: let go)"},
+                     {"Del", "hide it, or show it again"},
+                     {"Arrows, PgUp PgDn", "move it"},
+                     {"C", "edits to this copy, or to every copy"},
+                     {"Backspace", "as it was (Ctrl: the whole Mod)"},
+                     {"Ctrl+Z, Ctrl+Y", "undo, redo"},
+                     {"M", "the Mod on or off"},
+                     {"X", "save its textures"}});
+    table("View", {{"1 2 3", "as the game, no textures, wire frame"},
+                   {"B H K T", "culled faces, HUD, 2D backdrop, pack"},
+                   {"V", "viewports: all, then each alone"},
+                   {"F7", "how wide the picture may get"},
+                   {"F11", "full screen"},
+                   {"F12", "a picture of the window"}});
+    table("Program", {{"F5", "run the game, hold it, go on"},
+                      {"F1", "options"},
+                      {"F2", "the editor, or the classic panel (Tab)"},
+                      {"O", "open a snapshot"}});
     ImGui::End();
 }
 
@@ -1870,7 +2471,7 @@ void Viewer::draw_panel() {
     panel_drawn_ = std::chrono::steady_clock::now();
     if (!ui_ok_) return;
     if (menu_.is_open()) return draw_menu();
-    if (!show_panel_ || client_w_ <= 0 || client_h_ <= 0) {
+    if (!show_panel_ || editor_on() || client_w_ <= 0 || client_h_ <= 0) {   // (the editor says it all in its own way)
         panel_w_ = 0;
         ui_.hide();
         return;
@@ -2000,7 +2601,7 @@ void Viewer::draw_panel() {
     line("Wheel: zoom   F: go to it   Ctrl+click, Esc: let go", DIM);
     line("Shift: faster   Ctrl: slower   - +: field of view", DIM);
     line("X: save textures   O: open   F12: shot   Tab: panel", DIM);
-    line("F2: the editor's panels (Entities, Inspector)", DIM);
+    line("F2: the editor (menus, panels about the picture)", DIM);
     line(width_line() + "   F11: full screen", DIM);
     line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
     line("C: this copy alone, or every copy of the model", DIM);
@@ -2156,15 +2757,20 @@ int Viewer::run(const Args& args) {
         // (the menu at once: it answers a key)
         if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(menu_.is_open() ? 15 : 120)) draw_panel();
 
-        // The editor's panels: made anew every picture (not while the game goes or under the menu)
+        // The editor: made anew every picture (not while the game goes; under
+        // the menu as it is, answering nothing), and the picture in its hole
+        if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
         editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
-        if (show_editor_ && !playing_ && !menu_.is_open()) draw_editor();
+        if (editor_on()) draw_editor();
         editor_.end();
+        place_picture();
 
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
+            // (the menu over the editor)
+            if (menu_.is_open()) editor_.record(cmd, view, extent);
             if (ui_ok_) ui_.record(cmd, view, extent);
-            editor_.record(cmd, view, extent);
+            if (!menu_.is_open()) editor_.record(cmd, view, extent);
         });
     }
     // A game that ran is parked first: its sound stops, what it keeps is written

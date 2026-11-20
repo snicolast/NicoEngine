@@ -228,6 +228,12 @@ and RB for the pages.
 | Pad | its vibration (off, low, medium, high: what the game's own program works out from the player's car, the ground under each wheel, slides, hits and landings) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
 | Wheel | **WHEEL SETUP** (step by step: the wheel and its rotation, the pedals, the paddles, an H shifter, which way the forces push), the axis or button of each control with what it reads now, the force feedback's gain, centring spring and direction, the rotation and the dead zone |
 
+The options are a window of the editor's over the picture: the pages down
+its left, each setting a row with a line about it and its control (a switch,
+choices side by side, a slider, the key or button it has). The keys and the
+pads drive it, and so does the mouse: a click on a page, a switch, a choice,
+or on a control's key to give it another.
+
 A key or a button is given by choosing the control, **Enter** (A on a pad),
 and then pressing the one wanted: a key for the keyboard's page, a button or
 a trigger for the pad's. One that another control had leaves that control
@@ -475,8 +481,8 @@ or pictures. `frame/model_log.h`.
   - The HUD does not go out to the corners of a wider picture.
   - Its own program's mission select and menus are left out, as Sega Rally
     2's: the cabinet's own attract and mission select are what there is.
-- **The wheel's page is letters.** The game's own menu draws the wheel and
-  the pedals moving; here each control has a bar of letters.
+- **The wheel's page is plain.** The game's own menu draws the wheel and
+  the pedals moving; here each control has a bar of what it reads.
 - **The cabinet's own settings** (difficulty, the speed's unit, free play)
   are not in the options: they are in the cabinet's TEST menu (**F2**).
 - **Not tried with a real wheel.** The pads' side is tried with a pad SDL

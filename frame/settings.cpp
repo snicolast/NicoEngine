@@ -311,6 +311,34 @@ void Menu::key(Key k) {
     }
 }
 
+void Menu::go_to(int page) {
+    if (!open_ || prompt_.on || page < 0 || page >= int(pages_.size())) return;
+    note_.clear();
+    turn(page - page_);
+}
+
+void Menu::choose(int setting) {
+    if (!open_ || prompt_.on || setting < 0 || setting >= int(settings_.size()) || settings_[size_t(setting)].fixed) return;
+    const std::vector<int> here = listed();
+    if (std::find(here.begin(), here.end(), setting) == here.end()) return;
+    listening_ = false;
+    note_.clear();
+    chosen_ = setting;
+}
+
+void Menu::set(int setting, int value) {
+    choose(setting);
+    if (chosen_ != setting || listening_) return;
+    const Setting& s = settings_[size_t(setting)];
+    if ((s.kind == Setting::Kind::Switch || s.kind == Setting::Kind::Choice || s.kind == Setting::Kind::Level) && s.takes(value)) change(setting, value);
+}
+
+void Menu::choose_row(int row) {
+    if (!open_ || prompt_.on || own() < 0 || row < 0 || row >= int(rows_.size())) return;
+    note_.clear();
+    row_ = row;
+}
+
 void Menu::heard(int code) {
     if (!open_ || !listening_ || chosen_ < 0) return;
     const Setting& s = settings_[size_t(chosen_)];

@@ -412,6 +412,11 @@ private:
     void draw_console();
     void draw_help();
     void place_picture();
+    // The options (F1) as the editor's window: true when a click did something
+    void draw_options();
+    bool draw_setting_rows();
+    bool draw_own_rows();
+    bool draw_game_window(ImVec2 over_min, ImVec2 over_max);
     void say(const std::string& message, bool warning = false) {
         status_ = message;
         status_warning_ = warning;
@@ -438,6 +443,7 @@ private:
     std::vector<ImTextureRef> thumbs_;   // the selected model's textures as the Inspector shows them...
     std::vector<uint64_t> thumbs_of_;    // ...and which those are
     float fps_ = 0;
+    int options_seen_ = -2, options_row_seen_ = -2;   // the options' chosen setting and row the last time they were drawn
     char entity_filter_[32] = {};
     int listed_ = -1;            // the selected model the Entities list last went to
     bool field_moving_ = false;  // the Inspector's offset is being dragged or typed in
@@ -1526,7 +1532,8 @@ void Viewer::poll(float dt) {
     move_keys_ = keys;
 }
 
-// The menu, in the place of the side panel: the pages along the top, the
+// Without the editor (its toolkit could not start), the menu in letters in
+// the place of the side panel: the pages along the top, the
 // page in hand's settings with their values, a line about the chosen one
 // and what the keys are
 void Viewer::draw_menu() {
@@ -2466,12 +2473,462 @@ void Viewer::draw_help() {
     ImGui::End();
 }
 
+// The options (F1), as a window of the editor's over the picture (which
+// stays in sight around it: what a switch does to it shows at once). The
+// pages down the left, the page in hand's settings at the right, a row each
+// with its line about it and its control, and the keys at the bottom. The
+// keys and the pads drive it as before (menu_key, Menu::pad); a click does
+// the same through the Menu's pointer calls
+void Viewer::draw_options() {
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float fs = ImGui::GetFontSize();
+    const ImVec2 size{std::min(vp->Size.x - 32, fs * 62), std::min(vp->Size.y - 32, fs * 40)};
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    ImGui::SetNextWindowFocus();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0x1A, 0x1C, 0x20, 246));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoNav;
+    const bool shown = ImGui::Begin("##options", nullptr, flags);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    if (!shown) return ImGui::End();
+    bool changed = false;   // (something was done with the pointer: menu_done after)
+    bool close = false;
+
+    // The pages
+    const float nav_w = std::min(fs * 14, size.x * 0.3f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, c.bar);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10, 16});
+    ImGui::BeginChild("pages", {nav_w, 0}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
+    ImGui::PushFont(editor_.bold(), ui::em(1.25f));
+    ImGui::TextUnformatted("Options");
+    ImGui::PopFont();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
+    ImGui::TextDisabled("%s", game_ ? game_->name : "");
+    ImGui::Dummy({0, 6});
+    const int first_own = int(menu_.pages().size()) - int(game_live() ? game_live()->pages().size() : 0);
+    for (int i = 0; i < int(menu_.pages().size()); i++) {
+        const bool is = i == menu_.page();
+        ImGui::PushID(i);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x, h = fs + 18;
+        if (ImGui::InvisibleButton("page", {w, h}) && !is) menu_.go_to(i), changed = true;
+        const bool hovered = ImGui::IsItemHovered();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        if (is || hovered) draw->AddRectFilled(at, {at.x + w, at.y + h}, is ? IM_COL32(0x24, 0x27, 0x2C, 255) : IM_COL32(0x20, 0x22, 0x26, 255), 8);
+        draw->AddRectFilled({at.x + 10, at.y + h / 2 - 4}, {at.x + 18, at.y + h / 2 + 4}, is ? c.accent : IM_COL32(0x3A, 0x3F, 0x47, 255), 2);
+        ImGui::PushFont(is ? editor_.bold() : nullptr, 0.0f);
+        draw->AddText({at.x + 28, at.y + (h - ImGui::GetFontSize()) / 2}, is ? IM_COL32_WHITE : c.mid, menu_.pages()[size_t(i)].c_str());
+        ImGui::PopFont();
+        if (i >= first_own) {   // (a page the game keeps by itself)
+            const char* tag = "game";
+            ImGui::PushFont(nullptr, ui::em(0.8f));
+            draw->AddText({at.x + w - ImGui::CalcTextSize(tag).x - 10, at.y + (h - ImGui::GetFontSize()) / 2}, c.dim, tag);
+            ImGui::PopFont();
+        }
+        ImGui::PopID();
+    }
+    {   // (where it is all kept, at the bottom)
+        ImGui::PushFont(nullptr, ui::em(0.8f));
+        const char* kept = "Kept by itself in\nsave\\nico_engine\\settings.ini";
+        const float h = ImGui::CalcTextSize(kept).y;
+        const float bottom = ImGui::GetWindowHeight() - h - 16;
+        if (ImGui::GetCursorPosY() < bottom) ImGui::SetCursorPosY(bottom);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
+        ImGui::TextDisabled("%s", kept);
+        ImGui::PopFont();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::GetWindowDrawList()->AddLine({ImGui::GetItemRectMax().x, ImGui::GetItemRectMin().y}, ImGui::GetItemRectMax(), c.line);
+
+    // The page in hand
+    ImGui::SameLine(0, 0);
+    ImGui::BeginGroup();
+    const float page_w = size.x - nav_w, foot_h = fs * 2.6f;
+    {   // (its name and a line under it)
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24, 18});
+        ImGui::BeginChild("head", {page_w, fs * 4.2f}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PopStyleVar();
+        ImGui::PushFont(editor_.bold(), ui::em(1.3f));
+        ImGui::TextUnformatted(menu_.pages().empty() ? "" : menu_.pages()[size_t(menu_.page())].c_str());
+        ImGui::PopFont();
+        ImGui::TextDisabled("%s", menu_.own() >= 0 ? "Kept by the game itself. What it asks for comes up over this page."
+                                                   : "Each change shows at once, behind this window, and is kept for the next time.");
+        ImGui::EndChild();
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImGui::GetWindowDrawList()->AddLine({a.x, b.y}, b, c.line);
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24, 8});
+    ImGui::BeginChild("rows", {page_w, size.y - fs * 4.2f - foot_h - 2 * ImGui::GetStyle().ItemSpacing.y}, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    if (menu_.own() >= 0) changed |= draw_own_rows();
+    else changed |= draw_setting_rows();
+    ImGui::EndChild();
+    const ImVec2 rows_min = ImGui::GetItemRectMin(), rows_max = ImGui::GetItemRectMax();
+
+    // The bottom: what was just said, or the keys; and the way out
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, c.bar);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 0});
+    ImGui::BeginChild("foot", {page_w, foot_h}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleVar();
+    {
+        const ImVec2 a = ImGui::GetWindowPos();
+        ImGui::GetWindowDrawList()->AddLine(a, {a.x + page_w, a.y}, c.line);
+    }
+    ImGui::SetCursorPosY((foot_h - ImGui::GetFrameHeight()) / 2);
+    ImGui::BeginGroup();
+    ImGui::PushFont(nullptr, ui::em(0.85f));
+    ImGui::AlignTextToFramePadding();
+    const nico::Setting* chosen = menu_.chosen() >= 0 && menu_.own() < 0 ? &menu_.settings()[size_t(menu_.chosen())] : nullptr;
+    if (!menu_.note().empty()) {
+        ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", menu_.note().c_str());
+    } else if (menu_.listening()) {
+        ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "%s", chosen && chosen->kind == nico::Setting::Kind::Key ? "Press a key for it...   Esc: it keeps what it had"
+                                                                                                                 : "Press a button or a trigger of the pad...");
+    } else {
+        const bool binds = chosen && (chosen->kind == nico::Setting::Kind::Key || chosen->kind == nico::Setting::Kind::PadInput);
+        ImGui::TextDisabled("%s", menu_.own() >= 0 ? "Up Down: choose   Left Right, Enter: change   Delete: none   Q E: page   Pad: cross, A, B, X, LB RB"
+                                  : binds          ? "Up Down: choose   Enter: give it another   Backspace: as at first   Q E: page   Pad: A, X, LB RB"
+                                                   : "Up Down: choose   Left Right: change   Backspace: as at first   Q E: page   Pad: cross, A, X, LB RB");
+    }
+    ImGui::PopFont();
+    ImGui::EndGroup();
+    {
+        const char* close_name = "Close   Esc";
+        const float w = ImGui::CalcTextSize(close_name).x + 28;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12, page_w - w - 16));
+        ImGui::SetCursorPosY((foot_h - ImGui::GetFrameHeight()) / 2);
+        if (ImGui::Button(close_name, {w, 0})) close = true;
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::EndGroup();
+
+    // The game's window over its page, while it wants something of the player
+    if (menu_.prompt().on) changed |= draw_game_window(rows_min, rows_max);
+    ImGui::End();
+    if (close) return toggle_menu();
+    if (changed) menu_done();
+}
+
+// The settings of the page in hand, a row each in one rounded box: its name
+// and its line, and at the right its control. The chosen one (the keys') is
+// lit, and gone to when the keys chose another
+bool Viewer::draw_setting_rows() {
+    const Editor::Colors& c = Editor::colors();
+    const float fs = ImGui::GetFontSize();
+    const std::vector<int> rows = menu_.listed();
+    bool changed = false;
+    ImGui::Dummy({0, 6});
+    const ImVec2 box = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x, control_w = std::min(fs * 16, w * 0.42f);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->ChannelsSplit(3);   // (the box, the rows' backs once their height is known, and the rows)
+    const bool went = menu_.chosen() != options_seen_;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8, 0});
+    for (size_t k = 0; k < rows.size(); k++) {
+        const int i = rows[k];
+        const nico::Setting& s = menu_.settings()[size_t(i)];
+        const bool is = i == menu_.chosen();
+        ImGui::PushID(i);
+        draw->ChannelsSetCurrent(2);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float pad = 12;
+        ImGui::SetCursorScreenPos({at.x + 16, at.y + pad});
+        ImGui::BeginGroup();
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8, 3});
+        ImGui::PushTextWrapPos(at.x + w - control_w - 24 - (ImGui::GetWindowPos().x - ImGui::GetScrollX()));
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(s.fixed ? c.dim : c.text), "%s", s.label.c_str());
+        if (!s.hint.empty()) {
+            ImGui::PushFont(nullptr, ui::em(0.88f));
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%s", s.hint.c_str());
+            ImGui::PopFont();
+        }
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleVar();
+        ImGui::EndGroup();
+        const float text_h = ImGui::GetItemRectSize().y;
+        // Its control, at the right, in the middle of the row's height
+        const float row_h = std::max(text_h, ImGui::GetFrameHeight()) + 2 * pad;
+        const float cx = at.x + w - control_w - 16;
+        ImGui::SetCursorScreenPos({cx, at.y + (row_h - ImGui::GetFrameHeight()) / 2});
+        ImGui::BeginGroup();
+        const bool listens = is && menu_.listening();
+        switch (s.kind) {
+        case nico::Setting::Kind::Switch: {
+            if (s.fixed) {
+                ui::pill(s.text().c_str(), c.raised, c.dim);
+                break;
+            }
+            bool on = s.value != 0;
+            ImGui::SetCursorScreenPos({cx + control_w - fs * 2.25f, at.y + (row_h - fs * 1.25f) / 2});
+            if (ui::toggle("##on", &on)) menu_.set(i, on ? 1 : 0), changed = true;
+            break;
+        }
+        case nico::Setting::Kind::Choice: {
+            size_t letters = 0;
+            for (const std::string& name : s.choices) letters += name.size();
+            if (!s.fixed && s.choices.size() <= 4 && letters <= 24) {   // (side by side)
+                std::vector<const char*> names;
+                for (const std::string& name : s.choices) names.push_back(name.c_str());
+                int v = s.value;
+                if (ui::segmented("##choice", names.data(), int(names.size()), &v, control_w) && v != s.value) menu_.set(i, v), changed = true;
+            } else {   // (one at a time, with arrows)
+                const float b = ImGui::GetFrameHeight();
+                ImGui::BeginDisabled(s.fixed || s.value <= 0);
+                if (ImGui::Button("<", {b, 0})) menu_.set(i, s.value - 1), changed = true;
+                ImGui::EndDisabled();
+                ImGui::SameLine(0, 4);
+                const std::string v = s.text();
+                const float mid = control_w - 2 * b - 8;
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                draw->AddRectFilled(p, {p.x + mid, p.y + b}, c.field, 6);
+                draw->AddText({p.x + (mid - ImGui::CalcTextSize(v.c_str()).x) / 2, p.y + (b - fs) / 2}, c.text, v.c_str());
+                ImGui::Dummy({mid, b});
+                ImGui::SameLine(0, 4);
+                ImGui::BeginDisabled(s.fixed || s.value + 1 >= int(s.choices.size()));
+                if (ImGui::Button(">", {b, 0})) menu_.set(i, s.value + 1), changed = true;
+                ImGui::EndDisabled();
+            }
+            break;
+        }
+        case nico::Setting::Kind::Level: {
+            int v = s.value;
+            std::string format = "%d";
+            for (char ch : s.unit) format += ch == '%' ? std::string("%%") : std::string(1, ch);
+            ImGui::SetNextItemWidth(control_w);
+            ImGui::PushStyleColor(ImGuiCol_SliderGrab, c.accent);
+            ImGui::BeginDisabled(s.fixed);
+            if (ImGui::SliderInt("##level", &v, s.least, s.most, format.c_str(), ImGuiSliderFlags_AlwaysClamp)) {
+                const int st = std::max(1, s.step);
+                v = s.least + (v - s.least + st / 2) / st * st;
+                if (v != s.value) menu_.set(i, std::clamp(v, s.least, s.most)), changed = true;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopStyleColor();
+            break;
+        }
+        case nico::Setting::Kind::Key:
+        case nico::Setting::Kind::PadInput: {
+            if (s.fixed) {
+                ui::pill(("always " + s.text()).c_str(), c.raised, c.dim);
+                break;
+            }
+            const std::string v = listens ? (s.kind == nico::Setting::Kind::Key ? "press a key..." : "press a button...") : s.text();
+            ImGui::PushStyleColor(ImGuiCol_Button, listens ? IM_COL32(0x1F, 0x33, 0x26, 255) : c.raised);
+            ImGui::PushStyleColor(ImGuiCol_Text, listens ? IM_COL32(0x78, 0xD8, 0x90, 255) : c.text);
+            ImGui::PushFont(editor_.mono(), 0.0f);
+            if (ImGui::Button(v.c_str(), {control_w * 0.62f, 0})) {
+                menu_.choose(i);
+                menu_.key(nico::Menu::Key::Accept);
+                options_seen_ = menu_.chosen();
+                changed = true;
+            }
+            ImGui::PopFont();
+            ImGui::PopStyleColor(2);
+            ImGui::SetItemTooltip("Click, then press the one it is to have");
+            break;
+        }
+        }
+        if (!s.fixed && s.value != s.initial && !listens) {   // (back to its first value)
+            ImGui::SameLine(0, 10);
+            ImGui::AlignTextToFramePadding();
+            if (s.kind == nico::Setting::Kind::Key || s.kind == nico::Setting::Kind::PadInput) {
+                if (ui::link("as at first")) menu_.choose(i), menu_.key(nico::Menu::Key::Reset), changed = true;
+            }
+        }
+        ImGui::EndGroup();
+        // The row itself: a click on it chooses it, the chosen one is lit
+        const ImVec2 a{at.x, at.y}, b{at.x + w, at.y + row_h};
+        ImGui::SetCursorScreenPos(a);
+        ImGui::Dummy({w, row_h});
+        if (!s.fixed && ImGui::IsMouseHoveringRect(a, b) && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsWindowHovered() && !is) {
+            menu_.choose(i);
+            options_seen_ = menu_.chosen();
+            changed = true;
+        }
+        if (is && went && !changed) ImGui::SetScrollHereY(0.5f);
+        draw->ChannelsSetCurrent(1);
+        if (k > 0) draw->AddLine({a.x + 1, a.y}, {b.x - 1, a.y}, IM_COL32(0x24, 0x27, 0x2C, 255));
+        if (is) {
+            draw->AddRectFilled({a.x + 1, a.y + 1}, {b.x - 1, b.y}, IM_COL32(0x22, 0x25, 0x2A, 255), 6);
+            draw->AddRectFilled({a.x + 1, a.y + 8}, {a.x + 4, b.y - 8}, c.accent, 2);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopStyleVar();
+    draw->ChannelsSetCurrent(0);
+    const ImVec2 end = ImGui::GetCursorScreenPos();
+    if (!rows.empty()) {
+        draw->AddRectFilled(box, {box.x + w, end.y}, c.field, 10);
+        draw->AddRect(box, {box.x + w, end.y}, c.line, 10);
+    }
+    draw->ChannelsMerge();
+    ImGui::Dummy({0, 12});
+    if (rows.empty()) ImGui::TextDisabled("Nothing to set on this page");
+    if (!changed) options_seen_ = menu_.chosen();
+    return changed;
+}
+
+// A page the game keeps by itself: its rows under their headings, each with
+// its value (arrows to change it) and what its control reads now; the
+// chosen one's line under it
+bool Viewer::draw_own_rows() {
+    using Key = nico::Menu::Key;
+    const Editor::Colors& c = Editor::colors();
+    const float fs = ImGui::GetFontSize();
+    const std::vector<nico::Row>& rows = menu_.rows();
+    bool changed = false;
+    if (rows.empty()) {
+        ImGui::Dummy({0, 6});
+        ImGui::TextDisabled("The game has nothing to list here");
+        return false;
+    }
+    const float w = ImGui::GetContentRegionAvail().x, value_w = std::min(fs * 12, w * 0.32f), meter_w = std::min(fs * 9, w * 0.22f);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    for (size_t k = 0; k < rows.size(); k++) {
+        const nico::Row& r = rows[k];
+        const bool is = int(k) == menu_.row();
+        if (k == 0 || r.group != rows[k - 1].group) {
+            ImGui::Dummy({0, 6});
+            ui::caption(r.group.c_str());
+        }
+        ImGui::PushID(int(k));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float h = ImGui::GetFrameHeight() + 10;
+        if (is) {
+            draw->AddRectFilled(at, {at.x + w, at.y + h}, IM_COL32(0x22, 0x25, 0x2A, 255), 6);
+            draw->AddRectFilled({at.x, at.y + 6}, {at.x + 3, at.y + h - 6}, c.accent, 2);
+        }
+        ImGui::SetNextItemAllowOverlap();
+        if (ImGui::InvisibleButton("row", {w, h}) && !is) menu_.choose_row(int(k)), changed = true;
+        draw->AddText({at.x + 14, at.y + (h - fs) / 2}, is ? IM_COL32_WHITE : c.text, r.label.c_str());
+        // Its value, with arrows
+        const float vx = at.x + w - value_w - meter_w - 24, b = ImGui::GetFrameHeight();
+        ImGui::SetCursorScreenPos({vx, at.y + 5});
+        if (ImGui::Button("<", {b, 0})) menu_.choose_row(int(k)), menu_.key(Key::Left), changed = true;
+        ImGui::SameLine(0, 4);
+        const float mid = value_w - 2 * b - 8;
+        if (ImGui::Button(r.value.c_str(), {mid, 0})) menu_.choose_row(int(k)), menu_.key(Key::Accept), changed = true;
+        ImGui::SameLine(0, 4);
+        if (ImGui::Button(">", {b, 0})) menu_.choose_row(int(k)), menu_.key(Key::Right), changed = true;
+        // ...and what it reads now, or its value as a bar
+        const ImVec2 m{at.x + w - meter_w - 12, at.y + h / 2 - 4};
+        const ImVec2 me{m.x + meter_w, m.y + 8};
+        const bool moves = r.meter != nico::Row::Meter::None && std::fabs(r.live) > 0.02f;
+        if (r.meter == nico::Row::Meter::Turn) {
+            draw->AddRectFilled(m, me, c.field, 4);
+            const float centre = (m.x + me.x) / 2, x = centre + std::clamp(r.live, -1.0f, 1.0f) * meter_w / 2;
+            draw->AddRectFilled({std::min(centre, x), m.y}, {std::max(centre, x), me.y}, moves ? IM_COL32(0x78, 0xD8, 0x90, 255) : c.dim, 4);
+            draw->AddLine({centre, m.y - 3}, {centre, me.y + 3}, c.mid);
+        } else if (r.meter == nico::Row::Meter::Travel || (r.meter == nico::Row::Meter::None && r.fill >= 0)) {
+            const float v = std::clamp(r.meter == nico::Row::Meter::Travel ? r.live : r.fill, 0.0f, 1.0f);
+            draw->AddRectFilled(m, me, c.field, 4);
+            if (v > 0) draw->AddRectFilled(m, {m.x + meter_w * v, me.y}, r.meter == nico::Row::Meter::Travel ? (moves ? IM_COL32(0x78, 0xD8, 0x90, 255) : c.dim) : c.accent, 4);
+        } else if (r.meter == nico::Row::Meter::Button) {
+            draw->AddCircleFilled({m.x + 6, m.y + 4}, 6, r.live > 0.5f ? IM_COL32(0x78, 0xD8, 0x90, 255) : c.field);
+            draw->AddText({m.x + 18, at.y + (h - fs) / 2}, r.live > 0.5f ? c.text : c.dim, r.live > 0.5f ? "held" : "");
+        }
+        ImGui::SetCursorScreenPos({at.x, at.y + h});
+        ImGui::Dummy({w, 0});
+        if (is && !r.hint.empty()) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14);
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - 28);
+            ImGui::PushFont(nullptr, ui::em(0.88f));
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%s", r.hint.c_str());
+            ImGui::PopFont();
+            ImGui::PopTextWrapPos();
+        }
+        if (is && menu_.row() != options_row_seen_ && !changed) ImGui::SetScrollHereY(0.5f);
+        ImGui::PopID();
+    }
+    options_row_seen_ = menu_.row();
+    return changed;
+}
+
+// The game's window over its page (a step of a wheel's setup...): what it is
+// part of, what to do, how far it got, and its choices as buttons
+bool Viewer::draw_game_window(ImVec2 over_min, ImVec2 over_max) {
+    using Key = nico::Menu::Key;
+    const Editor::Colors& c = Editor::colors();
+    const nico::Prompt& p = menu_.prompt();
+    const float fs = ImGui::GetFontSize();
+    bool changed = false;
+    // (a dim child over the rows, which takes the pointer from them, and the window in it)
+    ImGui::SetCursorScreenPos(over_min);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x0B, 0x0C, 0x0E, 205));
+    ImGui::BeginChild("game_dim", {over_max.x - over_min.x, over_max.y - over_min.y}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PopStyleColor();
+    const float w = std::min(over_max.x - over_min.x - 32, fs * 30);
+    ImGui::SetCursorScreenPos({(over_min.x + over_max.x - w) / 2, over_min.y + 24});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x20, 0x23, 0x28, 255));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20, 18});
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12);
+    ImGui::BeginChild("game_window", {w, over_max.y - over_min.y - 48}, ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
+    ImGui::PopStyleVar(2);
+    ImGui::PushTextWrapPos(0.0f);
+    ui::caption((p.kicker + (p.steps > 0 ? strf("   step %d of %d", p.step, p.steps) : std::string())).c_str());
+    ImGui::PushFont(editor_.bold(), ui::em(1.2f));
+    ImGui::TextUnformatted(p.title.c_str());
+    ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::TextUnformatted(p.action.c_str());
+    ImGui::Spacing();
+    if (p.done.empty() && (p.progress > 0 || !p.moving.empty())) {
+        ImGui::PushStyleColor(ImGuiCol_PlotHistogram, IM_COL32(0x78, 0xD8, 0x90, 255));
+        ImGui::ProgressBar(std::clamp(p.progress, 0.0f, 1.0f), {-FLT_MIN, fs * 0.6f}, "");
+        ImGui::PopStyleColor();
+        if (!p.moving.empty()) ImGui::TextDisabled("%s", p.moving.c_str());
+    }
+    if (p.time_left >= 0) {
+        ImGui::TextDisabled("Time left");
+        ImGui::ProgressBar(std::clamp(p.time_left, 0.0f, 1.0f), {-FLT_MIN, fs * 0.35f}, "");
+    }
+    if (!p.done.empty()) {
+        ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "%s", p.done.c_str());
+        if (!p.note.empty()) ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", p.note.c_str());
+    }
+    for (const std::string& l : p.lines) ImGui::TextUnformatted(l.c_str());
+    if (!p.hint.empty()) ImGui::TextDisabled("%s", p.hint.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    for (size_t i = 0; i < p.choices.size(); i++) {
+        if (i > 0) ImGui::SameLine();
+        const bool is = int(i) == menu_.choice();
+        ImGui::PushStyleColor(ImGuiCol_Button, is ? c.accent : c.raised);
+        ImGui::PushStyleColor(ImGuiCol_Text, is ? c.accent_ink : c.text);
+        if (ImGui::Button(p.choices[i].c_str())) {
+            // (the menu's own way to it: across to it, then Enter)
+            for (size_t n = 0; n < p.choices.size() && menu_.choice() != int(i); n++) menu_.key(Key::Right);
+            menu_.key(Key::Accept);
+            changed = true;
+        }
+        ImGui::PopStyleColor(2);
+    }
+    if (!p.choices.empty()) ImGui::SameLine();
+    if (ImGui::Button("Stop   Esc")) menu_.key(Key::Back), changed = true;
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
+    return changed;
+}
+
 void Viewer::draw_panel() {
     panel_dirty_ = false;
     panel_drawn_ = std::chrono::steady_clock::now();
     if (!ui_ok_) return;
-    if (menu_.is_open()) return draw_menu();
-    if (!show_panel_ || editor_on() || client_w_ <= 0 || client_h_ <= 0) {   // (the editor says it all in its own way)
+    // (the options are the editor's window; drawn in letters here only without it)
+    if (menu_.is_open() && !editor_.ok()) return draw_menu();
+    if (!show_panel_ || menu_.is_open() || editor_on() || client_w_ <= 0 || client_h_ <= 0) {   // (the editor says it all in its own way)
         panel_w_ = 0;
         ui_.hide();
         return;
@@ -2762,15 +3219,14 @@ int Viewer::run(const Args& args) {
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
         editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
         if (editor_on()) draw_editor();
+        if (menu_.is_open() && editor_.ok()) draw_options();
         editor_.end();
         place_picture();
 
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
-            // (the menu over the editor)
-            if (menu_.is_open()) editor_.record(cmd, view, extent);
             if (ui_ok_) ui_.record(cmd, view, extent);
-            if (!menu_.is_open()) editor_.record(cmd, view, extent);
+            editor_.record(cmd, view, extent);
         });
     }
     // A game that ran is parked first: its sound stops, what it keeps is written

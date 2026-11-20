@@ -56,9 +56,10 @@ constexpr uint32_t VROM_MODEL = 0x100000 + 0x123, VROM_WORDS = 0x400;   // the s
 // each placing the same model 20 units ahead (B 6 units to the right of A).
 // The model: a 2 x 2 textured quad facing the camera and, below it, a
 // triangle facing away (one-sided: the back-face test leaves it out). The
-// model is in polygon RAM, or in `vrom` at `model`.
+// model is in polygon RAM, or in `vrom` at `model`. `see_through`: both
+// polygons at half their alpha, drawn with the translucent ones.
 // Real3D axes: x ahead, y to the right, z down (docs/real3d_spec.md 4.2)
-inline Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nullptr) {
+inline Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nullptr, bool see_through = false) {
     Memory m;
     m.cull(VIEWPORT + 0x00, 0);            // priority 0
     m.cull(VIEWPORT + 0x01, 0x01000000);   // no next viewport
@@ -107,7 +108,7 @@ inline Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nu
     put(0);
     put(0xFF804000);
     put(0x80 | (TEX_Y / 32));
-    put(0x800000 | 0x400);
+    put((see_through ? 16u << 18 : 0x800000u) | 0x400);
     vertex(0, -1, -1, 0, 0);
     vertex(0, 1, -1, 256, 0);
     vertex(0, 1, 1, 256, 256);
@@ -119,7 +120,7 @@ inline Memory test_frame(uint32_t model = MODEL, std::vector<uint8_t>* vrom = nu
     put(0);
     put(0x20FF2000);
     put(0);
-    put(0x800000);
+    put(see_through ? 16u << 18 : 0x800000u);
     vertex(0, -1, 2, 0, 0);
     vertex(0, 1, 2, 0, 0);
     vertex(0, 0, 3, 0, 0);

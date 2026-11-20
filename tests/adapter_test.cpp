@@ -519,6 +519,39 @@ static void test_scene() {
 #endif
 }
 
+// A model drawn see-through (fading in or out): its culled faces found as
+// well, see-through as it is. Where the game's builder keeps them itself,
+// what it keeps
+static void test_see_through_backs() {
+    if (game::KEEPS_BACKS) return;
+    Memory m = test_frame(MODEL, nullptr, true);
+    auto state = m.state(44);
+    R3DTextureRam ram;
+    ram.load_all(std::vector<uint16_t>(2048 * 2048));
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    builder.set_texture_pack(nullptr, &ram);
+    R3DScene base;
+    builder.build(*state, base);
+    CHECK(base.viewports.size() == 1 && base.vertices.size() == 12);
+    if (base.viewports.size() != 1 || base.vertices.size() != 12) return;
+    CHECK(base.viewports[0].opaque_count == 0 && base.viewports[0].trans_count == 12);
+    std::vector<uint8_t> vrom;
+    ViewBacks backs;
+    view_find_backs(*state, vrom, nullptr, ram, base, builder.instances(), backs);
+    CHECK(backs.vertices.size() == 6 && backs.model(0, 0)[1] == 3 && backs.model(0, 1)[0] == 3 && backs.model(0, 1)[1] == 6);
+    for (const R3DVertex& x : backs.vertices) {
+        const uint32_t alpha = x.color >> 24;
+        CHECK(close_to(x.pos[2], -20) && x.pos[1] < -1.5f && alpha > 0 && alpha < 0xFF);
+    }
+    // In the frame, as the view's culled faces, with the alpha they have
+    nico::Frame f;
+    real3d_to_frame(base, backs, builder.instances(), f);
+    CHECK(f.views.size() == 1 && f.views[0].culled.count == 6 && f.views[0].translucent.count == 12);
+    if (f.views.size() == 1 && f.views[0].culled.count == 6)
+        for (uint32_t k = 0; k < 6; k++) CHECK((f.vertices[f.views[0].culled.first + k].color >> 24) == (backs.vertices[k].color >> 24));
+}
+
 // The culled faces of a model kept in ROM: found, and the VROM left as it was
 static void test_vrom_backs() {
     std::vector<uint8_t> vrom(VROM_WORDS * 4, 0);
@@ -1616,6 +1649,7 @@ int adapter_test_main() {
     test_dust();
     test_alone();
     test_vrom_backs();
+    test_see_through_backs();
     test_source();
     test_wide();
     test_bars();

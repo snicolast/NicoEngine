@@ -26,6 +26,7 @@
 #include "real3d_frame.h"
 #include "source.h"
 #include "view_backs.h"
+#include "whole_world.h"
 
 #include "r3d_scene.h"
 #include "r3d_state.h"
@@ -74,6 +75,7 @@ public:
 
     void wide(float by) override { wide_ = by; }
     void lighting(nico::Lighting lit) override { lit_ = lit; }
+    void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
     bool skies() const override { return game::live_skies(); }
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
@@ -112,7 +114,8 @@ public:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_ && lit_ == made_lit_)
+        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_ && lit_ == made_lit_ &&
+            whole_ == made_whole_ && discarded_ == made_discarded_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
         // (... and when a player has the game's skies drawn anew, or no longer)
@@ -137,15 +140,18 @@ public:
             builder_.set_texture_pack(pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
             game::live_before_build(builder_, wide_, lit_);
-            builder_.build(*state, scene_);
+            // (the whole course: every node of the memory told not to cull)
+            const std::shared_ptr<const R3DFrameState> built = whole_ ? whole_world(state, discarded_) : state;
+            builder_.build(*built, scene_);
             game::live_after_build(scene_);
-            view_find_backs(*state, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
+            view_find_backs(*built, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
         }
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
         made_wide_ = wide_;
         made_lit_ = lit_;
+        made_whole_ = whole_, made_discarded_ = discarded_;
         state_ = std::move(state);
         use_ = use;
         made_ = true;
@@ -177,6 +183,7 @@ private:
     nico::PackUse use_;
     nico::Lighting lit_, made_lit_;   // what the renderer adds to the light: asked for, and the last frame's
     float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
+    bool whole_ = false, discarded_ = false, made_whole_ = false, made_discarded_ = false;   // Source::whole: asked for, and the last frame's
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;

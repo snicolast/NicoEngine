@@ -29,6 +29,7 @@
 #include "real3d_textures.h"
 #include "source.h"
 #include "tilegen.h"
+#include "whole_world.h"
 
 #include "../common/fnv1a.h"
 #include "image_io.h"
@@ -1640,6 +1641,42 @@ static void test_sharp() {
     fs::remove_all(dir, ignored);
 }
 
+// The whole of the memory (whole_world.h): a model the game leaves out for
+// being too far away, and one it turned off, each built when asked for
+static void test_whole() {
+    Memory m = test_frame();
+    m.cull(NODE_A + 3, 0u << 12);   // A with the LOD table's first entry...
+    for (int k = 0; k < 4; k++) m.cullf(LODS + uint32_t(k) * 2, 1e6f);   // ...that leaves out all that is not huge on screen
+    m.cull(NODE_B + 0, 0x11 | 0x300);   // B turned off
+    auto state = m.state(7);
+    const std::map<uint32_t, R3DPage> before = [&] {
+        std::map<uint32_t, R3DPage> copy;
+        for (const auto& [key, page] : state->pages) copy[key] = *page;
+        return copy;
+    }();
+    R3DTextureRam ram;
+    auto models = [&](const R3DFrameState& s) {
+        R3DSceneBuilder builder;
+        game::setup_builder(builder);
+        builder.set_texture_pack(nullptr, &ram);
+        R3DScene scene;
+        builder.build(s, scene);
+        size_t n = 0;
+        for (const auto& list : builder.instances()) n += list.size();
+        return n;
+    };
+    CHECK(models(*state) == 0);
+    WholeWorld stats;
+    const auto whole = whole_world(state, false, &stats);
+    CHECK(models(*whole) == 1 && stats.nodes == 1 && stats.models == 1 && stats.discarded == 0);
+    const auto all = whole_world(state, true, &stats);
+    CHECK(models(*all) == 2 && stats.nodes == 2 && stats.models == 2 && stats.discarded == 1);
+    // (the frame itself as it was: the pages written are copies)
+    CHECK(state->pages.size() == before.size());
+    for (const auto& [key, page] : state->pages) CHECK(before.count(key) && *page == before.at(key));
+    CHECK(models(*state) == 0 && !whole_world(nullptr, true));
+}
+
 int adapter_test_main() {
     test_capture_file();
     test_roles();
@@ -1656,7 +1693,8 @@ int adapter_test_main() {
     test_sides();
     test_skies();
     test_sharp();
+    test_whole();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew and a pack's letters and pictures all as expected\n", game::NAME, DUST);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew, a pack's letters and pictures and the whole of the memory all as expected\n", game::NAME, DUST);
     return 0;
 }

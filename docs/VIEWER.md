@@ -143,6 +143,7 @@ belong in this repository.
 | H | the HUD (the 2D layer in front and the 3D gauges), on or off |
 | K | the 2D backdrop, on or off |
 | V | one viewport at a time, then all of them again |
+| L | the whole course: every model the frame's memory holds, near or far, at its nearest detail; again: with what the game turned off too; again: as the game draws it (not while the game goes) |
 | T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
 | F1 | the options: a switch for each half of the pack, how wide the picture may get, and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini` |
 | X | save the selected model's textures to `out\viewer_textures` |
@@ -267,6 +268,18 @@ dust, as the game's own viewer does.
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
 Trilogy's explosions and sand are not.
+
+## The whole course (L)
+
+The game puts its scene in the Real3D's culling RAM as a tree of nodes, and
+leaves out from the picture what is far from its camera (each node's level
+of detail). **L** tells every node not to cull (`model3/whole_world.*`, on a
+copy of the frame's memory): everything the memory holds is built, at its
+nearest level of detail, to be looked at from anywhere with the free
+camera. Pressed again, the nodes the game turned off (both discard bits)
+are turned back on too: what it keeps in memory and does not draw. What the
+game writes there only near its camera (Sega Rally 2's course objects:
+spectators, signs, cones) is not in it.
 
 ## The editor
 

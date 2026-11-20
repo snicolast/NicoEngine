@@ -156,6 +156,7 @@ belong in this repository.
 | O | open another snapshot |
 | F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
 | Tab | the side panel, on or off |
+| F2 | the editor's panels, Entities and Inspector, on or off |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
 | F11 | full screen |
@@ -266,3 +267,24 @@ dust, as the game's own viewer does.
 The same goes for what each game's scene builder marks for its own renderer
 alone: Sega Rally 2's cars are known to the engine (as bodywork), Star Wars
 Trilogy's explosions and sand are not.
+
+## The editor's panels
+
+The first piece of the editor (roadmap milestone 4), drawn with Dear ImGui over
+the picture, at the window's right side the first time. They can be moved,
+resized and docked into each other; where they are left is kept in
+`NicoViewer-editor.ini` beside the program.
+
+- **Entities**: every model of the frame, by its viewport (the world's open).
+  A click selects one, as a click on it in the picture does, and one selected
+  in the picture is gone to in the list. The field above keeps only the ids
+  with those hex digits in them. A hidden model is greyed.
+- **Inspector**: the selected model (its id, polygons, viewport, instance and
+  copies), its edit and its textures. **This copy** and **Every copy** are C's
+  two choices; **Hidden** is Del; **Offset** is the Mod's move along the
+  model's own axes, dragged or typed (Ctrl+click), one change for Ctrl+Z each
+  time it is let go; **As the game has it** is Backspace; **Go to it** is F.
+  Every change goes to the Mod and its file at once, as with the keys.
+
+While a field is typed in, the keys are its own; a click or the wheel over a
+panel is not the picture's.

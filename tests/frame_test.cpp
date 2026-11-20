@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "entities.h"
 #include "free_view.h"
 #include "mod.h"
 #include "model_log.h"
@@ -1724,6 +1725,38 @@ static void test_model_log() {
     CHECK(ids == std::vector<uint32_t>{16});
 }
 
+// The editor's list of the frame's Entities: its models by view, and the
+// filter by id
+static void test_entities() {
+    const Frame f = test_frame();
+    std::vector<EntityGroup> all = entity_groups(f, "");
+    CHECK(all.size() == 2);
+    if (all.size() == 2) {
+        CHECK(all[0].view == 1 && all[0].models == std::vector<uint32_t>({0, 1}));
+        CHECK(all[1].view == 2 && all[1].models == std::vector<uint32_t>{2});
+    }
+    CHECK(entity_groups(f, "  ").size() == 2);
+    for (const char* only_500 : {"500", "0x500", "0X0005", " 5 00 "}) {
+        std::vector<EntityGroup> g = entity_groups(f, only_500);
+        CHECK(g.size() == 1 && g[0].view == 2 && g[0].models == std::vector<uint32_t>{2});
+    }
+    CHECK(entity_groups(f, "0004").size() == 1 && entity_groups(f, "0004")[0].models.size() == 2);
+    CHECK(entity_groups(f, "00").size() == 2);
+    for (const char* none : {"777", "head", "0x", "4-0", "0x0x4"}) CHECK(entity_groups(f, none).empty() == (std::string(none) != "0x"));
+    std::string digits;
+    CHECK(entity_filter("0xAb C", digits) && digits == "abc");
+    CHECK(!entity_filter("x1", digits) && entity_filter("", digits) && digits.empty());
+    Model big;
+    big.id = 0x1A2B3C4;
+    CHECK(entity_name(f.models[2]) == "0x000500" && entity_name(big) == "0x1A2B3C4");
+    // A model whose view is not in the frame is in no group
+    Frame odd = f;
+    odd.models[1].view = 9;
+    all = entity_groups(odd, "");
+    CHECK(all.size() == 2 && all[0].models == std::vector<uint32_t>{0});
+    CHECK(entity_groups(Frame{}, "").empty());
+}
+
 // A view whose models were moved after the game had culled their faces: how
 // far, told from the faces. A stretched ball of two thousand faces below and
 // ahead of the game's camera, as a car is, then set down by 25 cm
@@ -1841,7 +1874,8 @@ int main() {
     test_one_copy();
     test_model_log();
     test_moved_along();
+    test_entities();
     if (g_failed) return 1;
-    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits, models set down and the models' log all as expected\n");
+    printf("frame: an empty one, camera, views, picking, view modes, a vehicle's far side, particles, pictures, materials, a Mod's edits, models set down, the models' log and the editor's list of them all as expected\n");
     return 0;
 }

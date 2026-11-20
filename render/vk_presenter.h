@@ -69,6 +69,8 @@ public:
     VkDevice device() const { return device_; }
     VkPhysicalDevice gpu() const { return gpu_; }
     VkQueue queue() const { return queue_; }
+    uint32_t queue_family() const { return queue_family_; }
+    uint32_t image_count() const { return image_count_; }
     VkCommandPool pool() const { return pool_; }
     VkFormat swap_format() const { return format_; }
     uint32_t find_memory(uint32_t type_bits, VkMemoryPropertyFlags flags) const;

@@ -335,7 +335,8 @@ classic side panel (Tab).
 - **Game > Write a report of this frame** (a running game, held): what the
   frame was made from, as text, to `reports\<game>_<frame>.txt` beside the
   program: the game's tables (Sega Rally 2: its round, its course objects
-  word by word and the types they are of), the Real3D's scene graph
+  word by word, the types they are of, and where its RAM holds what the
+  nodes below the world's camera point to: `W` lines), the Real3D's scene graph
   (`model3/scene_report.h`: every viewport, every node with its words, its own
   transform and where it puts what is below it, every model drawn) and where
   the frame's models are (as `--log-models`). It holds numbers from the game's

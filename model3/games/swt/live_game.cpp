@@ -215,7 +215,7 @@ void live_after_build(const R3DScene&) {}
 void live_builder(R3DSceneBuilder&, TexturePack&) {}
 bool live_skies() { return false; }
 std::vector<nico::WorldObject> live_objects() { return {}; }
-std::string live_report() { return {}; }
+std::string live_report(const std::vector<uint32_t>&) { return {}; }
 
 // The sound first, then the keyboard's page, the mouse's and the pad's, its vibration before the rest
 std::vector<nico::Setting> live_settings() {

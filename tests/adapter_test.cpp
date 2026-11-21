@@ -1720,6 +1720,8 @@ static void test_game_space() {
     float origin[3], axes[9];
     CHECK(camera_root(*state, VIEWPORT, origin, axes));
     CHECK(!camera_root(*test_frame().state(11), VIEWPORT, origin, axes));   // (a root with a translation alone: no camera)
+    CHECK(below_camera_root(*state, VIEWPORT) == (std::vector<uint32_t>{NODE_A, NODE_B}));   // (A, and its sibling)
+    CHECK(below_camera_root(*test_frame().state(11), VIEWPORT).empty());
     R3DTextureRam ram;
     R3DSceneBuilder builder;
     game::setup_builder(builder);

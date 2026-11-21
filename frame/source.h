@@ -28,6 +28,20 @@ struct Lighting {
     bool operator==(const Lighting&) const = default;
 };
 
+// A thing the game places in its world by itself, from a table of its own
+// that it fills when a stage starts (Sega Rally 2's course objects: its
+// spectators, cameramen, cones, signs...), and each frame puts in the scene
+// only when it is near the camera. Its place is in the game's own numbers,
+// as the table has it: not the frame's (a view's space is its camera's)
+struct WorldObject {
+    std::string kind;            // the game's name for what it is
+    uint32_t type = 0;           // ... and its number for it
+    float place[3] = {0, 0, 0};  // where, in the game's world
+    int track = -1;              // the point of the track it goes with (-1: none, there always)
+    bool shown = false;          // in the scene this frame
+    bool off = false;            // the game has it not drawn
+};
+
 // What of a game's pack a frame is made with
 struct PackUse {
     bool textures = false;   // its pictures in the place of the game's textures (Material::replacement)
@@ -115,6 +129,14 @@ public:
     virtual void whole(bool on, bool discarded) { (void)on, (void)discarded; }
     // Whether a player has the game's skies drawn anew (one of its settings)
     virtual bool skies() const { return false; }
+    // What the game has placed in its world by itself (WorldObject), as its
+    // memory has it now: a game held, for it goes on changing while it runs.
+    // Empty: none, or a game that keeps no such table
+    virtual std::vector<WorldObject> objects() const { return {}; }
+    // For whoever finds out how a game does what a tool needs: what the
+    // frame in hand was made from, as text, the game's own numbers (its
+    // memory's words, its tables). A game held. Empty: nothing to tell
+    virtual std::string report() const { return {}; }
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // What a player may set of the game (settings.h), with the values they

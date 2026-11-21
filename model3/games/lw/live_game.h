@@ -49,6 +49,11 @@ void live_after_build(const R3DScene& scene);
 // (game_scene.h, DRAWN_SKIES), or left as the cabinet's own pictures: a
 // player's choice, as in the game's own program (its SKY setting)
 bool live_skies();
+// What the game has placed in its world by itself, from a table of its own
+// (nico::Live::objects), and its words for a report (nico::Live::report):
+// the game held. Empty: none (this game keeps no such table the engine knows)
+std::vector<nico::WorldObject> live_objects();
+std::string live_report();
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the skies, the keys, the mouse, a pad's buttons, its aim assist and its vibration
 std::vector<nico::Setting> live_settings();

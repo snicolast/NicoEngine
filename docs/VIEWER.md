@@ -316,6 +316,24 @@ classic side panel (Tab).
   one, as a click on it in the picture does, and one selected in the picture is
   gone to in the list. The field keeps only the ids with those hex digits in
   them. A hidden model is struck through.
+- **Objects** (a tab beside the Frame): what the running game has placed in
+  its world by itself, from a table of its own, as its memory has it in the
+  frame held (`nico::Live::objects`). Sega Rally 2: its course objects
+  (spectators, cameramen, flashes, cones, signs, tyre barriers...), from the
+  table the race's set-up copies from the ROM (`0x497CCC`, the game's
+  `docs/game_ram.md`), a row each: its kind (the game's name for it), the
+  point of the track it goes with, where it is in the game's own numbers, and
+  whether it is in the scene now (the game puts one there only near its
+  camera). The field keeps the kinds with those letters. Only a running game
+  held has them: a snapshot keeps no main memory.
+- **Game > Write a report of this frame** (a running game, held): what the
+  frame was made from, as text, to `reports\<game>_<frame>.txt` beside the
+  program: the game's tables (Sega Rally 2: its round, its course objects
+  word by word and the types they are of), the Real3D's scene graph
+  (`model3/scene_report.h`: every viewport, every node with its words, its own
+  transform and where it puts what is below it, every model drawn) and where
+  the frame's models are (as `--log-models`). It holds numbers from the game's
+  memory, so from its ROM: keep it to yourself.
 - **Inspector** (right): the selected model as an Entity. Its name (typing one
   puts it in the Scene; Enter keeps it), its id, polygons and copies. **This
   copy** and **Every copy** are C's two choices. Then its Components:

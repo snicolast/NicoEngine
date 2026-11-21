@@ -49,6 +49,11 @@ void live_builder(R3DSceneBuilder& b, TexturePack& pictures);
 void live_after_build(const R3DScene& scene);
 // Whether the game's skies are to be drawn anew (game_scene.h, DRAWN_SKIES): this game has none such
 bool live_skies();
+// What the game has placed in its world by itself, from a table of its own
+// (nico::Live::objects), and its words for a report (nico::Live::report):
+// the game held. Empty: none (Sega Rally 2: its course objects)
+std::vector<nico::WorldObject> live_objects();
+std::string live_report();
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the dust, the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();

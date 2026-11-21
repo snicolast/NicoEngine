@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -48,6 +49,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -409,6 +411,8 @@ private:
     void draw_scene_tools();
     void draw_scene();
     void draw_frame_models();
+    void draw_objects();
+    void write_report();
     void draw_inspector();
     void draw_transform(const nico::Edit* e);
     void draw_gizmo();
@@ -442,7 +446,10 @@ private:
     Panel panel_;
     Editor editor_;
     bool show_editor_ = true;
-    bool show_scene_ = true, show_frame_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false;
+    bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false;
+    // What the running game has placed in its world by itself (nico::Live::objects), read when a frame of it held comes
+    std::vector<nico::WorldObject> objects_;
+    char objects_filter_[64] = {};
     bool reset_layout_ = false;
     float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in window pixels
     float area_[4] = {0, 0, 0, 0};    // where the picture is drawn (0 wide: the whole window)
@@ -1111,6 +1118,7 @@ void Viewer::take_live_frame() {
     nico::world_up(base_, up_);
     scene_dirty_ = true;
     if (!playing_) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
+    if (!playing_) objects_ = live_->objects();   // (held: the game's memory stays as it is)
 }
 
 // F5: the game starts (the first time), or is held, or goes on. Going, it is
@@ -1864,10 +1872,10 @@ void Viewer::draw_editor() {
     draw_status_bar();
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    const ImGuiID dock = ImHashStr("NicoEditorDock.2");   // (.2: the Scene and the Frame, where Entities and Mod changes were)
+    const ImGuiID dock = ImHashStr("NicoEditorDock.3");   // (.3: the Objects beside the Frame; .2: the Scene and the Frame, where Entities and Mod changes were)
     if (reset_layout_ || !ImGui::DockBuilderGetNode(dock)) {
         reset_layout_ = false;
-        show_scene_ = show_frame_ = show_inspector_ = show_console_ = true;
+        show_scene_ = show_frame_ = show_objects_ = show_inspector_ = show_console_ = true;
         ImGui::DockBuilderRemoveNode(dock);
         ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
@@ -1879,6 +1887,7 @@ void Viewer::draw_editor() {
         const ImGuiID frame = ImGui::DockBuilderSplitNode(scene, ImGuiDir_Down, 0.55f, nullptr, &scene);
         ImGui::DockBuilderDockWindow("Scene", scene);
         ImGui::DockBuilderDockWindow("Frame", frame);
+        ImGui::DockBuilderDockWindow("Objects", frame);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Console", below);
         ImGui::DockBuilderFinish(dock);
@@ -1894,6 +1903,7 @@ void Viewer::draw_editor() {
     draw_scene_tools();
     draw_gizmo();
     if (show_scene_) draw_scene();
+    if (show_objects_) draw_objects();   // (before the Frame: the Frame is the tab in front)
     if (show_frame_) draw_frame_models();
     if (show_inspector_) draw_inspector();
     if (show_console_) draw_console();
@@ -1986,11 +1996,14 @@ void Viewer::draw_top_bar() {
         const bool can_run = live_ || nico_can_run(game_);
         if (ImGui::MenuItem(live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Run the game", "F5", false, can_run)) key(VK_F5, false);
         if (ImGui::MenuItem("Options...", "F1")) key(VK_F1, false);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Write a report of this frame", nullptr, false, live_ && !playing_ && live_seen_)) write_report();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Window")) {
         ImGui::MenuItem("Scene", nullptr, &show_scene_);
         ImGui::MenuItem("Frame", nullptr, &show_frame_);
+        ImGui::MenuItem("Objects", nullptr, &show_objects_);
         ImGui::MenuItem("Inspector", nullptr, &show_inspector_);
         ImGui::MenuItem("Console", nullptr, &show_console_);
         ImGui::Separator();
@@ -2287,6 +2300,111 @@ void Viewer::draw_frame_models() {
     }
     ImGui::EndChild();
     ImGui::End();
+}
+
+// What the running game has placed in its world by itself, from a table of
+// its own (Sega Rally 2's course objects: spectators, cameramen, cones,
+// signs...), as its memory has it in the frame held: what it is, the point of
+// the track it goes with, where it is in the game's own numbers, and whether
+// it is in the scene now (the game puts one there only near its camera)
+void Viewer::draw_objects() {
+    const Editor::Colors& c = Editor::colors();
+    if (!ImGui::Begin("Objects", &show_objects_)) return ImGui::End();
+    if (!live_ || !live_seen_) {
+        ImGui::TextWrapped("The objects a game places by itself are read from its memory: run the game (F5) and hold it.");
+        return ImGui::End();
+    }
+    if (playing_) {
+        ImGui::TextDisabled("Read again when the game is held (F5).");
+    }
+    {   // (the filter, with a magnifying glass in front)
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float fh = ImGui::GetFrameHeight();
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {fh, ImGui::GetStyle().FramePadding.y});
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##filter", "Search by kind", objects_filter_, sizeof(objects_filter_));
+        ImGui::PopStyleVar();
+        ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Search, {at.x + fh / 2, at.y + fh / 2}, ImGui::GetFontSize() * 0.9f, c.dim);
+    }
+    auto lower = [](std::string t) {
+        for (char& ch : t) ch = char(tolower((unsigned char)ch));
+        return t;
+    };
+    const std::string want = lower(objects_filter_);
+    std::vector<size_t> rows;
+    size_t shown = 0;
+    std::set<std::string> kinds;
+    for (size_t i = 0; i < objects_.size(); i++) {
+        kinds.insert(objects_[i].kind);
+        if (!want.empty() && lower(objects_[i].kind).find(want) == std::string::npos) continue;
+        rows.push_back(i);
+        shown += objects_[i].shown;
+    }
+    ImGui::PushFont(nullptr, ui::em(0.85f));
+    if (objects_.empty()) ImGui::TextDisabled("None: the game has placed nothing, or keeps no table the engine reads");
+    else if (rows.size() == objects_.size()) ImGui::TextDisabled("%zu objects of %zu kinds, %zu in the scene now", rows.size(), kinds.size(), shown);
+    else ImGui::TextDisabled("%zu of %zu objects, %zu in the scene now", rows.size(), objects_.size(), shown);
+    ImGui::PopFont();
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit |
+                                  ImGuiTableFlags_BordersInnerV;
+    if (!rows.empty() && ImGui::BeginTable("objects", 7, flags)) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("#");
+        ImGui::TableSetupColumn("Kind", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Track");
+        ImGui::TableSetupColumn("X");
+        ImGui::TableSetupColumn("Y");
+        ImGui::TableSetupColumn("Z");
+        ImGui::TableSetupColumn("Now");
+        ImGui::TableHeadersRow();
+        ImGuiListClipper clipper;
+        clipper.Begin(int(rows.size()));
+        while (clipper.Step()) {
+            for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; r++) {
+                const size_t i = rows[size_t(r)];
+                const nico::WorldObject& p = objects_[i];
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%zu", i);
+                ImGui::TableNextColumn();
+                ImGui::PushFont(editor_.mono(), 0.0f);
+                ImGui::TextUnformatted(p.kind.c_str());
+                ImGui::PopFont();
+                ImGui::TableNextColumn();
+                if (p.track < 0) ImGui::TextDisabled("always");
+                else ImGui::Text("%d", p.track);
+                for (float v : p.place) {
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%.1f", v);
+                }
+                ImGui::TableNextColumn();
+                if (p.off) ImGui::TextDisabled("not drawn");
+                else if (p.shown) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.accent), "in scene");
+                else ImGui::TextDisabled("away");
+            }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::End();
+}
+
+// Game > Write a report of this frame: what the running game's frame held
+// was made from (nico::Live::report: its tables, its scene graph) and where
+// its models are (model_log.h), to reports/<game>_<frame>.txt beside the
+// program, for finding out how the game lays out its world
+void Viewer::write_report() {
+    if (!live_ || playing_) return;
+    std::string text = live_->report();
+    if (text.empty()) return say(strf("%s has nothing to report", game_->name), true);
+    text += "\n" + nico::model_log_head() + nico::model_log(base_, {});
+    const std::string folder = exe_folder() + "reports";
+    CreateDirectoryA(folder.c_str(), nullptr);
+    const std::string path = folder + "\\" + game_->id + "_" + std::to_string(base_.number) + ".txt";
+    FILE* f = fopen(path.c_str(), "wb");
+    const bool ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (f) fclose(f);
+    if (!ok) return say("The report cannot be written to " + path, true);
+    say(strf("Report of frame %llu written to %s (%zu KB)", (unsigned long long)base_.number, path.c_str(), text.size() / 1024));
 }
 
 // The selected model as an Entity: its name (one typed puts it in the

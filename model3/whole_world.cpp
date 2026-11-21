@@ -5,11 +5,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "culling_ram.h"
+
 namespace {
 
-// Culling RAM: low (word addresses below 0x100000) at 0x8C000000, high (from
-// 0x800000) at 0x8E000000, 0x4000 words a 64 KB page (docs/real3d_spec.md 1)
-constexpr uint32_t PAGE_WORDS = 0x4000, LOW_PAGE = 0x8C00, HIGH_PAGE = 0x8E00;
 constexpr uint32_t FIRST_VIEWPORT = 0x800000, NO_NEXT = 0x01000000;
 constexpr uint32_t W0_TYPE = 3, W0_LOD_TABLE = 0x08, W0_DISCARD = 0x300, W0_POINT_REF = 0x10000000;
 constexpr uint32_t W1_NO_CULL = 2;
@@ -41,29 +40,11 @@ public:
     }
 
 private:
-    static bool valid(uint32_t a) {
-        a &= 0xFFFFFF;
-        return a < 0x100000 || (a >= 0x800000 && a < 0x840000);
-    }
-    static uint32_t page_of(uint32_t a, uint32_t& word) {
-        a &= 0xFFFFFF;
-        const bool high = a >= 0x800000;
-        const uint32_t w = high ? a & 0x3FFFF : a;
-        word = w % PAGE_WORDS;
-        return (high ? HIGH_PAGE : LOW_PAGE) + w / PAGE_WORDS;
-    }
-    uint32_t read(uint32_t a) const {
-        if (!valid(a)) return 0;
-        uint32_t word;
-        const auto it = patched_->pages.find(page_of(a, word));
-        if (it == patched_->pages.end()) return 0;
-        uint32_t v;
-        memcpy(&v, it->second->data() + word * 4, 4);
-        return v;
-    }
+    static bool valid(uint32_t a) { return culling_ram::valid(a); }
+    uint32_t read(uint32_t a) const { return culling_ram::read(*patched_, a); }
     void write(uint32_t a, uint32_t v) {
         uint32_t word;
-        const uint32_t key = page_of(a, word);
+        const uint32_t key = culling_ram::page_of(a, word);
         auto& own = own_[key];
         if (!own) {   // (the frame's pages are shared and not to be written: a copy the first time)
             const auto it = patched_->pages.find(key);

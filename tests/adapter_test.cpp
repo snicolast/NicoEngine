@@ -29,6 +29,7 @@
 #include "real3d_textures.h"
 #include "source.h"
 #include "tilegen.h"
+#include "scene_report.h"
 #include "whole_world.h"
 
 #include "../common/fnv1a.h"
@@ -1677,6 +1678,28 @@ static void test_whole() {
     CHECK(models(*state) == 0 && !whole_world(nullptr, true));
 }
 
+// The scene graph as text: each node once with where it puts what is below
+// it (the view's space: A 20 ahead, B 6 to the right of it; the Real3D's x
+// ahead is the view's -z, its y right the view's x), its model, and
+// one the game turned off named and not gone into
+static void test_report() {
+    Memory m = test_frame();
+    std::string text = scene_report(*m.state(9));
+    auto has = [&](const std::string& part) { return text.find(part) != std::string::npos; };
+    CHECK(has("frame 9") && has("VP 0x800000 w 00000000 01000000 00000300"));
+    CHECK(has("N 1 0x000300 0x000000 w 00000011") && has("own T 20 0 0 at 0 0 -20 axes 0 0 -1 1 0 0 0 -1 0"));
+    CHECK(has("D 2 0x000300 model 0x000400 at 0 0 -20"));
+    CHECK(has("N 1 0x000340 0x000000") && has("D 2 0x000340 model 0x000400 at 6 0 -20"));
+    m.cull(NODE_B + 0, 0x11 | 0x300);
+    text = scene_report(*m.state(9));
+    CHECK(has("N 1 0x000340 0x000000 w 00000311") && has(" off\n") && !has("model 0x000400 at 6"));
+    // (a loop: each node once, and no more than asked for)
+    m.cull(NODE_A + 8, NODE_A);
+    text = scene_report(*m.state(9), 5);
+    CHECK(has("N 1 0x000300") && !has("stopped"));
+    CHECK(scene_report(R3DFrameState{}).find("N ") == std::string::npos);
+}
+
 int adapter_test_main() {
     test_capture_file();
     test_roles();
@@ -1694,7 +1717,8 @@ int adapter_test_main() {
     test_skies();
     test_sharp();
     test_whole();
+    test_report();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew, a pack's letters and pictures and the whole of the memory all as expected\n", game::NAME, DUST);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew, a pack's letters and pictures, the whole of the memory and its report all as expected\n", game::NAME, DUST);
     return 0;
 }

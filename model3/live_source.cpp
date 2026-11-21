@@ -24,6 +24,7 @@
 #include "live_game.h"
 #include "nico_frame.h"
 #include "real3d_frame.h"
+#include "scene_report.h"
 #include "source.h"
 #include "view_backs.h"
 #include "whole_world.h"
@@ -77,6 +78,14 @@ public:
     void lighting(nico::Lighting lit) override { lit_ = lit; }
     void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
     bool skies() const override { return game::live_skies(); }
+    std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
+    // (the game's tables, then the memory the frame in hand was made from, as the game wrote it)
+    std::string report() const override {
+        if (!started_ || stopped_) return {};
+        std::string out = game::live_report();
+        if (state_) out += scene_report(*state_);
+        return out;
+    }
 
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }

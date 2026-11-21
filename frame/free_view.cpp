@@ -392,6 +392,10 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
             for (int k = 0; k < 3; k++) v.eye[k] += dot3(v.world_axes + 3 * k, cam.pos);
         cam.rotate(v.light, v.light);
         for (int k = 0; k < 3; k++) cam.rotate(v.world_axes + 3 * k, v.world_axes + 3 * k);
+        // (the game's world numbers go where its world goes)
+        if (around) cam.rotate(v.game_origin, v.game_origin);
+        else cam.to_view(v.game_origin, v.game_origin);
+        for (int k = 0; k < 3; k++) cam.rotate(v.game_axes + 3 * k, v.game_axes + 3 * k);
     }
     for (Model& m : out.models) {
         if (m.view >= out.views.size() || !out.views[m.view].follows()) continue;
@@ -552,6 +556,27 @@ bool view_ray(const Frame& frame, const View& v, const Layout& lay, float win_x,
     dir[0] = (nx + p.l2) / p.l0;
     dir[1] = (ny + v.lens[3]) / v.lens[1];
     dir[2] = -1;
+    return true;
+}
+
+bool from_game(const View& v, const float game[3], float point[3]) {
+    if (!v.game_space) return false;
+    for (int i = 0; i < 3; i++) point[i] = v.game_origin[i] + game[0] * v.game_axes[i] + game[1] * v.game_axes[3 + i] + game[2] * v.game_axes[6 + i];
+    return true;
+}
+
+bool to_game(const View& v, const float point[3], float game[3]) {
+    if (!v.game_space) return false;
+    // (the axes as the columns of a 3 x 3, its inverse by its cofactors)
+    const float* a = v.game_axes;
+    const double m[9] = {a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]};
+    const double det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    if (!(std::fabs(det) > 1e-12)) return false;
+    const double d[3] = {double(point[0]) - v.game_origin[0], double(point[1]) - v.game_origin[1], double(point[2]) - v.game_origin[2]};
+    const double inv[9] = {m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
+                           m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+                           m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]};
+    for (int i = 0; i < 3; i++) game[i] = float((inv[i * 3] * d[0] + inv[i * 3 + 1] * d[1] + inv[i * 3 + 2] * d[2]) / det);
     return true;
 }
 

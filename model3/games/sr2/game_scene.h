@@ -32,6 +32,12 @@ constexpr const char* EXE = "SegaRally2.exe";      // the game's program, which 
 // the builder itself (R3DScene::backs): the adapter takes them from there
 // (view_backs.h; `out` comes with its lists already as long as the scene's)
 constexpr bool KEEPS_BACKS = true;
+
+// Its world viewport hangs from one node whose matrix is the camera; the
+// scenery and the course objects below it are in the game's world numbers,
+// those of its object table (seen in a report of a race in Desert): the
+// frame's World view gets them (model3/game_space.h)
+constexpr bool CAMERA_ROOT = true;
 inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInstance>>& instances, ViewBacks& out) {
     out.vertices = s.backs;
     for (size_t i = 0; i < s.viewports.size(); i++) out.viewports[i] = {s.viewports[i].back_first, s.viewports[i].back_count};

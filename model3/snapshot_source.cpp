@@ -14,6 +14,7 @@
 
 #include "capture.h"
 #include "game_scene.h"
+#include "game_space.h"
 #include "nico_frame.h"
 #include "real3d_frame.h"
 #include "source.h"
@@ -94,6 +95,7 @@ public:
         builder.build(*state, scene_);
         view_find_backs(*state, vrom_, pack, ram_, scene_, builder.instances(), backs_);
         real3d_to_frame(scene_, backs_, builder.instances(), out, wide_);
+        frame_game_space(*state, scene_, out);
         // The 2D layers: the tile generator's picture below the 3D image,
         // wider than the screen for a wide window, and the one above it
         const bool sharp = use.screen && screen_.active();

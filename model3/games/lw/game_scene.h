@@ -24,6 +24,10 @@ constexpr const char* EXE = "LostWorld.exe";
 // out: the adapter finds them itself, with a second build of the frame
 // (view_backs.h)
 constexpr bool KEEPS_BACKS = false;
+
+// Whether its world viewport hangs from a node whose matrix is the camera
+// (model3/game_space.h): not known
+constexpr bool CAMERA_ROOT = false;
 inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstance>>&, ViewBacks&) {}
 
 // What the builder marks that only this game has (scenery still dissolving

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "game_scene.h"
+#include "game_space.h"
 #include "live_game.h"
 #include "nico_frame.h"
 #include "real3d_frame.h"
@@ -155,6 +156,7 @@ public:
             game::live_after_build(scene_);
             view_find_backs(*built, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
+            frame_game_space(*built, scene_, out);
         }
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);

@@ -144,6 +144,7 @@ belong in this repository.
 | K | the 2D backdrop, on or off |
 | V | one viewport at a time, then all of them again |
 | L | the whole course: every model the frame's memory holds, near or far, at its nearest detail; again: with what the game turned off too; again: as the game draws it (not while the game goes) |
+| J | where the game's own objects are (the Objects panel's), as dots over the picture: bright in the scene now, pale away; the one picked in the panel ringed and named, the one under the pointer named. A running game held, of a game whose world numbers the frame has (Sega Rally 2) |
 | T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
 | F1 | the options: a switch for each half of the pack, how wide the picture may get, and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini` |
 | X | save the selected model's textures to `out\viewer_textures` |
@@ -324,8 +325,13 @@ classic side panel (Tab).
   `docs/game_ram.md`), a row each: its kind (the game's name for it), the
   point of the track it goes with, where it is in the game's own numbers, and
   whether it is in the scene now (the game puts one there only near its
-  camera). The field keeps the kinds with those letters. Only a running game
-  held has them: a snapshot keeps no main memory.
+  camera). The field keeps the kinds with those letters; a click on a row
+  picks the object, ringed and named over the picture (**J** shows them all
+  there). Only a running game held has them: a snapshot keeps no main memory.
+  Where they go in the picture: Sega Rally 2's world hangs from one node whose
+  matrix is its camera, and below it the scenery and the objects are in the
+  same numbers as the table, so the frame's world view knows the game's world
+  numbers exactly (`nico::View::game_space`, `model3/game_space.h`).
 - **Game > Write a report of this frame** (a running game, held): what the
   frame was made from, as text, to `reports\<game>_<frame>.txt` beside the
   program: the game's tables (Sega Rally 2: its round, its course objects

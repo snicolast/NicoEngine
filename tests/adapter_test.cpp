@@ -29,6 +29,7 @@
 #include "real3d_textures.h"
 #include "source.h"
 #include "tilegen.h"
+#include "game_space.h"
 #include "scene_report.h"
 #include "whole_world.h"
 
@@ -1700,6 +1701,49 @@ static void test_report() {
     CHECK(scene_report(R3DFrameState{}).find("N ") == std::string::npos);
 }
 
+// The game's world numbers in the frame: the viewport hangs from a root whose
+// matrix is the camera (turned a quarter about z and moved), the nodes below
+// it in the world's numbers. A game whose camera is its world's root has them
+// in its views, exact: the model A puts at (20, 0, 0) of the world is where
+// those numbers say. The others have none
+static void test_game_space() {
+    constexpr uint32_t ROOT = 0x380;
+    Memory m = test_frame();
+    m.cull(VIEWPORT + 0x02, ROOT);
+    m.cull(ROOT + 0, 0x02);                // a culling node...
+    m.cull(ROOT + 3, 1u | (0x7Fu << 12));  // ...with matrix 1, no LOD
+    m.cull(ROOT + 7, NODE_A);
+    m.cull(ROOT + 8, 0x01000000);          // (no sibling)
+    const float camera[12] = {3, 4, 0, 0, 1, 0, -1, 0, 0, 0, 0, 1};   // (the translation, then rows: x to the right of y...)
+    for (uint32_t i = 0; i < 12; i++) m.cullf(MATRICES + 12 + i, camera[i]);
+    auto state = m.state(11);
+    float origin[3], axes[9];
+    CHECK(camera_root(*state, VIEWPORT, origin, axes));
+    CHECK(!camera_root(*test_frame().state(11), VIEWPORT, origin, axes));   // (a root with a translation alone: no camera)
+    R3DTextureRam ram;
+    R3DSceneBuilder builder;
+    game::setup_builder(builder);
+    builder.set_texture_pack(nullptr, &ram);
+    R3DScene scene;
+    builder.build(*state, scene);
+    ViewBacks backs;
+    nico::Frame f;
+    real3d_to_frame(scene, backs, builder.instances(), f);
+    frame_game_space(*state, scene, f);
+    CHECK(f.views.size() == 1 && f.models.size() == 2);
+    if (f.views.size() != 1 || f.models.size() != 2) return;
+    const nico::View& v = f.views[0];
+    CHECK(v.game_space == game::CAMERA_ROOT);
+    if (!v.game_space) return;
+    const float a_world[3] = {20, 0, 0}, b_world[3] = {20, 6, 0};
+    float a[3], b[3], back[3];
+    CHECK(nico::from_game(v, a_world, a) && nico::from_game(v, b_world, b));
+    auto near = [](const float* p, const float* q) { return std::fabs(p[0] - q[0]) + std::fabs(p[1] - q[1]) + std::fabs(p[2] - q[2]) < 1e-3f; };
+    // (the builder goes to a node's sibling first: B is the first model)
+    CHECK(near(a, f.models[1].origin) && near(b, f.models[0].origin));
+    CHECK(nico::to_game(v, f.models[0].origin, back) && near(back, b_world));
+}
+
 int adapter_test_main() {
     test_capture_file();
     test_roles();
@@ -1718,7 +1762,8 @@ int adapter_test_main() {
     test_sharp();
     test_whole();
     test_report();
+    test_game_space();
     if (g_failed) return 1;
-    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew, a pack's letters and pictures, the whole of the memory and its report all as expected\n", game::NAME, DUST);
+    printf("adapter (%s): capture file, the frame, the scene for the renderer, a drawn shadow, a builder's own viewport%s, picking, view modes, textures, the source, a wider picture, a cinematic's bars, what goes out to the sides, the skies drawn anew, a pack's letters and pictures, the whole of the memory, its report and the game's world numbers all as expected\n", game::NAME, DUST);
     return 0;
 }

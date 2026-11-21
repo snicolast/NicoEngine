@@ -416,6 +416,7 @@ private:
     void draw_inspector();
     void draw_transform(const nico::Edit* e);
     void draw_gizmo();
+    void draw_object_marks();
     void draw_console();
     void draw_help();
     void place_picture();
@@ -450,6 +451,8 @@ private:
     // What the running game has placed in its world by itself (nico::Live::objects), read when a frame of it held comes
     std::vector<nico::WorldObject> objects_;
     char objects_filter_[64] = {};
+    bool object_marks_ = true;   // J: where they are, over the picture
+    int object_picked_ = -1;     // the one picked in the Objects panel (-1: none)
     bool reset_layout_ = false;
     float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in window pixels
     float area_[4] = {0, 0, 0, 0};    // where the picture is drawn (0 wide: the whole window)
@@ -1118,7 +1121,10 @@ void Viewer::take_live_frame() {
     nico::world_up(base_, up_);
     scene_dirty_ = true;
     if (!playing_) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
-    if (!playing_) objects_ = live_->objects();   // (held: the game's memory stays as it is)
+    if (!playing_) {   // (held: the game's memory stays as it is)
+        objects_ = live_->objects();
+        if (object_picked_ >= int(objects_.size())) object_picked_ = -1;
+    }
 }
 
 // F5: the game starts (the first time), or is held, or goes on. Going, it is
@@ -1332,6 +1338,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
         if (opt_.solo >= 0 && !opt_.shows(base_, size_t(opt_.solo))) opt_.solo = -1;
         break;
     case 'K': opt_.behind = !opt_.behind; break;
+    case 'J': object_marks_ = !object_marks_; break;
     case 'T': toggle_pack(); break;
     case 'V': next_viewport(); break;
     case 'L':
@@ -1901,6 +1908,7 @@ void Viewer::draw_editor() {
     }
 
     draw_scene_tools();
+    draw_object_marks();
     draw_gizmo();
     if (show_scene_) draw_scene();
     if (show_objects_) draw_objects();   // (before the Frame: the Frame is the tab in front)
@@ -1982,6 +1990,7 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem(whole_ == 0 ? "The whole course (all of the memory)" : whole_ == 1 ? "The whole course, and what the game turned off" : "As the game draws it", "L",
                             whole_ > 0))
             key('L', false);
+        if (ImGui::MenuItem("The game's objects", "J", object_marks_)) key('J', false);
         ImGui::Separator();
         if (ImGui::MenuItem("The game's camera", "Home", !cam_.moved())) key(VK_HOME, false);
         if (ImGui::MenuItem("Wider lens", "+")) key(VK_ADD, false);
@@ -2365,6 +2374,11 @@ void Viewer::draw_objects() {
                 const nico::WorldObject& p = objects_[i];
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
+                ImGui::PushID(int(i));
+                if (ImGui::Selectable("##pick", object_picked_ == int(i), ImGuiSelectableFlags_SpanAllColumns))
+                    object_picked_ = object_picked_ == int(i) ? -1 : int(i);
+                ImGui::PopID();
+                ImGui::SameLine(0, 0);
                 ImGui::TextDisabled("%zu", i);
                 ImGui::TableNextColumn();
                 ImGui::PushFont(editor_.mono(), 0.0f);
@@ -2615,6 +2629,58 @@ void Viewer::draw_transform(const nico::Edit* e) {
         measure();
         scene_dirty_ = panel_dirty_ = true;
     }
+}
+
+// J: the game's own objects over the picture, where its world numbers put
+// them (View::game_space): a dot each, bright for those in the scene now,
+// dim for those away, ringed and named for the one picked in the Objects
+// panel, named under the pointer. Only where a view of the world has those
+// numbers (Sega Rally 2's), and the objects are a running game's
+void Viewer::draw_object_marks() {
+    if (!object_marks_ || objects_.empty() || !live_ || playing_) return;
+    const nico::View* world = nullptr;
+    for (const nico::View& v : seen_.views)
+        if (v.game_space && v.role == nico::View::Role::World && opt_.shows(seen_, uint32_t(&v - seen_.views.data()))) {
+            world = &v;
+            break;
+        }
+    if (!world) return;
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiIO& io = ImGui::GetIO();
+    const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    draw->PushClipRect({x, y}, {x + w, y + h}, true);
+    const nico::Layout lay = layout();
+    const float r = std::max(2.5f, ImGui::GetFontSize() * 0.2f);
+    int under = -1;
+    float nearest = r * 2.5f;
+    ImVec2 under_at, picked_at;
+    bool picked_seen = false;
+    for (size_t i = 0; i < objects_.size(); i++) {
+        const nico::WorldObject& o = objects_[i];
+        float p[3], wx, wy;
+        if (!nico::from_game(*world, o.place, p) || !nico::to_window(seen_, *world, lay, p, wx, wy)) continue;
+        if (wx < x - r || wy < y - r || wx > x + w + r || wy > y + h + r) continue;
+        const ImU32 ink = o.off ? IM_COL32(0x7C, 0x83, 0x8E, 140) : o.shown ? c.accent : IM_COL32(0xE6, 0xE8, 0xEB, 170);
+        draw->AddCircleFilled({wx, wy}, r, ink);
+        draw->AddCircle({wx, wy}, r, IM_COL32(0, 0, 0, 160));
+        if (int(i) == object_picked_) picked_seen = true, picked_at = {wx, wy};
+        const float d = std::hypot(io.MousePos.x - wx, io.MousePos.y - wy);
+        if (d < nearest && !io.WantCaptureMouse) nearest = d, under = int(i), under_at = {wx, wy};
+    }
+    auto name = [&](int i, ImVec2 at) {
+        const std::string text = strf("%s  #%d", objects_[size_t(i)].kind.c_str(), i);
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        const ImVec2 from{at.x + r * 2, at.y - size.y / 2};
+        draw->AddRectFilled({from.x - 4, from.y - 2}, {from.x + size.x + 4, from.y + size.y + 2}, IM_COL32(0x15, 0x17, 0x1C, 220), 3);
+        draw->AddText(from, IM_COL32_WHITE, text.c_str());
+    };
+    if (picked_seen) {
+        draw->AddCircle(picked_at, r * 2.2f, IM_COL32_WHITE, 0, 2);
+        name(object_picked_, picked_at);
+    }
+    if (under >= 0 && under != object_picked_) name(under, under_at);
+    draw->PopClipRect();
 }
 
 // The gizmo over the selected model, in the picture: arrows to move it (W),
@@ -2882,6 +2948,7 @@ void Viewer::draw_help() {
                    {"B H K T", "culled faces, HUD, 2D backdrop, pack"},
                    {"V", "viewports: all, then each alone"},
                    {"L", "the whole course, then with what is turned off"},
+                   {"J", "where the game's own objects are (the Objects panel's)"},
                    {"F7", "how wide the picture may get"},
                    {"F11", "full screen"},
                    {"F12", "a picture of the window"}});

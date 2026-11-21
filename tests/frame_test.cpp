@@ -290,6 +290,31 @@ static void test_seen_from() {
     CHECK(close_to(seen.views[WORLD].game_eye[0], 0) && close_to(seen.views[WORLD].game_eye[2], -40));
     CHECK(close_to(seen.vertices[A_QUAD].pos[2], -20) && close_to(seen.vertices[A_BACK].pos[2], -20));
 
+    // The game's world numbers go with the world: a point of them is in the
+    // same place of it seen from any camera, and back
+    {
+        Frame g = base;
+        View& w = g.views[WORLD];
+        w.game_space = true;
+        const float axes[9] = {0, 0, -1, 0, 1, 0, 1, 0, 0}, origin[3] = {3, -1, -25};   // (turned a quarter about y)
+        memcpy(w.game_axes, axes, sizeof(axes)), memcpy(w.game_origin, origin, sizeof(origin));
+        float place[3];
+        const float b_world[3] = {-5, 1, -3};   // (20 ahead of the game's camera)
+        CHECK(from_game(w, b_world, place) && close_to(place[0], 0) && close_to(place[1], 0) && close_to(place[2], -20));
+        Camera moved;
+        moved.move(up, 7, 2, -4);
+        moved.turn(up, 0.4f, -0.2f);
+        Frame gs;
+        seen_from(g, moved, gs);
+        float back[3];
+        CHECK(from_game(gs.views[WORLD], b_world, place) && to_game(gs.views[WORLD], place, back));
+        float there[3];
+        moved.to_view(w.game_origin, there);
+        for (int k = 0; k < 3; k++) CHECK(close_to(back[k], b_world[k], 1e-3f));
+        CHECK(close_to(gs.views[WORLD].game_origin[0], there[0]) && close_to(gs.views[WORLD].game_origin[2], there[2]));
+        CHECK(!from_game(base.views[WORLD], b_world, place) && !to_game(base.views[WORLD], place, back));   // (none known)
+    }
+
     // What only turns with the camera stays around it wherever the camera goes
     Camera away;
     away.move(up, 50, 10, -30);

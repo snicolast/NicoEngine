@@ -193,6 +193,7 @@ function(nico_model3_game id dir)
             model3/view_backs.cpp
             model3/whole_world.cpp
             model3/scene_report.cpp
+            model3/game_space.cpp
             ${video}/r3d_state.cpp
             ${video}/r3d_scene.cpp
             ${video}/r3d_screen.cpp

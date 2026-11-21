@@ -124,6 +124,11 @@ void view_angles(const Frame& frame, const View& v, const Layout& lay, float& ac
 // view_ray the other way. false: it is not in front of the camera
 bool to_window(const Frame& frame, const View& v, const Layout& lay, const float point[3], float& win_x, float& win_y);
 
+// A point in the game's own world numbers in the view's space (View::game_space),
+// and back. false: the view has no such numbers (or they do not turn back)
+bool from_game(const View& v, const float game[3], float point[3]);
+bool to_game(const View& v, const float point[3], float game[3]);
+
 // How much of the view one pixel of the window covers, at distance 1 from the
 // camera (times the distance: the size of a pixel there)
 float pixel_size(const View& v, const Layout& lay);

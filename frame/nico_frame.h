@@ -156,6 +156,14 @@ struct View {
     // as the adapter knows them: a World view's (all zero where it does not)
     float world_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float eye[3] = {0, 0, 0};
+    // The game's own world numbers, as its tables have them (Sega Rally 2's
+    // course objects: Source's WorldObject::place), in this view's space: a
+    // point p of them is at game_origin + p[0] x axis + p[1] y axis + p[2] z
+    // axis (game_axes, three in a row). Exact, from the game's camera, where
+    // the adapter knows it (`game_space`): a view of the world's at most
+    bool game_space = false;
+    float game_origin[3] = {0, 0, 0};
+    float game_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     float ground = 0;   // the height of the ground around the eye, along the world's up
     float reach = 0;    // how far away the farthest of the world is (0: not known)
     Range opaque, translucent;

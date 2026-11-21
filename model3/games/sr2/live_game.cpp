@@ -17,7 +17,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
@@ -291,6 +293,106 @@ void live_builder(R3DSceneBuilder& b, TexturePack& pictures) {
 }
 void live_after_build(const R3DScene&) {}
 bool live_skies() { return false; }
+
+// The course's objects (the game's docs/game_ram.md, "Course objects"): the
+// table the race's set-up copies from the ROM for its course, 24 bytes an
+// object: u16 type, s16 track point (negative: there always), float x, y, z,
+// u32 attribute, u32 flags (0x8000: in the scene this frame, 0x2000: not
+// drawn), ended by type 0xBB. What a type is, in the type table: 16 bytes a
+// type (kind 0 to 4, argument, handler, where its name is)
+namespace {
+
+constexpr uint32_t OBJECTS = 0x497CCC, OBJECT_BYTES = 24, OBJECTS_END = 0xBB, MOST_OBJECTS = 4096;
+constexpr uint32_t TYPES = 0xA0824, TYPE_BYTES = 16;
+constexpr uint32_t IN_SCENE = 0x8000, NOT_DRAWN = 0x2000;
+
+float rd_float(uint32_t a) {
+    const uint32_t v = rd32(a);
+    float f;
+    memcpy(&f, &v, 4);
+    return f;
+}
+
+// A type's name as the game has it ("" where there is none it can be read as)
+std::string type_name(uint32_t type) {
+    if (type >= OBJECTS_END) return {};
+    const uint32_t at = rd32(TYPES + type * TYPE_BYTES + 12);
+    if (at == 0 || at >= RAM_SIZE) return {};
+    std::string name;
+    for (uint32_t i = 0; i < 40; i++) {
+        const uint8_t c = rd8(at + i);
+        if (c == 0) return name;
+        if (c < 0x20 || c > 0x7E) return {};
+        name += char(c);
+    }
+    return {};
+}
+
+// Each object of the table, by the address of its 24 bytes
+template <class F>
+void each_object(F&& f) {
+    if (!g_ram) return;
+    for (uint32_t i = 0; i < MOST_OBJECTS; i++) {
+        const uint32_t at = OBJECTS + i * OBJECT_BYTES;
+        if (at + OBJECT_BYTES > RAM_SIZE || rd16(at) == OBJECTS_END) return;
+        f(i, at);
+    }
+}
+
+}  // namespace
+
+std::vector<nico::WorldObject> live_objects() {
+    std::vector<nico::WorldObject> out;
+    each_object([&](uint32_t, uint32_t at) {
+        nico::WorldObject& p = out.emplace_back();
+        p.type = rd16(at);
+        p.kind = type_name(p.type);
+        if (p.kind.empty()) p.kind = "type " + std::to_string(p.type);
+        const int16_t track = int16_t(rd16(at + 2));
+        p.track = track < 0 ? -1 : track;
+        for (int k = 0; k < 3; k++) p.place[k] = rd_float(at + 4 + 4 * uint32_t(k));
+        const uint32_t flags = rd32(at + 20);
+        p.off = (flags & NOT_DRAWN) != 0;
+        p.shown = (flags & (IN_SCENE | NOT_DRAWN)) == IN_SCENE;
+    });
+    return out;
+}
+
+// The round and the course, the course's objects as the table has them
+// (their words too), and the types they are of
+std::string live_report() {
+    if (!g_ram) return {};
+    std::string out;
+    char line[256];
+    const uint32_t round = rd32(0x22CF48);
+    snprintf(line, sizeof(line), "# Sega Rally 2: round %u (course %u), objects at 0x%06X\n", round, round % 6, OBJECTS);
+    out += line;
+    out += "# O index type track x y z attribute flags | the 6 words\n";
+    std::vector<bool> used(OBJECTS_END, false);
+    uint32_t count = 0;
+    each_object([&](uint32_t i, uint32_t at) {
+        const uint32_t type = rd16(at);
+        if (type < OBJECTS_END) used[type] = true;
+        snprintf(line, sizeof(line), "O %u %u %d %.4f %.4f %.4f %08X %08X |", i, type, int(int16_t(rd16(at + 2))), rd_float(at + 4), rd_float(at + 8),
+                 rd_float(at + 12), rd32(at + 16), rd32(at + 20));
+        out += line;
+        for (uint32_t k = 0; k < 6; k++) {
+            snprintf(line, sizeof(line), " %08X", rd32(at + 4 * k));
+            out += line;
+        }
+        out += "\n";
+        count++;
+    });
+    snprintf(line, sizeof(line), "# %u objects\n# T type kind argument handler name\n", count);
+    out += line;
+    for (uint32_t t = 0; t < OBJECTS_END; t++) {
+        if (!used[t]) continue;
+        const uint32_t at = TYPES + t * TYPE_BYTES;
+        snprintf(line, sizeof(line), "T %u %u %08X %08X %s\n", t, rd32(at), rd32(at + 4), rd32(at + 8), type_name(t).c_str());
+        out += line;
+    }
+    return out;
+}
 
 // The sound first, then the keyboard's page and the pad's, its vibration before its buttons
 std::vector<nico::Setting> live_settings() {

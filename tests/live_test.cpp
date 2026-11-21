@@ -81,6 +81,13 @@ static bool g_skies = false;
 int g_builders = 0;   // (live_builder: once, when the game starts)
 void live_builder(R3DSceneBuilder&, TexturePack&) { g_builders++; }
 bool live_skies() { return g_skies; }
+// (what the game placed by itself: one cone, and its table's words)
+std::vector<nico::WorldObject> live_objects() {
+    nico::WorldObject o;
+    o.kind = "CONE", o.type = 7, o.place[0] = 1, o.track = 12, o.shown = true;
+    return {o};
+}
+std::string live_report() { return "O 0 7 12\n"; }
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
 static float g_pointer[2] = {0, 0};
@@ -170,6 +177,7 @@ int live_test_main() {
     live->devices(&devices);
     live->stop();
     CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 1 && g_devices_given == &devices);
+    CHECK(live->objects().empty() && live->report().empty());   // (no game: nothing of its memory)
     // Those pages are the game's to say: their names, their rows, its window, what is asked of it and what its devices say to a menu
     CHECK(live->pages() == std::vector<std::string>{"Wheel"});
     CHECK(live->rows(3).size() == 1 && live->rows(3)[0].label == "STEERING" && live->rows(3)[0].value == "AXIS 3");
@@ -215,6 +223,13 @@ int live_test_main() {
     CHECK(game::g_before_builds == 1);
     // (... and given what the builder made of it, once, after)
     CHECK(game::g_after_builds == 1 && game::g_built_views == 1);
+    // What the game placed by itself is the game's to say; a report is its
+    // words, then the memory of the frame in hand, as the game wrote it
+    CHECK(live->objects().size() == 1 && live->objects()[0].kind == "CONE" && live->objects()[0].track == 12);
+    {
+        const std::string report = live->report();
+        CHECK(report.rfind("O 0 7 12\n", 0) == 0 && report.find("frame 4242") != std::string::npos && report.find("model 0x000400") != std::string::npos);
+    }
     // The same frame asked for with the texture pack (there is none here): made again
     nico::Frame again;
     CHECK(live->frame(nico::PackUse::all(), again) && again.number == 4242 && again.vertices.size() == 18 && again.behind == first.behind);

@@ -443,7 +443,7 @@ const int g_fn_count = 1;
         # (a game's own code for its wheel reads it with SDL)
         target_link_libraries(${lib} PRIVATE SDL3::SDL3-static)
         if(WIN32)
-            # (Sega Rally 2's telemetry sends by UDP: runtime/telemetry.cpp)
+            # (Sega Rally 2's telemetry sends by UDP: runtime/telemetry.cpp, telemetry_ogs.cpp)
             target_link_libraries(${lib} PRIVATE ws2_32)
         endif()
         if(MSVC)
@@ -499,6 +499,7 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/game_hooks.cpp
         runtime/pad_rumble.cpp
         runtime/telemetry.cpp
+        runtime/telemetry_ogs.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp

@@ -290,6 +290,16 @@ struct Placed {
     // Letter::SIDE pixels, row by row, 1 where it is drawn): the lit part of
     // a bar graph, over the picture of it unlit
     std::vector<uint8_t> only;
+    // With `only`, per cell (may be empty: all 0). blocks: 0 the whole cell,
+    // else the 2x2-pixel blocks of it that are drawn (bit y * 4 + x), for a
+    // cell caught between the bar's two states. numbered: 1 where the cell is
+    // drawn by `segments` instead: the image (Image::Screen, the size of this
+    // one) numbering each pixel's segment of the bar in the order they light
+    // (red 1..255, 0 none), drawn where its number is up to `lit_to`
+    std::vector<uint16_t> blocks;
+    std::vector<uint8_t> numbered;
+    uint32_t segments = 0;
+    uint8_t lit_to = 0;
     bool operator==(const Placed&) const = default;
 };
 

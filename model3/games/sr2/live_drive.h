@@ -63,9 +63,30 @@ struct Controls {
     int steering = 0;                                        // a pad's: 0 the left stick, 1 the right one, 2 the cross
 };
 
+// SELECT CAR's cars from left to right, as the game lays them out (its
+// game_hooks.cpp: sr2_select_places, _car_at, _place_of, _band_centre): how
+// many, the car (a model index) at a place, the place of a car, and the
+// wheel's value in the middle of a place's band. Without them, the arcade's six
+struct SelectCars {
+    std::function<int()> places;
+    std::function<int(int)> car_at, place_of, band_centre;
+};
+
+// A short push of the wheel, held a moment and then straight back to the
+// centre; held, it repeats: SELECT CAR a car a press, NAME ENTRY a letter a
+// press (the game's CarSelectSteer and NameEntrySteer, its app_input.cpp)
+struct PressSteer {
+    int last_dir = 0, held = 128, held_car = 0;
+    double held_until = 0, repeat_at = 0;
+    int car(const SelectCars& cars, int car, int dir, double now);
+    int letter(int dir, double now);
+};
+
 class Driver {
 public:
     Controls controls;
+    SelectCars cars;      // (live_game.cpp: the game's own)
+    bool naming = false;  // NAME ENTRY is up (the game's g_name_entry): a letter a press
     // The controls as a menu's settings (pages "Keyboard" and "Pad"), with
     // the values they have now; and one of them set by its id. false: no
     // such setting, one that is always the same, or not a value of it
@@ -82,20 +103,21 @@ public:
     const Drive& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const WheelNow& wheel, int car, double now);
 
 private:
-    int select_car(int car, int dir, double now);
 
     Drive d_;
     double last_ = -1;
     float steer_ = 0;                 // the keyboard's wheel, -1..1
     bool up_was_ = false, down_was_ = false;
     bool pulled_was_[nico::Devices::PADS][2] = {};   // each pad's triggers, pulled past half
-    // SELECT CAR on the arrows: a car a press
-    int last_dir_ = 0, held_ = 128, held_car_ = 0;
-    double held_until_ = 0, repeat_at_ = 0;
+    // SELECT CAR and NAME ENTRY a step a press: the keyboard's, the driving pad's
+    PressSteer keys_select_, pad_select_;
+    int last_dir_ = 0;
+    int stick_dir_[nico::Devices::PADS] = {};   // a pad's stick past half way, for those (-1, 0, 1)
 };
 
-// A pad's stick as the car's wheel, -1..1: nothing in a small dead zone, a
-// gentler answer near the centre, the whole lock at the edge
+// A pad's stick as the car's wheel, -1..1: nothing in a dead zone of a few
+// percent, then the wheel's angle following the stick's, the whole lock at
+// the edge (the game's, as Supermodel)
 float stick_steer(float across);
 // A pad's trigger, or the button that is the same pedal pressed to the floor
 float pedal(float trigger, bool button);

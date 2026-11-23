@@ -206,7 +206,11 @@ yet, so a wheel that needs setting up is set up in the game, or by hand in
 that file. As in the game, the file is written with its defaults the first
 time a wheel is plugged in.
 
-At SELECT CAR each press of an arrow goes one car on, as in the game.
+At SELECT CAR each press of an arrow goes one car on, as in the game, and
+so does each press of a pad's cross or a push of its stick past half way;
+the cars are where the game puts them (eight with the hidden pair). At NAME
+ENTRY the same go one letter on. A pad's stick steers straight, as in the
+game: the wheel's angle follows the stick's past a dead zone of 4%.
 
 ### The options
 
@@ -222,7 +226,7 @@ and RB for the pages.
 | --- | --- |
 | Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
 | Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun**, **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **FXAA**, **Sharpen**; and, of the game's own, its **Dust** (enhanced: clouds that hang over the road and stones thrown up by the wheels, as its own program starts with; or original: the arcade's flat fans behind the wheels) and its **Object distance** (how far ahead the spectators, cameramen and signs appear: 100 to 250 m, 250 as its own program starts; the cabinet's 100) |
-| Game | **Forest**: the fifth course in practice, the stage the ROM has but no select reaches, as the game's own program adds it (on); its card has the game's own picture |
+| Game | **Forest**: the fifth course in practice, the stage the ROM has but no select reaches, as the game's own program adds it (on); its card has the game's own picture; **Hidden cars**: the Toyota Celica and the Lancia Delta in SELECT CAR, eight in the arcade's V (on); **Telemetry** (off) and its **format**: DiRT Rally's packet (UDP port 20777) or the OGS-TS stream, as the game's own program sends them |
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
 | Pad | its vibration (off, low, medium, high: what the game's own program works out from the player's car, the ground under each wheel, slides, hits and landings) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |

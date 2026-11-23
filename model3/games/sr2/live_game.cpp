@@ -79,12 +79,19 @@ int g_forest = 1;
 // car sent by UDP to this PC, for SimHub, motion rigs and dashboards
 // (its runtime/telemetry.h), at the port its settings start with. Off as it starts
 int g_telemetry = 0;
+// ... as the DiRT Rally packet (0, as it starts) or the OGS-TS stream (1: its runtime/telemetry_ogs.h)
+int g_telemetry_format = 0;
+// SELECT CAR with the hidden pair (Toyota Celica, Lancia Delta) among the
+// six, eight in the arcade's V (on as it starts: game_hooks.cpp)
+int g_hidden_cars = 1;
 
 // What the hooks of the game's own program read (game_hooks.cpp): as set here
 void apply_options() {
     g_opt.object_distance = g_objects;
     g_opt.forest = g_forest != 0;
+    g_opt.hidden_cars = g_hidden_cars != 0;
     g_opt.telemetry = g_telemetry != 0;   // (the socket opens or closes at the next frame)
+    g_opt.telemetry_format = g_telemetry_format;
 }
 
 // The settings that are not the driver's own, with where each value is kept
@@ -116,12 +123,24 @@ void each_setting(F&& f) {
     forest.value = g_forest, forest.initial = 1;
     forest.hint = "A fifth course in practice: the stage the ROM has but no select reaches";
     f(std::move(forest), &g_forest);
+    Setting hidden;
+    hidden.id = "hidden_cars", hidden.group = "Game", hidden.label = "Hidden cars", hidden.kind = Setting::Kind::Choice;
+    hidden.choices = {"Off", "On"};
+    hidden.value = g_hidden_cars, hidden.initial = 1;
+    hidden.hint = "SELECT CAR with the Toyota Celica and the Lancia Delta among the six";
+    f(std::move(hidden), &g_hidden_cars);
     Setting telemetry;
     telemetry.id = "telemetry", telemetry.group = "Game", telemetry.label = "Telemetry", telemetry.kind = Setting::Kind::Choice;
     telemetry.choices = {"Off", "On"};
     telemetry.value = g_telemetry, telemetry.initial = 0;
     telemetry.hint = "The car sent by UDP (port 20777) to SimHub, motion rigs and dashboards";
     f(std::move(telemetry), &g_telemetry);
+    Setting format;
+    format.id = "telemetry_format", format.group = "Game", format.label = "Telemetry format", format.kind = Setting::Kind::Choice;
+    format.choices = {"DiRT", "OGS-TS"};
+    format.value = g_telemetry_format, format.initial = 0;
+    format.hint = "DiRT Rally's packet (port 20777), or the OGS-TS stream (multicast, for motion rigs and haptics)";
+    f(std::move(format), &g_telemetry_format);
     Setting vibration;
     vibration.id = "pad_vibration", vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
@@ -228,6 +247,9 @@ void live_devices(nico::Devices* all) {
 void live_controls(const std::function<bool(int)>* held, const float*) {
     const bool driving = held != nullptr;
     const WheelNow wheel = wheel_drive(driving);
+    if (!g_driver.cars.places)   // (SELECT CAR's cars as the game lays them out: eight with the hidden pair)
+        g_driver.cars = {sr2_select_places, sr2_select_car_at, sr2_select_place_of, sr2_select_band_centre};
+    g_driver.naming = g_name_entry;
     const Drive& d = g_driver.step(held, driving ? g_devices : nullptr, wheel, g_car_select, qpc_seconds());
     Inputs& in = g_inputs;
     in.coin[0] = d.coin[0], in.coin[1] = d.coin[1];

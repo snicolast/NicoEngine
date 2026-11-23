@@ -12,7 +12,7 @@ namespace {
 // Windows' virtual-key codes (nico::Live::controls gives the keys by them)
 constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72;
 
-constexpr float STICK_DEAD = 0.15f;
+constexpr float STEER_DEAD = 0.04f;   // the steering's (the game's gamepad.cpp: Supermodel's is 3%)
 
 int adc(float v) { return std::clamp(int(std::lround(v)), 0, 255); }
 
@@ -96,8 +96,7 @@ std::vector<std::string> Driver::lines() const {
 
 float stick_steer(float across) {
     const float m = std::fabs(across);
-    float t = m < STICK_DEAD ? 0.0f : std::min((m - STICK_DEAD) / (0.95f - STICK_DEAD), 1.0f);
-    t *= 0.35f + 0.65f * t;
+    const float t = m < STEER_DEAD ? 0.0f : std::min((m - STEER_DEAD) / (0.98f - STEER_DEAD), 1.0f);
     return across < 0 ? -t : t;
 }
 
@@ -109,23 +108,41 @@ float pedal(float trigger, bool button) {
 // SELECT CAR picks the car from where the wheel is (the game, 0x00003F30):
 // six bands of the steering ADC (up to 0x44 the first car, 0x46-0x59,
 // 0x5B-0x6F, 0x91-0xA4, 0xA6-0xB9, from 0xBB the sixth), the centre keeping
-// the car there is; the hidden pair (0x00004028) up to 0x6F the Delta, past
-// 0x90 the Celica. The arrows, turning the wheel over 0.3 s and back, go
-// through the middle bands in a frame or two and only ever stop on the outer
-// cars. So there each press steps one car: the wheel is put in the next
-// car's band for a moment, then straight back to the centre; held, it
-// repeats (as the game's own window does: its app_input.cpp)
-int Driver::select_car(int car, int dir, double now) {
-    static constexpr int BAND[6] = {0x20, 0x50, 0x65, 0x9A, 0xAF, 0xE0};
-    if (dir != 0 && (dir != last_dir_ || now >= repeat_at_)) {
-        if (now < held_until_) car = held_car_;   // pressed again before the game took the last one
-        held_car_ = car >= 6 ? car : std::clamp(car + dir, 0, 5);
-        held_ = car >= 6 ? (dir < 0 ? 0x40 : 0xC0) : BAND[held_car_];
-        held_until_ = now + 0.1;   // the game reads the ADC at 57.5 Hz: a few frames
-        repeat_at_ = now + (dir != last_dir_ ? 0.45 : 0.25);
+// the car there is; with the hidden cars, eight bands (its game_hooks.cpp).
+// The arrows, turning the wheel over 0.3 s and back, go through the middle
+// bands in a frame or two and only ever stop on the outer cars. So there
+// each press steps one car: the wheel is put in the next car's band for a
+// moment, then straight back to the centre; held, it repeats
+int PressSteer::car(const SelectCars& cars, int car, int dir, double now) {
+    static constexpr int SIX[6] = {0x20, 0x50, 0x65, 0x9A, 0xAF, 0xE0};   // the ROM's six bands
+    if (dir != 0 && (dir != last_dir || now >= repeat_at)) {
+        if (now < held_until) car = held_car;   // pressed again before the game took the last one
+        const int places = cars.places ? cars.places() : 6;
+        const int place = std::clamp((cars.place_of ? cars.place_of(car) : car) + dir, 0, places - 1);
+        held_car = cars.car_at ? cars.car_at(place) : place;
+        held = cars.band_centre ? cars.band_centre(place) : SIX[std::clamp(place, 0, 5)];
+        held_until = now + 0.1;   // the game reads the ADC at 57.5 Hz: a few frames
+        repeat_at = now + (dir != last_dir ? 0.45 : 0.25);
     }
-    last_dir_ = dir;
-    return now < held_until_ ? held_ : 0x80;
+    last_dir = dir;
+    return now < held_until ? held : 0x80;
+}
+
+// NAME ENTRY turns a wheel of 29 letters with the steering (the game,
+// 0x00037BD4): near the centre nothing, a little further a letter every half
+// or quarter second, beyond that it spins, and let go it settles on the next
+// letter that way. The small angles were a narrow part of a stick's travel
+// and the arrows went past them: the letters spun by. So each press is a
+// short push past the free spin, about two thirds of a letter's turn, and it
+// stops on the next letter; held, it repeats
+int PressSteer::letter(int dir, double now) {
+    if (dir != 0 && (dir != last_dir || now >= repeat_at)) {
+        held = 0x80 + 55 * dir;   // 0.033 rad a frame for 4 frames (6 at most: 0.198, a letter is 0.217)
+        held_until = now + 0.067;
+        repeat_at = now + (dir != last_dir ? 0.35 : 0.22);
+    }
+    last_dir = dir;
+    return now < held_until ? held : 0x80;
 }
 
 const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devices* devices, const WheelNow& wheel, int car, double now) {
@@ -141,6 +158,8 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
         steer_ = 0;
         up_was_ = down_was_ = false;
         last_dir_ = 0;
+        keys_select_.last_dir = pad_select_.last_dir = 0;
+        for (int& s : stick_dir_) s = 0;
         for (auto& pad : pulled_was_) pad[0] = pad[1] = true;   // (a trigger held as the game goes on again is not a pull)
         return d;
     }
@@ -152,8 +171,11 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
     d.coin[1] = down('6'), d.start[1] = down('2');
     d.test = down(KEY_F2), d.service = down(KEY_F3);
     const int dir = int(down(c.key[Controls::Right])) - int(down(c.key[Controls::Left]));
-    if (car >= 0) {
-        d.steer = select_car(car, dir, now);
+    if (car >= 0) {   // SELECT CAR: a car a press
+        d.steer = keys_select_.car(cars, car, dir, now);
+        steer_ = 0;
+    } else if (naming) {   // NAME ENTRY: a letter a press
+        d.steer = keys_select_.letter(dir, now);
         steer_ = 0;
     } else {
         const float target = float(dir);
@@ -198,8 +220,20 @@ const Drive& Driver::step(const std::function<bool(int)>* keys, const nico::Devi
             if (d.pad < 0) {   // the first one drives
                 d.pad = i;
                 // (the cross is a stick pushed all the way)
-                const float steer = stick_steer(c.steering == 2 ? float(pad.down[nico::Pad::Right]) - float(pad.down[nico::Pad::Left]) : pad.stick[c.steering == 1][0]);
-                if (std::fabs(steer) > std::fabs(keyboard_steer())) d.steer = adc(128.0f + 127.0f * steer);
+                const float across = c.steering == 2 ? float(pad.down[nico::Pad::Right]) - float(pad.down[nico::Pad::Left]) : pad.stick[c.steering == 1][0];
+                // Left / right for SELECT CAR and NAME ENTRY: the cross, or the stick
+                // past half way (let go once back under a third, so it does not flicker)
+                if (std::fabs(across) >= 0.5f) stick_dir_[i] = across < 0 ? -1 : 1;
+                else if (std::fabs(across) < 0.33f) stick_dir_[i] = 0;
+                const int cross = int(pad.down[nico::Pad::Right]) - int(pad.down[nico::Pad::Left]);
+                const int pad_dir = cross != 0 ? cross : stick_dir_[i];
+                if (car >= 0 || naming) {   // a car or a letter a press, not the stick's angle
+                    const int held = car >= 0 ? pad_select_.car(cars, car, pad_dir, now) : pad_select_.letter(pad_dir, now);
+                    if (held != 0x80) d.steer = held;
+                } else {
+                    const float steer = stick_steer(across);
+                    if (std::fabs(steer) > std::fabs(keyboard_steer())) d.steer = adc(128.0f + 127.0f * steer);
+                }
                 d.accel = std::max(d.accel, adc(255.0f * pedal(pad.amount(c.pad[Controls::Accelerate]), held(c.pad_also[0]))));
                 d.brake = std::max(d.brake, adc(255.0f * pedal(pad.amount(c.pad[Controls::Brake]), held(c.pad_also[1]))));
                 if (went(c.pad[Controls::ShiftUp])) d.gear = std::min(d.gear + 1, 4);

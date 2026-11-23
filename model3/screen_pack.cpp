@@ -221,11 +221,29 @@ void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_id
         p.image = ids[slot];
         p.behind = behind;
         if (!lit) continue;
-        p.only.assign(size_t(x1 - x0) * size_t(y1 - y0), 0);
+        // (the cell's second texel: G and B its 2x2-pixel blocks, 0 all of
+        // it; its third, with a segment map: A set, the map's slot in R, the
+        // last lit segment in B)
+        const size_t n = size_t(x1 - x0) * size_t(y1 - y0);
+        p.only.assign(n, 0);
+        p.blocks.assign(n, 0);
+        p.numbered.assign(n, 0);
+        bool blocks = false, numbered = false;
         for (int cy = y0; cy < y1; cy++)
             for (int cx = x0; cx < x1; cx++) {
                 const uint32_t* c = cells + size_t(cy * CX + cx) * TEXELS;
-                p.only[size_t(cy - y0) * size_t(x1 - x0) + size_t(cx - x0)] = !(c[0] >> 24) && c[1] == (0xFF000000u | slot << 16);
+                const size_t k = size_t(cy - y0) * size_t(x1 - x0) + size_t(cx - x0);
+                if ((c[0] >> 24) || (c[1] & 0xFFFF0000u) != (0xFF000000u | slot << 16)) continue;
+                p.only[k] = 1;
+                p.blocks[k] = uint16_t(c[1] & 0xFFFF);
+                blocks = blocks || p.blocks[k];
+                const uint32_t map = (c[2] >> 16) & 0xFF;
+                if ((c[2] >> 24) && map < ids.size() && ids[map]) {
+                    p.numbered[k] = 1, numbered = true;
+                    p.segments = ids[map], p.lit_to = uint8_t(c[2] & 0xFF);
+                }
             }
+        if (!blocks) p.blocks.clear();
+        if (!numbered) p.numbered.clear();
     }
 }

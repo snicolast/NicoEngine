@@ -859,6 +859,20 @@ static void test_sharp() {
     // (the lit state's cells name its slot, but a letter's cell is the letter's)
     CHECK(cell(2, 34)[0] == 0 && cell(2, 34)[1] == (0xFF000000u | 200u << 16) && cell(13, 45)[1] == (0xFF000000u | 200u << 16));
     CHECK(cell(3, 35)[0] >> 24 == 0xFF && cell(3, 35)[1] == l.top && cell(3, 34)[1] == 0);
+    // A bar graph's cell caught between its states: its 2x2-pixel blocks in G
+    // and B; one drawn by a segment map: the map's slot and the last lit segment
+    lit.blocks.assign(144, 0);
+    lit.blocks[0] = 0x00F0;
+    lit.numbered.assign(144, 0);
+    lit.numbered[143] = 1;
+    lit.segments = 43, lit.lit_to = 5;
+    f.placed = {dial, lit, sky};
+    make([&](uint32_t image) { return image == 43 ? 7u : slots(image); });
+    CHECK(cell(2, 34)[1] == (0xFF000000u | 200u << 16 | 0x00F0u) && cell(2, 34)[2] == 0);
+    CHECK(cell(13, 45)[1] == (0xFF000000u | 200u << 16) && cell(13, 45)[2] == (0xFF000000u | 7u << 16 | 5u));
+    // (a segment map the card has not: the cell is drawn whole)
+    make(slots);
+    CHECK(cell(13, 45)[1] == (0xFF000000u | 200u << 16) && cell(13, 45)[2] == 0);
     // What is left out: a picture the card has not (slot 0), one in a slot
     // the list cannot name, one off the grid or off the screen, an empty
     // one, a lit state behind the views or with other than a cell each

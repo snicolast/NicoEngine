@@ -274,8 +274,15 @@ void sharp_to_cells(const Frame& frame, const std::function<uint32_t(uint32_t)>&
         if (!slot || slot > 255 || !on_grid || x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0 || x1 > TEXT_CELLS_X || y1 > TEXT_CELLS_Y) continue;
         const bool some = !p.only.empty();
         if (some && (p.behind || p.only.size() != size_t(x1 - x0) * size_t(y1 - y0))) continue;
-        for (size_t i = 0; i < p.only.size(); i++)
-            if (p.only[i]) cell(x0 + int(i % size_t(x1 - x0)), y0 + int(i / size_t(x1 - x0)))[1] = 0xFF000000u | slot << 16;
+        // (a cell of a bar graph caught between its states: some of its 2x2-pixel blocks
+        // in G and B; or, with a segment map, the map's slot and the last lit segment)
+        const uint32_t map = p.segments ? slot_of(p.segments) : 0;
+        for (size_t i = 0; i < p.only.size(); i++) {
+            if (!p.only[i]) continue;
+            uint32_t* c = cell(x0 + int(i % size_t(x1 - x0)), y0 + int(i / size_t(x1 - x0)));
+            c[1] = 0xFF000000u | slot << 16 | (i < p.blocks.size() ? p.blocks[i] : 0u);
+            if (map && map <= 255 && i < p.numbered.size() && p.numbered[i]) c[2] = 0xFF000000u | map << 16 | p.lit_to;
+        }
         list[1 + 2 * listed] = uint32_t(y1) << 24 | uint32_t(x0) << 16 | uint32_t(y0) << 8 | uint32_t(x1);
         list[2 + 2 * listed] = slot << 16 | uint32_t(p.behind) << 8 | uint32_t(some);
         listed++;

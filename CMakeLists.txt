@@ -61,6 +61,10 @@ if(MSVC)
 endif()
 
 set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render)
+# A game's own headers that stay outside its namespace too, as the engine's:
+# libraries written to be in the global one (the OGS-TS writer names its
+# types from it, ::ogs::...)
+set(NICO_OUTSIDE "/third_party/ogs_telemetry/")
 set(NICO_GAMES)         # the games found, by id
 set(NICO_THIRD_PARTY)   # the first one's third_party
 
@@ -74,8 +78,8 @@ set(NICO_THIRD_PARTY)   # the first one's third_party
 #     }
 # The headers that are not to be inside the namespace are included first, so
 # that their own guards leave them out when the source asks for them: those
-# in <...>, and the engine's (frame/, render/), whose types are the same for
-# every game. They are found by reading the source and what it includes, as
+# in <...>, the engine's (frame/, render/), whose types are the same for
+# every game, and the libraries in NICO_OUTSIDE. They are found by reading the source and what it includes, as
 # the compiler would look for it (INCLUDE: the target's include folders).
 # Only the headers of that one source: Windows' define words (near, far) that
 # a source written without them may well use. And as that source takes them:
@@ -108,7 +112,7 @@ function(nico_wrap out namespace folder)
                         if(EXISTS "${dir}/${name}")
                             get_filename_component(found "${dir}/${name}" ABSOLUTE)
                             get_filename_component(found_dir "${found}" DIRECTORY)
-                            if(found_dir IN_LIST NICO_ENGINE_DIRS AND NOT found IN_LIST engine)
+                            if((found_dir IN_LIST NICO_ENGINE_DIRS OR found MATCHES "${NICO_OUTSIDE}") AND NOT found IN_LIST engine)
                                 list(APPEND engine "${found}")
                             endif()
                             list(APPEND todo "${found}")

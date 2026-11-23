@@ -154,15 +154,30 @@ void test_select_car() {
     CHECK(step(0.02).steer == BAND[0]);
     keys.down.clear();
     step(0.3);
-    // The hidden pair: one to each side
-    car = 6;
-    keys.down = {KEY_LEFT};
-    CHECK(step().steer == 0x40);
+    // With the hidden pair, as the game lays the cars out: the next place's
+    // car and its band (here made up: eight places, the pair in the middle)
+    static constexpr int CAR_AT[8] = {0, 1, 2, 6, 7, 3, 4, 5};
+    driver.cars.places = [] { return 8; };
+    driver.cars.car_at = [](int place) { return CAR_AT[place]; };
+    driver.cars.place_of = [](int c) {
+        for (int place = 0; place < 8; place++)
+            if (CAR_AT[place] == c) return place;
+        return 0;
+    };
+    driver.cars.band_centre = [](int place) { return 0x10 + 0x20 * place; };
+    car = 2;
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == 0x70);   // (place 3: the Celica)
     keys.down.clear();
     step(0.3);
-    car = 7;
+    car = 6;
     keys.down = {KEY_RIGHT};
-    CHECK(step().steer == 0xC0);
+    CHECK(step().steer == 0x90);
+    keys.down.clear();
+    step(0.3);
+    car = 5;
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == 0xF0);   // (the last place: it stays)
     // Out of SELECT CAR the arrows turn the wheel again
     keys.down.clear();
     step(0.3);
@@ -170,13 +185,70 @@ void test_select_car() {
     keys.down = {KEY_LEFT};
     Drive d = step();
     CHECK(d.steer < 128 && d.steer > 110);
+
+    // NAME ENTRY: a letter a press, a short push past the wheel's free spin and back
+    keys.down.clear();
+    step(0.3);
+    driver.naming = true;
+    keys.down = {KEY_RIGHT};
+    CHECK(step().steer == 128 + 55);
+    CHECK(step(0.05).steer == 128 + 55);
+    CHECK(step(0.05).steer == 128);
+    CHECK(step(0.2).steer == 128);    // (held: again after 0.35 s)
+    CHECK(step(0.1).steer == 128 + 55);
+    keys.down = {KEY_LEFT};
+    CHECK(step(0.1).steer == 128 - 55);
+    keys.down.clear();
+    CHECK(step(0.1).steer == 128);
+    driver.naming = false;
+    keys.down = {KEY_LEFT};
+    d = step();
+    CHECK(d.steer < 128 && d.steer > 110);
+}
+
+void test_pad_select() {
+    // SELECT CAR and NAME ENTRY on a pad: a car or a letter a press, on the
+    // cross or the stick past half way, not the stick's angle
+    static constexpr int BAND[6] = {0x20, 0x50, 0x65, 0x9A, 0xAF, 0xE0};
+    Driver driver;
+    Pads pads;
+    const WheelNow no_wheel;
+    Keys keys;
+    double t = 5;
+    int car = 2;
+    auto step = [&](double dt = 1.0 / 60) { return driver.step(&keys.held, &pads, no_wheel, car, t += dt); };
+    Pad& pad = pads.pads[0];
+    pad.connected = true;
+    pad.stick[0][0] = 0.3f;                 // (under half way: nothing, and no turning either)
+    CHECK(step().steer == 128);
+    pad.stick[0][0] = 0.6f;
+    CHECK(step().steer == BAND[3]);
+    CHECK(step(0.15).steer == 128);
+    pad.stick[0][0] = 0.4f;                 // (between a third and half: still held, repeats)
+    CHECK(step(0.35).steer == BAND[3]);     // (the game has not taken it: the same car again)
+    pad.stick[0][0] = 0;
+    step(0.3);
+    car = 3;
+    pad.down[Pad::Left] = true;             // the cross
+    CHECK(step().steer == BAND[2]);
+    pad.down[Pad::Left] = false;
+    step(0.3);
+    car = -1;
+    driver.naming = true;
+    pad.down[Pad::Right] = true;
+    CHECK(step().steer == 128 + 55);
+    pad.down[Pad::Right] = false;
+    CHECK(step(0.1).steer == 128);
+    driver.naming = false;
+    pad.stick[0][0] = 0.51f;                // out of them, the stick steers again
+    CHECK(step().steer == int(std::lround(128 + 127 * 0.5f)));
 }
 
 void test_pad() {
-    CHECK(game::stick_steer(0) == 0 && game::stick_steer(0.14f) == 0 && game::stick_steer(-0.14f) == 0);
-    CHECK(game::stick_steer(0.95f) == 1 && game::stick_steer(1) == 1 && game::stick_steer(-1) == -1);
-    CHECK(game::stick_steer(0.3f) > 0 && game::stick_steer(0.3f) < 0.1f);   // (gentle near the centre)
-    CHECK(std::fabs(game::stick_steer(0.55f) - 0.5f * (0.35f + 0.65f * 0.5f)) < 1e-5f);
+    CHECK(game::stick_steer(0) == 0 && game::stick_steer(0.039f) == 0 && game::stick_steer(-0.039f) == 0);
+    CHECK(game::stick_steer(0.98f) == 1 && game::stick_steer(1) == 1 && game::stick_steer(-1) == -1);
+    CHECK(std::fabs(game::stick_steer(0.51f) - 0.5f) < 1e-5f);   // (straight: the wheel's angle as the stick's)
+    CHECK(std::fabs(game::stick_steer(-0.275f) + 0.25f) < 1e-5f);
     for (float x = -1; x < 1; x += 0.01f) CHECK(game::stick_steer(x) <= game::stick_steer(x + 0.01f) && game::stick_steer(-x) == -game::stick_steer(x));
     CHECK(game::pedal(0, false) == 0 && game::pedal(0.03f, false) == 0 && game::pedal(0.5f, false) == 0.5f && game::pedal(1.5f, false) == 1);
     CHECK(game::pedal(0, true) == 1 && game::pedal(0.2f, true) == 1);
@@ -201,16 +273,16 @@ void test_pad() {
     Pad& pad = pads.pads[1];
     pad = Pad{};
     pad.connected = true;
-    pad.stick[0][0] = -0.55f;
+    pad.stick[0][0] = -0.51f;
     pad.trigger[0] = 0.25f, pad.trigger[1] = 0.5f;
     d = step();
-    CHECK(d.steer == int(std::lround(128 - 127 * 0.5f * (0.35f + 0.65f * 0.5f))) && d.brake == 64 && d.accel == 128);
+    CHECK(d.steer == int(std::lround(128 - 127 * 0.5f)) && d.brake == 64 && d.accel == 128);
     pad.trigger[0] = 0, pad.trigger[1] = 0.02f;   // (a trigger that does not come back all the way)
     pad.down[Pad::East] = true;
     d = step();
     CHECK(d.accel == 0 && d.brake == 255);
     pad.down[Pad::East] = false;
-    pad.stick[0][0] = 0.1f, pad.stick[0][1] = 1, pad.stick[1][0] = 1;   // (only the left stick, across)
+    pad.stick[0][0] = 0.03f, pad.stick[0][1] = 1, pad.stick[1][0] = 1;   // (only the left stick, across)
     d = step();
     CHECK(d.steer == 128 && d.brake == 0);
     pad.stick[0][1] = pad.stick[1][0] = 0;
@@ -530,6 +602,7 @@ void test_controls() {
 int main() {
     test_keyboard();
     test_select_car();
+    test_pad_select();
     test_pad();
     test_wheel();
     test_controls();

@@ -105,8 +105,10 @@ void Renderer::show(const Frame& frame) {
     }
     // The pictures the frame places: the ones the card has not, sent to a slot
     placed_.clear();
-    for (const Placed& p : frame.placed)
+    for (const Placed& p : frame.placed) {
         if (screen_.count(p.image)) placed_.push_back(p.image);
+        if (p.segments && screen_.count(p.segments)) placed_.push_back(p.segments);   // (a bar graph's segment map)
+    }
     slots_.place(placed_, fresh_);
     for (const auto& [image, slot] : fresh_) {
         std::vector<Image> one(1);

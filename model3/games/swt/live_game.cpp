@@ -53,9 +53,10 @@ constexpr bool STANDIN = false;
 nico::Devices* g_devices = nullptr;
 
 Pilot g_pilot;
-// A pad's vibration, as the game's own OPTIONS have it: off, low, medium (as it starts) or high
+// A pad's vibration, as the game's own OPTIONS have it: off, low, medium (as
+// it starts) or high, and the motors in the triggers at a share of that (its TRIGGER RUMBLE)
 constexpr float VIBRATION[4] = {0.0f, 0.45f, 0.75f, 1.0f};
-int g_vibration = 2;
+int g_vibration = 2, g_trigger_percent = 100;
 // The sound boards' gains, 0..10: 5 is the cabinet's own
 int g_volume = 5, g_music = 5;
 
@@ -77,6 +78,12 @@ void each_setting(F&& f) {
     vibration.value = g_vibration, vibration.initial = 2;
     vibration.hint = "What the lever feels and each shot, on the pad that flies";
     f(std::move(vibration), &g_vibration);
+    Setting triggers;
+    triggers.id = "pad_trigger_vibration", triggers.group = "Pad", triggers.label = "Trigger vibration", triggers.kind = Setting::Kind::Level;
+    triggers.value = g_trigger_percent, triggers.initial = 100;
+    triggers.least = 0, triggers.most = 100, triggers.step = 10, triggers.unit = "%";
+    triggers.hint = "The triggers' own motors on each shot and reload, at a share of the vibration's strength";
+    f(std::move(triggers), &g_trigger_percent);
 }
 
 }   // namespace
@@ -181,11 +188,15 @@ void live_controls(const std::function<bool(int)>* held, const float* pointer) {
     const float shake = std::min(1.0f, g_ffb_shake.exchange(0.0f) * 2.5f);
     const float strength = VIBRATION[std::clamp(g_vibration, 0, 3)];
     if (d.pad >= 0 && g_devices && strength > 0) {
+        // (the triggers as the game's own window has them: a kick in the right one
+        // on each shot, a softer one in the left on a reload)
+        const float triggers = strength * float(std::clamp(g_trigger_percent, 0, 100)) / 100.0f;
         if (d.pad_fired) {
             g_devices->rumble(d.pad, strength * 0.2f, strength * 0.5f, 70);
-            g_devices->rumble_triggers(d.pad, 0.0f, strength * 0.6f, 60);
+            if (triggers > 0) g_devices->rumble_triggers(d.pad, 0.0f, triggers, 90);
         } else if (d.pad_second) {
             g_devices->rumble(d.pad, strength * 0.35f, 0.0f, 50);
+            if (triggers > 0) g_devices->rumble_triggers(d.pad, triggers * 0.8f, 0.0f, 70);
         }
         if (shake > 0.08f) g_devices->rumble(d.pad, strength * shake, strength * 0.6f * shake, 60);
     }

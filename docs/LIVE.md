@@ -347,7 +347,7 @@ the sight to the sides of it. The HUD stays in the 4:3 middle.
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: the lever's four ways, the trigger, the second trigger, the EVENT button, coin, START |
 | Mouse | **Mouse aim**: off, the mouse and its buttons are not read |
-| Pad | its vibration; **Sticks** (sight, or lever); **Stick speed**, 1 to 10; the button or trigger of each control, the two triggers on two each |
+| Pad | its vibration and how much of it the motors in the triggers get (a kick in the right one on each shot, the left one on a reload); **Sticks** (sight, or lever); **Stick speed**, 1 to 10; the button or trigger of each control, the two triggers on two each |
 
 What the game keeps is in `save\nico_engine` inside Star Wars Trilogy's own
 folder: `settings.ini` and the cabinet's `eeprom.bin`.

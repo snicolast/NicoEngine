@@ -55,6 +55,7 @@ void Renderer::set_extras(const Extras& extras) {
     r3d_.set_ambient_occlusion(l.occlusion);
     r3d_.set_sun(l.sun);
     r3d_.set_shadows(l.shadows);
+    r3d_.set_car_light(l.car_probes, l.car_shadows);
     r3d_.set_ray_tracing(l.ray_tracing);
     r3d_.set_soft_particles(l.soft);
     r3d_.set_hdr(l.hdr);

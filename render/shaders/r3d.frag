@@ -33,6 +33,7 @@ layout(push_constant) uniform Viewport {
 
 layout(set = 1, binding = 0) uniform sampler2D shadow_map;     // sun shadows (depth seen from the sun)
 layout(set = 1, binding = 1) uniform sampler2D scene_depth;    // the opaque world's depth (soft particles)
+layout(set = 1, binding = 2) uniform sampler2D car_probes;     // the cars' light probes (car_probe.frag)
 
 #define ATMOSPHERE_BINDING 2
 #include "atmosphere.glsl"
@@ -51,7 +52,8 @@ layout(location = 2) out vec4 out_glow;     // bloom: the bright part of luminou
 // Sun shadows (not in the original): how much of the sun reaches this point
 // of the game world, 0..1, from the shadow map drawn from the sun this frame
 bool sun_shadowed() {
-    return atm.shadow.x > 0.0 && vp.sun.w > 0.0 && (flags & (WORLD | NO_SHADOW)) == WORLD;
+    return atm.shadow.x > 0.0 && vp.sun.w > 0.0 &&
+           ((flags & (WORLD | NO_SHADOW)) == WORLD || ((flags & CAR) != 0u && atm.car_shadow.x > 0.0));
 }
 #ifdef RAY_TRACING
 // Whether they are traced here (traced_shadow) instead
@@ -94,6 +96,33 @@ float sun_shadow(vec3 n) {
     return mix(1.0, lit, atm.shadow.x * fade);
 }
 
+// Light probes on the cars (not in the original): the sun and the sky at the
+// car this pixel is on (CAR: the cars in viewports of their own, which take
+// none of the world's shadows), from its three slices along it (rear,
+// middle, front: car_probe.frag) blended by where along the car the pixel
+// lies. (1, 1) elsewhere, or with them off
+vec2 car_light() {
+    int cars = int(atm.car_probe.x + 0.5);
+    if (cars == 0 || (flags & CAR) == 0u) return vec2(1.0);
+    // The car whose middle is nearest (each car's own viewport: they are far
+    // apart next to their size)
+    int best = 0;
+    float nearest = 1e30;
+    for (int c = 0; c < CAR_PROBE_CARS; c++) {
+        if (c >= cars) break;
+        vec3 d = view_pos - atm.car_box[c * 3].xyz;
+        if (dot(d, d) < nearest) nearest = dot(d, d), best = c;
+    }
+    vec4 box = atm.car_box[best * 3];
+    float along = dot(view_pos - box.xyz, atm.car_box[best * 3 + 1].xyz) / max(0.6 * box.w, 0.01);
+    float x = clamp(along, -1.0, 1.0) + 1.0;   // 0 the rear slice, 1 the middle, 2 the front
+    int i = min(int(x), 1);
+    vec2 a = texelFetch(car_probes, ivec2(best * CAR_PROBES + i, 0), 0).rg;
+    vec2 b = texelFetch(car_probes, ivec2(best * CAR_PROBES + i + 1, 0), 0).rg;
+    vec2 l = clamp(mix(a, b, x - float(i)), 0.0, 1.0);
+    return vec2(mix(1.0, l.x, atm.car_probe.y), mix(1.0, l.y, atm.car_probe.z));
+}
+
 #ifdef RAY_TRACING
 // Sun shadows traced through the world: a few rays spread over the sun's
 // disc, so the shadow is sharp where the caster touches the ground and
@@ -115,7 +144,9 @@ SunRays sun_rays(vec3 n) {
     SunRays r;
     float nl = length(n);
     vec3 N = nl > 0.0 ? n / nl : vec3(0.0);
-    r.L = normalize(vp.sun.xyz);
+    // (the cars in viewports of their own: towards the world's sun, whose
+    // shadows they take, rather than the one the game lights them with)
+    r.L = normalize((flags & CAR) != 0u ? atm.sun.xyz : vp.sun.xyz);
     // Off the surface by a little more as it gets farther (depth precision),
     // and more on surfaces the sun grazes (boards and walls side-on to it), whose
     // rays otherwise met the surface itself: dark specks
@@ -144,6 +175,9 @@ SunRays sun_rays(vec3 n) {
 // solid, in between through foliage
 float sun_ray(SunRays r, float a, float radius) {
     vec3 dir = normalize(r.L + (r.X * cos(a) + r.Y * sin(a)) * radius);
+    // (a car in a viewport of its own: the scenery only, not its own bodywork
+    // nor the other cars)
+    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
     if (!r.apart) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW | RT_ACTOR);
     float light = rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
     return light > 0.0 ? light * rt_light(r.near, dir, min(SUN_RANGE, 60.0), RT_ACTOR) : 0.0;
@@ -552,14 +586,26 @@ void main() {
     if (sun_count.x >= 0.0) sun_part = sun_disc(n, sun_count, sun_across);
     vec2 sun_block = 3.0 * sun_part.xy + sun_first().x * dFdxFine(sun_part.xy) + sun_first().y * dFdyFine(sun_part.xy);
 #endif
+    // The car's light probes: the sun and the sky where it is (1, 1 for the rest)
+    vec2 probe = car_light();
+    // The car's sun pixel by pixel (car_shadow), where it is lit at all: the
+    // probes' smooth sun stays for its glint and fill
+    bool car_pixel = (flags & CAR) != 0u && sun_shadowed();
+    float car_sun = probe.x;
     if ((flags & LUMINOUS) == 0u) {
         if (sunlit) {
 #ifdef RAY_TRACING
-            s *= sun_count.x >= 0.0 ? traced_shadow(sun_part, sun_block) : sun_shadow(n);
+            float shade = sun_count.x >= 0.0 ? traced_shadow(sun_part, sun_block) : sun_shadow(n);
 #else
-            s *= sun_shadow(n);
+            float shade = sun_shadow(n);
 #endif
+            s *= shade;
+            if (car_pixel) car_sun = shade;
         }
+        // (the car in the shade: its sun, and the highlights with it, go;
+        // under a roof or beside a wall, some of its sky too)
+        if (!car_pixel) s *= probe.x;
+        ambient *= probe.y;
         vec3 light = vec3(s * vp.sun.w + ambient);
         // Clear outdoor scenes (SUN): a stronger, warmer sun and a softer,
         // slightly bluer ambient (light from the sky) for more contrast
@@ -625,7 +671,8 @@ void main() {
             if (dot(fn, view_pos) > 0.0) fn = -fn;
             float down = 0.5 - 0.5 * dot(fn, normalize(atm.axes[1].xyz));
             float world_sun = max(vp.sun.w, 0.0) * (atm.sunlight.z > 0.0 ? atm.sunlight.x : 1.0);
-            light += vec3(1.0, 0.92, 0.80) * world_sun * fill * (0.6 + 0.4 * down);
+            // (the ground round a car in the shade is mostly in the shade too: less of it)
+            light += vec3(1.0, 0.92, 0.80) * world_sun * fill * (0.6 + 0.4 * down) * mix(0.35, 1.0, probe.x) * probe.y;
         }
         // The spotlight: a flat lobe, as in the original
         if ((flags & WORLD) != 0u && atm.spot.z > 0.0) light += atm.spot_color.rgb * spotlight().x;
@@ -706,7 +753,7 @@ void main() {
         if (length(vp.sun.xyz) > 0.01) {
             // a sharp glint on the glass, a broad sheen on the satin paint
             float glint = pow(max(dot(r, normalize(vp.sun.xyz)), 0.0), glass ? 900.0 : 60.0);
-            c.rgb += vec3(1.0, 0.97, 0.9) * glint * (glass ? 2.0 : 0.35) * clean * vp.sun.w;
+            c.rgb += vec3(1.0, 0.97, 0.9) * glint * (glass ? 2.0 : 0.35) * clean * vp.sun.w * car_sun;
         }
     }
     // The original clips the light at white; with HDR lighting the highlights

@@ -25,6 +25,8 @@ constexpr Switch SWITCHES[] = {
     {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under the cars and on the ground around things", false},
     {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight", false},
     {"fx_shadows", &Extras::shadows, "Sun shadows", "Cars, trees and scenery cast shadows away from the sun", false},
+    {"fx_car_probes", &Extras::car_probes, "Car light probes", "The cars darken in the shade of trees and stands, and under roofs (with Sun shadows on)", false},
+    {"fx_car_shadows", &Extras::car_shadows, "Car shadows", "The shadows of trees and scenery fall on the cars themselves (with Sun shadows on)", false},
     {"fx_soft_particles", &Extras::soft, "Soft particles", "Dust, smoke and spray blend softly where they touch the ground and the cars", false},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
@@ -33,14 +35,14 @@ constexpr Switch SWITCHES[] = {
     {"fx_sharpen", &Extras::sharpen, "Sharpen", "Brings back texture detail after the edge smoothing, without halos", false},
 };
 // The order they are listed in: as the game's own menu has them
-constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_ray_tracing", "fx_soft_particles",
+constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
                                  "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
 
 }   // namespace
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -108,6 +110,7 @@ ExtraLevels levels_of(const Extras& e) {
     l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
     l.bounced = e.bounced ? 1 : 0;
     l.sun = e.sun, l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
+    l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     return l;
 }
 

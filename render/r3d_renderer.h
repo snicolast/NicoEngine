@@ -118,6 +118,9 @@ public:
     // SUN: a stronger, warmer sunlight in clear outdoor scenes (not in the original)
     void set_sun(bool on) { sun_ = on; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
+    // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
+    // (probes over them), and take the world's sun shadows pixel by pixel
+    void set_car_light(bool probes, bool shadows) { car_probes_on_ = probes, car_shadows_on_ = shadows; }
     void set_global_illumination(int level) { gi_ = level ? 1 : 0; }   // the sun's light bounced once off the world (with ray tracing): 0 off, 1 on
     // The slowest image on the GPU since the last call, pass by pass (out/slow.log)
     std::string worst_gpu_frame();
@@ -261,6 +264,27 @@ private:
     const R3DViewport* rt_world_ = nullptr;   // the world viewport they are traced in
     uint32_t rt_generation_ = 0;       // R3DRayTracer::generation() the descriptors point to
     void record_ray_tracing(const Frame& f);
+    // Light probes on the cars drawn in viewports of their own (CAR; car_probe.frag):
+    // three slices along each of up to CAR_PROBE_CARS cars, one texel each in car_probe_
+    // (r the sun, g the sky), blended from image to image. A car keeps its place among
+    // them while it is there (its middle, from image to image), so its stored probes go on being its own
+    static constexpr int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (atmosphere.glsl)
+    static constexpr float CAR_SLOT_REACH = 4.0f;   // how far a car's middle moves from one image to the next, at most
+    struct CarSlot {
+        float middle[3] = {};      // where it was then (view space): the same car is the nearest
+        uint64_t frame = 0;        // the game frame it was last seen in
+        float forward[3] = {};     // its length's direction then (view space): the front stays the front
+        bool used = false;
+    };
+    CarSlot car_slots_[CAR_PROBE_CARS];
+    bool car_probes_on_ = true, car_shadows_on_ = true;
+    int car_probe_cars_ = 0;       // cars with probes this image (0: no probe pass)
+    double car_probe_time_ = 0;    // when the previous image's probes were taken (seconds)
+    uint32_t car_probe_images_ = 0;
+    Image car_probe_;
+    VkPipeline car_probe_pass_ = VK_NULL_HANDLE;
+    void car_boxes(float* box, float* count, const float* up);
+    void record_car_probes(const Frame& f);
     // Measurement (SR2_GPUTIME, or LW_GPUTIME): GPU time of each pass of the
     // frame, averaged over 300 frames and printed. Timestamps in this order
     enum GpuMark : uint32_t {
@@ -341,6 +365,9 @@ private:
     VkDescriptorSetLayout r3d_aux_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet r3d_aux_set_ = VK_NULL_HANDLE, r3d_aux_opaque_set_ = VK_NULL_HANDLE,
                     r3d_aux_shadow_set_ = VK_NULL_HANDLE;
+    // (2: the cars' light probes, car_probe_; r3d_aux_probe_set_: the shadow map, the
+    // others stand-ins, for the pass that takes the probes into car_probe_)
+    VkDescriptorSet r3d_aux_probe_set_ = VK_NULL_HANDLE;
     // Composition, set 1: 0 bloom, 1 exposure, 2 diffusion, 3 tight bloom.
     // compose_fx_set_: all four; compose_fx_inner_set_: the bloom and diffusion
     // stand-ins (the sky glow into bloom_a_, the scene into diff_a_);

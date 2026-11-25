@@ -21,6 +21,10 @@ struct Extras {
     bool occlusion = false;    // corners and the ground around things go darker
     bool sun = false;          // a stronger, warmer sunlight where the sky is clear
     bool shadows = false;      // the world casts shadows away from the sun
+    // The cars drawn in views of their own (Material::Bodywork: Sega Rally
+    // 2's) darken in the world's shade, from light probes over them...
+    bool car_probes = false;
+    bool car_shadows = false;  // ...and take its sun shadows pixel by pixel
     // The shadows traced through the world, not read from a map drawn from
     // the sun: 0 off, 1 the shadows, 2 the occlusion too. Only a graphics
     // card with ray queries does it
@@ -62,7 +66,7 @@ struct ExtraLevels {
     float haze = 0, bloom = 0, occlusion = 0, shadows = 0, sharpen = 0;
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
-    bool sun = false, soft = false, hdr = false, reflections = false, fxaa = false;
+    bool sun = false, soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool operator==(const ExtraLevels&) const = default;
 };
 ExtraLevels levels_of(const Extras& extras);

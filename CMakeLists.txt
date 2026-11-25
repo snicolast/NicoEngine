@@ -181,6 +181,16 @@ function(nico_model3_game id dir)
     endif()
     message(STATUS "Adapter for ${id}: with the scene builder of ${dir}")
     set(video ${dir}/src/video)
+    # The game's packs (HD textures, letters and 2D pictures from a textures/
+    # folder): Star Wars Trilogy took them out of its own code (2026-11-24),
+    # and its builder no longer marks a texture's replacement
+    # (model3/game_packs.h tells the engine's code which games have them)
+    set(packs)
+    foreach(f texture_pack.cpp text_hd.cpp pack2d.cpp)
+        if(EXISTS ${video}/${f})
+            list(APPEND packs ${video}/${f})
+        endif()
+    endforeach()
     set(own)
     foreach(f ${G_SOURCES})
         list(APPEND own ${video}/${f})
@@ -202,12 +212,10 @@ function(nico_model3_game id dir)
             ${video}/r3d_scene.cpp
             ${video}/r3d_screen.cpp
             ${video}/r3d_world.cpp
-            ${video}/texture_pack.cpp
             ${video}/image_io.cpp
             ${video}/tilegen.cpp
             ${video}/sky_pack.cpp
-            ${video}/text_hd.cpp
-            ${video}/pack2d.cpp
+            ${packs}
             ${own})
     add_library(model3_${id} OBJECT ${sources})
     target_include_directories(model3_${id} PRIVATE ${include})
@@ -244,7 +252,7 @@ function(nico_model3_game id dir)
 endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
-nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp)
+nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
 nico_model3_game(lw "${LW_DIR}" SOURCES sky_procedural.cpp)
 
 if(NOT NICO_GAMES)
@@ -514,7 +522,8 @@ nico_model3_live(sr2 "${SR2_DIR}"
     MUSASHI third_party/musashi)
 
 # (its video's r3d_explosions.cpp, which the adapter has, plays its sounds
-# through audio/explosion_sound.cpp: that one is the adapter's already)
+# through audio/explosion_sound.cpp, and its switches are runtime/env_switches.cpp:
+# those are the adapter's already. Its Step 2.1 board has no 53C810)
 nico_model3_live(swt "${SWT_DIR}"
     ENGINE_SOURCES model3/games/swt/live_lever.cpp
     SOURCES
@@ -524,7 +533,8 @@ nico_model3_live(swt "${SWT_DIR}"
         runtime/jtag.cpp
         runtime/drive_board.cpp
         runtime/inputs.cpp
-        runtime/scsi53c810.cpp
+        runtime/game_flow.cpp
+        runtime/aim_hooks.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp

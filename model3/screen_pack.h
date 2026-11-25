@@ -13,6 +13,9 @@
 //
 // Not yet: the pictures a pack has for the backdrops (sky_pack.h, its files).
 //
+// A game whose own code has no pack (game_packs.h: Star Wars Trilogy) has
+// only its tile generator's pictures and the skies.
+//
 // Compiled once for each game, inside that game's namespace.
 #pragma once
 #include <cstdint>
@@ -20,11 +23,13 @@
 #include <string>
 #include <vector>
 
+#include "game_packs.h"
 #include "nico_frame.h"
-
-#include "pack2d.h"
 #include "sky_pack.h"
+#if NICO_GAME_PACKS
+#include "pack2d.h"
 #include "text_hd.h"
+#endif
 
 // The 2D of one frame
 struct Layers {
@@ -43,7 +48,11 @@ class ScreenPack {
 public:
     // The pack in `dir`. false: it has nothing for the 2D
     bool init(const std::string& dir);
+#if NICO_GAME_PACKS
     bool active() const { return has_text_ || !front_.empty() || !back_.empty(); }
+#else
+    bool active() const { return false; }
+#endif
 
     // The layers of the tile generator's memory `vram` (TILEGEN_SIZE bytes).
     // sharp: with the pack's letters and pictures, left out of the pictures.
@@ -55,6 +64,7 @@ public:
     std::vector<nico::Image> take_images();
 
 private:
+#if NICO_GAME_PACKS
     void learn(Pack2D& pack, std::vector<uint32_t>& ids);
 
     TextHD text_;
@@ -64,6 +74,8 @@ private:
     // its Pack2D gave it. A picture has the same number whoever of this game
     // loads it (the snapshots' source and the running game each have a pack)
     std::vector<uint32_t> front_ids_, back_ids_;
+    std::vector<uint32_t> cells_, front_raw_, front_raw_top_, front_under_, back_raw_, back_raw_top_, back_under_;
+#endif
     std::vector<nico::Image> pending_;
     // The game's own finder of skies (its sky_pack.h), given no folder: it
     // has no pictures of a pack, only the skies it draws anew. And the
@@ -71,7 +83,6 @@ private:
     SkyPack sky_;
     uint32_t sky_ids_[nico::Skies::MOST] = {};
     std::vector<uint32_t> sky_coords_;
-    std::vector<uint32_t> cells_, front_raw_, front_raw_top_, front_under_, back_raw_, back_raw_top_, back_under_;
 };
 
 // The cells the game's own renderer is given (text_hd.h: TextHD::ROWS rows of
@@ -84,5 +95,7 @@ private:
 // nullptr: no pixel shows one
 std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const uint32_t* ids);
 
+#if NICO_GAME_PACKS
 void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_ids, const std::vector<uint32_t>& back_ids,
                     std::vector<nico::Letter>& letters, std::vector<nico::Placed>& placed);
+#endif

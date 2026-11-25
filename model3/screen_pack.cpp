@@ -12,12 +12,14 @@
 
 namespace {
 
+#if NICO_GAME_PACKS
 constexpr int CX = TextHD::CELLS_X, CY = TextHD::CELLS_Y, TEXELS = TextHD::CELL_TEXELS;
 // A Pack2D's slots, as many as its list can name (a byte each). The game's
 // own program gives it the 27 its renderer has room for, and a picture that
 // comes after those is never shown; here the renderer keeps on the graphics
 // card the ones in use, whatever their number
 constexpr uint32_t LAST_SLOT = 255;
+#endif
 
 // The frame's number for a picture of the pack: the same for the same
 // picture in every pack of this game in the program
@@ -25,13 +27,14 @@ uint32_t picture_id(const RgbaImage& image) {
     static std::mutex mutex;
     static std::unordered_map<uint64_t, uint32_t> ids;
     uint64_t hash = fnv1a_mix(fnv1a_mix(FNV1A_BASIS, uint64_t(image.w)), uint64_t(image.h));
-    hash = fnv1a_bytes(image.rgba.data(), image.rgba.size(), hash);
+    for (uint8_t byte : image.rgba) hash = fnv1a_mix(hash, byte);   // (as fnv1a_bytes, which not every game's fnv1a.h has)
     std::lock_guard<std::mutex> lock(mutex);
     return ids.try_emplace(hash, uint32_t(ids.size()) + 1).first->second;
 }
 
 }   // namespace
 
+#if NICO_GAME_PACKS
 bool ScreenPack::init(const std::string& dir) {
     text_ = TextHD{};
     front_ = Pack2D{};
@@ -62,6 +65,14 @@ void ScreenPack::learn(Pack2D& pack, std::vector<uint32_t>& ids) {
         image.rgba = std::move(src.rgba);
     }
 }
+#else
+bool ScreenPack::init(const std::string&) {
+    pending_.clear();
+    sky_ = SkyPack{};
+    for (uint32_t& id : sky_ids_) id = 0;
+    return false;
+}
+#endif
 
 void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skies) {
     auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
@@ -69,12 +80,13 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
     behind->h = over->h = SCREEN_H;
     behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
     over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
-    const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
-    const size_t screen = size_t(SCREEN_W) * SCREEN_H;
-    cells_.assign(size_t(TextHD::ROW_TEXELS) * TextHD::ROWS, 0u);
     const bool drawn = skies && game::DRAWN_SKIES;
     if (drawn) sky_coords_.assign(size_t(TileGen::SKY_COORDS_W) * TileGen::SKY_COORDS_H, 0u);
     game::setup_skies(sky_, drawn);
+#if NICO_GAME_PACKS
+    const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
+    const size_t screen = size_t(SCREEN_W) * SCREEN_H;
+    cells_.assign(size_t(TextHD::ROW_TEXELS) * TextHD::ROWS, 0u);
     if (front) front_raw_.resize(screen), front_raw_top_.resize(screen), front_under_.resize(screen);
     if (back) back_raw_.resize(screen), back_raw_top_.resize(screen), back_under_.resize(screen);
     // (as the game's own program composes them: its app.cpp, compose_2d)
@@ -90,6 +102,11 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
                       .text_cells = cells_.data(),
                       .sky_coords = drawn ? sky_coords_.data() : nullptr},
                      text ? &text_ : nullptr, drawn ? &sky_ : nullptr);
+#else
+    (void)sharp;
+    TileGen::compose(vram, {.back = behind->pixels.data(), .front = over->pixels.data(), .sky_coords = drawn ? sky_coords_.data() : nullptr},
+                     drawn ? &sky_ : nullptr);
+#endif
     // The skies it drew anew: where, and the game's own picture of each
     // (which the finder hands over once, the first time it meets it)
     out.skies = nullptr;
@@ -107,6 +124,7 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
         out.skies = coords_to_skies(sky_coords_.data(), sky_ids_);
     }
     out.whole = nullptr;
+#if NICO_GAME_PACKS
     if (text || front) {
         // What shows over the 3D image before anything leaves the picture: a
         // letter's cell was left out of it already, and shows all of it
@@ -139,6 +157,12 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
     int offset[3];
     TileGen::front_offset(vram, offset);
     out.fade = float(offset[0] + offset[1] + offset[2]) / (3 * 255.0f);
+#else
+    // (no letters or pictures of a pack to fade with the screen)
+    out.letters.clear();
+    out.placed.clear();
+    out.fade = 0;
+#endif
     out.behind = std::move(behind);
     out.over = std::move(over);
 }
@@ -186,6 +210,7 @@ std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const
     return skies;
 }
 
+#if NICO_GAME_PACKS
 void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_ids, const std::vector<uint32_t>& back_ids,
                     std::vector<nico::Letter>& letters, std::vector<nico::Placed>& placed) {
     letters.clear();
@@ -247,3 +272,4 @@ void cells_to_sharp(const uint32_t* cells, const std::vector<uint32_t>& front_id
         if (!numbered) p.numbered.clear();
     }
 }
+#endif

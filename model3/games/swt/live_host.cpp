@@ -4,6 +4,8 @@
 //
 // Apart from live_game.cpp, which starts the game and gives it its controls: a test runs the emulator's
 // own code with a game of its own in that file's place (tests/live_test.cpp).
+#include "env_switches.h"
+#include "inputs.h"
 #include "options.h"
 #include "ppc_rt.h"
 #include "runtime.h"
@@ -14,8 +16,17 @@ Options g_opt;   // the cabinet as its EEPROM says: nothing held to a value
 void frame_log(const char*, ...) {}   // (the game's frame log: a debugging aid of its window)
 
 // Records and achievements belong to the game's own program and its save
-// folder: a game run here counts nothing
-void stats_frame() {}
+// folder: a game run here counts nothing. But what the game is at is read
+// every vblank, as the game's own stats_frame does on every run (since its
+// PR 136): a lightsaber duel turns the lever round, and the scene builder
+// knows the stage (live_game.cpp gives both to it before each frame)
+void stats_frame() {
+    static const bool duel_original = swt_env_on("SWT_DUEL_ORIGINAL");
+    const bool playing = swt_playing();
+    const uint32_t top = rd32(0x2210E8);   // stage pairs 2/3 .. 12/13 (init, run)
+    g_swt_duel = playing && top >= 10 && top <= 13 && !duel_original;
+    g_swt_top_state = playing ? int(top) : -1;
+}
 void stats_game_cheated() {}
 void stats_enter(Ctx&, uint32_t) {}
 

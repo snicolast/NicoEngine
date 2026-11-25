@@ -33,7 +33,7 @@
 #include "r3d_scene.h"
 #include "r3d_state.h"
 #include "runtime.h"
-#include "texture_pack.h"
+#include "game_packs.h"
 #include "tilegen.h"
 
 namespace {
@@ -147,7 +147,7 @@ public:
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
         if (state) {
             TexturePack* pack = game::pack_for(pack_, use.textures, lit_.shadows);
-            builder_.set_texture_pack(pack, &g_texture_ram);
+            use_pack(builder_, pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
             game::live_before_build(builder_, wide_, lit_);
             // (the whole course: every node of the memory told not to cull)

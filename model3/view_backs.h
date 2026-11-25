@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "r3d_scene.h"   // the game's this is compiled with
+#include "game_packs.h"
 
 struct ViewBacks {
     std::vector<R3DVertex> vertices;   // viewport by viewport, model by model, as the scene's own lists

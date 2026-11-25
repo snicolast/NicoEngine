@@ -11,7 +11,7 @@
 #include "r3d_scene.h"
 #include "sky_pack.h"
 #include "r3d_screen.h"
-#include "texture_pack.h"
+#include "game_packs.h"
 
 #include "view_backs.h"
 
@@ -38,12 +38,10 @@ inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstanc
 inline uint32_t traits(uint32_t flags) { return (flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u; }
 
 // The builder as the adapter wants it: the frame as the arcade board drew it
+// (the game draws one world through several viewports, the planets in one,
+// the fighters in another: its builder always says which ones, shares_world,
+// and which one is the star field; and it marks no HUD to move to the sides)
 inline void setup_builder(R3DSceneBuilder& b) {
-    b.set_hud_edges(false);
-    // The game draws one world through several viewports (the planets in one,
-    // the fighters in another): the builder says which ones (shares_world),
-    // and which one is the star field
-    b.set_share_world(true);
     b.set_procedural_sky(false);
     r3d_set_swt_explosions(false);   // (the remade explosions live from frame to frame: the game's own are drawn)
     // A frame by itself: nothing is known of what the game was at. The game
@@ -55,7 +53,7 @@ inline void setup_builder(R3DSceneBuilder& b) {
 // The side of a picture wider than the game's that a vertex goes out with,
 // in a viewport that takes the whole screen: -1 the left, 1 the right, 0 it
 // stays where it is. None does (the builder marks the HUD's 3D for it, and
-// set_hud_edges is off: nothing of this game's screen goes out yet)
+// nothing of this game's screen goes out yet)
 inline int side(const R3DVertex&) { return 0; }
 
 // The viewports drawn with the world's camera are part of the world; the
@@ -89,15 +87,9 @@ inline bool nothing_to_show(const R3DScene&, const std::vector<nico::Letter>&) {
 constexpr bool DRAWN_SKIES = false;
 inline void setup_skies(SkyPack&, bool) {}
 
-// The game's texture pack in `dir`, for a renderer that keeps `slots` pictures
-inline void setup_pack(TexturePack& pack, const std::string& dir, uint32_t slots) {
-    pack.init(dir, "");
-    pack.set_slot_limit(slots);
-}
-
-// The pack as a frame is made with it: its pictures in the place of the
-// game's textures (`textures`). It has no shadows painted into its textures.
-// nullptr: nothing of it
-inline TexturePack* pack_for(TexturePack& pack, bool textures, bool) { return textures && pack.active() ? &pack : nullptr; }
+// The game's texture pack: it has none since it took its packs out of its
+// code (game_packs.h). Nothing is loaded and no frame is made with one
+inline void setup_pack(TexturePack&, const std::string&, uint32_t) {}
+inline TexturePack* pack_for(TexturePack&, bool, bool) { return nullptr; }
 
 }   // namespace game

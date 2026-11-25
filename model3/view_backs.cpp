@@ -123,7 +123,7 @@ void second_build(const R3DFrameState& state, std::vector<uint8_t>& vrom, Textur
     auto builder = std::make_unique<R3DSceneBuilder>();
     game::setup_builder(*builder);
     builder->set_vrom(vrom.data(), vrom.size());
-    builder->set_texture_pack(pack, &ram);
+    use_pack(*builder, pack, &ram);
     R3DScene whole;
     builder->build(memory.state(), whole);
     const auto& whole_instances = builder->instances();

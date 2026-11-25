@@ -34,13 +34,12 @@
 #include "whole_world.h"
 
 #include "../common/fnv1a.h"
+#include "game_packs.h"
 #include "image_io.h"
-#include "pack2d.h"
 #include "screen_pack.h"
+#if NICO_GAME_PACKS
+#include "pack2d.h"
 #include "text_hd.h"
-
-#ifdef _WIN32
-#include "texture_pack.h"
 #endif
 
 static int g_failed = 0;
@@ -158,7 +157,7 @@ static uint32_t engine_flags(uint32_t flags) {
 // A vertex the engine's renderer is given against the game's it was made from, but for where it is
 static bool same_surface(const ::R3DVertex& d, const R3DVertex& from) {
     return d.flags == engine_flags(from.flags) && d.tex == from.tex && d.color == from.color && d.shade == from.shade &&
-           d.fog == from.fog && d.spec == from.spec && d.replace == from.replace && memcmp(d.uv, from.uv, sizeof(from.uv)) == 0;
+           d.fog == from.fog && d.spec == from.spec && d.replace == replacement(from) && memcmp(d.uv, from.uv, sizeof(from.uv)) == 0;
 }
 
 static void test_scene() {
@@ -172,7 +171,7 @@ static void test_scene() {
 
     R3DSceneBuilder builder;
     game::setup_builder(builder);   // as the adapter
-    builder.set_texture_pack(nullptr, &ram);
+    use_pack(builder, nullptr, &ram);
     R3DScene base;
     builder.build(*state, base);
     // What the adapter relies on: the builder's lists and its record of each model
@@ -222,7 +221,10 @@ static void test_scene() {
     const uint32_t OWN_FLAGS = R3D_WORLD | R3D_SMOOTH_U | R3D_INVERT_RGB | 2u << R3D_SHININESS_SHIFT | 1u << 17 | 1u << 20 | 1u << 22 | 0x5Au << 24;
     for (R3DVertex& x : base.vertices) {
         x.flags |= OWN_FLAGS;
-        x.fog = 0.25f, x.spec = 0.5f, x.shade = 0.75f, x.replace = 3;
+        x.fog = 0.25f, x.spec = 0.5f, x.shade = 0.75f;
+#if NICO_GAME_PACKS
+        x.replace = 3;
+#endif
     }
     // ... and of a viewport: its light, its fog, its lamp (the builder's `v` is this one)
     {
@@ -270,7 +272,7 @@ static void test_scene() {
         CHECK(memcmp(x.uv, from.uv, 8) == 0 && x.shade == from.shade);
         const nico::Material& m = frame.material(x);
         CHECK(m.is(nico::Material::Textured) == (i < 12) && m.texture == from.tex && !m.is(nico::Material::Mark));
-        CHECK(m.replacement == from.replace && m.fog == from.fog && m.specular == from.spec && m.shininess == (i < 12 ? 2 : 0));
+        CHECK(m.replacement == replacement(from) && m.fog == from.fog && m.specular == from.spec && m.shininess == (i < 12 ? 2 : 0));
         CHECK(m.is(nico::Material::InWorld) == (i < 12) && !m.is(nico::Material::Actor));
         CHECK(m.is(nico::Material::NoShadow) == (i < 12 && strcmp(game::ID, "lw") != 0));
         CHECK(m.is(nico::Material::SmoothU) == (i < 12) && !m.is(nico::Material::SmoothV) && m.is(nico::Material::Negative) == (i < 12));
@@ -426,7 +428,7 @@ static void test_scene() {
     CHECK(count_flag(drawn, R3D_TEXTURED) == 12);
     for (size_t i = 0; i < 6; i++) CHECK(!(drawn.vertices[i].flags & R3D_LUMINOUS) && (drawn.vertices[6 + i].flags & R3D_LUMINOUS));
     // (the tinted ones keep their material's all; the lines are the tools' alone)
-    CHECK(drawn.vertices[6].tex == tex && drawn.vertices[6].fog == base.vertices[6].fog && drawn.vertices[6].replace == base.vertices[6].replace);
+    CHECK(drawn.vertices[6].tex == tex && drawn.vertices[6].fog == base.vertices[6].fog && drawn.vertices[6].replace == replacement(base.vertices[6]));
     {
         const ::R3DVertex& line = drawn.vertices[whole];
         CHECK(line.flags == R3D_LUMINOUS && line.tex == 0 && line.replace == 0 && line.nrm[2] == 1 && memcmp(line.prev, line.pos, 12) == 0);
@@ -498,7 +500,7 @@ static void test_scene() {
         CHECK(real3d::texture_file_name(uses[0].hash).size() == 20);
     }
 
-#ifdef _WIN32
+#if defined(_WIN32) && NICO_GAME_PACKS
     // The engine's name for a texture is the texture packs': a pack that
     // dumps writes <hash>.png for each texture it is asked about
     const char* dump = "adapter_test_textures";
@@ -533,7 +535,7 @@ static void test_see_through_backs() {
     ram.load_all(std::vector<uint16_t>(2048 * 2048));
     R3DSceneBuilder builder;
     game::setup_builder(builder);
-    builder.set_texture_pack(nullptr, &ram);
+    use_pack(builder, nullptr, &ram);
     R3DScene base;
     builder.build(*state, base);
     CHECK(base.viewports.size() == 1 && base.vertices.size() == 12);
@@ -566,7 +568,7 @@ static void test_vrom_backs() {
     R3DSceneBuilder builder;
     game::setup_builder(builder);
     builder.set_vrom(vrom.data(), vrom.size());
-    builder.set_texture_pack(nullptr, &ram);
+    use_pack(builder, nullptr, &ram);
     R3DScene base;
     builder.build(*state, base);
     CHECK(base.viewports.size() == 1 && base.vertices.size() == 12);
@@ -580,7 +582,7 @@ static void test_vrom_backs() {
     std::vector<uint8_t> none;
     R3DSceneBuilder empty;
     game::setup_builder(empty);
-    empty.set_texture_pack(nullptr, &ram);
+    use_pack(empty, nullptr, &ram);
     empty.build(*state, base);
     view_find_backs(*state, none, nullptr, ram, base, empty.instances(), backs);
     CHECK(backs.vertices.empty() && none.empty() && backs.viewports.size() == base.viewports.size());
@@ -1143,9 +1145,9 @@ static void test_bars() {
     R3DSceneBuilder left_in, adapters;
     game::setup_builder(left_in);
     left_in.set_remove_letterbox(false);
-    left_in.set_texture_pack(nullptr, &ram);
+    use_pack(left_in, nullptr, &ram);
     game::setup_builder(adapters);
-    adapters.set_texture_pack(nullptr, &ram);
+    use_pack(adapters, nullptr, &ram);
     R3DScene with, without;
     left_in.build(*state, with);
     adapters.build(*state, without);
@@ -1403,6 +1405,7 @@ static void test_skies() {
     CHECK(!again.skies && screen.take_images().empty());
 }
 
+#if NICO_GAME_PACKS
 // The 2D with a pack: a letter the pack has a drawing of and a picture it
 // has for four cells, one of which the game has changed since
 static void test_sharp() {
@@ -1642,6 +1645,9 @@ static void test_sharp() {
     CHECK(without.letters.empty() && without.over->pixels[size_t(40) * SCREEN_W + 80] == RED);
     fs::remove_all(dir, ignored);
 }
+#else
+static void test_sharp() {}   // (a game whose own code has no pack: game_packs.h)
+#endif
 
 // The whole of the memory (whole_world.h): a model the game leaves out for
 // being too far away, and one it turned off, each built when asked for
@@ -1660,7 +1666,7 @@ static void test_whole() {
     auto models = [&](const R3DFrameState& s) {
         R3DSceneBuilder builder;
         game::setup_builder(builder);
-        builder.set_texture_pack(nullptr, &ram);
+        use_pack(builder, nullptr, &ram);
         R3DScene scene;
         builder.build(s, scene);
         size_t n = 0;
@@ -1723,7 +1729,7 @@ static void test_game_space() {
     R3DTextureRam ram;
     R3DSceneBuilder builder;
     game::setup_builder(builder);
-    builder.set_texture_pack(nullptr, &ram);
+    use_pack(builder, nullptr, &ram);
     R3DScene scene;
     builder.build(*state, scene);
     ViewBacks backs;

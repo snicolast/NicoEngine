@@ -23,7 +23,7 @@
 
 #include "r3d_scene.h"
 #include "r3d_state.h"
-#include "texture_pack.h"
+#include "game_packs.h"
 #include "tilegen.h"
 
 namespace {
@@ -88,7 +88,7 @@ public:
         R3DSceneBuilder builder;
         game::setup_builder(builder);
         builder.set_vrom(vrom_.data(), vrom_.size());
-        builder.set_texture_pack(pack, &ram_);
+        use_pack(builder, pack, &ram_);
         game::set_wide(builder, wide_);
         // (the whole course: every node of the memory told not to cull)
         const std::shared_ptr<const R3DFrameState> state = whole_ ? whole_world(capture_.state, discarded_) : capture_.state;

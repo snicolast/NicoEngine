@@ -31,7 +31,7 @@ Material material_of(const R3DVertex& x) {
     m.flags |= game::traits(x.flags);
     if (game::drawn_shadow(x)) m.flags |= Material::DrawnShadow;
     m.texture = x.tex;
-    m.replacement = x.replace;
+    m.replacement = replacement(x);
     m.fog = x.fog;
     m.specular = x.spec;
     m.shininess = uint8_t((x.flags >> R3D_SHININESS_SHIFT) & 3);

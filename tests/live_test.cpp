@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "../common/fnv1a.h"
+#include "game_packs.h"
 #include "game_scene.h"
 #include "image_io.h"
 #include "live_game.h"
@@ -304,6 +305,7 @@ int live_test_main() {
     g_shown = true;
     CHECK(live->frame({}, f) && f.number == 4250 && f.behind != second.behind);
 
+#if NICO_GAME_PACKS
     // The pack's letters: a vblank whose layers show one the pack has a
     // drawing of. Asked for with the pack, the frame names it and its cell
     // is left out of the picture; without, the picture is the board's
@@ -357,6 +359,7 @@ int live_test_main() {
         CHECK(live->frame(nico::PackUse::all(), f) && f.letters.size() == 1);
         fs::remove_all(dir, ignored);
     }
+#endif
 
     // Holding, the devices, the controls and the end reach the game; it ends once
     live->hold(true);

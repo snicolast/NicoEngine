@@ -88,7 +88,7 @@ std::vector<nico::WorldObject> live_objects() {
     o.kind = "CONE", o.type = 7, o.place[0] = 1, o.track = 12, o.shown = true;
     return {o};
 }
-std::string live_report() { return "O 0 7 12\n"; }
+std::string live_report(const std::vector<uint32_t>&) { return "O 0 7 12\n"; }
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
 static float g_pointer[2] = {0, 0};

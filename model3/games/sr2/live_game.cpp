@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -381,8 +382,10 @@ std::vector<nico::WorldObject> live_objects() {
 }
 
 // The round and the course, the course's objects as the table has them
-// (their words too), and the types they are of
-std::string live_report() {
+// (their words too), the types they are of, and where the RAM holds each
+// word of `find` (as it is, its address alone, or as the CPU's address of
+// that word of culling RAM): what the game points its nodes to, kept where
+std::string live_report(const std::vector<uint32_t>& find) {
     if (!g_ram) return {};
     std::string out;
     char line[256];
@@ -412,6 +415,40 @@ std::string live_report() {
         const uint32_t at = TYPES + t * TYPE_BYTES;
         snprintf(line, sizeof(line), "T %u %u %08X %08X %s\n", t, rd32(at), rd32(at + 4), rd32(at + 8), type_name(t).c_str());
         out += line;
+    }
+    // Each word in the forms the RAM may have it in, each form once
+    std::unordered_map<uint32_t, std::pair<uint32_t, char>> forms;   // form: the word, and which form
+    for (const uint32_t w : find) {
+        const uint32_t a = w & 0xFFFFFF;
+        if (a < 0x100) continue;
+        forms.emplace(w, std::make_pair(w, 'w'));
+        if (a != w) forms.emplace(a, std::make_pair(w, 'a'));
+        if (!(w & 0x01000000) && a < 0x100000) forms.emplace(0x8C000000u + a * 4, std::make_pair(w, 'c'));
+        if (!(w & 0x01000000) && a >= 0x800000 && a < 0x840000) forms.emplace(0x8E000000u + (a & 0x3FFFF) * 4, std::make_pair(w, 'c'));
+    }
+    std::unordered_map<uint32_t, std::vector<uint32_t>> hits;   // form: where
+    for (uint32_t at = 0; at + 4 <= RAM_SIZE; at += 4) {
+        uint32_t v;
+        memcpy(&v, g_ram + at, 4);
+        v = bswap32(v);
+        const auto it = forms.find(v);
+        if (it == forms.end()) continue;
+        std::vector<uint32_t>& h = hits[v];
+        if (h.size() < 12) h.push_back(at);
+    }
+    snprintf(line, sizeof(line), "# W word form value | where in RAM (at most 12): %zu words, %zu found\n", find.size(), hits.size());
+    out += line;
+    std::vector<uint32_t> found;
+    for (const auto& h : hits) found.push_back(h.first);
+    std::sort(found.begin(), found.end(), [&](uint32_t x, uint32_t y) { return forms[x].first != forms[y].first ? forms[x].first < forms[y].first : x < y; });
+    for (const uint32_t v : found) {
+        snprintf(line, sizeof(line), "W %08X %c %08X |", forms[v].first, forms[v].second, v);
+        out += line;
+        for (const uint32_t at : hits[v]) {
+            snprintf(line, sizeof(line), " %06X", at);
+            out += line;
+        }
+        out += "\n";
     }
     return out;
 }

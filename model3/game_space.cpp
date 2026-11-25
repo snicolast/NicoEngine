@@ -1,6 +1,7 @@
 #include "game_space.h"
 
 #include <cstring>
+#include <unordered_set>
 
 #include "culling_ram.h"
 #include "game_scene.h"
@@ -48,6 +49,37 @@ bool camera_root(const R3DFrameState& state, uint32_t viewport, float origin[3],
     memcpy(axes, s.m, 9 * sizeof(float));
     memcpy(origin, s.m + 9, 3 * sizeof(float));
     return true;
+}
+
+std::vector<uint32_t> below_camera_root(const R3DFrameState& state, uint32_t viewport) {
+    float origin[3], axes[9];
+    if (!camera_root(state, viewport, origin, axes)) return {};
+    const uint32_t root = culling_ram::read(state, viewport + 2) & 0xFFFFFF;
+    const uint32_t child = culling_ram::read(state, root + 7) & 0x07FFFFFF;
+    if (culling_ram::read(state, root) & 0x08) return {};   // (a table of levels of detail: not a world's)
+    std::vector<uint32_t> first, out;
+    const uint32_t a = child & 0xFFFFFF;
+    switch ((child >> 24) & 5) {
+    case 0: first.push_back(a); break;
+    case 4:
+        for (uint32_t i = 0; i < 0x10000 && culling_ram::valid(a + i); i++) {
+            const uint32_t e = culling_ram::read(state, a + i);
+            if (!(e & 0x01000000) && (e & 0xFFFFFF)) first.push_back(e & 0xFFFFFF);
+            if (e & 0x02000000) break;
+        }
+        break;
+    default: break;
+    }
+    std::unordered_set<uint32_t> seen;
+    for (uint32_t n : first)
+        while (n && culling_ram::valid(n) && seen.insert(n).second && out.size() < 0x10000) {
+            const uint32_t w0 = culling_ram::read(state, n);
+            if ((w0 & 3) == 0) break;   // (a viewport reached as a node)
+            out.push_back(n);
+            const uint32_t sib = culling_ram::read(state, n + 8) & 0x1FFFFFF;
+            n = (sib & 0x1000000) || ((w0 & 7) == 6 && !(w0 & 0x10000000)) ? 0 : sib;
+        }
+    return out;
 }
 
 void frame_game_space(const R3DFrameState& state, const R3DScene& scene, nico::Frame& out) {

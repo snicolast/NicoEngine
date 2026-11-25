@@ -51,9 +51,11 @@ void live_after_build(const R3DScene& scene);
 bool live_skies();
 // What the game has placed in its world by itself, from a table of its own
 // (nico::Live::objects), and its words for a report (nico::Live::report):
-// the game held. Empty: none (Sega Rally 2: its course objects)
+// the game held. Empty: none (Sega Rally 2: its course objects). `find`:
+// words of the frame's memory (the nodes the game hangs in its world point
+// to these) to look for in the game's RAM, where it keeps them
 std::vector<nico::WorldObject> live_objects();
-std::string live_report();
+std::string live_report(const std::vector<uint32_t>& find);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the dust, the keys, a pad's buttons and its vibration
 std::vector<nico::Setting> live_settings();

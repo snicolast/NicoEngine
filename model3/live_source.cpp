@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "culling_ram.h"
 #include "game_scene.h"
 #include "game_space.h"
 #include "live_game.h"
@@ -83,7 +84,20 @@ public:
     // (the game's tables, then the memory the frame in hand was made from, as the game wrote it)
     std::string report() const override {
         if (!started_ || stopped_) return {};
-        std::string out = game::live_report();
+        // (what the nodes below the world's camera point to: where the game keeps that)
+        std::vector<uint32_t> find;
+        if (state_ && game::CAMERA_ROOT) {
+            uint32_t vp = 0x800000;
+            for (int k = 0; k < 64 && culling_ram::valid(vp); k++) {
+                const uint32_t next = culling_ram::read(*state_, vp + 1);
+                if (next == 0) break;
+                for (uint32_t n : below_camera_root(*state_, vp))
+                    if (const uint32_t w7 = culling_ram::read(*state_, n + 7); w7 & 0xFFFFFF) find.push_back(w7);
+                if (next == 0x01000000 || !(next & 0xFFFFFF)) break;
+                vp = next & 0xFFFFFF;
+            }
+        }
+        std::string out = game::live_report(find);
         if (state_) out += scene_report(*state_);
         return out;
     }

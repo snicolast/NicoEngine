@@ -5,6 +5,7 @@
 //
 // Apart from live_game.cpp, which starts the game and gives it its controls: a test runs the emulator's
 // own code with a game of its own in that file's place (tests/live_test.cpp).
+#include "game_flow.h"
 #include "ppc_rt.h"
 #include "random_spawns.h"
 #include "runtime.h"
@@ -30,3 +31,8 @@ void survival_enter(Ctx&, uint32_t) {}
 bool survival_spawn_call(Ctx&, uint32_t) { return false; }
 void random_spawns_enter(Ctx&, uint32_t) {}
 void random_spawns_frame() {}
+
+// Making the boss states (--make-boss-state, its boss_maker.cpp) is a tool of
+// the game's own program: never asked for here
+int g_boss_maker = -1;
+void boss_maker_frame() {}

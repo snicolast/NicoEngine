@@ -247,10 +247,12 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             // camera among them: as many again as the world has, and nothing a ray can meet)
             if (memcmp(p, p + 3, 3 * sizeof(float)) == 0 && memcmp(p, p + 6, 3 * sizeof(float)) == 0) return;
             // Canopies and roofs high above would put whole scenes in the dark:
-            // they cast no sun shadows, only the ambient occlusion sees them
+            // they cast no sun shadows, only the ambient occlusion sees them.
+            // Nor what gives off light (R3D_CASTS_NO_SHADOW: Star Wars
+            // Trilogy's laser bolts drew dark lines on Hoth's snow, its issue #112)
             uint32_t flags = v[0].flags | (car ? uint32_t(R3D_CAR) : 0u);
             bool actor = (flags & (R3D_ACTOR | R3D_CAR)) != 0;
-            bool above = lowest > max_height;
+            bool above = lowest > max_height || (flags & R3D_CASTS_NO_SHADOW);
             if (above && !high && !actor) return;
             Level& l = levels_[actor ? 2 : above ? 1 : 0];
             // The spectators (and the other flat figures that turn to face the

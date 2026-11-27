@@ -78,6 +78,9 @@ struct Material {
         // Vertex::shade how old it is, 0 to 1. A camera elsewhere finds it
         // turned to itself (seen_from)
         Particle = 1 << 21,
+        // It casts no shadow of its own: light, not a thing (Star Wars
+        // Trilogy's laser bolts, blades, engines and fire)
+        CastsNoShadow = 1 << 22,
     };
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured

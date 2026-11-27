@@ -43,6 +43,7 @@ enum : uint32_t {
     R3D_CAR = 1 << 17,         // a car drawn in a viewport of its own: the player's, the rivals near it (clear coat, glass)
     R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people
     R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)
+    R3D_CASTS_NO_SHADOW = 1 << 21,   // casts none: light, not a thing (Material::CastsNoShadow)
     R3D_DUST = 1 << 23,        // DUST: ENHANCED: a particle drawn by r3d.frag's dust()
     // Fading in or out by the game's LOD (drawn translucent only for that): it
     // still casts a traced sun shadow, as solid as the top 6 bits say (0..63).

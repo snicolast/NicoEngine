@@ -412,7 +412,13 @@ const int g_fn_count = 1;
             COMMAND $<TARGET_FILE:m68kmake_${id}> ${musashi_gen} ${musashi}/m68k_in.c
             DEPENDS m68kmake_${id} ${musashi}/m68k_in.c
             COMMENT "Musashi opcode tables (${id})")
-        list(APPEND c_sources ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi}/m68kdasm.c ${musashi_gen}/m68kops.c)
+        list(APPEND c_sources ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)
+        # (its disassembler, as the game's own build has it: The Lost World
+        # left it out, and the memory reads it calls with it, 2026-11-25)
+        file(STRINGS ${dir}/CMakeLists.txt dasm REGEX "m68kdasm\\.c")
+        if(dasm)
+            list(APPEND c_sources ${musashi}/m68kdasm.c)
+        endif()
         list(APPEND game_include ${musashi} ${musashi_gen})
     endif()
 
@@ -555,6 +561,8 @@ nico_model3_live(lw "${LW_DIR}"
         runtime/disk_writer.cpp
         runtime/inputs.cpp
         runtime/scsi53c810.cpp
+        runtime/game_flow.cpp
+        runtime/game_modes.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp

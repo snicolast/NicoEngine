@@ -27,6 +27,7 @@ What is here:
 | `model3/` | The **Model 3 adapter**: a game's snapshot, or the frames of a game that is running, made into Nico Frames. |
 | `viewer/` | `NicoViewer.exe`: the editor (Dear ImGui), the viewer and the host of a running game. It knows no game: it asks an adapter for frames and gives them to the renderer. |
 | `input/` | The **devices**: gamepads and steering wheels through SDL3, the same for every game. |
+| `modules/` | The **control modules** a game is played with (`NICO_MODULE_*` in the API), the same for every game: the light guns so far. |
 | `tests/` | The tests, one program each: Nico Frame's and the renderer's need no game; each game's adapter is tested with that game's checkout. |
 | `third_party/` | What the engine keeps of others' code, unchanged: Dear ImGui. |
 | `api/` | The **game API**: what a game gives the engine, as plain C, so the engine names no game. Version 1 is a draft; see [docs/GAME_API.md](docs/GAME_API.md). |
@@ -34,7 +35,8 @@ What is here:
 The adapter does not read a game's frames all by itself yet. It is compiled
 together with each game's own scene builder, tile generator and texture pack,
 read from a checkout of that game on the same PC; what one game has and
-another has not is in `model3/games/<game>/`. A game that runs in the engine
+another has not is the game's side: in the game's own `src/engine/` when it
+keeps the game API (The Lost World), in `model3/games/<game>/` until then. A game that runs in the engine
 is compiled the same way, from that checkout: its emulator and the program
 its own build recompiled from your ROM. Nothing of a game is copied here, and
 nothing taken or made from a ROM is kept in this repository.

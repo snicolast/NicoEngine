@@ -30,8 +30,9 @@ builders, which have the same names, fit in one program, each game's sources
 are compiled inside a namespace of their own (`nico_wrap` in
 `CMakeLists.txt`). What differs from one game to another (whether its scene
 builder keeps the culled faces, which viewports are part of the world, how
-its texture pack is set up) is in one small header per game,
-`model3/games/<game>/game_scene.h`. Nothing of a game's scene builder is
+its texture pack is set up) is in one small header per game, `game_scene.h`:
+in the game's own `src/engine/` when it keeps the game API (The Lost World),
+in `model3/games/<game>/` here until then. Nothing of a game's scene builder is
 copied into this repository.
 
 The viewer can also run a game and hold it on any frame: that is

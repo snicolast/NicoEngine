@@ -1,24 +1,24 @@
-#include "live_guns.h"
+#include "light_guns.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <utility>
 
-namespace game {
+namespace nico::gun {
 
 namespace {
 
 // Windows' virtual-key codes (nico::Live::controls gives the keys and the mouse's buttons by them)
 constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72, MOUSE_LEFT = 0x01, MOUSE_RIGHT = 0x02;
 
-// As the game's own window reads a pad (its gamepad.cpp)
+// As The Lost World's own window reads a pad (its gamepad.cpp), where this was first made
 constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f;
 constexpr float TRIGGER_DOWN = 0.35f;
-constexpr float SCREEN_W = 496.0f, SCREEN_H = 384.0f;   // the game's screen
+constexpr float SCREEN_W = 496.0f, SCREEN_H = 384.0f;   // a Model 3's screen
 constexpr float SCREEN_ASPECT = SCREEN_W / SCREEN_H;    // the sight moves as many pixels up as across
 constexpr float STICK_SPEED = 1.3f;                     // screen widths a second, at speed 5
-constexpr double COIN_HELD = 0.1;                       // seconds a pad's coin stays in: the game reads it 57.5 times a second
+constexpr double COIN_HELD = 0.1;                       // seconds a pad's coin stays in: a Model 3 game reads it 57.5 times a second
 constexpr double USED = 60;                             // seconds a pad counts as in a player's hands after it was last touched
 
 // 1..10 around 5 = 1: each step about 19% faster
@@ -58,7 +58,7 @@ void each_setting(C& c, const Controls& first, F&& f) {
     f(std::move(speed), &c.stick_speed);
     Setting assist = setting("pad_aim_assist", "Pad", "Aim assist", Setting::Kind::Choice, c.assist, first.assist);
     assist.choices.assign(std::begin(ASSIST), std::end(ASSIST));
-    assist.hint = "Over a dinosaur the sight slows down, follows it and is drawn to its middle";
+    assist.hint = "Over a target the sight slows down, follows it and is drawn to its middle";
     f(std::move(assist), &c.assist);
     for (int i = 0; i < Controls::ALSO; i++)
         f(setting(std::string("pad_fire") + ALSO_ID[i], "Pad", i ? "Fire, also" : "Fire", Setting::Kind::PadInput, c.pad_fire[i], first.pad_fire[i]), &c.pad_fire[i]);
@@ -293,4 +293,4 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     return d;
 }
 
-}   // namespace game
+}   // namespace nico::gun

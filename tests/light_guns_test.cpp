@@ -1,5 +1,5 @@
-// What the keyboard, the mouse and the gamepads do to The Lost World's two
-// guns inside the engine (model3/games/lw/live_guns.h), with no game and no
+// What the keyboard, the mouse and the gamepads do to a cabinet's two light
+// guns (the engine's module, modules/light_guns.h), with no game and no
 // device: the keys, the mouse, the pads and what there is to shoot at are
 // made up here.
 #include <cmath>
@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "controls.h"
-#include "live_guns.h"
+#include "light_guns.h"
 
-using game::Guns;
-using game::Seen;
-using game::Shooters;
-using game::Target;
+using nico::gun::Guns;
+using nico::gun::Seen;
+using nico::gun::Shooters;
+using nico::gun::Target;
 using nico::Pad;
 
 static int g_failed = 0;
@@ -772,6 +772,6 @@ int main() {
         printf("%d checks failed\n", g_failed);
         return 1;
     }
-    printf("lw_guns_test: all as expected\n");
+    printf("light_guns_test: all as expected\n");
     return 0;
 }

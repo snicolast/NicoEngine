@@ -9,10 +9,14 @@
 #
 # Each game is checked out at the commit .github/games.lock gives it, so the
 # checks of a pull request and of main build against the same games, and a
-# new commit in a game cannot break them by surprise. Once a day (and when
+# new commit in a game cannot break them by surprise. Once a week (and when
 # asked with games: head) the games are taken at their head instead, to tell
 # early what their newer commits would break: a failure there asks for a
 # change in the engine or in the game before games.lock moves on.
+#
+# The minutes are counted (a private repository's, and Windows' count
+# double): a pull request's checks are what main gets when it is merged, so
+# main is not built again on its own, and the games' head only weekly.
 name: clang on Windows
 
 on:
@@ -29,22 +33,8 @@ on:
       - third_party/**
       - .github/games.lock
       - .github/workflows/clang-windows.yml
-  push:
-    branches: [main]
-    paths:
-      - CMakeLists.txt
-      - api/**
-      - frame/**
-      - render/**
-      - model3/**
-      - input/**
-      - viewer/**
-      - tests/**
-      - third_party/**
-      - .github/games.lock
-      - .github/workflows/clang-windows.yml
   schedule:
-    - cron: "0 17 * * *"   # every day, 6 in the morning in New Zealand
+    - cron: "0 17 * * 0"   # every week, Monday 6 in the morning in New Zealand
   workflow_dispatch:
     inputs:
       games:

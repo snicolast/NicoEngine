@@ -364,6 +364,8 @@ void each_object(F&& f) {
 
 }  // namespace
 
+std::vector<nico::Sight> live_sights() { return {}; }
+
 std::vector<nico::WorldObject> live_objects() {
     std::vector<nico::WorldObject> out;
     each_object([&](uint32_t, uint32_t at) {

@@ -52,6 +52,8 @@ bool live_skies();
 // the game held. Empty: none (this game keeps no such table the engine
 // knows). `find`: words to look for in the game's RAM (Sega Rally 2's)
 std::vector<nico::WorldObject> live_objects();
+// The guns' sights to draw (nico::Live::sights): none, a game with no light guns
+std::vector<nico::Sight> live_sights();
 std::string live_report(const std::vector<uint32_t>& find);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the keys, the mouse, a pad's sticks, buttons and vibration

@@ -55,6 +55,8 @@ bool live_skies();
 // words of the frame's memory (the nodes the game hangs in its world point
 // to these) to look for in the game's RAM, where it keeps them
 std::vector<nico::WorldObject> live_objects();
+// The guns' sights to draw (nico::Live::sights): none, a game with no light guns
+std::vector<nico::Sight> live_sights();
 std::string live_report(const std::vector<uint32_t>& find);
 // What a player may set of the game (nico::Live::settings, set): the sound,
 // the dust, the keys, a pad's buttons and its vibration

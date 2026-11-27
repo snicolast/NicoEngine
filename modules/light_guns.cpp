@@ -31,6 +31,7 @@ constexpr struct {
     int key;
 } FIXED_KEYS[] = {{"key_coin_2", "Coin, player 2", '6'}, {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
+constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring"};
 constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
 
 // Every setting of the controls with where its value is kept (nullptr: one that is always the same)
@@ -67,6 +68,14 @@ void each_setting(C& c, const Controls& first, F&& f) {
           &c.pad_reload[i]);
     f(setting("pad_coin", "Pad", "Coin", Setting::Kind::PadInput, c.pad_coin, first.pad_coin), &c.pad_coin);
     f(setting("pad_start", "Pad", "Join the game", Setting::Kind::PadInput, c.pad_start, first.pad_start), &c.pad_start);
+    Setting sight = setting("sight", "Crosshair", "Crosshair", Setting::Kind::Choice, c.sight, first.sight);
+    sight.choices.assign(std::begin(LOOKS), std::end(LOOKS));
+    sight.hint = "The sight drawn where each gun points: player 1's yellow, player 2's cyan";
+    f(std::move(sight), &c.sight);
+    Setting size = setting("sight_size", "Crosshair", "Size", Setting::Kind::Level, c.sight_size, first.sight_size);
+    size.least = 1, size.most = 10, size.step = 1;
+    size.hint = "How big the sights are drawn";
+    f(std::move(size), &c.sight_size);
 }
 
 // A pad's two sticks as one push, each with a round dead zone and its travel
@@ -166,6 +175,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     const float dt = last_ < 0 ? 0.0f : std::clamp(float(now - last_), 0.0f, 0.05f);
     last_ = now;
     for (Guns::Gun& g : d.gun) g.aims = g.join = g.trigger = g.reload = false;
+    in_hand_[0] = in_hand_[1] = false;
     for (Guns::PadSays& p : d.pad) p = Guns::PadSays{};
     d.coin[0] = d.coin[1] = d.start[0] = d.start[1] = d.test = d.service = false;
     if (!keys) {   // nothing is held; the guns stay where they point
@@ -178,6 +188,8 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
 
     const Controls& c = controls;
     const float reach = std::max(0.0f, seen.reach);
+    reach_ = reach;
+    in_hand_[0] = seen.playing[0], in_hand_[1] = seen.playing[1];
     auto down = [&](int vk) { return vk > 0 && (*keys)(vk); };
     d.start[0] = down(c.key_start);
     d.coin[1] = down('6'), d.start[1] = down('2');
@@ -242,6 +254,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
         for (bool b : pad->down) touched = touched || b;
         if (touched) s.used = now;
         says.used = now - s.used < USED;
+        in_hand_[p] = in_hand_[p] || says.used;
         s.full_tilt = tilt >= 1.0f ? s.full_tilt + dt : 0.0f;
         const float speed = STICK_SPEED * speed_step(c.stick_speed) * (1.0f + 0.7f * std::clamp((s.full_tilt - 0.12f) / 0.3f, 0.0f, 1.0f));
         float dx = x * speed * dt, dy = y * speed * dt * SCREEN_ASPECT;
@@ -289,8 +302,27 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
 
     // (credits are shared: a pad's coin goes in the first slot, as the key's)
     d.coin[0] = down(c.key_coin) || now < coin_until_;
-    for (int p = 0; p < 2; p++) d.gun[p].x = at_[p][0], d.gun[p].y = at_[p][1];
+    for (int p = 0; p < 2; p++) {
+        d.gun[p].x = at_[p][0], d.gun[p].y = at_[p][1];
+        aimed_[p] = aimed_[p] || d.gun[p].aims;
+    }
     return d;
+}
+
+std::vector<nico::Sight> Shooters::sights() const {
+    std::vector<nico::Sight> out;
+    if (controls.sight <= nico::Sight::Off || controls.sight >= nico::Sight::LOOKS) return out;
+    for (int p = 0; p < 2; p++) {
+        if (!aimed_[p] || (p == 1 && !in_hand_[1])) continue;
+        const float x = at_[p][0], y = at_[p][1];
+        if (x <= -reach_ || x >= 1 + reach_ || y <= 0 || y >= 1) continue;   // off the picture, or on its very edge
+        nico::Sight s;
+        s.x = x, s.y = y, s.player = p;
+        s.look = nico::Sight::Look(controls.sight);
+        s.size = std::clamp(controls.sight_size, 1, 10);
+        out.push_back(s);
+    }
+    return out;
 }
 
 }   // namespace nico::gun

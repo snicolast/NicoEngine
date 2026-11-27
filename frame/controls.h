@@ -79,4 +79,16 @@ public:
     virtual bool joysticks(Joysticks* client) = 0;
 };
 
+// A gun's sight, for whoever draws it over the game's picture (the engine
+// draws it: a game played with the light gun module, modules/light_guns.h,
+// gets it from there). Where it points is across and down the game's own
+// screen, 0..1 each (beyond: in the sides of a wider picture)
+struct Sight {
+    enum Look : uint8_t { Off, RingCross, Cross, Dot, Ring, LOOKS };
+    float x = 0.5f, y = 0.5f;
+    int player = 0;          // 0: player 1's (yellow), 1: player 2's (cyan)
+    Look look = RingCross;
+    int size = 5;            // 1..10
+};
+
 }   // namespace nico

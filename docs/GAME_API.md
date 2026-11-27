@@ -97,6 +97,13 @@ header cannot say yet, to settle before the engine's host calls it:
 - **What a gun module needs from the game**: who is in a game, and what
   there is to shoot at (boxes over the screen) for a pad's aim assist; the
   game's rumble for a player that is hit goes through `NicoHost::rumble`.
+- **Sights**: the engine draws the guns' sights over the picture (a game's
+  own crosshair is its window's, which the engine does not have). The gun
+  module says where they are and how they look (`nico::Sight`, its
+  Crosshair page: off, four looks, a size); a game hands them on with
+  `live_sights` (`nico::Live::sights`). Version 2's table needs it too, and
+  a picture of a game's or a mod's own for a sight, chosen in the editor
+  where the module is put on a game.
 - **The board's moments**: before each build, how wide the picture is and
   its light; after it, the built scene (The Lost World tells its stage
   select screen from it). They stay the Model 3 adapter's, in C++, until a

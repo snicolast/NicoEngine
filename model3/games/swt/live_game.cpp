@@ -225,6 +225,8 @@ void live_before_build(R3DSceneBuilder& b, float wide, nico::Lighting) {
 void live_after_build(const R3DScene&) {}
 void live_builder(R3DSceneBuilder&, TexturePack&) {}
 bool live_skies() { return false; }
+std::vector<nico::Sight> live_sights() { return {}; }
+
 std::vector<nico::WorldObject> live_objects() { return {}; }
 std::string live_report(const std::vector<uint32_t>&) { return {}; }
 

@@ -417,6 +417,7 @@ private:
     void draw_transform(const nico::Edit* e);
     void draw_gizmo();
     void draw_object_marks();
+    bool draw_sights();
     void draw_console();
     void draw_help();
     void place_picture();
@@ -2636,6 +2637,46 @@ void Viewer::draw_transform(const nico::Edit* e) {
 // dim for those away, ringed and named for the one picked in the Objects
 // panel, named under the pointer. Only where a view of the world has those
 // numbers (Sega Rally 2's), and the objects are a running game's
+// The guns' sights of a game played with light guns, over its picture
+// (nico::Live::sights): the game's own window draws them itself, the engine
+// has none of its windows. Player 1's yellow, player 2's cyan, outlined dark
+// to be seen on anything. true: some were drawn (and then the mouse's arrow
+// is not, over the window)
+bool Viewer::draw_sights() {
+    if (!live_) return false;
+    const std::vector<nico::Sight> sights = live_->sights();
+    if (sights.empty()) return false;
+    const nico::Layout lay = layout();
+    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+    if (lay.scale <= 0 || screen_w <= 0 || screen_h <= 0) return false;
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    for (const nico::Sight& s : sights) {
+        const ImVec2 at{lay.ox + (s.x * screen_w + lay.game_x0) * lay.scale * lay.px_aspect, lay.oy + s.y * screen_h * lay.scale};
+        const float r = std::max(4.0f, screen_h * lay.scale * (0.008f + 0.003f * float(s.size)));
+        const float line = std::max(1.5f, r * 0.12f), edge = line + 2.0f;
+        const ImU32 tint = s.player == 0 ? IM_COL32(255, 230, 40, 235) : IM_COL32(50, 230, 255, 235), dark = IM_COL32(0, 0, 0, 170);
+        const bool ring = s.look == nico::Sight::RingCross || s.look == nico::Sight::Ring;
+        const bool cross = s.look == nico::Sight::RingCross || s.look == nico::Sight::Cross;
+        // (each twice: dark and wider under, the tint over)
+        for (int pass = 0; pass < 2; pass++) {
+            const ImU32 c = pass ? tint : dark;
+            const float w = pass ? line : edge;
+            if (ring) draw->AddCircle(at, r * 0.7f, c, 32, w);
+            if (cross) {
+                const float in = s.look == nico::Sight::Cross ? r * 0.25f : r * 0.35f, out = r;
+                draw->AddLine({at.x - out, at.y}, {at.x - in, at.y}, c, w);
+                draw->AddLine({at.x + in, at.y}, {at.x + out, at.y}, c, w);
+                draw->AddLine({at.x, at.y - out}, {at.x, at.y - in}, c, w);
+                draw->AddLine({at.x, at.y + in}, {at.x, at.y + out}, c, w);
+            }
+            const float dot = s.look == nico::Sight::Dot ? r * 0.25f : line * 0.9f;
+            if (s.look == nico::Sight::Dot || s.look == nico::Sight::RingCross || s.look == nico::Sight::Cross)
+                draw->AddCircleFilled(at, pass ? dot : dot + 1.5f, c, 16);
+        }
+    }
+    return true;
+}
+
 void Viewer::draw_object_marks() {
     if (!object_marks_ || objects_.empty() || !live_ || playing_) return;
     const nico::View* world = nullptr;
@@ -3709,6 +3750,8 @@ int Viewer::run(const Args& args) {
         editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
+        const bool sights = playing_ && !menu_.is_open() && editor_.ok() && draw_sights();
+        if (drag_ == Drag::None) presenter_.set_cursor_visible(!sights);
         editor_.end();
         place_picture();
 

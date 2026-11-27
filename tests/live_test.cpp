@@ -89,6 +89,12 @@ std::vector<nico::WorldObject> live_objects() {
     return {o};
 }
 std::string live_report(const std::vector<uint32_t>&) { return "O 0 7 12\n"; }
+// (the guns' sights: player 2's, a quarter across)
+std::vector<nico::Sight> live_sights() {
+    nico::Sight s;
+    s.x = 0.25f, s.player = 1;
+    return {s};
+}
 // (the mouse: where it was said to point when the controls were given, or nowhere)
 static bool g_pointed = false;
 static float g_pointer[2] = {0, 0};
@@ -178,7 +184,7 @@ int live_test_main() {
     live->devices(&devices);
     live->stop();
     CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 1 && g_devices_given == &devices);
-    CHECK(live->objects().empty() && live->report().empty());   // (no game: nothing of its memory)
+    CHECK(live->objects().empty() && live->report().empty() && live->sights().empty());   // (no game: nothing of its memory)
     // Those pages are the game's to say: their names, their rows, its window, what is asked of it and what its devices say to a menu
     CHECK(live->pages() == std::vector<std::string>{"Wheel"});
     CHECK(live->rows(3).size() == 1 && live->rows(3)[0].label == "STEERING" && live->rows(3)[0].value == "AXIS 3");
@@ -227,6 +233,7 @@ int live_test_main() {
     // What the game placed by itself is the game's to say; a report is its
     // words, then the memory of the frame in hand, as the game wrote it
     CHECK(live->objects().size() == 1 && live->objects()[0].kind == "CONE" && live->objects()[0].track == 12);
+    CHECK(live->sights().size() == 1 && live->sights()[0].player == 1 && live->sights()[0].x == 0.25f);
     {
         const std::string report = live->report();
         CHECK(report.rfind("O 0 7 12\n", 0) == 0 && report.find("frame 4242") != std::string::npos && report.find("model 0x000400") != std::string::npos);

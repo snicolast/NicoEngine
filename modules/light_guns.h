@@ -26,6 +26,11 @@
 //
 // Those are the keys and the buttons until a player gives the controls
 // others (Controls, and the settings a menu lists them as).
+//
+// The guns' sights are the engine's to draw, not the game's (a game's own
+// picture of them is drawn by its own window, which the engine does not
+// have): sights() says where they are and how they look, as the players set
+// them on the menu's page "Crosshair".
 #pragma once
 #include <functional>
 #include <string>
@@ -87,6 +92,8 @@ struct Controls {
     int mouse = 1;         // 0: the mouse is not read; 1: it is player 1's gun
     int stick_speed = 5;   // 1..10: how fast a pad's sticks move the sight
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
+    int sight = nico::Sight::RingCross;   // how the sights are drawn (nico::Sight::Look; Off: not at all)
+    int sight_size = 5;                   // 1..10
 };
 
 class Shooters {
@@ -108,6 +115,11 @@ public:
     // of a wider picture, or outside it); nullptr: nowhere known. `now`:
     // seconds, of any clock
     const Guns& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now);
+    // The sights to draw, as the last step left them: player 1's once
+    // something has aimed it, player 2's while that player is in a game or
+    // a pad of theirs is in their hands; none outside the picture, none
+    // when the players turned them off
+    std::vector<nico::Sight> sights() const;
 
 private:
     struct PadState {
@@ -126,6 +138,9 @@ private:
     Guns d_;
     double last_ = -1;
     float at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was last pointed
+    bool aimed_[2] = {false, false};      // something has pointed it since the start
+    bool in_hand_[2] = {false, false};    // at the last step: in a game, or a pad of theirs was used
+    float reach_ = 0;                     // at the last step
     int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
     bool mouse_blocked_ = false;          // its buttons are not read until let go

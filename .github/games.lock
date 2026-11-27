@@ -1,7 +1,7 @@
 # The commit of each game the engine's checks build with
 # (.github/workflows/clang-windows.yml): one game a line, its repository's
 # name under snicolast/ and the commit. Moving a game on is a pull request
-# that changes its line here. The daily build takes each game's head instead.
+# that changes its line here. The weekly build takes each game's head instead.
 SegaRally2Native 8589032bdd1445010d227f917ecdeb063319ba2b
 StarWarsTrilogyNative 2d873b74b354a0080bb991aa0776f4c042b1c48e
 LostWorldNative 209ec5edc2f8c20edee0837b1169dff87424fffc

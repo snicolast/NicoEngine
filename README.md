@@ -46,7 +46,7 @@ The continuous integration (`.github/workflows/clang-windows.yml`) builds
 everything with each game at the commit written in
 [`.github/games.lock`](.github/games.lock), so a change in a game never breaks
 the engine's checks by surprise: moving to a newer commit of a game is a pull
-request that changes that file. Once a day, and when asked, it builds against
+request that changes that file. Once a week, and when asked, it builds against
 the head of each game instead, to tell early what a game's newer commits would
 break.
 

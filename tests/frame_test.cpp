@@ -14,6 +14,20 @@
 #include "entities.h"
 #include "free_view.h"
 #include "gizmo.h"
+#include "nico_game_api.h"
+
+// The game API's material bits are nico::Material's (api/nico_game_api.h)
+static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) && uint32_t(NICO_MAT_CUTOUT) == uint32_t(nico::Material::Cutout) &&
+              uint32_t(NICO_MAT_SEE_THROUGH) == uint32_t(nico::Material::SeeThrough) && uint32_t(NICO_MAT_MIRROR_U) == uint32_t(nico::Material::MirrorU) &&
+              uint32_t(NICO_MAT_MIRROR_V) == uint32_t(nico::Material::MirrorV) && uint32_t(NICO_MAT_SELF_LIT) == uint32_t(nico::Material::SelfLit) &&
+              uint32_t(NICO_MAT_OWN_SHADE) == uint32_t(nico::Material::OwnShade) && uint32_t(NICO_MAT_SHINY) == uint32_t(nico::Material::Shiny) &&
+              uint32_t(NICO_MAT_SMOOTH_U) == uint32_t(nico::Material::SmoothU) && uint32_t(NICO_MAT_SMOOTH_V) == uint32_t(nico::Material::SmoothV) &&
+              uint32_t(NICO_MAT_NEGATIVE) == uint32_t(nico::Material::Negative) && uint32_t(NICO_MAT_BRIGHT) == uint32_t(nico::Material::Bright) &&
+              uint32_t(NICO_MAT_IN_WORLD) == uint32_t(nico::Material::InWorld) && uint32_t(NICO_MAT_BODYWORK) == uint32_t(nico::Material::Bodywork) &&
+              uint32_t(NICO_MAT_ACTOR) == uint32_t(nico::Material::Actor) && uint32_t(NICO_MAT_NO_SHADOW) == uint32_t(nico::Material::NoShadow) &&
+              uint32_t(NICO_MAT_DRAWN_SHADOW) == uint32_t(nico::Material::DrawnShadow) && uint32_t(NICO_MAT_PARTICLE) == uint32_t(nico::Material::Particle) &&
+              uint32_t(NICO_MAT_CASTS_NO_SHADOW) == uint32_t(nico::Material::CastsNoShadow),
+              "the game API's material bits are nico::Material's");
 #include "mod.h"
 #include "model_log.h"
 #include "nico_frame.h"

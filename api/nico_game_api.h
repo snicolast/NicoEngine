@@ -1,0 +1,211 @@
+/* Nico Engine's game API, version 1 (draft): what a game gives the engine.
+ *
+ * A game is a module: its own code, built by NicoLauncher on the player's
+ * PC with the player's own ROM, that the engine loads and talks to through
+ * this header alone. Only plain C crosses it (functions, structs of numbers
+ * and fixed arrays, strings that live as long as the call): no C++ class,
+ * no STL container, no exception. So a game can be a DLL the engine loads,
+ * or code compiled into the engine, the same way.
+ *
+ * The engine knows no game: nothing in it is named after one (no SR2_,
+ * SWT_ or LW_ switch, no game's effect by its name). A game says what it
+ * needs through these pieces; the engine gives the same to every game.
+ *
+ * Draft: nothing in the engine calls this yet. Today each game's side is
+ * written by the engine itself, in model3/games/<game>/; docs/GAME_API.md
+ * tells which piece moves to the game, and when. A game says the version
+ * it keeps in its docs/NICOENGINE.md, and in NicoGameInfo::api_version.
+ */
+#ifndef NICO_GAME_API_H
+#define NICO_GAME_API_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NICO_GAME_API_VERSION 1
+
+#if defined(_WIN32) && defined(NICO_GAME_MODULE)
+#define NICO_GAME_EXPORT __declspec(dllexport)
+#else
+#define NICO_GAME_EXPORT
+#endif
+
+/* ---- 1. Identity ------------------------------------------------------- */
+
+typedef struct NicoGameInfo {
+    uint32_t api_version;   /* NICO_GAME_API_VERSION the game was written for */
+    const char* name;       /* "The Lost World" */
+    const char* id;         /* "lw": small letters and digits, in file names and settings */
+    const char* repo;       /* its repository's name: "LostWorldNative" */
+    const char* exe;        /* its own program, which tells its folder from another game's */
+    const char* board;      /* "model3": the adapter the engine reads its frames with */
+} NicoGameInfo;
+
+/* ---- 4. Material traits ------------------------------------------------ */
+/* What a surface is, as the game knows it: the same bits as nico::Material
+ * (frame/nico_frame.h; tests/frame_test.cpp checks they agree). A game
+ * marks its surfaces with these, never with flags of its own the engine
+ * would have to learn */
+enum {
+    NICO_MAT_TEXTURED = 1u << 0,
+    NICO_MAT_CUTOUT = 1u << 1,
+    NICO_MAT_SEE_THROUGH = 1u << 2,
+    NICO_MAT_MIRROR_U = 1u << 3,
+    NICO_MAT_MIRROR_V = 1u << 4,
+    NICO_MAT_SELF_LIT = 1u << 5,
+    NICO_MAT_OWN_SHADE = 1u << 6,
+    NICO_MAT_SHINY = 1u << 7,
+    NICO_MAT_SMOOTH_U = 1u << 9,
+    NICO_MAT_SMOOTH_V = 1u << 10,
+    NICO_MAT_NEGATIVE = 1u << 11,
+    NICO_MAT_BRIGHT = 1u << 12,
+    NICO_MAT_IN_WORLD = 1u << 16,
+    NICO_MAT_BODYWORK = 1u << 17,
+    NICO_MAT_ACTOR = 1u << 18,
+    NICO_MAT_NO_SHADOW = 1u << 19,        /* receives none */
+    NICO_MAT_DRAWN_SHADOW = 1u << 20,     /* a dark patch in the place of a shadow */
+    NICO_MAT_PARTICLE = 1u << 21,         /* drawn by a rule of the renderer's (NicoParticle) */
+    NICO_MAT_CASTS_NO_SHADOW = 1u << 22,  /* casts none: light, not a thing */
+};
+
+/* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
+ * each kind its own way. A new kind is added here, for every game */
+typedef enum NicoParticle {
+    NICO_PARTICLE_DUST = 1,   /* a puff of dust or spray behind a wheel */
+    NICO_PARTICLE_SMOKE = 2,
+    NICO_PARTICLE_FIRE = 3,   /* an explosion's flame */
+    NICO_PARTICLE_RAIN = 4,
+} NicoParticle;
+
+/* ---- 6. Wide screen and HUD -------------------------------------------- */
+/* The side of a wider picture a part of the HUD goes out with */
+typedef enum NicoSide { NICO_SIDE_STAYS = 0, NICO_SIDE_LEFT = -1, NICO_SIDE_RIGHT = 1 } NicoSide;
+
+/* ---- 10. Control modules ----------------------------------------------- */
+/* The devices are the engine's: it reads them, sets them up and shows their
+ * pages, the same for every game. A game says which modules it is played
+ * with and gets their state each frame; what it asks back (a wheel's force,
+ * a gun's or a pad's rumble) goes through NicoHost */
+enum {
+    NICO_MODULE_PAD = 1u << 0,     /* gamepads and the keyboard */
+    NICO_MODULE_WHEEL = 1u << 1,   /* a steering wheel, its pedals and force feedback */
+    NICO_MODULE_GUN = 1u << 2,     /* light guns: the mouse, a pad's stick, a gun */
+    NICO_MODULE_LEVER = 1u << 3,   /* a flight yoke or a lever */
+};
+
+#define NICO_PLAYERS 2
+
+typedef struct NicoPadState {
+    float stick[2][2];      /* left and right, x and y, -1..1 */
+    float trigger[2];       /* left and right, 0..1 */
+    uint32_t down;          /* buttons by position: bit n is nico::Pad::Button n */
+    uint32_t pressed;       /* ... just pressed this frame */
+} NicoPadState;
+
+typedef struct NicoWheelState {
+    int present;
+    float turn;             /* -1 (all the way left) .. 1 */
+    float pedal[3];         /* throttle, brake, clutch: 0..1 */
+    uint32_t buttons;       /* gear paddles, shifter and the wheel's buttons */
+    int gear;               /* an H shifter's gear (0: neutral, -1: reverse), or 0 */
+} NicoWheelState;
+
+typedef struct NicoGunState {
+    int present;
+    float aim[2];           /* across and down the game's own screen, 0..1 (outside: off the screen) */
+    int trigger, reload, start;
+} NicoGunState;
+
+typedef struct NicoControls {
+    uint32_t modules;       /* the ones the engine has state for this frame */
+    NicoPadState pad[NICO_PLAYERS];
+    NicoWheelState wheel;
+    NicoGunState gun[NICO_PLAYERS];
+    float lever[2];         /* x and y, -1..1 */
+    int keys_held;          /* nonzero: the game may read keys through NicoHost::key_down */
+} NicoControls;
+
+/* ---- 11. Settings ------------------------------------------------------ */
+typedef enum NicoSettingKind {
+    NICO_SETTING_SWITCH = 0, NICO_SETTING_CHOICE = 1, NICO_SETTING_LEVEL = 2,
+} NicoSettingKind;
+
+typedef struct NicoSetting {
+    const char* id;         /* small letters, digits and '_' */
+    const char* group;      /* the menu page it is on */
+    const char* label;
+    NicoSettingKind kind;
+    int value, least, most, step;
+    const char* const* choices;   /* NICO_SETTING_CHOICE: `most + 1` labels */
+} NicoSetting;
+
+/* ---- Debugging switches ------------------------------------------------ */
+/* The game's switches for whoever studies it (today, environment variables
+ * named after each game): one table the engine lists and sets, named by
+ * the game, never known by the engine */
+typedef struct NicoSwitch {
+    const char* name;
+    const char* about;
+    int value;
+} NicoSwitch;
+
+/* ---- What the engine gives the game ------------------------------------ */
+typedef struct NicoHost {
+    uint32_t api_version;
+    void* self;
+    void (*log)(void* self, const char* line);
+    int (*key_down)(void* self, int virtual_key);
+    void (*rumble)(void* self, int player, float low, float high, float seconds);
+    void (*wheel_force)(void* self, float constant, float spring, float damper);
+    /* The folders: the game's data from the ROM, what it keeps between runs,
+     * and the art packs NicoLauncher downloaded (none: "") */
+    const char* data_dir;
+    const char* save_dir;
+    const char* pack_dir;
+} NicoHost;
+
+/* ---- What the game gives the engine ------------------------------------ */
+/* 8. its life, 9. its runtime hooks (inside the game: the engine sees none
+ * of them; a game's own window and the engine are two hosts of the same
+ * runtime), 10. 11. its controls and settings, 7. its packs. The frames
+ * (pieces 2, 3, 5, 6) go through the board's adapter (`board`), which reads
+ * the game's scene builder: for the Model 3, R3DSceneBuilder with
+ * instances() and R3DViewport::build_index, and R3DFrameState */
+typedef struct NicoGame {
+    const NicoGameInfo* info;
+    /* 8. Life. start: nonzero when started; `error` holds why not */
+    int (*start)(const NicoHost* host, char* error, size_t error_size);
+    void (*hold)(int on);
+    int (*shown)(void);          /* nonzero once it draws a picture */
+    void (*stop)(void);          /* before the program ends: what it keeps is written */
+    /* 10. Controls */
+    uint32_t modules;            /* NICO_MODULE_*: what it is played with */
+    void (*controls)(const NicoControls* now);
+    size_t (*key_help)(const char** lines, size_t most);   /* what each control does, a line each */
+    /* 11. Settings: the count, and one by its place; set by id (nonzero: taken) */
+    size_t (*setting_count)(void);
+    int (*setting)(size_t index, NicoSetting* out);
+    int (*set)(const char* id, int value);
+    /* Debugging switches */
+    size_t (*switch_count)(void);
+    int (*get_switch)(size_t index, NicoSwitch* out);
+    int (*set_switch)(const char* name, int value);
+    /* 7. Packs: the game reads its art packs itself, in the common format
+     * (pictures by the hash of the texture they stand for), from
+     * NicoHost::pack_dir. Nonzero: a pack is in use */
+    int (*pack_active)(void);
+} NicoGame;
+
+/* The one name a game's module exports */
+typedef const NicoGame* (*NicoGameEntry)(void);
+NICO_GAME_EXPORT const NicoGame* nico_game_entry(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NICO_GAME_API_H */

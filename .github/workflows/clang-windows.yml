@@ -6,12 +6,20 @@
 # goes (a game the viewer can run, docs/LIVE.md) there is an empty stand-in
 # (NICO_LIVE_STANDIN), so the game's emulator and the engine's side of it are
 # compiled, linked and tested, and no game can be started.
+#
+# Each game is checked out at the commit .github/games.lock gives it, so the
+# checks of a pull request and of main build against the same games, and a
+# new commit in a game cannot break them by surprise. Once a day (and when
+# asked with games: head) the games are taken at their head instead, to tell
+# early what their newer commits would break: a failure there asks for a
+# change in the engine or in the game before games.lock moves on.
 name: clang on Windows
 
 on:
   pull_request:
     paths:
       - CMakeLists.txt
+      - api/**
       - frame/**
       - render/**
       - model3/**
@@ -19,8 +27,31 @@ on:
       - viewer/**
       - tests/**
       - third_party/**
+      - .github/games.lock
       - .github/workflows/clang-windows.yml
+  push:
+    branches: [main]
+    paths:
+      - CMakeLists.txt
+      - api/**
+      - frame/**
+      - render/**
+      - model3/**
+      - input/**
+      - viewer/**
+      - tests/**
+      - third_party/**
+      - .github/games.lock
+      - .github/workflows/clang-windows.yml
+  schedule:
+    - cron: "0 17 * * *"   # every day, 6 in the morning in New Zealand
   workflow_dispatch:
+    inputs:
+      games:
+        description: "The games' commits: pinned (.github/games.lock) or head"
+        type: choice
+        options: [pinned, head]
+        default: pinned
 
 permissions:
   contents: read
@@ -34,18 +65,40 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Which commit of each game
+        id: games
+        shell: pwsh
+        run: |
+          $head = "${{ github.event_name }}" -eq "schedule" -or "${{ inputs.games }}" -eq "head"
+          foreach ($line in Get-Content .github/games.lock) {
+            if ($line -match '^\s*(#|$)') { continue }
+            $name, $commit = -split $line
+            if ($commit -notmatch '^[0-9a-f]{40}$') { throw "games.lock: $name has no whole commit" }
+            $ref = if ($head) { "" } else { $commit }
+            "$name=$ref" >> $env:GITHUB_OUTPUT
+          }
+          if ($head) { "The games' head" } else { "The games at .github/games.lock" }
       - uses: actions/checkout@v4
         with:
           repository: snicolast/SegaRally2Native
+          ref: ${{ steps.games.outputs.SegaRally2Native }}
           path: SegaRally2Native
       - uses: actions/checkout@v4
         with:
           repository: snicolast/StarWarsTrilogyNative
+          ref: ${{ steps.games.outputs.StarWarsTrilogyNative }}
           path: StarWarsTrilogyNative
       - uses: actions/checkout@v4
         with:
           repository: snicolast/LostWorldNative
+          ref: ${{ steps.games.outputs.LostWorldNative }}
           path: LostWorldNative
+      - name: The games' commits
+        shell: pwsh
+        run: |
+          foreach ($game in "SegaRally2Native", "StarWarsTrilogyNative", "LostWorldNative") {
+            "$game $(git -C $game rev-parse HEAD)"
+          }
       - name: llvm-mingw
         shell: pwsh
         run: |
@@ -66,7 +119,7 @@ jobs:
       - name: Every game was built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "live_test_lw.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "sr2_drive_test.exe", "swt_lever_test.exe", "lw_guns_test.exe", "sr2_hud_test.exe") {
+          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "live_test_lw.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "settings_test.exe", "sr2_drive_test.exe", "sr2_wheel_test.exe", "swt_lever_test.exe", "lw_guns_test.exe", "sr2_hud_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test

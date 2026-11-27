@@ -3,8 +3,8 @@ A 3D Engine
 
 ## Where it is
 
-Early days. What there is to run is the **capture viewer**, `NicoViewer.exe`:
-it opens a frame saved by a game (F9 in Sega Rally 2 Native, Star Wars
+What there is to run is `NicoViewer.exe`: the engine's **editor**, which is
+also its viewer and the host of the games it runs. It opens a frame saved by a game (F9 in Sega Rally 2 Native, Star Wars
 Trilogy Native or Lost World Native) and lets you fly around it, pick a model
 and see its textures. One program opens the snapshots of the three games. See
 [docs/VIEWER.md](docs/VIEWER.md) for how to build and use it.
@@ -25,7 +25,10 @@ What is here:
 | `frame/` | **Nico Frame**: one frame of a game as the engine holds it, whatever board the game ran on, and the tools that work on it (the free camera, picking, the view modes, a Mod's edits). No game is compiled into it. See [docs/NICO_FRAME.md](docs/NICO_FRAME.md). |
 | `render/` | The engine's **renderer**: it draws a Nico Frame. It began as Sega Rally 2 Native's renderer; [render/README.md](render/README.md) says what came from where and what it cannot do yet. |
 | `model3/` | The **Model 3 adapter**: a game's snapshot, or the frames of a game that is running, made into Nico Frames. |
-| `viewer/` | The capture viewer. It knows no game: it asks an adapter for frames and gives them to the renderer. |
+| `viewer/` | `NicoViewer.exe`: the editor (Dear ImGui), the viewer and the host of a running game. It knows no game: it asks an adapter for frames and gives them to the renderer. |
+| `input/` | The **devices**: gamepads and steering wheels through SDL3, the same for every game. |
+| `tests/` | The tests, one program each: Nico Frame's and the renderer's need no game; each game's adapter is tested with that game's checkout. |
+| `third_party/` | What the engine keeps of others' code, unchanged: Dear ImGui. |
 | `api/` | The **game API**: what a game gives the engine, as plain C, so the engine names no game. Version 1 is a draft; see [docs/GAME_API.md](docs/GAME_API.md). |
 
 The adapter does not read a game's frames all by itself yet. It is compiled
@@ -38,6 +41,14 @@ nothing taken or made from a ROM is kept in this repository.
 
 That is changing: each game's side moves into the game itself, through the
 game API ([docs/GAME_API.md](docs/GAME_API.md)).
+
+The continuous integration (`.github/workflows/clang-windows.yml`) builds
+everything with each game at the commit written in
+[`.github/games.lock`](.github/games.lock), so a change in a game never breaks
+the engine's checks by surprise: moving to a newer commit of a game is a pull
+request that changes that file. Once a day, and when asked, it builds against
+the head of each game instead, to tell early what a game's newer commits would
+break.
 
 Licence: MIT with additional terms (no compiled builds, no game data): see
 [LICENSE](LICENSE).

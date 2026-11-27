@@ -1,0 +1,70 @@
+// The game itself in the viewer (game_session.h)
+#include "game_session.h"
+
+#include "nico_games.h"
+
+namespace viewer {
+
+void GameSession::use(const nico::Game* game) {
+    if (game != game_) drop_spare();
+    game_ = game;
+}
+
+nico::Live* GameSession::live() {
+    if (live_) return live_.get();
+    if (!spare_ && game_) spare_ = nico_live(game_);
+    return spare_.get();
+}
+
+bool GameSession::can_run() const { return live_ || (game_ && nico_can_run(game_)); }
+
+GameSession::Start GameSession::start(const std::string& game_dir, const std::string& textures, uint32_t slots,
+                                      const std::string& data_dir, const std::string& save_dir, float wide, nico::Devices* devices,
+                                      std::string& error) {
+    if (live_) return Start::Started;
+    std::unique_ptr<nico::Live> live = spare_ ? std::move(spare_) : nico_live(game_);
+    if (!live) return Start::NoProgram;
+    live->set_texture_pack(textures, slots);
+    if (!live->start(data_dir, save_dir, error)) return Start::Failed;   // (a new one is made for the next try)
+    live_ = std::move(live);
+    live_->wide(wide);
+    live_->devices(devices);
+    dir_ = game_dir;
+    return Start::Started;
+}
+
+void GameSession::go(bool on) {
+    if (!live_) return;
+    playing_ = on;
+    live_->hold(!on);
+    if (on) on_frame_ = true;
+    else live_->controls(nullptr);
+}
+
+void GameSession::under_menu(bool open) {
+    if (!live_ || !playing_) return;
+    live_->hold(open);
+    if (open) live_->controls(nullptr);
+}
+
+bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, nico::Frame& out, std::vector<nico::Image>& images) {
+    if (!live_) return false;
+    live_->lighting(lit);
+    live_->whole(whole > 0 && !playing_, whole > 1);   // (going, the game as it draws it)
+    if (!live_->frame(pack, out)) return false;
+    seen_ = true;
+    images = live_->take_images();
+    return true;
+}
+
+void GameSession::drop_spare() {
+    if (!spare_) return;
+    spare_->devices(nullptr);
+    spare_.reset();
+}
+
+void GameSession::stop() {
+    if (live_) live_->stop();
+}
+
+}   // namespace viewer

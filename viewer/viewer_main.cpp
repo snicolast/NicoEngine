@@ -24,7 +24,8 @@
 // them, and the keyboard, a gamepad or a steering wheel is the cabinet's
 // (input/sdl_devices.h reads the pads). F5 again holds the game: the
 // frame it stopped on is then a frame like a snapshot's, for all the tools
-// above. docs/LIVE.md.
+// above. docs/LIVE.md. The game, started or not, is kept by
+// viewer/game_session.h.
 //
 // A Mod (frame/mod.h) is laid over every frame before it is shown: the
 // selected model is hidden or moved with the keyboard, the change is kept in
@@ -63,6 +64,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "frame_renderer.h"
+#include "game_session.h"
 #include "image_io.h"
 #include "mod.h"
 #include "model_log.h"
@@ -387,7 +389,6 @@ private:
     void toggle_pack();
     void set_width(float aspect, bool rebuild = true);
     // The menu (F1): what the program lets a player set and what the game does
-    nico::Live* game_live();
     std::vector<nico::Setting> own_settings() const;
     nico::Extras first_extras() const;
     std::vector<nico::Setting> all_settings();
@@ -408,7 +409,7 @@ private:
     void poll(float dt);
     void draw_panel();
     // The editor (F2): menus, panels docked around the picture, a status line
-    bool editor_on() const { return show_editor_ && editor_.ok() && !playing_; }
+    bool editor_on() const { return show_editor_ && editor_.ok() && !session_.playing(); }
     void draw_editor();
     void draw_top_bar();
     void draw_status_bar();
@@ -551,19 +552,13 @@ private:
     bool moving_ = false;       // the selected model is being moved (the arrows are down)
     bool move_keys_ = false;
 
-    // The game itself, once F5 has started it (it runs until the program
-    // ends): going, with the keyboard the cabinet's, or held. live_frame_:
-    // the frame in hand is the game's (not a snapshot opened while it is held)
-    std::unique_ptr<nico::Live> live_;
-    // The game before it is started, for what a player may set of it: F5 starts this one
-    std::unique_ptr<nico::Live> spare_live_;
+    // The game itself, before it is started and once F5 has started it (it
+    // runs until the program ends): going, with the keyboard the cabinet's, or held
+    viewer::GameSession session_;
     nico::Menu menu_;
     nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
     nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
     int pads_ = 0;               // the ones plugged in, a bit each
-    std::string live_dir_;   // its folder, the current one for as long as it runs
-    bool playing_ = false, live_frame_ = false;
-    bool live_seen_ = false;   // it has shown a frame (it goes through its power-on tests unseen first)
 };
 
 nico::Layout Viewer::layout() const {
@@ -581,9 +576,9 @@ const nico::Model* Viewer::selected() const {
 // The snapshot's frame, made by the game's adapter, with the pictures of the
 // texture pack it names
 void Viewer::build_scene() {
-    if (live_frame_) return take_live_frame();   // (the frame the game is held on, made again)
+    if (session_.on_frame()) return take_live_frame();   // (the frame the game is held on, made again)
     // (the skies as the game has them set, there in a snapshot too)
-    if (nico::Live* live = game_live()) source_->skies(live->skies());
+    if (nico::Live* live = session_.live()) source_->skies(live->skies());
     // (a texture with a shadow painted in drawn without it, where the renderer casts the sun's)
     source_->lighting(lighting());
     source_->whole(whole_ > 0, whole_ > 1);
@@ -604,14 +599,6 @@ void Viewer::toggle_pack() {
     keep("hd_screen", on);
     pack_.textures = on;
     set_own("hd_screen", on);   // (and the frame in hand made again, once)
-}
-
-// The game in hand as one that can run, started or not: nullptr when this
-// build has no program of it
-nico::Live* Viewer::game_live() {
-    if (live_) return live_.get();
-    if (!spare_live_ && game_) spare_live_ = nico_live(game_);
-    return spare_live_.get();
 }
 
 // What the program itself lets a player set
@@ -644,7 +631,7 @@ nico::Extras Viewer::first_extras() const { return game_ && game_->extras ? nico
 
 std::vector<nico::Setting> Viewer::all_settings() {
     std::vector<nico::Setting> all = own_settings();
-    if (nico::Live* live = game_live())
+    if (nico::Live* live = session_.live())
         for (nico::Setting& s : live->settings()) all.push_back(std::move(s));
     return all;
 }
@@ -656,7 +643,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         panel_dirty_ = true;
         // (the same models in the same order: the selection stays. A game that
         // goes, or is held under the menu, takes it with its next frame)
-        if (!playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+        if (!session_.playing() && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
         return true;
     }
     if (id == "widest_picture") {
@@ -666,7 +653,7 @@ bool Viewer::set_own(const std::string& id, int value) {
     if (nico::set_extra(extras_, id, value)) {
         scene_dirty_ = true;   // (the renderer has them with the next picture: refresh)
         // (the sun and its shadows: a game's builder may light its world to fit, and its textures with shadows painted in)
-        if ((id == "fx_shadows" || id == "fx_sun") && !playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+        if ((id == "fx_shadows" || id == "fx_sun") && !session_.playing() && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
         return true;
     }
     return false;
@@ -679,7 +666,7 @@ void Viewer::load_settings() {
     panel_dirty_ = true;
     if (!nico::load_settings(SETTINGS_FILE, saved_)) return;
     printf("Settings: %s\n", SETTINGS_FILE);
-    nico::Live* live = game_live();
+    nico::Live* live = session_.live();
     for (const nico::Setting& s : all_settings()) {
         const auto it = saved_.find(s.id);
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
@@ -713,7 +700,7 @@ void Viewer::toggle_menu() {
     if (!game_) return;
     end_move();
     // (the game's own pages are about its devices: it has them from now on, started or not)
-    nico::Live* live = game_live();
+    nico::Live* live = session_.live();
     if (live) live->devices(&devices_);
     // (no control may have a key the viewer keeps while the game plays)
     std::vector<std::pair<int, std::string>> taken;
@@ -722,10 +709,7 @@ void Viewer::toggle_menu() {
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
     menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
-    if (playing_) {
-        live_->hold(true);
-        live_->controls(nullptr);
-    }
+    session_.under_menu(true);
     panel_dirty_ = true;
 }
 
@@ -767,19 +751,19 @@ void Viewer::menu_done() {
     for (const std::string& id : menu_.take_changed())
         for (const nico::Setting& s : menu_.settings()) {
             if (s.id != id) continue;
-            if (!set_own(id, s.value) && game_live() && game_live()->set(id, s.value) && !playing_ && source_ && !capture_path_.empty() &&
-                !live_frame_)
+            if (!set_own(id, s.value) && session_.live() && session_.live()->set(id, s.value) && !session_.playing() && source_ && !capture_path_.empty() &&
+                !session_.on_frame())
                 build_scene();   // (what the game sets may be of the picture: the snapshot's sky)
             keep(id, s.value);
         }
-    if (!menu_.is_open() && playing_) live_->hold(false);
+    if (!menu_.is_open()) session_.under_menu(false);
     panel_dirty_ = true;
 }
 
 // The game's own pages of the menu: what the menu asked goes to the game, and
 // the page in hand is read from it again (its rows, its window)
 void Viewer::menu_game() {
-    nico::Live* live = game_live();
+    nico::Live* live = session_.live();
     if (!live) return;
     for (const nico::Ask& what : menu_.take_asks()) live->ask(what);
     const int page = menu_.own();
@@ -788,14 +772,13 @@ void Viewer::menu_game() {
 
 // A game that never started and had the devices for the menu lets them go
 void Viewer::drop_spare() {
-    if (!spare_live_) return;
+    if (!session_.spare()) return;
     if (menu_.is_open()) {
         menu_.close();
-        menu_game();                  // (its window over the menu goes with it...
-        spare_live_->in_menu(false);   // ...and whatever that window had a device doing)
+        menu_game();                       // (its window over the menu goes with it...
+        session_.spare()->in_menu(false);   // ...and whatever that window had a device doing)
     }
-    spare_live_->devices(nullptr);
-    spare_live_.reset();
+    session_.drop_spare();
 }
 
 // The game whose folder this is becomes the one the viewer works with: its
@@ -824,6 +807,7 @@ bool Viewer::use_game(const std::string& folder) {
     scene_dirty_ = true;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
     drop_spare();
+    session_.use(game);
     if (menu_.is_open()) menu_.close(), menu_game();
     load_settings();
     load_mod();
@@ -1087,7 +1071,7 @@ void Viewer::name_selected(const std::string& name) {
 
 // The window's title: the game, and the snapshot or what the game is doing
 void Viewer::set_title() {
-    std::string what = live_frame_ ? (playing_ ? "running" : "held") : base_name(capture_path_);
+    std::string what = session_.on_frame() ? (session_.playing() ? "running" : "held") : base_name(capture_path_);
     SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
 }
 
@@ -1111,20 +1095,17 @@ void Viewer::log_models() {
 
 // The newest frame of the running game, if it made one, in the place of the one in hand
 void Viewer::take_live_frame() {
-    if (!live_) return;
-    live_->lighting(lighting());
-    live_->whole(whole_ > 0 && !playing_, whole_ > 1);   // (going, the game as it draws it)
-    if (!live_->frame(pack_, base_)) return;
+    const bool seen = session_.seen();
+    std::vector<nico::Image> images;
+    if (!session_.frame(pack_, lighting(), whole_, base_, images)) return;
     log_models();
-    if (!live_seen_) panel_dirty_ = true;
-    live_seen_ = true;
-    std::vector<nico::Image> images = live_->take_images();
+    if (!seen) panel_dirty_ = true;
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = true;
-    if (!playing_) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
-    if (!playing_) {   // (held: the game's memory stays as it is)
-        objects_ = live_->objects();
+    if (!session_.playing()) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
+    if (!session_.playing()) {   // (held: the game's memory stays as it is)
+        objects_ = session_.running()->objects();
         if (object_picked_ >= int(objects_.size())) object_picked_ = -1;
     }
 }
@@ -1133,25 +1114,21 @@ void Viewer::take_live_frame() {
 // seen through its own camera and the keyboard is its controls; held, the
 // frame it stopped on is the viewer's
 void Viewer::play() {
-    if (!live_) {
-        std::unique_ptr<nico::Live> live = spare_live_ ? std::move(spare_live_) : nico_live(game_);
-        if (!live) {
-            say(strf("This build cannot run %s: it has no program of that game (docs/LIVE.md)", game_->name), true);
-            return;
-        }
-        live->set_texture_pack(textures_dir_, renderer_.image_slots());
+    if (!session_.started()) {
         // What the game keeps goes to a folder of the engine's own inside the
         // game's save folder: the game's own program keeps its settings and records
         CreateDirectoryA("save", nullptr);
         std::string error;
-        if (!live->start(full_path(args_.data_dir.empty() ? "data" : args_.data_dir), full_path("save/nico_engine"), error)) {
+        switch (session_.start(game_dir_, textures_dir_, renderer_.image_slots(), full_path(args_.data_dir.empty() ? "data" : args_.data_dir),
+                               full_path("save/nico_engine"), wide_, &devices_, error)) {
+        case viewer::GameSession::Start::Started: break;
+        case viewer::GameSession::Start::NoProgram:
+            say(strf("This build cannot run %s: it has no program of that game (docs/LIVE.md)", game_->name), true);
+            return;
+        case viewer::GameSession::Start::Failed:
             report(std::string("Cannot run ") + game_->name + ":\n" + error, true);
             return;
         }
-        live_ = std::move(live);
-        live_->wide(wide_);
-        live_->devices(&devices_);
-        live_dir_ = game_dir_;
         printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
         // (nothing of the snapshot stays on screen while the game gets to its first picture)
         const float w = base_.screen_w, h = base_.screen_h;
@@ -1159,11 +1136,9 @@ void Viewer::play() {
         base_.screen_w = w, base_.screen_h = h;
     }
     end_move();
-    playing_ = !playing_;
-    live_->hold(!playing_);
+    session_.go(!session_.playing());
     if (log_) fflush(log_);   // (held: what was written so far can be read)
-    if (playing_) {
-        live_frame_ = true;
+    if (session_.playing()) {
         cam_.reset();
         opt_.selected = -1;
         opt_.solo = -1;
@@ -1174,7 +1149,6 @@ void Viewer::play() {
         status_.clear();
         printf("%s goes on\n", game_->name);
     } else {
-        live_->controls(nullptr);
         say(strf("%s held at frame %llu: F5 goes on", game_->name, (unsigned long long)base_.number));
     }
     fflush(stdout);
@@ -1189,7 +1163,7 @@ bool Viewer::open(const std::string& given) {
     std::string folder = game_folder_of(path);
     if (folder.empty()) folder = args_.game_dir;
     // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
-    if (live_ && !folder.empty() && _stricmp(full_path(folder).c_str(), live_dir_.c_str()) != 0) {
+    if (session_.started() && !folder.empty() && _stricmp(full_path(folder).c_str(), session_.dir().c_str()) != 0) {
         say(strf("%s is running: close the viewer to open another game's snapshot", game_->name), true);
         return false;
     }
@@ -1212,7 +1186,7 @@ bool Viewer::open(const std::string& given) {
         return false;
     }
     capture_path_ = path;
-    live_frame_ = false;   // (the game, if it runs, stays held: F5 goes back to it)
+    session_.leave_frame();   // (the game, if it runs, stays held: F5 goes back to it)
     cam_.reset();
     opt_.selected = -1;
     opt_.solo = -1;
@@ -1236,7 +1210,7 @@ bool Viewer::open(const std::string& given) {
 void Viewer::refresh() {
     nico::seen_from(base_, cam_, seen_);
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
-    opt_.traces = !playing_;
+    opt_.traces = !session_.playing();
     // (an edit to every copy of the model: all of them lit, the selected one the most)
     opt_.copies = !one_copy_;
     // (the world's far side for the renderer's shadows: not drawn)
@@ -1312,12 +1286,12 @@ void Viewer::export_textures() {
 // full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
     if (menu_.is_open()) return menu_key(vk, repeat);
-    const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, playing_);
+    const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing());
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
     // which hold the game, the panel, the shot, F7's width, M and T, which are
     // no keys of the cabinet's, and F11's full screen)
-    if (playing_) {
+    if (session_.playing()) {
         if (!repeat && c && !(c->flags & viewer::Window)) run(c->cmd);
         return vk != VK_F11;
     }
@@ -1330,7 +1304,7 @@ void Viewer::shot() {
     CreateDirectoryA("out", nullptr);
     std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
     presenter_.capture_next(path);
-    if (!playing_) say("Screenshot saved to " + path);
+    if (!session_.playing()) say("Screenshot saved to " + path);
 }
 
 // What each command does, whether its key, a menu, a chip or a button runs
@@ -1338,7 +1312,7 @@ void Viewer::shot() {
 // window; Q W E without the editor, which fly)
 bool Viewer::run(viewer::Cmd cmd) {
     using viewer::Cmd;
-    if (playing_) {
+    if (session_.playing()) {
         switch (cmd) {
         case Cmd::Options: toggle_menu(); break;
         case Cmd::Play: case Cmd::Hold: play(); break;
@@ -1370,7 +1344,7 @@ bool Viewer::run(viewer::Cmd cmd) {
         say(whole_ == 1   ? "The whole of the frame's memory: every model near or far, at its nearest detail (L: and what the game turned off)"
             : whole_ == 2 ? "The whole of the frame's memory, with what the game turned off (L: as the game draws it)"
                           : "As the game draws it from where its camera is");
-        if (!playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+        if (!session_.playing() && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
         break;
     case Cmd::ToolSelect: case Cmd::ToolMove: case Cmd::ToolTurn: case Cmd::ToolScale:
         // The editor's tools; flying, the keys are the camera's (poll). Without
@@ -1425,7 +1399,7 @@ bool Viewer::run(viewer::Cmd cmd) {
 // A click in the picture selects the model under it; with Ctrl it lets go of
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
-    if (playing_ || menu_.is_open() || (show_panel_ && x < panel_w_)) return;
+    if (session_.playing() || menu_.is_open() || (show_panel_ && x < panel_w_)) return;
     if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
     // (on one of the gizmo's handles: a drag of it begins, and nothing is picked)
     if (editor_on() && gizmo_hover_ >= 0 && gizmo_held_ < 0) {   // (Ctrl as well: it is for steps)
@@ -1552,8 +1526,8 @@ void Viewer::tell_wide(bool rebuild) {
     if (std::fabs(wide - wide_) < 1e-4f) return;
     wide_ = wide;
     if (source_) source_->wide(wide_);
-    if (live_) live_->wide(wide_);
-    if (rebuild && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
+    if (session_.started()) session_.running()->wide(wide_);
+    if (rebuild && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
 }
 
 // The camera. The right button held turns it with the mouse, W A S D move it
@@ -1956,7 +1930,7 @@ void Viewer::draw_top_bar() {
         ImGui::PopFont();
         ImGui::SameLine(0, 18);
     }
-    const bool snapshot = !live_frame_;
+    const bool snapshot = !session_.on_frame();
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
         if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
@@ -2016,11 +1990,11 @@ void Viewer::draw_top_bar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Game")) {
-        const bool can_run = live_ || nico_can_run(game_);
-        if (ImGui::MenuItem(live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
+        const bool can_run = session_.can_run();
+        if (ImGui::MenuItem(session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
         if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
         ImGui::Separator();
-        if (ImGui::MenuItem("Write a report of this frame", nullptr, false, live_ && !playing_ && live_seen_)) write_report();
+        if (ImGui::MenuItem("Write a report of this frame", nullptr, false, session_.started() && !session_.playing() && session_.seen())) write_report();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Window")) {
@@ -2042,8 +2016,8 @@ void Viewer::draw_top_bar() {
     // In the middle: what is in hand, and the game's button
     const std::string what = strf("%s  ·  %s", game_->name,
                                   snapshot ? base_name(capture_path_).c_str() : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
-    const bool can_run = live_ || nico_can_run(game_);
-    const char* play_name = live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Play";
+    const bool can_run = session_.can_run();
+    const char* play_name = session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Play";
     const float what_w = ImGui::CalcTextSize(what.c_str()).x + h * 0.9f;
     const float play_w = ImGui::GetFontSize() + ImGui::CalcTextSize(play_name).x + h * 0.9f;
     const float middle = std::max(ImGui::GetCursorPosX() + 16, (ImGui::GetWindowWidth() - what_w - play_w - 10) / 2);
@@ -2063,7 +2037,7 @@ void Viewer::draw_top_bar() {
     {
         ImGui::SetCursorPosY(top + 5);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
-        if (ui::icon_button("##play", ui::Icon::Play, live_ ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
+        if (ui::icon_button("##play", ui::Icon::Play, session_.started() ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
             run(viewer::Cmd::Play);
         ImGui::PopStyleVar();
     }
@@ -2106,7 +2080,7 @@ void Viewer::draw_status_bar() {
     if (open && ImGui::BeginMenuBar()) {
         ImGui::PushFont(nullptr, ui::em(0.85f));
         const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(c.dim);
-        ImGui::TextColored(dim, "%s", live_frame_ ? "The game is held  ·  F5 goes on" : "A snapshot  ·  O opens another");
+        ImGui::TextColored(dim, "%s", session_.on_frame() ? "The game is held  ·  F5 goes on" : "A snapshot  ·  O opens another");
         if (!status_.empty()) {
             ImGui::SameLine(0, 24);
             ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
@@ -2333,11 +2307,11 @@ void Viewer::draw_frame_models() {
 void Viewer::draw_objects() {
     const Editor::Colors& c = Editor::colors();
     if (!ImGui::Begin("Objects", &show_objects_)) return ImGui::End();
-    if (!live_ || !live_seen_) {
+    if (!session_.started() || !session_.seen()) {
         ImGui::TextWrapped("The objects a game places by itself are read from its memory: run the game (F5) and hold it.");
         return ImGui::End();
     }
-    if (playing_) {
+    if (session_.playing()) {
         ImGui::TextDisabled("Read again when the game is held (F5).");
     }
     {   // (the filter, with a magnifying glass in front)
@@ -2421,8 +2395,8 @@ void Viewer::draw_objects() {
 // its models are (model_log.h), to reports/<game>_<frame>.txt beside the
 // program, for finding out how the game lays out its world
 void Viewer::write_report() {
-    if (!live_ || playing_) return;
-    std::string text = live_->report();
+    if (!session_.started() || session_.playing()) return;
+    std::string text = session_.running()->report();
     if (text.empty()) return say(strf("%s has nothing to report", game_->name), true);
     text += "\n" + nico::model_log_head() + nico::model_log(base_, {});
     const std::string folder = exe_folder() + "reports";
@@ -2665,8 +2639,8 @@ void Viewer::draw_transform(const nico::Edit* e) {
 // to be seen on anything. true: some were drawn (and then the mouse's arrow
 // is not, over the window)
 bool Viewer::draw_sights() {
-    if (!live_) return false;
-    const std::vector<nico::Sight> sights = live_->sights();
+    if (!session_.started()) return false;
+    const std::vector<nico::Sight> sights = session_.running()->sights();
     if (sights.empty()) return false;
     const nico::Layout lay = layout();
     const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
@@ -2700,7 +2674,7 @@ bool Viewer::draw_sights() {
 }
 
 void Viewer::draw_object_marks() {
-    if (!object_marks_ || objects_.empty() || !live_ || playing_) return;
+    if (!object_marks_ || objects_.empty() || !session_.started() || session_.playing()) return;
     const nico::View* world = nullptr;
     for (const nico::View& v : seen_.views)
         if (v.game_space && v.role == nico::View::Role::World && opt_.shows(seen_, uint32_t(&v - seen_.views.data()))) {
@@ -3034,7 +3008,7 @@ void Viewer::draw_options() {
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
     ImGui::TextDisabled("%s", game_ ? game_->name : "");
     ImGui::Dummy({0, 6});
-    const int first_own = int(menu_.pages().size()) - int(game_live() ? game_live()->pages().size() : 0);
+    const int first_own = int(menu_.pages().size()) - int(session_.live() ? session_.live()->pages().size() : 0);
     for (int i = 0; i < int(menu_.pages().size()); i++) {
         const bool is = i == menu_.page();
         ImGui::PushID(i);
@@ -3475,12 +3449,12 @@ void Viewer::draw_panel() {
     };
 
     line("NICO ENGINE  capture viewer", TITLE);
-    if (playing_) {   // the game going: what the keys are, and nothing of a frame that is gone at once
+    if (session_.playing()) {   // the game going: what the keys are, and nothing of a frame that is gone at once
         line(strf("%s  running in the engine", game_->name));
-        if (!live_seen_) line("Starting: its power-on tests go by unseen...", GOOD);
+        if (!session_.seen()) line("Starting: its power-on tests go by unseen...", GOOD);
         y += lh / 2;
         line("THE CABINET'S CONTROLS", TITLE);
-        for (const std::string& keys : live_->keys()) line(keys, DIM);
+        for (const std::string& keys : session_.running()->keys()) line(keys, DIM);
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (const nico::Pad& pad = devices_.pad(i); pad.connected) line(strf("Pad %d: %s", i + 1, pad.name.c_str()), GOOD);
         y += lh / 2;
@@ -3501,7 +3475,7 @@ void Viewer::draw_panel() {
         if (const uint32_t* picture = panel_.end()) ui_.set_image(picture, uint32_t(client_w_), uint32_t(client_h_));
         return;
     }
-    line(strf("%s  %s", game_->name, live_frame_ ? "held (F5 goes on)" : base_name(capture_path_).c_str()));
+    line(strf("%s  %s", game_->name, session_.on_frame() ? "held (F5 goes on)" : base_name(capture_path_).c_str()));
     line(strf("frame %llu: %zu viewports, %zu models, %zu polygons", (unsigned long long)base_.number, base_.views.size(),
                 base_.models.size(), base_.polygons),
          DIM);
@@ -3588,7 +3562,7 @@ void Viewer::draw_panel() {
     line("Del: hide it   Arrows, PgUp PgDn: move it", DIM);
     line("C: this copy alone, or every copy of the model", DIM);
     line("Backspace: as it was (Ctrl: all)   Ctrl+Z, Y: undo", DIM);
-    line(live_ ? (live_frame_ ? "F5: the game goes on" : "F5: back to the game") : nico_can_run(game_) ? "F5: run the game" : "", live_ ? INK : DIM);
+    line(session_.started() ? (session_.on_frame() ? "F5: the game goes on" : "F5: back to the game") : nico_can_run(game_) ? "F5: run the game" : "", session_.started() ? INK : DIM);
     if (!status_.empty()) {
         // (what does not fit is in the console)
         std::string s = status_;
@@ -3643,7 +3617,7 @@ int Viewer::run(const Args& args) {
     if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;
     if (path.empty()) set_title();
     if (args.play) play();
-    if (path.empty() && !live_) return 1;   // (no snapshot and no game: nothing to show)
+    if (path.empty() && !session_.started()) return 1;   // (no snapshot and no game: nothing to show)
 
     presenter_.input_hook = [this](UINT msg, WPARAM wp, LPARAM lp) -> bool {
         switch (msg) {
@@ -3653,7 +3627,7 @@ int Viewer::run(const Args& args) {
             if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
-            if (!playing_ && !menu_.is_open()) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
+            if (!session_.playing() && !menu_.is_open()) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
             return true;
         }
         return false;
@@ -3703,7 +3677,7 @@ int Viewer::run(const Args& args) {
             const bool listening = menu_.listening();
             const std::string note = menu_.note();
             menu_.pad(pad);
-            if (nico::Live* live = game_live())
+            if (nico::Live* live = session_.live())
                 for (const nico::Menu::Key k : live->in_menu(in_front)) menu_.key(k);
             menu_.wait(dt);
             if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || row != menu_.row() || choice != menu_.choice() ||
@@ -3714,7 +3688,7 @@ int Viewer::run(const Args& args) {
                    (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
             toggle_menu();
         }
-        if (playing_ && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
+        if (session_.playing() && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
             // (the mouse's buttons are among the keys, as the hand has them:
             // GetAsyncKeyState tells them as they are on the mouse)
             const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
@@ -3727,12 +3701,12 @@ int Viewer::run(const Args& args) {
             const nico::Layout lay = layout();
             const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
             if (in_front && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at) && lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)
-                live_->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
-            live_->controls(in_front ? &held : nullptr);
+                session_.running()->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
+            session_.running()->controls(in_front ? &held : nullptr);
         }
-        if (live_frame_) take_live_frame();
+        if (session_.on_frame()) take_live_frame();
         const bool was_free = cam_.moved();
-        if (!playing_ && !menu_.is_open()) poll(dt);
+        if (!session_.playing() && !menu_.is_open()) poll(dt);
         if (cam_.moved() != was_free) panel_dirty_ = true;
         if (scene_dirty_) refresh();
         // (redrawn a few times a second at most: it is a picture of the whole window)
@@ -3745,7 +3719,7 @@ int Viewer::run(const Args& args) {
         editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
-        const bool sights = playing_ && !menu_.is_open() && editor_.ok() && draw_sights();
+        const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
         if (drag_ == Drag::None) presenter_.set_cursor_visible(!sights);
         editor_.end();
         place_picture();
@@ -3757,10 +3731,10 @@ int Viewer::run(const Args& args) {
         });
     }
     // A game that ran is parked first: its sound stops, what it keeps is written
-    const bool ran = live_ != nullptr;
+    const bool ran = session_.started();
     if (log_) fclose(log_), log_ = nullptr;
     drop_spare();
-    if (ran) live_->stop();
+    if (ran) session_.stop();
     devices_.shutdown();
     g_editor = nullptr;
     if (editor_.ok()) vkDeviceWaitIdle(presenter_.device());

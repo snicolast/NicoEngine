@@ -684,6 +684,7 @@ target_link_libraries(imgui PUBLIC imm32 dwmapi)
 add_executable(NicoViewer
     viewer/viewer_main.cpp
     viewer/commands.cpp
+    viewer/game_session.cpp
     viewer/panel.cpp
     viewer/editor.cpp
     viewer/widgets.cpp

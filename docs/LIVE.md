@@ -32,12 +32,15 @@ both as they are in the checkout of the game:
   own build made from your ROM.
 
 The engine stands where the game's window does (its `src\runtime\app.cpp`,
-which is not compiled): `model3/games/<game>/live_game.cpp` starts the boards
+which is not compiled): the game's side, `live_game.cpp`, starts the boards
 and gives the game its controls, `live_host.cpp` beside it has the few things
 the emulator asks of its window, and `model3/live_source.cpp`, the same for
 every game, takes each frame the game sends to the Real3D board and makes it
 into a Nico Frame. The viewer sees none of this: it asks for a `nico::Live`
-(`frame/source.h`).
+(`frame/source.h`). The game's side is in the game's own repository when the
+game keeps the game API (its `src/engine/`, and its `docs/NICOENGINE.md`: The
+Lost World so far), or here, in `model3/games/<game>/`, until it does
+([GAME_API.md](GAME_API.md)).
 
 One viewer holds every game that can run, each one's emulator and program
 whole. The C++ of each is compiled inside a namespace of that game, so two
@@ -51,8 +54,9 @@ The gamepads are the engine's to read, once for every game (`input/`, with
 SDL3, the same library the games use): a game is given them as they are, the
 sticks, the triggers and the buttons by their place on the pad
 (`frame/controls.h`), and its adapter says what each does in that game
-(`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`,
-`model3/games/lw/live_guns.h`). The
+(`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`), or one of
+the engine's control modules does, the same for every game played with it
+(`modules/light_guns.h`, the light guns: The Lost World). The
 mouse is given the same way: where it points over the game's own screen
 (`nico::Live::pointer`), its buttons among the keys. The steering wheel is not the engine's
 yet: it is read by the game's own code (its `src\runtime\wheel.cpp`,
@@ -522,8 +526,8 @@ wheel do to Sega Rally 2's cabinet, with no device and no game, and the same
 once the controls were given other keys and buttons; `swt_lever_test` does
 so for Star Wars Trilogy's lever with the keyboard, the mouse and a pad:
 where the lever is held for the sight to be under the pointer, how fast a
-stick moves the sight, which of the mouse and the pad aims; `lw_guns_test`
-for The Lost World's two guns: the mouse as player 1's, a shot outside the
+stick moves the sight, which of the mouse and the pad aims; `light_guns_test`
+for the light gun module's two guns (The Lost World's): the mouse as player 1's, a shot outside the
 picture, whose gun each pad is, the aim assist over targets made up by hand.
 `settings_test` checks
 the options by themselves: what a value may be, the file, and the menu key by

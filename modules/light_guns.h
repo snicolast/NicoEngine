@@ -1,20 +1,24 @@
-// The Lost World's cabinet as it is played inside the engine: what the
-// keyboard, the mouse and the gamepads do to its two guns. As the game's own
-// window has them (its src/runtime/app.cpp and gamepad.cpp), without its
-// menus, and without what that window does besides: no second mouse as
-// player 2's gun, no gyroscope.
+// The light gun module (NICO_MODULE_GUN in api/nico_game_api.h): what the
+// keyboard, the mouse and the gamepads do to a cabinet's two light guns,
+// the same for every game played with them. The game says who is in a game,
+// how far beyond its screen a wider picture reaches and what there is to
+// shoot at (Seen); it gets each gun's aim, trigger and reload and the
+// cabinet's coin, START, TEST and SERVICE (Guns), and does with them what
+// its own program does. First made for The Lost World, as its own window
+// reads its guns (its src/runtime/app_input.cpp and gamepad.cpp): no second
+// mouse as player 2's gun yet, no gyroscope.
 //
-// Apart from live_game.cpp, and with nothing of the game's emulator or of
-// Windows in it: it is tried by itself (tests/lw_guns_test.cpp).
+// Nothing of a game or of Windows in it: it is tried by itself
+// (tests/light_guns_test.cpp).
 //
 //   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE
 //   Mouse     player 1's gun: it points where the mouse does, the left
 //             button fires and the right one reloads. A shot outside the
-//             picture, or on its very edge, reloads, as on the cabinet
+//             picture, or on its very edge, reloads, as on a cabinet
 //   Gamepad   the sticks move the gun's sight, which stays where it is left;
 //             RT, RB and A fire, LT, LB and X reload, START joins the game
 //             (a credit and START), BACK is a coin. A stick pressed puts the
-//             sight back in the middle. Over a dinosaur the sight slows down
+//             sight back in the middle. Over a target the sight slows down
 //             and follows it (the aim assist)
 //
 // The first pad plugged in shares player 1's gun with the mouse: whichever
@@ -30,9 +34,9 @@
 #include "controls.h"
 #include "settings.h"
 
-namespace game {
+namespace nico::gun {
 
-// The cabinet's controls: the game's own Inputs, as plain values
+// A light gun cabinet's controls, as plain values
 struct Guns {
     bool coin[2] = {false, false}, start[2] = {false, false}, test = false, service = false;   // held
     struct Gun {
@@ -129,4 +133,4 @@ private:
     PadState pad_[nico::Devices::PADS];
 };
 
-}   // namespace game
+}   // namespace nico::gun

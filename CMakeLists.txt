@@ -28,6 +28,9 @@ endif()
 #   model3/   the Model 3 adapter: a game's frames made into Nico Frames, from
 #             a snapshot or from the game itself, running
 #   input/    the gamepads a game is played with, read once for every game
+#   modules/  the control modules a game is played with (NICO_MODULE_*): the
+#             light guns, so far. Compiled with no game
+#   api/      the game API (docs/GAME_API.md): what a game gives the engine
 #   viewer/   NicoViewer, the capture viewer: one program for every game
 #
 # The adapter does not read a game's frames by itself yet: it is compiled with
@@ -60,7 +63,7 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif()
 
-set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render)
+set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render ${CMAKE_SOURCE_DIR}/modules)
 # A game's own headers that stay outside its namespace too, as the engine's:
 # libraries written to be in the global one (the OGS-TS writer names its
 # types from it, ::ogs::...)
@@ -78,7 +81,7 @@ set(NICO_THIRD_PARTY)   # the first one's third_party
 #     }
 # The headers that are not to be inside the namespace are included first, so
 # that their own guards leave them out when the source asks for them: those
-# in <...>, the engine's (frame/, render/), whose types are the same for
+# in <...>, the engine's (frame/, render/, modules/), whose types are the same for
 # every game, and the libraries in NICO_OUTSIDE. They are found by reading the source and what it includes, as
 # the compiler would look for it (INCLUDE: the target's include folders).
 # Only the headers of that one source: Windows' define words (near, far) that
@@ -158,7 +161,44 @@ function(nico_wrap out namespace folder)
     set(${out} ${result} PARENT_SCOPE)
 endfunction()
 
-# nico_model3_game(<id> <folder> SOURCES <the game's own files, from its src/video>...)
+# nico_game_side(<id> <folder>): where a game's side for the engine is, in
+# NICO_SIDE, and what the engine compiles of the game, in NICO_GAME_*. A game
+# that keeps the game API (docs/GAME_API.md) has its side in its own
+# src/engine/, with nico_game.cmake saying what of it the engine compiles;
+# one that does not yet has it here, in model3/games/<id>/, and the lists
+# where the engine calls nico_model3_game and nico_model3_live for it.
+file(STRINGS ${CMAKE_SOURCE_DIR}/api/nico_game_api.h NICO_GAME_API_VERSION REGEX "^#define NICO_GAME_API_VERSION ")
+string(REGEX REPLACE "^#define NICO_GAME_API_VERSION +([0-9]+).*" "\\1" NICO_GAME_API_VERSION "${NICO_GAME_API_VERSION}")
+macro(nico_game_side id dir)
+    set(NICO_GAME_API)
+    set(NICO_GAME_ADAPTER_SOURCES)
+    set(NICO_GAME_LIVE_SOURCES)
+    set(NICO_GAME_LIVE_C_SOURCES)
+    set(NICO_GAME_LIVE_INCLUDE)
+    set(NICO_GAME_MUSASHI)
+    set(NICO_GAME_HOST live_host.cpp)
+    set(NICO_GAME_START live_game.cpp)
+    if(EXISTS ${dir}/src/engine/nico_game.cmake)
+        include(${dir}/src/engine/nico_game.cmake)
+        set(NICO_SIDE ${dir}/src/engine)
+        if(NOT "${NICO_GAME_ID}" STREQUAL "${id}")
+            message(FATAL_ERROR "${dir}/src/engine/nico_game.cmake is the side of the game \"${NICO_GAME_ID}\", not of ${id}")
+        endif()
+        if(NICO_GAME_API LESS NICO_GAME_API_VERSION)
+            message(WARNING "The game in ${dir} keeps the game API version ${NICO_GAME_API}; the engine's is "
+                            "${NICO_GAME_API_VERSION} (docs/GAME_API.md). Update that folder (git pull).")
+        endif()
+    elseif(EXISTS ${CMAKE_SOURCE_DIR}/model3/games/${id})
+        set(NICO_SIDE ${CMAKE_SOURCE_DIR}/model3/games/${id})
+    else()
+        message(FATAL_ERROR "The game in ${dir} is older than the engine needs: its side for the engine "
+                            "(src/engine/, docs/NICOENGINE.md) is not there. Update that folder (git pull) and build again.")
+    endif()
+endmacro()
+
+# nico_model3_game(<id> <folder> [SOURCES <the game's own files, from its src/video>...])
+# (SOURCES: for a game whose side is still the engine's; one that keeps the
+# API lists them in its nico_game.cmake)
 # The Model 3 adapter for one game: the object library model3_<id>, in the
 # namespace nico_<id>, and its test adapter_test_<id>
 function(nico_model3_game id dir)
@@ -179,7 +219,8 @@ function(nico_model3_game id dir)
         message(FATAL_ERROR "The game in ${dir} is older than the adapter needs (its scene builder does not give "
                             "the models it drew). Update that folder (git pull) and build again.")
     endif()
-    message(STATUS "Adapter for ${id}: with the scene builder of ${dir}")
+    nico_game_side(${id} ${dir})
+    message(STATUS "Adapter for ${id}: with the scene builder of ${dir}, its side in ${NICO_SIDE}")
     set(video ${dir}/src/video)
     # The game's packs (HD textures, letters and 2D pictures from a textures/
     # folder): Star Wars Trilogy took them out of its own code (2026-11-24),
@@ -192,11 +233,11 @@ function(nico_model3_game id dir)
         endif()
     endforeach()
     set(own)
-    foreach(f ${G_SOURCES})
+    foreach(f ${G_SOURCES} ${NICO_GAME_ADAPTER_SOURCES})
         list(APPEND own ${video}/${f})
     endforeach()
-    # (the game's folder before the engine's: both have files of the same name)
-    set(include ${CMAKE_SOURCE_DIR}/model3/games/${id} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame)
+    # (the game's side before the engine's: both have files of the same name)
+    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame)
     nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/model3-${id}
         INCLUDE ${include}
         SOURCES
@@ -253,7 +294,7 @@ endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
 nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
-nico_model3_game(lw "${LW_DIR}" SOURCES sky_procedural.cpp)
+nico_model3_game(lw "${LW_DIR}")   # (its side: its src/engine/nico_game.cmake)
 
 if(NOT NICO_GAMES)
     message(FATAL_ERROR "No game found. The adapters are built with a game's scene builder: give the folder of "
@@ -318,8 +359,8 @@ set(imgui_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
 # and live_game_<id>, in the namespace nico_<id> as the adapter. The first is
 # the game's own emulator of the board (src/runtime, src/audio) and its
 # recompiled program, compiled as they are, with the engine in the place of
-# the game's window (model3/live_source.cpp, model3/games/<id>/live_host.cpp);
-# the second is what starts that game (model3/games/<id>/live_game.cpp), which
+# the game's window (model3/live_source.cpp, the game side's live_host.cpp);
+# the second is what starts that game (the game side's live_game.cpp), which
 # the test live_test_<id> puts a game of its own in the place of.
 #
 # The recompiled program is made from the ROM by the game's own build, on the
@@ -341,6 +382,13 @@ function(nico_model3_live id dir)
     endif()
     file(TO_CMAKE_PATH "${dir}" dir)
     get_filename_component(dir "${dir}" ABSOLUTE)
+    nico_game_side(${id} ${dir})
+    list(APPEND L_SOURCES ${NICO_GAME_LIVE_SOURCES})
+    list(APPEND L_C_SOURCES ${NICO_GAME_LIVE_C_SOURCES})
+    list(APPEND L_INCLUDE ${NICO_GAME_LIVE_INCLUDE})
+    if(NICO_GAME_MUSASHI)
+        set(L_MUSASHI ${NICO_GAME_MUSASHI})
+    endif()
     set(GEN_SOURCES)
     if(NICO_LIVE_STANDIN)
         set(gen ${CMAKE_BINARY_DIR}/live-${id}-standin)
@@ -422,18 +470,18 @@ const int g_fn_count = 1;
         list(APPEND game_include ${musashi} ${musashi_gen})
     endif()
 
-    set(include ${CMAKE_SOURCE_DIR}/model3/games/${id} ${CMAKE_SOURCE_DIR}/model3 ${dir}/src/runtime ${dir}/src/video
-        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame)
+    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${dir}/src/runtime ${dir}/src/video
+        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/modules)
     nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
         SOURCES
             model3/live_source.cpp
-            model3/games/${id}/live_host.cpp
+            ${NICO_SIDE}/${NICO_GAME_HOST}
             ${L_ENGINE_SOURCES}
             ${own})
     nico_wrap(game_source nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
-        SOURCES model3/games/${id}/live_game.cpp)
+        SOURCES ${NICO_SIDE}/${NICO_GAME_START})
     nico_wrap(program nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
         SOURCES ${GEN_SOURCES})
@@ -550,25 +598,8 @@ nico_model3_live(swt "${SWT_DIR}"
     INCLUDE third_party/z80 third_party/minimp3
     MUSASHI third_party/musashi)
 
-# (the cabinet's game alone: the survival mode, the shuffled encounters and
-# the records of its PC edition are not compiled, live_host.cpp stands for
-# them. No music board and no Z80 in this one)
-nico_model3_live(lw "${LW_DIR}"
-    ENGINE_SOURCES model3/games/lw/live_guns.cpp
-    SOURCES
-        runtime/runtime.cpp
-        runtime/eeprom.cpp
-        runtime/disk_writer.cpp
-        runtime/inputs.cpp
-        runtime/scsi53c810.cpp
-        runtime/game_flow.cpp
-        runtime/game_modes.cpp
-        audio/audio_out.cpp
-        audio/audio_stream.cpp
-        audio/scsp.cpp
-        audio/sound_board.cpp
-        audio/weather_sound.cpp
-    MUSASHI third_party/musashi)
+# (what of it, its side says: its src/engine/nico_game.cmake)
+nico_model3_live(lw "${LW_DIR}")
 
 # The games the viewer is built with: nico_games() in nico_games.h
 set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <memory>\n#include <vector>\n\n#include \"source.h\"\n\n")
@@ -661,6 +692,7 @@ add_executable(NicoViewer
     frame/mod.cpp
     frame/model_log.cpp
     frame/settings.cpp
+    modules/light_guns.cpp
     render/extras.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
@@ -725,9 +757,9 @@ if(NICO_TESTS)
     target_include_directories(swt_lever_test PRIVATE frame model3/games/swt)
     add_test(NAME swt_lever COMMAND swt_lever_test)
     # ... and the mouse, the keyboard and the pads to The Lost World's two guns: no game, no device
-    add_executable(lw_guns_test tests/lw_guns_test.cpp model3/games/lw/live_guns.cpp frame/settings.cpp)
-    target_include_directories(lw_guns_test PRIVATE frame model3/games/lw)
-    add_test(NAME lw_guns COMMAND lw_guns_test)
+    add_executable(light_guns_test tests/light_guns_test.cpp modules/light_guns.cpp frame/settings.cpp)
+    target_include_directories(light_guns_test PRIVATE frame modules)
+    add_test(NAME light_guns COMMAND light_guns_test)
     # Sega Rally 2's wheel as a page of the menu: the game's own code for it as it
     # is, the engine's devices, and a wheel that SDL makes up. No game runs
     if("sr2" IN_LIST NICO_LIVE_GAMES)
@@ -762,7 +794,7 @@ if(NICO_TESTS)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)
         target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
-        target_compile_options(lw_guns_test PRIVATE /W4 /utf-8)
-        target_compile_definitions(lw_guns_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(light_guns_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(light_guns_test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endif()

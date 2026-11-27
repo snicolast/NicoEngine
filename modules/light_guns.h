@@ -1,20 +1,24 @@
-// The Lost World's cabinet as it is played inside the engine: what the
-// keyboard, the mouse and the gamepads do to its two guns. As the game's own
-// window has them (its src/runtime/app.cpp and gamepad.cpp), without its
-// menus, and without what that window does besides: no second mouse as
-// player 2's gun, no gyroscope.
+// The light gun module (NICO_MODULE_GUN in api/nico_game_api.h): what the
+// keyboard, the mouse and the gamepads do to a cabinet's two light guns,
+// the same for every game played with them. The game says who is in a game,
+// how far beyond its screen a wider picture reaches and what there is to
+// shoot at (Seen); it gets each gun's aim, trigger and reload and the
+// cabinet's coin, START, TEST and SERVICE (Guns), and does with them what
+// its own program does. First made for The Lost World, as its own window
+// reads its guns (its src/runtime/app_input.cpp and gamepad.cpp): no second
+// mouse as player 2's gun yet, no gyroscope.
 //
-// Apart from live_game.cpp, and with nothing of the game's emulator or of
-// Windows in it: it is tried by itself (tests/lw_guns_test.cpp).
+// Nothing of a game or of Windows in it: it is tried by itself
+// (tests/light_guns_test.cpp).
 //
 //   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE
 //   Mouse     player 1's gun: it points where the mouse does, the left
 //             button fires and the right one reloads. A shot outside the
-//             picture, or on its very edge, reloads, as on the cabinet
+//             picture, or on its very edge, reloads, as on a cabinet
 //   Gamepad   the sticks move the gun's sight, which stays where it is left;
 //             RT, RB and A fire, LT, LB and X reload, START joins the game
 //             (a credit and START), BACK is a coin. A stick pressed puts the
-//             sight back in the middle. Over a dinosaur the sight slows down
+//             sight back in the middle. Over a target the sight slows down
 //             and follows it (the aim assist)
 //
 // The first pad plugged in shares player 1's gun with the mouse: whichever
@@ -22,6 +26,11 @@
 //
 // Those are the keys and the buttons until a player gives the controls
 // others (Controls, and the settings a menu lists them as).
+//
+// The guns' sights are the engine's to draw, not the game's (a game's own
+// picture of them is drawn by its own window, which the engine does not
+// have): sights() says where they are and how they look, as the players set
+// them on the menu's page "Crosshair".
 #pragma once
 #include <functional>
 #include <string>
@@ -30,9 +39,9 @@
 #include "controls.h"
 #include "settings.h"
 
-namespace game {
+namespace nico::gun {
 
-// The cabinet's controls: the game's own Inputs, as plain values
+// A light gun cabinet's controls, as plain values
 struct Guns {
     bool coin[2] = {false, false}, start[2] = {false, false}, test = false, service = false;   // held
     struct Gun {
@@ -83,6 +92,8 @@ struct Controls {
     int mouse = 1;         // 0: the mouse is not read; 1: it is player 1's gun
     int stick_speed = 5;   // 1..10: how fast a pad's sticks move the sight
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
+    int sight = nico::Sight::RingCross;   // how the sights are drawn (nico::Sight::Look; Off: not at all)
+    int sight_size = 5;                   // 1..10
 };
 
 class Shooters {
@@ -104,6 +115,11 @@ public:
     // of a wider picture, or outside it); nullptr: nowhere known. `now`:
     // seconds, of any clock
     const Guns& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now);
+    // The sights to draw, as the last step left them: player 1's once
+    // something has aimed it, player 2's while that player is in a game or
+    // a pad of theirs is in their hands; none outside the picture, none
+    // when the players turned them off
+    std::vector<nico::Sight> sights() const;
 
 private:
     struct PadState {
@@ -122,6 +138,9 @@ private:
     Guns d_;
     double last_ = -1;
     float at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was last pointed
+    bool aimed_[2] = {false, false};      // something has pointed it since the start
+    bool in_hand_[2] = {false, false};    // at the last step: in a game, or a pad of theirs was used
+    float reach_ = 0;                     // at the last step
     int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
     bool mouse_blocked_ = false;          // its buttons are not read until let go
@@ -129,4 +148,4 @@ private:
     PadState pad_[nico::Devices::PADS];
 };
 
-}   // namespace game
+}   // namespace nico::gun

@@ -133,6 +133,9 @@ public:
     // memory has it now: a game held, for it goes on changing while it runs.
     // Empty: none, or a game that keeps no such table
     virtual std::vector<WorldObject> objects() const { return {}; }
+    // The guns' sights to draw over the picture now (controls.h, Sight):
+    // a game played with light guns. Empty: none
+    virtual std::vector<Sight> sights() const { return {}; }
     // For whoever finds out how a game does what a tool needs: what the
     // frame in hand was made from, as text, the game's own numbers (its
     // memory's words, its tables). A game held. Empty: nothing to tell

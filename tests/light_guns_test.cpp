@@ -1,5 +1,5 @@
-// What the keyboard, the mouse and the gamepads do to The Lost World's two
-// guns inside the engine (model3/games/lw/live_guns.h), with no game and no
+// What the keyboard, the mouse and the gamepads do to a cabinet's two light
+// guns (the engine's module, modules/light_guns.h), with no game and no
 // device: the keys, the mouse, the pads and what there is to shoot at are
 // made up here.
 #include <cmath>
@@ -10,12 +10,12 @@
 #include <vector>
 
 #include "controls.h"
-#include "live_guns.h"
+#include "light_guns.h"
 
-using game::Guns;
-using game::Seen;
-using game::Shooters;
-using game::Target;
+using nico::gun::Guns;
+using nico::gun::Seen;
+using nico::gun::Shooters;
+using nico::gun::Target;
 using nico::Pad;
 
 static int g_failed = 0;
@@ -704,12 +704,13 @@ void test_settings() {
     Shooters s;
     const std::vector<nico::Setting> all = s.settings();
     const char* ids[] = {"key_coin",   "key_start",  "key_coin_2", "key_start_2",  "key_test",     "key_service",  "mouse_aim", "pad_stick_speed", "pad_aim_assist",
-                         "pad_fire",   "pad_fire_2", "pad_fire_3", "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start"};
+                         "pad_fire",   "pad_fire_2", "pad_fire_3", "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
+                         "sight",      "sight_size"};
     CHECK(all.size() == std::size(ids));
     for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
-        CHECK(a.group == (i < 6 ? "Keyboard" : i == 6 ? "Mouse" : "Pad"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i == 6 ? "Mouse" : i < 17 ? "Pad" : "Crosshair"));
         CHECK(a.fixed == (i >= 2 && i < 6));
     }
     CHECK(all[0].value == '5' && all[1].value == '1' && all[2].value == '6' && all[3].value == '2' && all[4].value == KEY_F2 && all[5].value == KEY_F3);
@@ -719,6 +720,8 @@ void test_settings() {
     CHECK(all[9].value == Pad::RightTrigger && all[10].value == Pad::RightShoulder && all[11].value == Pad::South);
     CHECK(all[12].value == Pad::LeftTrigger && all[13].value == Pad::LeftShoulder && all[14].value == Pad::West);
     CHECK(all[15].value == Pad::Back && all[16].value == Pad::Start);
+    CHECK(all[17].kind == nico::Setting::Kind::Choice && all[17].value == nico::Sight::RingCross && all[17].choices.size() == nico::Sight::LOOKS);
+    CHECK(all[18].kind == nico::Setting::Kind::Level && all[18].value == 5 && all[18].least == 1 && all[18].most == 10);
 
     // Set by its id, with a value of its own; the ones that are always the same are not set
     CHECK(s.set("key_coin", 'C') && s.set("key_start", 'S') && s.set("pad_reload_3", Pad::East) && s.set("pad_fire_2", -1));
@@ -757,6 +760,36 @@ void test_settings() {
     CHECK(text.find("Mouse:") == std::string::npos && text.find("none fires") != std::string::npos);
 }
 
+void test_sights() {
+    Bench b;
+    b.step();
+    CHECK(b.shooters.sights().empty());   // nothing has aimed yet
+    b.point(0.25f, 0.75f);
+    b.step();
+    std::vector<nico::Sight> v = b.shooters.sights();
+    CHECK(v.size() == 1 && v[0].player == 0 && v[0].x == 0.25f && v[0].y == 0.75f && v[0].look == nico::Sight::RingCross && v[0].size == 5);
+    // Off the picture: none (in the sides of a wider one: there)
+    b.point(-0.1f, 0.5f);
+    b.step();
+    CHECK(b.shooters.sights().empty());
+    b.seen.reach = 0.2f;
+    b.step();
+    CHECK(b.shooters.sights().size() == 1);
+    // Player 2's once a pad of theirs is used, or they are in a game
+    b.pads.pads[0].connected = b.pads.pads[1].connected = true;
+    b.step();
+    CHECK(b.shooters.sights().size() == 1);
+    b.pads.pads[1].stick[0][0] = 1;
+    b.step();
+    v = b.shooters.sights();
+    CHECK(v.size() == 2 && v[1].player == 1 && v[1].x > 0.5f);
+    // As the players set them
+    CHECK(b.shooters.set("sight", nico::Sight::Dot) && b.shooters.set("sight_size", 9) && !b.shooters.set("sight_size", 11));
+    v = b.shooters.sights();
+    CHECK(v.size() == 2 && v[0].look == nico::Sight::Dot && v[1].size == 9);
+    CHECK(b.shooters.set("sight", nico::Sight::Off) && b.shooters.sights().empty());
+}
+
 }   // namespace
 
 int main() {
@@ -768,10 +801,11 @@ int main() {
     test_pad_buttons();
     test_aim_assist();
     test_settings();
+    test_sights();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;
     }
-    printf("lw_guns_test: all as expected\n");
+    printf("light_guns_test: all as expected\n");
     return 0;
 }

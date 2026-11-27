@@ -81,6 +81,7 @@ public:
     void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
     bool skies() const override { return game::live_skies(); }
     std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
+    std::vector<nico::Sight> sights() const override { return started_ && !stopped_ ? game::live_sights() : std::vector<nico::Sight>{}; }
     // (the game's tables, then the memory the frame in hand was made from, as the game wrote it)
     std::string report() const override {
         if (!started_ || stopped_) return {};

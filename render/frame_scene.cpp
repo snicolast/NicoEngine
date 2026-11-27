@@ -18,6 +18,7 @@ constexpr struct {
     {Material::SmoothV, R3D_SMOOTH_V},   {Material::Negative, R3D_INVERT_RGB}, {Material::Bright, R3D_TRANSLATOR},
     {Material::InWorld, R3D_WORLD},      {Material::Bodywork, R3D_CAR},       {Material::Actor, R3D_ACTOR},
     {Material::NoShadow, R3D_NO_SHADOW}, {Material::Particle, R3D_DUST},   // (the one kind of particle it draws: r3d.frag's dust())
+    {Material::CastsNoShadow, R3D_CASTS_NO_SHADOW},
 };
 
 uint32_t r3d_flags(const Material& m) {

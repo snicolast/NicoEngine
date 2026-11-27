@@ -151,8 +151,10 @@ static size_t count_flag(const ::R3DScene& s, uint32_t flag) {
 // scenery of the second has faded in). Bit 23 is a particle of Sega Rally
 // 2's remade dust, which the engine's renderer draws
 static uint32_t engine_flags(uint32_t flags) {
-    const bool sr2 = strcmp(game::ID, "sr2") == 0, lw = strcmp(game::ID, "lw") == 0;
-    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18)) | (lw ? 0u : flags & (1u << 20)) | (sr2 ? flags & (1u << 17 | 1u << 23) : 0u);
+    const bool sr2 = strcmp(game::ID, "sr2") == 0, lw = strcmp(game::ID, "lw") == 0, swt = strcmp(game::ID, "swt") == 0;
+    // (Star Wars Trilogy's self-lit surfaces cast no sun shadow: R3D_CASTS_NO_SHADOW)
+    return (flags & 0x3FFFu) | (flags & (1u << 16 | 1u << 18)) | (lw ? 0u : flags & (1u << 20)) | (sr2 ? flags & (1u << 17 | 1u << 23) : 0u) |
+           (swt && (flags & R3D_LUMINOUS) ? 1u << 21 : 0u);
 }
 // A vertex the engine's renderer is given against the game's it was made from, but for where it is
 static bool same_surface(const ::R3DVertex& d, const R3DVertex& from) {
@@ -275,6 +277,7 @@ static void test_scene() {
         CHECK(m.replacement == replacement(from) && m.fog == from.fog && m.specular == from.spec && m.shininess == (i < 12 ? 2 : 0));
         CHECK(m.is(nico::Material::InWorld) == (i < 12) && !m.is(nico::Material::Actor));
         CHECK(m.is(nico::Material::NoShadow) == (i < 12 && strcmp(game::ID, "lw") != 0));
+        CHECK(m.is(nico::Material::CastsNoShadow) == (strcmp(game::ID, "swt") == 0 && m.is(nico::Material::SelfLit)));
         CHECK(m.is(nico::Material::SmoothU) == (i < 12) && !m.is(nico::Material::SmoothV) && m.is(nico::Material::Negative) == (i < 12));
         CHECK(m.is(nico::Material::Bodywork) == (i < 12 && strcmp(game::ID, "sr2") == 0));
         CHECK(x.material == (i < 12 ? frame.vertices[0].material : frame.vertices[12].material));

@@ -39,7 +39,7 @@ static Frame test_frame() {
                   Material::Bright | Material::Bodywork | Material::NoShadow;
     glass.texture = 0x0ABCDEF0;
     Material lamp;
-    lamp.flags = Material::SelfLit | Material::OwnShade;
+    lamp.flags = Material::SelfLit | Material::OwnShade | Material::CastsNoShadow;
     Material mark;
     mark.flags = Material::Mark | Material::OwnShade | Material::InWorld;
     f.materials = {rock, glass, lamp, mark};
@@ -109,7 +109,7 @@ static void test_scene() {
     CHECK(glass.flags == (R3D_TEXTURED | R3D_TEX_ALPHA | R3D_ALPHA_TEST | R3D_MIRROR_V | R3D_SMOOTH_U | R3D_INVERT_RGB | R3D_TRANSLATOR |
                           R3D_CAR | R3D_NO_SHADOW));
     CHECK(glass.tex == 0x0ABCDEF0 && glass.replace == 0 && glass.fog == 0 && glass.spec == 0);
-    CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE));
+    CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_CASTS_NO_SHADOW));
     // A tool's mark: self-lit whatever shading it asks for, and still in the world
     CHECK(mark.flags == (R3D_LUMINOUS | R3D_WORLD));
     CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists, and among the backs)

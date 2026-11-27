@@ -35,7 +35,13 @@ inline void kept_backs(const R3DScene&, const std::vector<std::vector<R3DInstanc
 // What the builder marks that not every game has: what no shadow falls on.
 // What only this game has is its own renderer's to draw (the Death Star's
 // surface, the sand, Vader): the engine's has no such thing yet
-inline uint32_t traits(uint32_t flags) { return (flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u; }
+// What gives off light (laser bolts, blades, engines, fire) casts no sun
+// shadow, as the game's own renderer has it since its PR 147 (issue #112: the
+// shots drew dark lines on Hoth's snow)
+inline uint32_t traits(uint32_t flags) {
+    return ((flags & R3D_NO_SHADOW) ? uint32_t(nico::Material::NoShadow) : 0u) |
+           ((flags & R3D_LUMINOUS) ? uint32_t(nico::Material::CastsNoShadow) : 0u);
+}
 
 // The builder as the adapter wants it: the frame as the arcade board drew it
 // (the game draws one world through several viewports, the planets in one,

@@ -50,10 +50,12 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "commands.h"
 #include "editor.h"
 #include "entities.h"
 #include "free_view.h"
@@ -368,6 +370,8 @@ private:
     void end_move();
     size_t copies(uint32_t id) const;
     bool key(WPARAM vk, bool repeat);
+    bool run(viewer::Cmd cmd);
+    void shot();
     void click(int x, int y, bool let_go);
     bool find_interest();
     bool take_camera();
@@ -710,16 +714,13 @@ void Viewer::toggle_menu() {
     // (the game's own pages are about its devices: it has them from now on, started or not)
     nico::Live* live = game_live();
     if (live) live->devices(&devices_);
-    menu_.open(all_settings(), {{VK_F1, "opens this menu"},
-                                {VK_F5, "holds the game"},
-                                {VK_ESCAPE, "holds the game"},
-                                {VK_TAB, "hides the panel"},
-                                {VK_F7, "sets the picture's width"},
-                                {VK_F11, "is full screen"},
-                                {VK_F12, "takes a shot"},
-                                {'M', "turns the Mod on and off"},
-                                {'T', "turns the pack on and off"}},
-               live ? live->pages() : std::vector<std::string>{});
+    // (no control may have a key the viewer keeps while the game plays)
+    std::vector<std::pair<int, std::string>> taken;
+    for (const viewer::Command& c : viewer::commands())
+        if (c.flags & viewer::Game)
+            for (const viewer::Binding& b : c.binding)
+                if (b.vk) taken.push_back({b.vk, c.in_game});
+    menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
     if (playing_) {
         live_->hold(true);
         live_->controls(nullptr);
@@ -1306,42 +1307,63 @@ void Viewer::export_textures() {
     else say(strf("Only %d of %zu textures could be saved to %s", saved, textures_.size(), EXPORT_DIR), true);
 }
 
-// true: the key was the viewer's (Esc otherwise closes the window, F11 goes full screen)
+// true: the key was the viewer's (Esc otherwise closes the window, F11 goes
+// full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
-    // The game going: the keyboard is the cabinet's (the main loop reads it).
-    // The viewer keeps F5 and Esc, which hold the game, the panel, the shot,
-    // F7's width and F11's full screen
     if (menu_.is_open()) return menu_key(vk, repeat);
+    const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, playing_);
+    // The game going: the keyboard is the cabinet's (the main loop reads it).
+    // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
+    // which hold the game, the panel, the shot, F7's width, M and T, which are
+    // no keys of the cabinet's, and F11's full screen)
     if (playing_) {
-        if (repeat) return vk != VK_F11;
-        if (vk == VK_F1) toggle_menu();
-        if (vk == VK_F5 || vk == VK_ESCAPE) play();
-        if (vk == VK_TAB) show_panel_ = !show_panel_, panel_dirty_ = true;
-        if (vk == VK_F7) next_width();
-        if (vk == 'M') mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true;   // (not a key of the cabinet's)
-        if (vk == 'T') toggle_pack();                                            // (nor this one)
-        if (vk == VK_F12) {
-            CreateDirectoryA("out", nullptr);
-            presenter_.capture_next(strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_));
-        }
+        if (!repeat && c && !(c->flags & viewer::Window)) run(c->cmd);
         return vk != VK_F11;
     }
-    bool lens_key = vk == VK_OEM_PLUS || vk == VK_ADD || vk == VK_OEM_MINUS || vk == VK_SUBTRACT;
-    if (repeat && !lens_key) return vk != VK_ESCAPE && vk != VK_F11;
-    switch (vk) {
-    case '1': opt_.mode = nico::Shading::Normal; break;
-    case '2': opt_.mode = nico::Shading::Flat; break;
-    case '3': opt_.mode = nico::Shading::Wire; break;
-    case 'B': opt_.culled = !opt_.culled; break;
-    case 'H':
+    if (repeat && !(c && (c->flags & viewer::Repeats))) return vk != VK_ESCAPE && vk != VK_F11;
+    if (!c || (c->flags & viewer::Window)) return false;
+    return run(c->cmd);
+}
+
+void Viewer::shot() {
+    CreateDirectoryA("out", nullptr);
+    std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
+    presenter_.capture_next(path);
+    if (!playing_) say("Screenshot saved to " + path);
+}
+
+// What each command does, whether its key, a menu, a chip or a button runs
+// it. true: it was done (false: Esc with nothing selected, which closes the
+// window; Q W E without the editor, which fly)
+bool Viewer::run(viewer::Cmd cmd) {
+    using viewer::Cmd;
+    if (playing_) {
+        switch (cmd) {
+        case Cmd::Options: toggle_menu(); break;
+        case Cmd::Play: case Cmd::Hold: play(); break;
+        case Cmd::Panel: show_panel_ = !show_panel_, panel_dirty_ = true; break;
+        case Cmd::Width: next_width(); break;
+        case Cmd::ModOn: mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true; break;
+        case Cmd::Pack: toggle_pack(); break;
+        case Cmd::Shot: shot(); break;
+        default: return false;
+        }
+        return true;
+    }
+    switch (cmd) {
+    case Cmd::ShadeNormal: opt_.mode = nico::Shading::Normal; break;
+    case Cmd::ShadeFlat: opt_.mode = nico::Shading::Flat; break;
+    case Cmd::ShadeWire: opt_.mode = nico::Shading::Wire; break;
+    case Cmd::Culled: opt_.culled = !opt_.culled; break;
+    case Cmd::Hud:
         opt_.overlays = !opt_.overlays;
         if (opt_.solo >= 0 && !opt_.shows(base_, size_t(opt_.solo))) opt_.solo = -1;
         break;
-    case 'K': opt_.behind = !opt_.behind; break;
-    case 'J': object_marks_ = !object_marks_; break;
-    case 'T': toggle_pack(); break;
-    case 'V': next_viewport(); break;
-    case 'L':
+    case Cmd::Backdrop: opt_.behind = !opt_.behind; break;
+    case Cmd::Objects: object_marks_ = !object_marks_; break;
+    case Cmd::Pack: toggle_pack(); break;
+    case Cmd::Viewport: next_viewport(); break;
+    case Cmd::Whole:
         whole_ = (whole_ + 1) % 3;
         select(nico::Pick{});   // (the models are others, in another order)
         say(whole_ == 1   ? "The whole of the frame's memory: every model near or far, at its nearest detail (L: and what the game turned off)"
@@ -1349,56 +1371,47 @@ bool Viewer::key(WPARAM vk, bool repeat) {
                           : "As the game draws it from where its camera is");
         if (!playing_ && source_ && (live_frame_ || !capture_path_.empty())) build_scene();
         break;
-    case 'Q': case 'W': case 'E': case 'R':
+    case Cmd::ToolSelect: case Cmd::ToolMove: case Cmd::ToolTurn: case Cmd::ToolScale:
         // The editor's tools; flying, the keys are the camera's (poll). Without
         // the editor R is the game's camera, as it always was
         if (!editor_on()) {
-            if (vk != 'R') return false;
+            if (cmd != Cmd::ToolScale) return false;
             cam_.reset();
             break;
         }
         if (drag_ == Drag::Look) return true;
-        tool_ = vk == 'Q' ? nico::Tool::Select : vk == 'W' ? nico::Tool::Move : vk == 'E' ? nico::Tool::Turn : nico::Tool::Scale;
+        tool_ = cmd == Cmd::ToolSelect ? nico::Tool::Select : cmd == Cmd::ToolMove ? nico::Tool::Move : cmd == Cmd::ToolTurn ? nico::Tool::Turn : nico::Tool::Scale;
         break;
-    case VK_HOME: cam_.reset(); break;
-    case VK_OEM_PLUS: case VK_ADD: widen(1.1f); break;
-    case VK_OEM_MINUS: case VK_SUBTRACT: widen(1 / 1.1f); break;
-    case 'F': focus(); break;
-    case 'X': export_textures(); break;
-    case 'O': ask_open_ = true; break;
-    case 'M':
+    case Cmd::GameCamera: cam_.reset(); break;
+    case Cmd::Wider: widen(1.1f); break;
+    case Cmd::Narrower: widen(1 / 1.1f); break;
+    case Cmd::Focus: focus(); break;
+    case Cmd::SaveTextures: export_textures(); break;
+    case Cmd::Open: ask_open_ = true; break;
+    case Cmd::ModOn:
         end_move();
         mod_on_ = !mod_on_;
         measure();
         break;
-    case 'C':
+    case Cmd::OneCopy:
         end_move();
         one_copy_ = !one_copy_;
         scene_dirty_ = true;
         say(one_copy_ ? "An edit is to the selected copy alone (C: to every copy of the model)" : "An edit is to every copy of the model (C: to the selected copy alone)");
         break;
-    case VK_DELETE: hide_selected(); break;
-    case VK_BACK:
-        if (GetKeyState(VK_CONTROL) < 0) clear_mod();
-        else restore_selected();
-        break;
-    case 'Z': case 'Y':
-        if (GetKeyState(VK_CONTROL) >= 0) return false;
-        undo(vk == 'Y' || GetKeyState(VK_SHIFT) < 0);
-        break;
-    case VK_F1: toggle_menu(); break;
-    case VK_F5: play(); break;
-    case VK_F7: next_width(); break;
-    case VK_TAB: show_panel_ = !show_panel_; break;
-    case VK_F2: show_editor_ = !show_editor_; break;
-    case VK_F12: {
-        CreateDirectoryA("out", nullptr);
-        std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
-        presenter_.capture_next(path);
-        say("Screenshot saved to " + path);
-        break;
-    }
-    case VK_ESCAPE:
+    case Cmd::Hide: hide_selected(); break;
+    case Cmd::Restore: restore_selected(); break;
+    case Cmd::ClearMod: clear_mod(); break;
+    case Cmd::Undo: undo(false); break;
+    case Cmd::Redo: undo(true); break;
+    case Cmd::Options: toggle_menu(); break;
+    case Cmd::Play: play(); break;
+    case Cmd::Width: next_width(); break;
+    case Cmd::Panel: show_panel_ = !show_panel_; break;
+    case Cmd::Editor: show_editor_ = !show_editor_; break;
+    case Cmd::Shot: shot(); break;
+    case Cmd::FullScreen: PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0); return true;   // (the window's own)
+    case Cmd::LetGo:
         if (!selected()) return false;   // nothing to let go of: the window closes
         select(nico::Pick{});
         break;
@@ -1944,67 +1957,67 @@ void Viewer::draw_top_bar() {
     }
     const bool snapshot = !live_frame_;
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("Open a snapshot...", "O")) key('O', false);
-        if (ImGui::MenuItem("Save the textures", "X", false, !textures_.empty())) key('X', false);
-        if (ImGui::MenuItem("Save a picture of the window", "F12")) key(VK_F12, false);
+        if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
+        if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
+        if (ImGui::MenuItem("Save a picture of the window", viewer::keys(viewer::Cmd::Shot))) run(viewer::Cmd::Shot);
         ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Alt+F4")) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !mod_bad_)) undo(false), scene_dirty_ = panel_dirty_ = true;
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !mod_bad_)) undo(true), scene_dirty_ = panel_dirty_ = true;
+        if (ImGui::MenuItem("Undo", viewer::keys(viewer::Cmd::Undo), false, !mod_bad_)) run(viewer::Cmd::Undo);
+        if (ImGui::MenuItem("Redo", viewer::keys(viewer::Cmd::Redo), false, !mod_bad_)) run(viewer::Cmd::Redo);
         ImGui::Separator();
         const bool has = selected() != nullptr;
-        if (ImGui::MenuItem("Hide it, or show it again", "Del", false, has)) key(VK_DELETE, false);
-        if (ImGui::MenuItem("As the game has it", "Backspace", false, has)) key(VK_BACK, false);
-        if (ImGui::MenuItem("Go to it", "F", false, has && in_world(*selected()))) key('F', false);
-        if (ImGui::MenuItem("Let go of it", "Esc", false, has)) key(VK_ESCAPE, false);
+        if (ImGui::MenuItem("Hide it, or show it again", viewer::keys(viewer::Cmd::Hide), false, has)) run(viewer::Cmd::Hide);
+        if (ImGui::MenuItem("As the game has it", viewer::keys(viewer::Cmd::Restore), false, has)) run(viewer::Cmd::Restore);
+        if (ImGui::MenuItem("Go to it", viewer::keys(viewer::Cmd::Focus), false, has && in_world(*selected()))) run(viewer::Cmd::Focus);
+        if (ImGui::MenuItem("Let go of it", viewer::keys(viewer::Cmd::LetGo), false, has)) run(viewer::Cmd::LetGo);
         ImGui::Separator();
-        if (ImGui::MenuItem("Select tool", "Q", tool_ == nico::Tool::Select)) key('Q', false);
-        if (ImGui::MenuItem("Move tool", "W", tool_ == nico::Tool::Move)) key('W', false);
-        if (ImGui::MenuItem("Rotate tool", "E", tool_ == nico::Tool::Turn)) key('E', false);
-        if (ImGui::MenuItem("Scale tool", "R", tool_ == nico::Tool::Scale)) key('R', false);
+        if (ImGui::MenuItem("Select tool", viewer::keys(viewer::Cmd::ToolSelect), tool_ == nico::Tool::Select)) run(viewer::Cmd::ToolSelect);
+        if (ImGui::MenuItem("Move tool", viewer::keys(viewer::Cmd::ToolMove), tool_ == nico::Tool::Move)) run(viewer::Cmd::ToolMove);
+        if (ImGui::MenuItem("Rotate tool", viewer::keys(viewer::Cmd::ToolTurn), tool_ == nico::Tool::Turn)) run(viewer::Cmd::ToolTurn);
+        if (ImGui::MenuItem("Scale tool", viewer::keys(viewer::Cmd::ToolScale), tool_ == nico::Tool::Scale)) run(viewer::Cmd::ToolScale);
         ImGui::Separator();
-        if (ImGui::MenuItem("Edits to this copy alone", "C", one_copy_)) {
-            if (!one_copy_) key('C', false);
+        if (ImGui::MenuItem("Edits to this copy alone", viewer::keys(viewer::Cmd::OneCopy), one_copy_)) {
+            if (!one_copy_) run(viewer::Cmd::OneCopy);
         }
-        if (ImGui::MenuItem("Edits to every copy", "C", !one_copy_)) {
-            if (one_copy_) key('C', false);
+        if (ImGui::MenuItem("Edits to every copy", viewer::keys(viewer::Cmd::OneCopy), !one_copy_)) {
+            if (one_copy_) run(viewer::Cmd::OneCopy);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Mod on", "M", mod_on_)) key('M', false);
-        if (ImGui::MenuItem("Empty the Mod", nullptr, false, !mod_.empty())) clear_mod(), scene_dirty_ = panel_dirty_ = true;
+        if (ImGui::MenuItem("Mod on", viewer::keys(viewer::Cmd::ModOn), mod_on_)) run(viewer::Cmd::ModOn);
+        if (ImGui::MenuItem("Empty the Mod", viewer::keys(viewer::Cmd::ClearMod), false, !mod_.empty())) run(viewer::Cmd::ClearMod);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        if (ImGui::MenuItem("As the game draws it", "1", opt_.mode == nico::Shading::Normal)) key('1', false);
-        if (ImGui::MenuItem("No textures", "2", opt_.mode == nico::Shading::Flat)) key('2', false);
-        if (ImGui::MenuItem("Wire frame", "3", opt_.mode == nico::Shading::Wire)) key('3', false);
+        if (ImGui::MenuItem("As the game draws it", viewer::keys(viewer::Cmd::ShadeNormal), opt_.mode == nico::Shading::Normal)) run(viewer::Cmd::ShadeNormal);
+        if (ImGui::MenuItem("No textures", viewer::keys(viewer::Cmd::ShadeFlat), opt_.mode == nico::Shading::Flat)) run(viewer::Cmd::ShadeFlat);
+        if (ImGui::MenuItem("Wire frame", viewer::keys(viewer::Cmd::ShadeWire), opt_.mode == nico::Shading::Wire)) run(viewer::Cmd::ShadeWire);
         ImGui::Separator();
-        if (ImGui::MenuItem("Culled faces", "B", opt_.culled)) key('B', false);
-        if (ImGui::MenuItem("HUD", "H", opt_.overlays)) key('H', false);
-        if (ImGui::MenuItem("2D backdrop", "K", opt_.behind)) key('K', false);
-        if (ImGui::MenuItem("Texture pack", "T", has_pack_ && !(pack_ == nico::PackUse{}), has_pack_)) key('T', false);
-        if (ImGui::MenuItem(opt_.solo < 0 ? "Viewports: all (next alone)" : "Viewports: the next one", "V")) key('V', false);
-        if (ImGui::MenuItem(whole_ == 0 ? "The whole course (all of the memory)" : whole_ == 1 ? "The whole course, and what the game turned off" : "As the game draws it", "L",
+        if (ImGui::MenuItem("Culled faces", viewer::keys(viewer::Cmd::Culled), opt_.culled)) run(viewer::Cmd::Culled);
+        if (ImGui::MenuItem("HUD", viewer::keys(viewer::Cmd::Hud), opt_.overlays)) run(viewer::Cmd::Hud);
+        if (ImGui::MenuItem("2D backdrop", viewer::keys(viewer::Cmd::Backdrop), opt_.behind)) run(viewer::Cmd::Backdrop);
+        if (ImGui::MenuItem("Texture pack", viewer::keys(viewer::Cmd::Pack), has_pack_ && !(pack_ == nico::PackUse{}), has_pack_)) run(viewer::Cmd::Pack);
+        if (ImGui::MenuItem(opt_.solo < 0 ? "Viewports: all (next alone)" : "Viewports: the next one", viewer::keys(viewer::Cmd::Viewport))) run(viewer::Cmd::Viewport);
+        if (ImGui::MenuItem(whole_ == 0 ? "The whole course (all of the memory)" : whole_ == 1 ? "The whole course, and what the game turned off" : "As the game draws it", viewer::keys(viewer::Cmd::Whole),
                             whole_ > 0))
-            key('L', false);
-        if (ImGui::MenuItem("The game's objects", "J", object_marks_)) key('J', false);
+            run(viewer::Cmd::Whole);
+        if (ImGui::MenuItem("The game's objects", viewer::keys(viewer::Cmd::Objects), object_marks_)) run(viewer::Cmd::Objects);
         ImGui::Separator();
-        if (ImGui::MenuItem("The game's camera", "Home", !cam_.moved())) key(VK_HOME, false);
-        if (ImGui::MenuItem("Wider lens", "+")) key(VK_ADD, false);
-        if (ImGui::MenuItem("Narrower lens", "-")) key(VK_SUBTRACT, false);
+        if (ImGui::MenuItem("The game's camera", viewer::keys(viewer::Cmd::GameCamera), !cam_.moved())) run(viewer::Cmd::GameCamera);
+        if (ImGui::MenuItem("Wider lens", viewer::keys(viewer::Cmd::Wider))) run(viewer::Cmd::Wider);
+        if (ImGui::MenuItem("Narrower lens", viewer::keys(viewer::Cmd::Narrower))) run(viewer::Cmd::Narrower);
         std::string width = width_line().substr(4);   // ("F7: " off)
         if (!width.empty()) width[0] = char(toupper((unsigned char)width[0]));
-        if (ImGui::MenuItem(width.c_str(), "F7")) key(VK_F7, false);
-        if (ImGui::MenuItem("Full screen", "F11")) PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0);
+        if (ImGui::MenuItem(width.c_str(), viewer::keys(viewer::Cmd::Width))) run(viewer::Cmd::Width);
+        if (ImGui::MenuItem("Full screen", viewer::keys(viewer::Cmd::FullScreen))) run(viewer::Cmd::FullScreen);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Game")) {
         const bool can_run = live_ || nico_can_run(game_);
-        if (ImGui::MenuItem(live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Run the game", "F5", false, can_run)) key(VK_F5, false);
-        if (ImGui::MenuItem("Options...", "F1")) key(VK_F1, false);
+        if (ImGui::MenuItem(live_ ? (live_frame_ ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
+        if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
         ImGui::Separator();
         if (ImGui::MenuItem("Write a report of this frame", nullptr, false, live_ && !playing_ && live_seen_)) write_report();
         ImGui::EndMenu();
@@ -2017,7 +2030,7 @@ void Viewer::draw_top_bar() {
         ImGui::MenuItem("Console", nullptr, &show_console_);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset layout")) reset_layout_ = true;
-        if (ImGui::MenuItem("Hide the editor", "F2")) key(VK_F2, false);
+        if (ImGui::MenuItem("Hide the editor", viewer::keys(viewer::Cmd::Editor))) run(viewer::Cmd::Editor);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
@@ -2050,7 +2063,7 @@ void Viewer::draw_top_bar() {
         ImGui::SetCursorPosY(top + 5);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
         if (ui::icon_button("##play", ui::Icon::Play, live_ ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
-            key(VK_F5, false);
+            run(viewer::Cmd::Play);
         ImGui::PopStyleVar();
     }
     ImGui::EndDisabled();
@@ -2065,16 +2078,16 @@ void Viewer::draw_top_bar() {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImDrawList* draw = ImGui::GetWindowDrawList();
         const bool warm = !mod_.empty() && mod_on_;
-        if (ImGui::InvisibleButton("##mod", {mod_w, h})) key('M', false);
+        if (ImGui::InvisibleButton("##mod", {mod_w, h})) run(viewer::Cmd::ModOn);
         ImGui::SetItemTooltip("M: the Mod on or off (off: the frame as the game makes it)");
         draw->AddRectFilled({at.x, at.y + 6}, {at.x + mod_w, at.y + h - 6}, warm ? IM_COL32(0x2A, 0x24, 0x18, 255) : c.raised, 6);
         draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, mod_bad_ ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
         ImGui::SameLine(0, 6);
-        if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) undo(false), scene_dirty_ = panel_dirty_ = true;
+        if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) run(viewer::Cmd::Undo);
         ImGui::SameLine(0, 0);
-        if (ui::icon_button("##redo", ui::Icon::Redo, "Redo (Ctrl+Y)")) undo(true), scene_dirty_ = panel_dirty_ = true;
+        if (ui::icon_button("##redo", ui::Icon::Redo, "Redo (Ctrl+Y)")) run(viewer::Cmd::Redo);
         ImGui::SameLine(0, 0);
-        if (ui::icon_button("##options", ui::Icon::Gear, "Options (F1): the picture, the sound, the controls")) key(VK_F1, false);
+        if (ui::icon_button("##options", ui::Icon::Gear, "Options (F1): the picture, the sound, the controls")) run(viewer::Cmd::Options);
     }
     ImGui::EndMainMenuBar();
     ImGui::PopStyleColor();
@@ -2133,24 +2146,24 @@ void Viewer::draw_scene_tools() {
     if (corner("##view", x + m, y + m, 0, 0)) {
         static const char* const modes[] = {"As the game", "No textures", "Wire frame"};
         int mode = opt_.mode == nico::Shading::Normal ? 0 : opt_.mode == nico::Shading::Flat ? 1 : 2;
-        if (ui::segmented("shading", modes, 3, &mode)) key(WPARAM('1' + mode), false);
+        if (ui::segmented("shading", modes, 3, &mode)) run(mode == 0 ? viewer::Cmd::ShadeNormal : mode == 1 ? viewer::Cmd::ShadeFlat : viewer::Cmd::ShadeWire);
         ImGui::SetItemTooltip("1 2 3");
         ImGui::SameLine(0, 10);
-        if (ui::chip("Culled faces", opt_.culled, "B: the faces the game leaves out, in red")) key('B', false);
+        if (ui::chip("Culled faces", opt_.culled, "B: the faces the game leaves out, in red")) run(viewer::Cmd::Culled);
         ImGui::SameLine(0, 6);
-        if (ui::chip("HUD", opt_.overlays, "H")) key('H', false);
+        if (ui::chip("HUD", opt_.overlays, "H")) run(viewer::Cmd::Hud);
         ImGui::SameLine(0, 6);
-        if (ui::chip("2D backdrop", opt_.behind, "K")) key('K', false);
+        if (ui::chip("2D backdrop", opt_.behind, "K")) run(viewer::Cmd::Backdrop);
         if (has_pack_) {
             ImGui::SameLine(0, 6);
-            if (ui::chip("HD pack", !(pack_ == nico::PackUse{}), "T: the pack's textures, sharp letters and HUD")) key('T', false);
+            if (ui::chip("HD pack", !(pack_ == nico::PackUse{}), "T: the pack's textures, sharp letters and HUD")) run(viewer::Cmd::Pack);
         }
         ImGui::SameLine(0, 6);
         if (ui::chip(whole_ == 2 ? "Whole + off" : "Whole course", whole_ > 0,
                      "L: every model the frame's memory holds, near or far; again: what the game turned off too"))
-            key('L', false);
+            run(viewer::Cmd::Whole);
         ImGui::SameLine(0, 6);
-        if (ui::chip(opt_.solo < 0 ? "Viewports: all" : strf("Viewport %d alone", opt_.solo).c_str(), opt_.solo >= 0, "V: all, then each one alone")) key('V', false);
+        if (ui::chip(opt_.solo < 0 ? "Viewports: all" : strf("Viewport %d alone", opt_.solo).c_str(), opt_.solo >= 0, "V: all, then each one alone")) run(viewer::Cmd::Viewport);
         below_view = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() + 6;
     }
     ImGui::End();
@@ -2158,7 +2171,7 @@ void Viewer::draw_scene_tools() {
     if (corner("##tools", x + m, below_view, 0, 0)) {
         static const char* const tools[] = {"Select", "Move", "Rotate", "Scale"};
         int tool = int(tool_);
-        if (ui::segmented("tool", tools, 4, &tool)) key(WPARAM("QWER"[tool]), false);
+        if (ui::segmented("tool", tools, 4, &tool)) run(tool == 0 ? viewer::Cmd::ToolSelect : tool == 1 ? viewer::Cmd::ToolMove : tool == 2 ? viewer::Cmd::ToolTurn : viewer::Cmd::ToolScale);
         ImGui::SetItemTooltip("Q W E R: the gizmo on the selected model");
     }
     ImGui::End();
@@ -2174,7 +2187,7 @@ void Viewer::draw_scene_tools() {
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "%s", camera.c_str());
         if (cam_.moved()) {
             ImGui::SameLine();
-            if (ui::icon_button("##reset_camera", ui::Icon::Camera, "R: back to the game's camera")) key('R', false);
+            if (ui::icon_button("##reset_camera", ui::Icon::Camera, "R: back to the game's camera")) run(viewer::Cmd::ToolScale);
         }
     }
     ImGui::End();
@@ -2465,7 +2478,7 @@ void Viewer::draw_inspector() {
         const std::string every = n > 1 ? strf("Every copy (%zu)", n) : "Every copy";
         const char* const scopes[] = {"This copy", every.c_str()};
         int scope = one_copy_ ? 0 : 1;
-        if (ui::segmented("scope", scopes, 2, &scope, ImGui::GetContentRegionAvail().x, c.select, IM_COL32_WHITE) && (scope == 0) != one_copy_) key('C', false);
+        if (ui::segmented("scope", scopes, 2, &scope, ImGui::GetContentRegionAvail().x, c.select, IM_COL32_WHITE) && (scope == 0) != one_copy_) run(viewer::Cmd::OneCopy);
         ImGui::SetItemTooltip("C: what an edit is to");
     }
 
@@ -2815,7 +2828,7 @@ void Viewer::draw_scene() {
             const bool is = in_frame >= 0 && opt_.selected == in_frame && e.one() == one_copy_;
             ImGui::PushID(int(k));
             if (ImGui::Selectable("##row", is, ImGuiSelectableFlags_None, {0, row_h}) && in_frame >= 0) {
-                if (e.one() != one_copy_) key('C', false);   // (the Inspector shows this edit)
+                if (e.one() != one_copy_) run(viewer::Cmd::OneCopy);   // (the Inspector shows this edit)
                 nico::Pick pick;
                 pick.view = int(base_.models[size_t(in_frame)].view);
                 pick.model = in_frame;
@@ -2824,7 +2837,7 @@ void Viewer::draw_scene() {
             if (in_frame < 0) ImGui::SetItemTooltip("Not in this frame");
             if (ImGui::BeginPopupContextItem("entity")) {
                 if (ImGui::MenuItem("Rename", nullptr, false, in_frame >= 0)) {
-                    if (e.one() != one_copy_) key('C', false);
+                    if (e.one() != one_copy_) run(viewer::Cmd::OneCopy);
                     nico::Pick pick;
                     pick.view = int(base_.models[size_t(in_frame)].view);
                     pick.model = in_frame;
@@ -2902,60 +2915,33 @@ void Viewer::draw_console() {
     ImGui::End();
 }
 
-// Help > Keys and mouse: every key of the viewer, in a window of its own
+// Help > Keys and mouse: every key of the viewer, in a window of its own,
+// read from the viewer's commands (viewer/commands.cpp) a table a group
 void Viewer::draw_help() {
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 30}, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, {0.5f, 0.5f});
     if (!ImGui::Begin("Keys and mouse", &show_help_, ImGuiWindowFlags_NoDocking)) return ImGui::End();
-    struct Line {
-        const char* keys;
-        const char* what;
-    };
-    auto table = [&](const char* title, std::initializer_list<Line> lines) {
-        ui::heading(editor_.bold(), title);
-        if (ImGui::BeginTable(title, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
-            for (const Line& l : lines) {
+    const std::span<const viewer::Command> all = viewer::commands();
+    for (size_t first = 0; first < all.size();) {
+        const char* group = all[first].group;
+        size_t end = first;
+        while (end < all.size() && std::strcmp(all[end].group, group) == 0) end++;
+        ui::heading(editor_.bold(), group);
+        if (ImGui::BeginTable(group, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            for (size_t i = first; i < end; i++) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::PushFont(editor_.mono(), 0.0f);
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Editor::colors().accent), "%s", l.keys);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Editor::colors().accent), "%s", all[i].keys);
                 ImGui::PopFont();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(l.what);
+                ImGui::TextUnformatted(all[i].help);
             }
             ImGui::EndTable();
         }
         ImGui::Spacing();
-    };
-    table("Camera", {{"Right button", "look around (wheel: how fast)"},
-                     {"+ W A S D Q E", "fly (Shift faster, Ctrl slower)"},
-                     {"Alt + buttons", "orbit, pan, zoom (Maya's)"},
-                     {"Wheel", "nearer, farther"},
-                     {"- +", "field of view"},
-                     {"Home", "the game's camera"},
-                     {"F", "go to the selected model"}});
-    table("Models", {{"Click", "select (Ctrl+click, Esc: let go)"},
-                     {"W E R", "the gizmo: move, rotate, scale (Q: none)"},
-                     {"Drag a handle", "one change (Ctrl: in steps)"},
-                     {"Del", "hide it, or show it again"},
-                     {"Arrows, PgUp PgDn", "move it"},
-                     {"C", "edits to this copy, or to every copy"},
-                     {"Backspace", "as it was (Ctrl: the whole Mod)"},
-                     {"Ctrl+Z, Ctrl+Y", "undo, redo"},
-                     {"M", "the Mod on or off"},
-                     {"X", "save its textures"}});
-    table("View", {{"1 2 3", "as the game, no textures, wire frame"},
-                   {"B H K T", "culled faces, HUD, 2D backdrop, pack"},
-                   {"V", "viewports: all, then each alone"},
-                   {"L", "the whole course, then with what is turned off"},
-                   {"J", "where the game's own objects are (the Objects panel's)"},
-                   {"F7", "how wide the picture may get"},
-                   {"F11", "full screen"},
-                   {"F12", "a picture of the window"}});
-    table("Program", {{"F5", "run the game, hold it, go on"},
-                      {"F1", "options"},
-                      {"F2", "the editor, or the classic panel (Tab)"},
-                      {"O", "open a snapshot"}});
+        first = end;
+    }
     ImGui::End();
 }
 

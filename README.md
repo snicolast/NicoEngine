@@ -26,6 +26,7 @@ What is here:
 | `render/` | The engine's **renderer**: it draws a Nico Frame. It began as Sega Rally 2 Native's renderer; [render/README.md](render/README.md) says what came from where and what it cannot do yet. |
 | `model3/` | The **Model 3 adapter**: a game's snapshot, or the frames of a game that is running, made into Nico Frames. |
 | `viewer/` | The capture viewer. It knows no game: it asks an adapter for frames and gives them to the renderer. |
+| `api/` | The **game API**: what a game gives the engine, as plain C, so the engine names no game. Version 1 is a draft; see [docs/GAME_API.md](docs/GAME_API.md). |
 
 The adapter does not read a game's frames all by itself yet. It is compiled
 together with each game's own scene builder, tile generator and texture pack,
@@ -34,3 +35,9 @@ another has not is in `model3/games/<game>/`. A game that runs in the engine
 is compiled the same way, from that checkout: its emulator and the program
 its own build recompiled from your ROM. Nothing of a game is copied here, and
 nothing taken or made from a ROM is kept in this repository.
+
+That is changing: each game's side moves into the game itself, through the
+game API ([docs/GAME_API.md](docs/GAME_API.md)).
+
+Licence: MIT with additional terms (no compiled builds, no game data): see
+[LICENSE](LICENSE).

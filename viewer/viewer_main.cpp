@@ -2441,10 +2441,11 @@ void Viewer::write_report() {
 // (what it is, where it is in the frame, its textures with pictures)
 void Viewer::draw_inspector() {
     const Editor::Colors& c = Editor::colors();
+    if (name_focus_) ImGui::SetNextWindowFocus();   // (its tab to the front: the name field takes the keys)
     if (!ImGui::Begin("Inspector", &show_inspector_)) return ImGui::End();
     const nico::Model* m = selected();
     if (!m) {
-        field_moving_ = naming_ = false;
+        field_moving_ = naming_ = name_focus_ = false;
         ImGui::Spacing();
         ImGui::TextDisabled("Nothing selected");
         ImGui::TextWrapped("Click a model in the picture, or one in the Scene or the Frame, to see what it is and change it.");
@@ -2461,12 +2462,20 @@ void Viewer::draw_inspector() {
     ImGui::PushFont(editor_.bold(), ui::em(1.15f));
     ImGui::SetNextItemWidth(-FLT_MIN);
     if (name_focus_) ImGui::SetKeyboardFocusHere(), name_focus_ = false;
+    // (a field at rest, framed: it is there to be typed in; typed in, framed
+    // in the accent, with a line under it, so it is plain that the keys go
+    // to it)
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border, naming_ ? c.accent : c.line);
     ImGui::InputTextWithHint("##name", "Name it", name_, sizeof(name_));
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
     naming_ = ImGui::IsItemActive();
     const bool named = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopFont();
     ImGui::SetItemTooltip("A name puts it in the Scene, changed or not (Enter keeps it)");
     if (named) name_selected(name_), scene_dirty_ = panel_dirty_ = true;
+    if (naming_) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.accent), "Type its name: Enter keeps it, Esc leaves it as it was");
     ImGui::PushFont(editor_.mono(), 0.0f);
     ImGui::TextUnformatted(nico::entity_name(*m).c_str());
     ImGui::PopFont();

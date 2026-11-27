@@ -121,7 +121,7 @@ void Editor::theme() {
     c[ImGuiCol_ResizeGrip] = color(0x000000, 0.0f);
     c[ImGuiCol_ResizeGripHovered] = color(0xF2A93B, 0.6f);
     c[ImGuiCol_ResizeGripActive] = color(0xF2A93B);
-    c[ImGuiCol_InputTextCursor] = color(0xE6E8EB);
+    c[ImGuiCol_InputTextCursor] = color(0xF2A93B);   // (the accent: a 1 px line in white was easy to miss)
     c[ImGuiCol_Tab] = color(0x17181B);
     c[ImGuiCol_TabHovered] = color(0x24272C);
     c[ImGuiCol_TabSelected] = color(0x1A1C20);
@@ -139,7 +139,7 @@ void Editor::theme() {
     c[ImGuiCol_TableRowBg] = color(0x000000, 0.0f);
     c[ImGuiCol_TableRowBgAlt] = color(0xFFFFFF, 0.025f);
     c[ImGuiCol_TextLink] = color(0xF2A93B);
-    c[ImGuiCol_TextSelectedBg] = color(0xF2A93B, 0.3f);
+    c[ImGuiCol_TextSelectedBg] = color(0xF2A93B, 0.45f);
     c[ImGuiCol_DragDropTarget] = color(0xF2A93B);
     c[ImGuiCol_NavCursor] = color(0xF2A93B);
     c[ImGuiCol_ModalWindowDimBg] = color(0x000000, 0.55f);

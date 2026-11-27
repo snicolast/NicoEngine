@@ -683,6 +683,7 @@ target_link_libraries(imgui PUBLIC imm32 dwmapi)
 # program: what it loads and what is selected is also printed
 add_executable(NicoViewer
     viewer/viewer_main.cpp
+    viewer/commands.cpp
     viewer/panel.cpp
     viewer/editor.cpp
     viewer/widgets.cpp
@@ -743,6 +744,10 @@ if(NICO_TESTS)
     add_executable(settings_test tests/settings_test.cpp frame/settings.cpp)
     target_include_directories(settings_test PRIVATE frame)
     add_test(NAME settings COMMAND settings_test)
+    # The viewer's commands: its keys, menus and help in one table (viewer/commands.h)
+    add_executable(commands_test tests/commands_test.cpp viewer/commands.cpp)
+    target_include_directories(commands_test PRIVATE viewer)
+    add_test(NAME commands COMMAND commands_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
     target_include_directories(input_test PRIVATE frame input)
@@ -790,6 +795,7 @@ if(NICO_TESTS)
         target_compile_options(input_test PRIVATE /W4 /utf-8)
         target_compile_options(sr2_drive_test PRIVATE /W4 /utf-8)
         target_compile_options(settings_test PRIVATE /W4 /utf-8)
+        target_compile_options(commands_test PRIVATE /W4 /utf-8)
         target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)

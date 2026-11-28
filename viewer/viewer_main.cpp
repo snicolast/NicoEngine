@@ -59,6 +59,17 @@ std::string usage() {
            "Games in this build: " + games + "\n";
 }
 
+// How much Windows scales the screen the window is on (1: 100 %, 1.5: 150 %);
+// no window: the main screen's
+float screen_scale(HWND hwnd) {
+    using ForWindow = UINT(WINAPI*)(HWND);
+    using ForSystem = UINT(WINAPI*)();
+    static const auto for_window = reinterpret_cast<ForWindow>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32.dll"), "GetDpiForWindow")));
+    static const auto for_system = reinterpret_cast<ForSystem>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32.dll"), "GetDpiForSystem")));
+    const UINT dpi = hwnd && for_window ? for_window(hwnd) : for_system ? for_system() : 96;
+    return dpi >= 96 ? float(dpi) / 96.0f : 1.0f;
+}
+
 bool file_exists(const std::string& path) {
     DWORD a = GetFileAttributesA(path.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
@@ -988,7 +999,15 @@ int Viewer::run(const Args& args) {
         return 1;
     }
 
-    if (!presenter_.init(APP_NAME, 1280, 720, false)) {
+    // Sharp on a screen Windows scales (125 %, 150 %...): the window's pixels
+    // are the screen's own, not a smaller picture Windows stretches (which
+    // blurs every letter). Its size and the letters' then grow with the scale
+    using SetAwareness = BOOL(WINAPI*)(HANDLE);
+    if (const auto set = reinterpret_cast<SetAwareness>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext"))))
+        set(reinterpret_cast<HANDLE>(-4));   // (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    // (no larger than most of the screen)
+    const float scale = std::min({screen_scale(nullptr), 0.9f * float(GetSystemMetrics(SM_CXSCREEN)) / 1280.0f, 0.85f * float(GetSystemMetrics(SM_CYSCREEN)) / 720.0f});
+    if (!presenter_.init(APP_NAME, int(1280 * std::max(scale, 0.5f)), int(720 * std::max(scale, 0.5f)), false)) {
         report("Could not start Vulkan. Update the graphics driver: the viewer needs Vulkan 1.3, as the game does.", true);
         return 1;
     }
@@ -1103,7 +1122,8 @@ int Viewer::run(const Args& args) {
         // The editor: made anew every picture (not while the game goes; under
         // the menu as it is, answering nothing), and the picture in its hole
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
-        editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
+        const float k = screen_scale(presenter_.hwnd());
+        editor_.begin(std::clamp(float(client_h_) / 52.0f, 13.0f * k, 20.0f * k));
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();

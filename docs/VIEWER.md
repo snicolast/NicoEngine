@@ -297,14 +297,17 @@ what it would say is in the console.
   does what its key does, and names the key), what is in hand, the game's
   button (F5) in the middle, and at the right the Mod (a click turns it off and
   on, as M), undo, redo and the options (F1).
-- **The picture** is drawn in the hole the panels leave, not under them. Over
-  its corners: how it is drawn (as the game, no textures, wire frame) and what
-  of it is shown (culled faces, HUD, 2D backdrop, the HD pack, the viewports)
-  at the top left; the camera at the top right; the mouse's ways at the bottom.
+- **The picture** is drawn in the hole the panels leave, not under them, below
+  its own thin bar: the tools and Center / Pivot, how it is drawn (as the game,
+  no textures, wire frame) and what of it is shown (**Show**: culled faces,
+  HUD, 2D backdrop, the HD pack, the whole course, the viewports, the game's
+  objects; its label counts what is not as the game has it), and at the right
+  the frame's polygons and models and the camera. Nothing covers the picture.
+  What the mouse does is in the status line while nothing else is said there.
 - **The gizmo** over the selected model, as in today's engines: **W** arrows
   to move it, **E** rings to rotate it, **R** handles to scale it (the square
-  in the middle: all of it at once), **Q** none. The tools are also under the
-  view's switches. The handle under the pointer lights up; a drag is one change
+  in the middle: all of it at once), **Q** none. The tools are also on the
+  picture's bar. The handle under the pointer lights up; a drag is one change
   for Ctrl+Z, and Ctrl held while dragging goes in steps (a tenth of a metre,
   15 degrees, a tenth of the size). Moving is along the model's axes as the game
   has them; rotating and scaling are about its own axes as it is turned, so
@@ -362,6 +365,10 @@ what it would say is in the console.
 - **Console** (below): what the viewer said.
 - **The status line** (bottom): what is going on, the last thing said, where
   the Mod is kept, the pads, the pictures a second.
+
+On a screen Windows scales (125 %, 150 %), the window is drawn at the screen's
+own pixels, its letters too, so nothing is stretched or blurred; it opens and
+writes as large as the scale asks.
 
 The panels can be moved, resized, closed (Window brings them back) and docked
 elsewhere; where they are left is kept in `NicoEngine-editor.ini` beside the

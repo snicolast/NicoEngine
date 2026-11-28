@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "settings.h"
+#include "source.h"
 
 namespace nico {
 
@@ -70,22 +71,10 @@ struct ExtraLevels {
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool operator==(const ExtraLevels&) const = default;
 };
-// A game's calibration of the extras: how strong each is when a player
-// turns it on. Set by whoever ports the game, in the editor (Game >
-// Calibrate the effects), and kept with the game, in LOOK_FILE of its
-// folder, which the game's own program reads too: a player only turns each
-// on or off, in the game's own menu or in the engine's (Extras)
-struct Look {
-    // Sun: 1 the strongest (the sun +45%, and the ambient, all the light the
-    // shade has, -40%: made for Sega Rally 2's bright desert), 0.4 the shade
-    // keeps its detail
-    float sun = 1.0f;
-    bool operator==(const Look&) const = default;
-};
-// Where a game keeps it, from its folder (not in its src/engine/: the game reads it)
-constexpr const char* LOOK_FILE = "look.ini";
-// false: no such file (`look` is left as it was). Lines `name = number`, '#' a note
-bool load_look(const std::string& path, Look& look);
+// Where a game keeps its calibration of the extras (nico::Look, frame/source.h),
+// from its folder: a header the game's own program compiles in, and the engine
+// too (model3/game_look.h). Written by the editor (Game > Calibrate the effects)
+constexpr const char* LOOK_FILE = "src/video/look.h";
 bool save_look(const std::string& path, const Look& look);
 
 ExtraLevels levels_of(const Extras& extras, const Look& look = {});

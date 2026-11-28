@@ -117,27 +117,19 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     return l;
 }
 
-bool load_look(const std::string& path, Look& look) {
-    FILE* f = fopen(path.c_str(), "r");
-    if (!f) return false;
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-        char name[64];
-        float value = 0;
-        if (line[0] == '#' || sscanf(line, " %63[a-z_] = %f", name, &value) != 2) continue;
-        if (!strcmp(name, "sun")) look.sun = std::clamp(value, 0.0f, 1.0f);
-    }
-    fclose(f);
-    return true;
-}
-
 bool save_look(const std::string& path, const Look& look) {
     FILE* f = fopen(path.c_str(), "w");
     if (!f) return false;
-    fprintf(f, "# How strong each of NicoEngine's effects is for this game when a player\n"
-               "# turns it on (the engine's render/extras.h, Look). Written by the engine's\n"
-               "# editor: Game > Calibrate the effects\n");
-    fprintf(f, "sun = %.2f\n", look.sun);
+    fprintf(f, "// How strong NicoEngine's effects are for this game when a player turns\n"
+               "// them on: its calibration (the engine's frame/source.h, nico::Look),\n"
+               "// compiled into the game's own program and into the engine. Written by the\n"
+               "// engine's editor (Game > Calibrate the effects): change it there\n"
+               "#pragma once\n\n"
+               "namespace look {\n\n"
+               "// SUN: 1 the strongest (the sun +45%%, the shade 40%% darker), less keeps detail in the shade\n"
+               "constexpr float SUN = %.2ff;\n\n"
+               "}   // namespace look\n",
+            look.sun);
     return fclose(f) == 0;
 }
 

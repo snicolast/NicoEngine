@@ -396,8 +396,9 @@ void Viewer::draw_console() {
 
 // Game > Calibrate the effects: how strong each of the renderer's extras is
 // for this game when a player turns it on (nico::Look). Tried on the picture
-// at once; saved in the game's folder (look.ini), which the game's own program
-// reads too. A player only turns them on or off, in the game's own menu
+// at once; saved in the game's source (src/video/look.h), which the game's own
+// program compiles in, and the engine too, at their next build. A player only
+// turns them on or off, in the game's own menu
 void Viewer::draw_look() {
     ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0}, ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Calibrate the effects", &show_look_, ImGuiWindowFlags_NoDocking)) return ImGui::End();
@@ -415,7 +416,7 @@ void Viewer::draw_look() {
     if (ImGui::Button("Save to the game")) {
         if (nico::save_look(nico::LOOK_FILE, look_)) {
             look_saved_ = look_;
-            report(strf("Saved in the game's folder: %s. Commit it with the game", nico::LOOK_FILE), false);
+            report(strf("Saved in the game's source: %s. Commit it with the game; both builds take it", nico::LOOK_FILE), false);
         } else {
             report(strf("Could not write %s in the game's folder", nico::LOOK_FILE), true);
         }

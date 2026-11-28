@@ -311,11 +311,15 @@ static void test_extras() {
         Look soft;
         soft.sun = 0.4f;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
-        const char* path = "render_test_look.ini";
-        Look read;
-        CHECK(save_look(path, soft) && load_look(path, read) && read == soft);
-        Look kept;
-        CHECK(!load_look("render_test_no_look.ini", kept) && kept == Look{});
+        const char* path = "render_test_look.h";
+        CHECK(save_look(path, soft));
+        std::string text;
+        if (FILE* f = fopen(path, "r")) {
+            char buf[2048];
+            text.assign(buf, fread(buf, 1, sizeof buf, f));
+            fclose(f);
+        }
+        CHECK(text.find("constexpr float SUN = 0.40f;") != std::string::npos && text.find("namespace look") != std::string::npos);
         remove(path);
     }
     // None of them: the picture as the board's

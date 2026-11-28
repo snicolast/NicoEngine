@@ -22,6 +22,19 @@ namespace nico {
 // What the renderer adds to the game's light (its Effects), as the frames
 // are made for it: a game's own builder may light or lay out its world to
 // fit (Sega Rally 2's FOREST)
+// A game's calibration of the extras: how strong each is when a player
+// turns it on. Set by whoever ports the game, in the editor (Game >
+// Calibrate the effects), and compiled into the game, its own program and
+// the engine alike (its src/video/look.h): a player only turns each on or
+// off, in the game's own menu (nico::Extras)
+struct Look {
+    // Sun: 1 the strongest (the sun +45%, and the ambient, all the light the
+    // shade has, -40%: made for Sega Rally 2's bright desert), 0.4 the shade
+    // keeps its detail
+    float sun = 1.0f;
+    bool operator==(const Look&) const = default;
+};
+
 struct Lighting {
     bool sun = false;       // a stronger, warmer sunlight where the sky is clear
     bool shadows = false;   // the sun's shadows, cast by the renderer
@@ -75,6 +88,8 @@ public:
     // is drawn as the one without it, or the shadow came twice (Sega Rally
     // 2's FOREST road)
     virtual void lighting(Lighting lit) { (void)lit; }
+    // The game's calibration of the extras, as compiled (none: the strongest)
+    virtual Look look() const { return {}; }
     // Every model the board's memory holds, near or far, at its nearest
     // level of detail (a whole course), and not only what the game draws from
     // where its camera is; `discarded`: what the game turned off as well. For

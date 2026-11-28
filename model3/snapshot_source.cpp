@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "game_look.h"
 #include "capture.h"
 #include "game_scene.h"
 #include "game_space.h"
@@ -76,6 +77,7 @@ public:
 
     void wide(float by) override { wide_ = by; }
     void skies(bool on) override { skies_ = on; }
+    nico::Look look() const override { return game_look(); }
     void lighting(nico::Lighting lit) override { shadows_ = lit.shadows; }
     void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
 

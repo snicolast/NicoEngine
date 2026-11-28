@@ -380,10 +380,11 @@ keys are its own; a click or the wheel over a panel is not the picture's.
 
 **Game > Calibrate the effects** sets how strong each of the renderer's
 extras is for the game in hand when a player turns it on (`nico::Look`,
-`render/extras.h`). Today that is **Sun**: 1 is the strongest (the sun +45%,
+`frame/source.h`). Today that is **Sun**: 1 is the strongest (the sun +45%,
 the ambient, all the light the shade has, −40%: made for Sega Rally 2's
 desert), 0.4 keeps detail in the shade. A change shows on the picture at
-once; **Save to the game** writes `look.ini` in the game's folder, which the
-game's own program reads too (The Lost World does, its `app.cpp`), so a
-player sees the calibration and only turns Sun on or off, in the game's own
-menu. Commit `look.ini` with the game. A game without one gets the strongest.
+once. **Save to the game** rewrites the game's `src/video/look.h`, a header
+the game's own program compiles in (The Lost World does, its `app.cpp`) and
+the engine too (`model3/game_look.h`): at their next build both have it, and
+a player only turns Sun on or off, in the game's own menu. Commit `look.h`
+with the game. A game without one gets the strongest.

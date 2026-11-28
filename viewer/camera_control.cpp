@@ -77,7 +77,6 @@ CameraControl::Done CameraControl::mouse(const Mouse& m) {
             interest_ = std::clamp(d - step, 0.5f, 5000.0f);
             done.scene = true;
         }
-        done.panel = true;
     }
     return done;
 }

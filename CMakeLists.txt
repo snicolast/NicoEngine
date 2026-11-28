@@ -688,12 +688,10 @@ add_executable(NicoViewer
     viewer/panel_inspector.cpp
     viewer/picture_overlays.cpp
     viewer/options_window.cpp
-    viewer/classic_panel.cpp
     viewer/camera_control.cpp
     viewer/commands.cpp
     viewer/game_session.cpp
     viewer/mod_editing.cpp
-    viewer/panel.cpp
     viewer/editor.cpp
     viewer/widgets.cpp
     frame/entities.cpp

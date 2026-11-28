@@ -1,6 +1,58 @@
-// What is drawn over the picture itself: the guns' sights while a game
-// plays, where the Objects are, and the gizmo on the selected model
+// What is drawn over the picture itself: the card of the game's controls
+// and the guns' sights while a game plays, where the Objects are, and the
+// gizmo on the selected model
 #include "viewer.h"
+
+// While the game plays (Tab: on or off): a card in the corner with what its
+// keys are, the pads plugged in and the viewer's own keys. It takes nothing:
+// no click, no key and no wheel is ImGui's (the game reads the devices
+// itself, and a click on the card is the game's as anywhere else)
+void Viewer::draw_card() {
+    if (!session_.started()) return;
+    const Editor::Colors& c = Editor::colors();
+    const ImVec4 accent = ImGui::ColorConvertU32ToFloat4(c.accent), dim = ImGui::ColorConvertU32ToFloat4(c.dim),
+                 good = ImVec4(0.47f, 0.85f, 0.56f, 1), warn = ImVec4(1.0f, 0.44f, 0.38f, 1);
+    const float margin = ui::em(0.8f);
+    ImGui::SetNextWindowPos({margin, margin});
+    ImGui::SetNextWindowBgAlpha(0.78f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                                   ImGuiWindowFlags_AlwaysAutoResize;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ui::em(0.9f), ui::em(0.7f)});
+    if (ImGui::Begin("##game card", nullptr, flags)) {
+        auto heading = [&](const char* text) {
+            ImGui::Spacing();
+            ImGui::PushFont(editor_.bold(), 0.0f);
+            ImGui::TextColored(accent, "%s", text);
+            ImGui::PopFont();
+        };
+        ImGui::PushFont(editor_.bold(), 0.0f);
+        ImGui::TextColored(accent, "%s", game_->name);
+        ImGui::PopFont();
+        ImGui::SameLine();
+        ImGui::TextColored(dim, "running in the engine");
+        if (!session_.seen()) ImGui::TextColored(good, "Starting: its power-on tests go by unseen...");
+        heading("THE CABINET'S CONTROLS");
+        for (const std::string& keys : session_.running()->keys()) ImGui::TextUnformatted(keys.c_str());
+        for (int i = 0; i < nico::Devices::PADS; i++)
+            if (const nico::Pad& pad = devices_.pad(i); pad.connected) ImGui::TextColored(good, "Pad %d: %s", i + 1, pad.name.c_str());
+        heading("THE ENGINE'S KEYS");
+        if (!edits_.mod().empty())
+            ImGui::TextColored(edits_.on() ? good : warn, "%s",
+                               edits_.on() ? strf("M: Mod on, %zu edits", edits_.mod().edits().size()).c_str() : "M: Mod off, the game as it is");
+        ImGui::TextUnformatted("F5, Esc: hold the game (then the editor has its frame)");
+        ImGui::TextUnformatted("F1: options (pad: both sticks pressed)");
+        ImGui::TextUnformatted(width_line().c_str());
+        if (has_pack_)
+            ImGui::TextUnformatted(pack_ == nico::PackUse::all() ? "T: pack on, its textures, sharp letters and HUD"
+                                   : pack_ == nico::PackUse{}    ? "T: pack off, the picture as the arcade's"
+                                   : pack_.textures              ? "T: pack, its textures only (F1 has both)"
+                                                                 : "T: pack, its letters and HUD only (F1 has both)");
+        ImGui::TextColored(dim, "Tab: this card   F11: full screen   F12: shot");
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
 
 // J: the game's own objects over the picture, where its world numbers put
 // them (View::game_space): a dot each, bright for those in the scene now,
@@ -110,7 +162,7 @@ void Viewer::draw_gizmo() {
             nico::gizmo_drag(gizmo_start_, gizmo_held_, gizmo_at_[0], gizmo_at_[1], io.MousePos.x, io.MousePos.y, gizmo_from_, io.KeyCtrl, move, turn, scale);
             edits_.place(gizmo_which_, move, turn, scale);
             measure();
-            scene_dirty_ = panel_dirty_ = true;
+            scene_dirty_ = true;
         }
     }
     gizmo_ = nico::Gizmo{};

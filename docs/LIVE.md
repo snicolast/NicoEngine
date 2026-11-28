@@ -119,9 +119,9 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | F5 or Esc | hold the game |
 | F1 (pad: both sticks pressed) | the options: the pack, the sound, the keys, a pad's buttons and its vibration |
 | M | the Mod off, and on ([MODS.md](MODS.md)) |
-| T | all of the game's pack on, and off: HD textures, sharp texts and HUD (the side panel says which; the options have a switch for each) |
-| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
-| Tab, F11, F12 | the side panel, full screen, screenshot |
+| T | all of the game's pack on, and off: HD textures, sharp texts and HUD (the card in the corner says which; the options have a switch for each) |
+| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the card in the corner says which) |
+| Tab, F11, F12 | the card of the controls in the corner, full screen, screenshot |
 
 Those are the keys and the buttons as they start: the options give each
 control another (below).
@@ -433,7 +433,7 @@ write where the game's models are in every frame it takes, as text:
     NicoViewer --play --log-models heads.txt --log-ids 0x1A2B3C,0x4D5E6F
 
 `--log-ids` keeps it to those models. The ids here are made up: a model's
-id is in the side panel when it is selected, or run a few seconds without
+id is in the Inspector when it is selected, or run a few seconds without
 `--log-ids` and find the model by its polygons. Without `--log-ids` every
 model of every frame is written, which is soon a large file. The file is written as the game runs, is whole once the
 game is held (**F5**) or the viewer closed, and begins anew at each run.

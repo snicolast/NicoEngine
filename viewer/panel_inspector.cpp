@@ -41,7 +41,7 @@ void Viewer::draw_inspector() {
     const bool named = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopFont();
     ImGui::SetItemTooltip("A name puts it in the Scene, changed or not (Enter keeps it)");
-    if (named) edits_.name_selected(name_), scene_dirty_ = panel_dirty_ = true;
+    if (named) edits_.name_selected(name_), scene_dirty_ = true;
     if (naming_) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.accent), "Type its name: Enter keeps it, Esc leaves it as it was");
     ImGui::PushFont(editor_.mono(), 0.0f);
     ImGui::TextUnformatted(nico::entity_name(*m).c_str());
@@ -62,7 +62,7 @@ void Viewer::draw_inspector() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
-    if (ui::heading(editor_.bold(), "Transform", "Reset")) edits_.restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ui::heading(editor_.bold(), "Transform", "Reset")) edits_.restore_selected(), scene_dirty_ = true;
     draw_transform(e);
 
     ImGui::Spacing();
@@ -76,7 +76,7 @@ void Viewer::draw_inspector() {
     ImGui::TextUnformatted("Visible");
     ImGui::PopFont();
     ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 2.25f);
-    if (ui::toggle("##visible", &visible)) edits_.hide_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ui::toggle("##visible", &visible)) edits_.hide_selected(), scene_dirty_ = true;
     ImGui::SetItemTooltip("Del: hidden, nothing of it drawn (its red lines can still be clicked)");
     if (!edits_.on()) ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod is off (M): the frame as the game makes it");
 
@@ -168,7 +168,7 @@ void Viewer::draw_inspector() {
     if (ImGui::Button("Go to it (F)", {half, 0})) focus();
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("As the game has it", {half, 0})) edits_.restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ImGui::Button("As the game has it", {half, 0})) edits_.restore_selected(), scene_dirty_ = true;
     ImGui::End();
 }
 
@@ -217,6 +217,6 @@ void Viewer::draw_transform(const nico::Edit* e) {
     if (changed && field_moving_) {
         edits_.place(field_which_, now.move, now.turn, now.scale);
         measure();
-        scene_dirty_ = panel_dirty_ = true;
+        scene_dirty_ = true;
     }
 }

@@ -87,10 +87,10 @@ static void test_fly_and_wheel() {
     // The wheel with nothing ahead: a part of the way to the centre of interest as it was (10)
     cam.wheel(1);
     viewer::CameraControl::Done d = cam.mouse(at(100, 100));
-    CHECK(d.panel && d.scene && !d.began && !d.put_back);
+    CHECK(d.scene && !d.began && !d.put_back);
     CHECK(close_to(cam.camera().pos[2], -1.5f) && close_to(cam.interest(), 8.5f));
     d = cam.mouse(at(100, 100));   // (turned once: once)
-    CHECK(!d.panel && !d.scene);
+    CHECK(!d.scene);
     // ...and with a wall 30 ahead of where it is now
     host.frame = world(0.77f, 30);
     cam.reset();
@@ -110,7 +110,7 @@ static void test_drags() {
     CHECK(d.began && cam.flying() && !d.put_back);
     cam.wheel(1);   // (flying, the wheel is how fast)
     d = cam.mouse(at(200, 150, 2));
-    CHECK(close_to(cam.speed(), 12.5f) && d.panel && !d.scene && !cam.free());
+    CHECK(close_to(cam.speed(), 12.5f) && !d.scene && !cam.free());
     d = cam.mouse(at(240, 150, 2));
     CHECK(d.put_back && d.anchor_x == 200 && d.anchor_y == 150 && d.scene && cam.free());
     CHECK(cam.camera().rot[0] < 0.999f);   // (turned about the up)

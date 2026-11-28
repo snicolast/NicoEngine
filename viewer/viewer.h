@@ -3,7 +3,7 @@
 // core (the window, the game in hand, the keys, the frame) and main(); each
 // panel of the editor is a file of its own (editor_window.cpp,
 // panel_scene.cpp, panel_inspector.cpp, picture_overlays.cpp,
-// options_window.cpp), as is the classic panel (classic_panel.cpp).
+// options_window.cpp).
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -46,12 +46,10 @@
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
-#include "panel.h"
 #include "real3d_textures.h"
 #include "sdl_devices.h"
 #include "settings.h"
 #include "source.h"
-#include "ui_overlay.h"
 #include "vk_presenter.h"
 #include "widgets.h"
 
@@ -98,7 +96,7 @@ std::string usage();
 // A line on the console, and a box on the screen as well when it is an error
 void report(const std::string& message, bool error);
 std::string strf(const char* fmt, ...);
-// What a view is to a camera that moves, as the console and the panel tell it
+// What a view is to a camera that moves, as the console and the editor tell it
 const char* role_name(nico::View::Role role);
 
 // The Windows file dialog, on a thread of its own: it wants a single-threaded
@@ -198,15 +196,11 @@ private:
     void menu_done();
     void menu_game();
     void drop_spare();
-    void draw_menu();
-    void draw_own_page(int x0, int y0, int w, int h, int font);
-    void draw_prompt(int x0, int y0, int w, int h, int font);
-    std::vector<std::string> wrapped(const std::string& text, int width);
     std::string width_line() const;
     void tell_wide(bool rebuild = true);
     void poll(float dt);
-    void draw_panel();
     // The editor (F2): menus, panels docked around the picture, a status line
+    void draw_card();
     bool editor_on() const { return show_editor_ && editor_.ok() && !session_.playing(); }
     void draw_editor();
     void draw_top_bar();
@@ -232,7 +226,6 @@ private:
     void say(const std::string& message, bool warning = false) {
         status_ = message;
         status_warning_ = warning;
-        panel_dirty_ = true;
         console_.emplace_back(message, warning);
         if (console_.size() > 400) console_.erase(console_.begin(), console_.begin() + 100);
         console_scroll_ = true;
@@ -242,8 +235,6 @@ private:
 
     VkPresenter presenter_;
     nico::Renderer renderer_;
-    UiOverlay ui_;
-    Panel panel_;
     Editor editor_;
     bool show_editor_ = true;
     bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false;
@@ -279,7 +270,6 @@ private:
     nico::Edit gizmo_from_;
     nico::Which gizmo_which_;
     float gizmo_at_[2] = {0, 0};
-    bool ui_ok_ = false;
 
     Args args_;
     // The game the snapshot in hand is from: its adapter, and its folder (the current one)
@@ -322,11 +312,10 @@ private:
     CameraHost camera_host_{*this};
     viewer::CameraControl camera_{camera_host_};
     using Drag = viewer::CameraControl::Drag;
-    bool scene_dirty_ = true, panel_dirty_ = true, show_panel_ = true;
-    int panel_w_ = 0, client_w_ = 0, client_h_ = 0;
+    bool scene_dirty_ = true, show_card_ = true;
+    int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
-    std::chrono::steady_clock::time_point panel_drawn_{};
 
     std::vector<nico::real3d::TextureUse> textures_;   // of the selected model
     nico::Bounds bounds_;
@@ -351,7 +340,7 @@ private:
         }
         void changed() override {
             v.measure();
-            v.scene_dirty_ = v.panel_dirty_ = true;
+            v.scene_dirty_ = true;
         }
     };
     ModHost mod_host_{*this};
@@ -366,5 +355,4 @@ private:
     nico::Menu menu_;
     nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
     nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
-    int pads_ = 0;               // the ones plugged in, a bit each
 };

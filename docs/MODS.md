@@ -36,8 +36,8 @@ While the frame is looked at (a snapshot, a game that is held), a hidden
 model leaves a trace: its edges, in thin red lines. Click them to select it,
 and **Del** shows it again. In the game as it runs there is nothing of it.
 
-The side panel says how many edits the Mod has and, for the selected model,
-what it does to it.
+The top bar says how many edits the Mod has and the Inspector, for the
+selected model, what it does to it.
 
 ## One copy, or every copy of the model
 
@@ -167,7 +167,7 @@ is now.
 - **A stretch of scenery the game uses twice**, each thing in it placed the
   same: a copy edited in one is edited in the other, and in neither while
   both are in the frame.
-- **Models the game keeps in polygon RAM** (the panel says so) are at an
+- **Models the game keeps in polygon RAM** (the Inspector says so) are at an
   address the game can use for something else later: a change to one may
   land on another model in another stage.
 - **Nothing but the picture.** The game does not know: a car still hits a

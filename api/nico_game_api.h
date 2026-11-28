@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 1 (draft): what a game gives the engine.
+/* Nico Engine's game API, version 2: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -11,10 +11,13 @@
  * SWT_ or LW_ switch, no game's effect by its name). A game says what it
  * needs through these pieces; the engine gives the same to every game.
  *
- * Draft: nothing in the engine calls this yet. Today each game's side is
- * written by the engine itself, in model3/games/<game>/; docs/GAME_API.md
- * tells which piece moves to the game, and when. A game says the version
- * it keeps in its docs/NICOENGINE.md, and in NicoGameInfo::api_version.
+ * The engine's host (host/game_table.h) calls a game's table from version
+ * 2 on: its life, its controls, its settings and its switches. What the
+ * board's adapter reads of a running game (its frames, and the moments
+ * before and after each is built) is still C++, the board's own, until a
+ * board-level part of this header has it. A game says the version it keeps
+ * in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API) and in
+ * NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
 #ifndef NICO_GAME_API_H
 #define NICO_GAME_API_H
@@ -26,7 +29,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 1
+#define NICO_GAME_API_VERSION 2
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -116,12 +119,21 @@ typedef struct NicoWheelState {
 
 typedef struct NicoGunState {
     int present;
-    float aim[2];           /* across and down the game's own screen, 0..1 (outside: off the screen) */
-    int trigger, reload, start;
+    float aim[2];           /* across and down the game's own screen, 0..1 (beyond: the sides of a wider picture, or off it) */
+    int aims;               /* nonzero: aimed anew this frame (zero: the gun stays where the game has it) */
+    int trigger, reload;    /* held */
+    int join;               /* its player asks to join a game in progress: a credit and START, as the game gives them */
 } NicoGunState;
+
+/* A cabinet's own buttons, whatever it is played with: held */
+typedef struct NicoCabinet {
+    int coin[2], start[2];
+    int test, service;
+} NicoCabinet;
 
 typedef struct NicoControls {
     uint32_t modules;       /* the ones the engine has state for this frame */
+    NicoCabinet cabinet;
     NicoPadState pad[NICO_PLAYERS];
     NicoWheelState wheel;
     NicoGunState gun[NICO_PLAYERS];
@@ -129,9 +141,22 @@ typedef struct NicoControls {
     int keys_held;          /* nonzero: the game may read keys through NicoHost::key_down */
 } NicoControls;
 
+/* What the gun module needs from the game at each step (NICO_MODULE_GUN):
+ * who is in a game, how far beyond its screen the guns reach, and what there
+ * is to shoot at, for a pad's aim assist */
+#define NICO_TARGETS 32
+typedef struct NicoGunNeeds {
+    int playing[NICO_PLAYERS];
+    float reach;            /* beyond each side of the game's screen, as a fraction of its width (0: its own 4:3) */
+    size_t target_count;    /* at most NICO_TARGETS */
+    float target[NICO_TARGETS][4];   /* boxes across and down the game's screen, 0..1: x0, y0, x1, y1 */
+} NicoGunNeeds;
+
 /* ---- 11. Settings ------------------------------------------------------ */
 typedef enum NicoSettingKind {
     NICO_SETTING_SWITCH = 0, NICO_SETTING_CHOICE = 1, NICO_SETTING_LEVEL = 2,
+    NICO_SETTING_KEY = 3,         /* a key, by its Windows virtual-key code; 0: none */
+    NICO_SETTING_PAD_INPUT = 4,   /* a pad's button (NicoPadState's bit numbers), then its two triggers; -1: none */
 } NicoSettingKind;
 
 typedef struct NicoSetting {
@@ -141,6 +166,10 @@ typedef struct NicoSetting {
     NicoSettingKind kind;
     int value, least, most, step;
     const char* const* choices;   /* NICO_SETTING_CHOICE: `most + 1` labels */
+    int initial;            /* its value when nothing was ever set */
+    int fixed;              /* nonzero: listed and never changed (a key that is always that key) */
+    const char* hint;       /* a line about it, shown while it is chosen ("": none) */
+    const char* unit;       /* NICO_SETTING_LEVEL: what follows the number, "%" ("": none) */
 } NicoSetting;
 
 /* ---- Debugging switches ------------------------------------------------ */
@@ -159,6 +188,8 @@ typedef struct NicoHost {
     void* self;
     void (*log)(void* self, const char* line);
     int (*key_down)(void* self, int virtual_key);
+    /* A player's pads shake, the ones in that player's hands, as strongly
+     * as the players set their vibration (low, high: 0..1 before that) */
     void (*rumble)(void* self, int player, float low, float high, float seconds);
     void (*wheel_force)(void* self, float constant, float spring, float damper);
     /* The folders: the game's data from the ROM, what it keeps between runs,
@@ -185,6 +216,7 @@ typedef struct NicoGame {
     /* 10. Controls */
     uint32_t modules;            /* NICO_MODULE_*: what it is played with */
     void (*controls)(const NicoControls* now);
+    void (*gun_needs)(NicoGunNeeds* out);                    /* NICO_MODULE_GUN; NULL: nobody playing, no targets */
     size_t (*key_help)(const char** lines, size_t most);   /* what each control does, a line each */
     /* 11. Settings: the count, and one by its place; set by id (nonzero: taken) */
     size_t (*setting_count)(void);

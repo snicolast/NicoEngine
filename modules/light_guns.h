@@ -120,6 +120,8 @@ public:
     // a pad of theirs is in their hands; none outside the picture, none
     // when the players turned them off
     std::vector<nico::Sight> sights() const;
+    // What the last step gave (nothing yet: as nothing is held)
+    const Guns& last() const { return d_; }
 
 private:
     struct PadState {

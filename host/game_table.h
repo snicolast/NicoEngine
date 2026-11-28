@@ -1,0 +1,77 @@
+// The engine's host of a game that gives its table (api/nico_game_api.h,
+// version 2 on): its life, its controls, its settings and its switches go
+// through the table's plain C, and the engine's control modules a game is
+// played with are run here, not by the game (today the light guns,
+// modules/light_guns.h). The board's adapter still reads its frames (for
+// the Model 3, model3/live_source.cpp, which holds one of these).
+//
+// The start of the one host every game will have (docs/GAME_API.md, Order
+// 4). Nothing of a board or of Windows in it: it is tried with a game made
+// up for it (tests/game_table_test.cpp).
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "controls.h"
+#include "light_guns.h"
+#include "nico_game_api.h"
+#include "settings.h"
+
+namespace nico {
+
+class GameTable {
+public:
+    // `game`: what the game's nico_game_entry gave (nullptr: no game)
+    explicit GameTable(const NicoGame* game);
+    GameTable(const GameTable&) = delete;
+    GameTable& operator=(const GameTable&) = delete;
+
+    const NicoGame* game() const { return game_; }
+    // The API version the game was written for (0: none it says)
+    unsigned version() const;
+    // Whether the game is played with a module (NICO_MODULE_*)
+    bool uses(uint32_t module) const;
+
+    // As nico::Live's. `now`: seconds, of any clock
+    bool start(const std::string& data_dir, const std::string& save_dir, const std::string& pack_dir, std::string& error);
+    void hold(bool on);
+    bool shown() const;
+    void stop();
+    void devices(Devices* all) { devices_ = all; }
+    void controls(const std::function<bool(int)>* held, const float* pointer, double now);
+    std::vector<std::string> keys() const;
+    std::vector<Setting> settings() const;
+    bool set(const std::string& id, int value);
+    std::vector<Sight> sights() const;
+
+    // The game's debugging switches, as its table lists them, and one set by name
+    struct Switch {
+        std::string name, about;
+        int value = 0;
+    };
+    std::vector<Switch> switches() const;
+    bool set_switch(const std::string& name, int value);
+
+    // What the game logged through the host, a line each (the newest last;
+    // kept for whoever shows it, and printed)
+    const std::vector<std::string>& log() const { return log_; }
+
+private:
+    static void host_log(void* self, const char* line);
+    static int host_key_down(void* self, int vk);
+    static void host_rumble(void* self, int player, float low, float high, float seconds);
+    static void host_wheel_force(void* self, float constant, float spring, float damper);
+    float vibration() const;
+
+    const NicoGame* game_;
+    NicoHost host_{};
+    std::string data_dir_, save_dir_, pack_dir_;   // (the host's strings point into these)
+    Devices* devices_ = nullptr;
+    const std::function<bool(int)>* held_ = nullptr;   // during controls(): the keys
+    gun::Shooters guns_;
+    int vibration_ = 2;   // a pad's: off, low, medium, high
+    std::vector<std::string> log_;
+};
+
+}   // namespace nico

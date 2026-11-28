@@ -63,7 +63,7 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
 endif()
 
-set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render ${CMAKE_SOURCE_DIR}/modules)
+set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render ${CMAKE_SOURCE_DIR}/modules ${CMAKE_SOURCE_DIR}/api ${CMAKE_SOURCE_DIR}/host)
 # A game's own headers that stay outside its namespace too, as the engine's:
 # libraries written to be in the global one (the OGS-TS writer names its
 # types from it, ::ogs::...)
@@ -471,7 +471,7 @@ const int g_fn_count = 1;
     endif()
 
     set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${dir}/src/runtime ${dir}/src/video
-        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/modules)
+        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/modules ${CMAKE_SOURCE_DIR}/api ${CMAKE_SOURCE_DIR}/host)
     nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
         SOURCES
@@ -496,11 +496,19 @@ const int g_fn_count = 1;
         string(APPEND text "#define ${name} nico_${id}_${name}\n")
     endforeach()
     file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/live-${id}/c_names.h CONTENT "${text}" @ONLY)
-    if(MSVC)
-        target_compile_options(live_${id} PRIVATE "/FI${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
-    else()
-        target_compile_options(live_${id} PRIVATE -include "${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
-    endif()
+    # (and the game's table, nico_game_entry, which a game's module exports by
+    # that name: compiled into the engine, each game's has its own)
+    foreach(lib live_${id} live_game_${id})
+        if(MSVC)
+            target_compile_options(${lib} PRIVATE "/FI${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+        else()
+            target_compile_options(${lib} PRIVATE -include "${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+        endif()
+        # A game that gives its table (version 2 on): the engine's host calls it
+        if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
+            target_compile_definitions(${lib} PRIVATE NICO_GAME_TABLE)
+        endif()
+    endforeach()
     if(NICO_LIVE_STANDIN)
         target_compile_definitions(live_game_${id} PRIVATE NICO_LIVE_STANDIN)
     endif()
@@ -538,8 +546,17 @@ const int g_fn_count = 1;
             INCLUDE ${include}
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp)
+        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp modules/light_guns.cpp)
         target_include_directories(${test} PRIVATE ${include})
+        # (a game that gives its table: the test's stands in for it, by the game's own name of it)
+        if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
+            target_compile_definitions(${test} PRIVATE NICO_GAME_TABLE)
+            if(MSVC)
+                set_source_files_properties(${test_source} PROPERTIES COMPILE_OPTIONS "/FI${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+            else()
+                set_source_files_properties(${test_source} PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
+            endif()
+        endif()
         target_link_libraries(${test} PRIVATE live_${id} model3_${id} SDL3::SDL3-static winmm ole32 windowscodecs)
         if(MSVC)
             target_compile_options(${test} PRIVATE /W4 /utf-8)
@@ -701,6 +718,7 @@ add_executable(NicoEngine
     frame/model_log.cpp
     frame/settings.cpp
     modules/light_guns.cpp
+    host/game_table.cpp
     render/extras.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
@@ -723,6 +741,9 @@ target_include_directories(NicoEngine PRIVATE
     frame
     render
     input
+    modules
+    api
+    host
     ${NICO_THIRD_PARTY}/vulkan-headers/include
     ${NICO_THIRD_PARTY}/volk
 )
@@ -764,6 +785,10 @@ if(NICO_TESTS)
     add_executable(camera_control_test tests/camera_control_test.cpp viewer/camera_control.cpp frame/free_view.cpp frame/mod.cpp frame/entities.cpp)
     target_include_directories(camera_control_test PRIVATE viewer frame api)
     add_test(NAME camera_control COMMAND camera_control_test)
+    # The engine's host of a game's table (host/game_table.h): a game made up by the test, no window, no board
+    add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp frame/settings.cpp)
+    target_include_directories(game_table_test PRIVATE host api frame modules)
+    add_test(NAME game_table COMMAND game_table_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
     target_include_directories(input_test PRIVATE frame input)
@@ -814,6 +839,7 @@ if(NICO_TESTS)
         target_compile_options(commands_test PRIVATE /W4 /utf-8)
         target_compile_options(mod_editing_test PRIVATE /W4 /utf-8)
         target_compile_options(camera_control_test PRIVATE /W4 /utf-8)
+        target_compile_options(game_table_test PRIVATE /W4 /utf-8)
         target_compile_definitions(mod_editing_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)

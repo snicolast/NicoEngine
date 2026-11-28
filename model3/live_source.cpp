@@ -10,8 +10,16 @@
 // The frames are taken as the game makes them, one for each of its own (57.5
 // a second), with nothing in between: no motion made up for a faster screen.
 //
+// A game that gives its table (api/nico_game_api.h, version 2 on:
+// NICO_GAME_TABLE) is started, held, given its controls and its settings
+// and stopped through it, by the engine's host (host/game_table.h), which
+// runs the control modules it is played with. What the board reads of it
+// (its builder's moments, its skies, its objects, its report) is still the
+// game's C++ (live_game.h). A game before that: all of it is.
+//
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -21,6 +29,10 @@
 #include <vector>
 
 #include "culling_ram.h"
+#ifdef NICO_GAME_TABLE
+#include "game_table.h"
+#include "nico_game_api.h"
+#endif
 #include "game_scene.h"
 #include "game_space.h"
 #include "live_game.h"
@@ -42,6 +54,7 @@ namespace {
 class LiveSource final : public nico::Live {
 public:
     bool set_texture_pack(const std::string& dir, uint32_t slots) override {
+        pack_dir_ = dir;
         game::setup_pack(pack_, dir, slots);
         const bool screen = screen_.init(dir);
         composed_ = false;
@@ -53,7 +66,11 @@ public:
             error = "the game is running already";
             return false;
         }
+#ifdef NICO_GAME_TABLE
+        if (!table_.start(data_dir, save_dir, pack_dir_, error)) return false;
+#else
         if (!game::live_start(data_dir, save_dir, error)) return false;
+#endif
         started_ = true;
         game::setup_builder(builder_);
         builder_.set_vrom(g_vrom.data(), g_vrom.size());
@@ -61,6 +78,14 @@ public:
         return true;
     }
 
+#ifdef NICO_GAME_TABLE
+    void hold(bool on) override {
+        if (started_) table_.hold(on);
+    }
+    void devices(nico::Devices* all) override {
+        if (!stopped_) table_.devices(all);
+    }
+#else
     void hold(bool on) override {
         if (started_) game::live_hold(on);
     }
@@ -68,11 +93,16 @@ public:
     void devices(nico::Devices* all) override {
         if (!stopped_) game::live_devices(all);   // (before the game starts too: a menu's pages about them)
     }
+#endif
 
     void pointer(float x, float y) override { pointer_[0] = x, pointer_[1] = y, pointed_ = true; }
 
     void controls(const std::function<bool(int)>* held) override {
+#ifdef NICO_GAME_TABLE
+        if (started_) table_.controls(held, pointed_ ? pointer_ : nullptr, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+#else
         if (started_) game::live_controls(held, pointed_ ? pointer_ : nullptr);
+#endif
         pointed_ = false;   // (said anew each time, or the mouse is nowhere)
     }
 
@@ -81,7 +111,11 @@ public:
     void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
     bool skies() const override { return game::live_skies(); }
     std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
+#ifdef NICO_GAME_TABLE
+    std::vector<nico::Sight> sights() const override { return started_ && !stopped_ ? table_.sights() : std::vector<nico::Sight>{}; }
+#else
     std::vector<nico::Sight> sights() const override { return started_ && !stopped_ ? game::live_sights() : std::vector<nico::Sight>{}; }
+#endif
     // (the game's tables, then the memory the frame in hand was made from, as the game wrote it)
     std::string report() const override {
         if (!started_ || stopped_) return {};
@@ -103,6 +137,16 @@ public:
         return out;
     }
 
+#ifdef NICO_GAME_TABLE
+    std::vector<std::string> keys() const override { return table_.keys(); }
+    std::vector<nico::Setting> settings() const override { return table_.settings(); }
+    bool set(const std::string& id, int value) override {
+        if (!table_.set(id, value)) return false;
+        made_ = false;
+        return true;
+    }
+    // (a menu's pages of a game's own: not in the table yet)
+#else
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }
     // (what is set may be of the picture, as the dust a game's builder
@@ -118,9 +162,14 @@ public:
     nico::Prompt prompt() const override { return game::live_prompt(); }
     void ask(const nico::Ask& what) override { game::live_ask(what); }
     std::vector<nico::Menu::Key> in_menu(bool in_front) override { return stopped_ ? std::vector<nico::Menu::Key>{} : game::live_in_menu(in_front); }
+#endif
 
     bool frame(nico::PackUse use, nico::Frame& out) override {
+#ifdef NICO_GAME_TABLE
+        if (!started_ || !table_.shown()) return false;
+#else
         if (!started_ || !game::live_shown()) return false;
+#endif
         std::shared_ptr<const R3DFrameState> state;
         {
             std::lock_guard<std::mutex> lock(g_r3d_mutex);
@@ -199,10 +248,18 @@ public:
     void stop() override {
         if (!started_ || stopped_) return;
         stopped_ = true;
+#ifdef NICO_GAME_TABLE
+        table_.stop();
+#else
         game::live_stop();
+#endif
     }
 
 private:
+#ifdef NICO_GAME_TABLE
+    nico::GameTable table_{nico_game_entry()};
+#endif
+    std::string pack_dir_;   // the art packs' folder, as the viewer gave it
     bool started_ = false, stopped_ = false, made_ = false;
     float pointer_[2] = {0, 0};   // where the mouse points, said since the controls were last given
     bool pointed_ = false;

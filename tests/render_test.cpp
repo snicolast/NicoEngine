@@ -3,6 +3,7 @@
 // (render/frame_scene.h) and its textures read back (render/real3d_textures.h).
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -15,6 +16,7 @@
 #include "frame_scene.h"
 #include "nico_frame.h"
 #include "real3d_textures.h"
+#include "switches.h"
 
 using namespace nico;
 
@@ -383,7 +385,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 14);
+    CHECK(page.size() == 16);
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);
@@ -937,6 +939,47 @@ static void test_sharp() {
     CHECK(fresh.size() == PLACED_SLOTS && all.slot_of(PLACED_SLOTS) == PLACED_SLOTS && all.slot_of(PLACED_SLOTS + 1) == 0);
 }
 
+// The renderer's switches (render/switches.h): each once, named NICO_ and
+// after no game; the new name wins over the old, the old is still read
+static void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+static void test_switches() {
+    std::set<std::string> names, olds;
+    for (const Switch& s : switches()) {
+        CHECK(names.insert(s.name).second);
+        CHECK(strncmp(s.name, "NICO_", 5) == 0);
+        CHECK(!strstr(s.name, "SR2") && !strstr(s.name, "SWT") && !strstr(s.name, "LW_"));
+        CHECK(s.about && *s.about);
+        std::string was = s.was;
+        for (size_t at = 0; !was.empty();) {
+            const size_t comma = was.find(',', at);
+            CHECK(olds.insert(was.substr(at, comma == std::string::npos ? std::string::npos : comma - at)).second);
+            if (comma == std::string::npos) break;
+            at = comma + 1;
+        }
+    }
+    CHECK(names.count("NICO_GPU_TIME") && olds.count("SR2_GPUTIME") && olds.count("LW_GPUTIME"));
+    set_env("NICO_RT_SEAL", nullptr);
+    set_env("SR2_RT_SEAL", nullptr);
+    CHECK(env("NICO_RT_SEAL") == nullptr);
+    set_env("SR2_RT_SEAL", "0.5");
+    CHECK(env("NICO_RT_SEAL") && strcmp(env("NICO_RT_SEAL"), "0.5") == 0);   // (the old name, still read)
+    set_env("NICO_RT_SEAL", "2");
+    CHECK(env("NICO_RT_SEAL") && strcmp(env("NICO_RT_SEAL"), "2") == 0);     // (the new one wins)
+    set_env("LW_GPUTIME", "1");                                              // (the second old name of one)
+    CHECK(env("NICO_GPU_TIME") != nullptr);
+    set_env("NICO_RT_SEAL", nullptr);
+    set_env("SR2_RT_SEAL", nullptr);
+    set_env("LW_GPUTIME", nullptr);
+}
+
 int main() {
     test_sharp();
     test_empty();
@@ -948,7 +991,8 @@ int main() {
     test_skies();
     test_layers();
     test_textures();
+    test_switches();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures and its textures all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures, its textures and its switches all as expected\n");
     return 0;
 }

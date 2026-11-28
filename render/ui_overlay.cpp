@@ -9,6 +9,7 @@
 #include "backdrop.frag.h"
 #include "compose.vert.h"
 #include "ui.frag.h"
+#include "switches.h"
 
 namespace {
 VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
@@ -29,9 +30,9 @@ bool UiOverlay::init(VkPresenter& vk) {
     vk_ = &vk;
     dev_ = vk.device();
     start_ = std::chrono::steady_clock::now();
-    if (const char* t = getenv("SR2_MENU_TIME")) time_offset_ = atof(t);
-    if (const char* d = getenv("SR2_MENU_DUST")) dust_ = atoi(d) != 0;
-    if (const char* f = getenv("SR2_MENU_FPS")) fixed_fps_ = atof(f);
+    if (const char* t = nico::env("NICO_MENU_TIME")) time_offset_ = atof(t);
+    if (const char* d = nico::env("NICO_MENU_DUST")) dust_ = atoi(d) != 0;
+    if (const char* f = nico::env("NICO_MENU_FPS")) fixed_fps_ = atof(f);
 
     VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;

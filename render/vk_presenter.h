@@ -43,7 +43,7 @@ public:
     bool fullscreen() const { return fullscreen_; }
     // MODE: 0 a window (w x h inside, 0: as it is), 1 borderless at the
     // desktop's resolution, 2 exclusive full screen: the monitor set to w x h
-    // (0: the desktop's) while the game runs. SR2_DISPLAY_DRYRUN=1 (tests):
+    // (0: the desktop's) while the game runs. NICO_DISPLAY_DRY_RUN=1 (tests):
     // the window stays as it is, a mode is only checked with Windows (CDS_TEST)
     void set_mode(int mode, int w, int h);
     int mode() const { return mode_; }
@@ -93,7 +93,7 @@ public:
         timing_ = Timing{};
         return t;
     }
-    // The last frame() alone, in seconds (debugging aid, LW_FRAMELOG): waits
+    // The last frame() alone, in seconds (debugging aid: a game's frame log): waits
     // for the previous frame's GPU work (fence) and for a swapchain image
     // (acquire), and the id its present was given (0 without VK_KHR_present_id)
     struct LastFrame {

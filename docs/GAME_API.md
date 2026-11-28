@@ -110,8 +110,9 @@ header cannot say yet, to settle before the engine's host calls it:
   board-level part of the header has them.
 - **Debugging switches**: the game's `LW_*` read by the files the engine
   compiles keep working; the table (`NicoSwitch`) is not given yet. The
-  engine's own `render/` still reads eight `LW_*` and some `SR2_*` (rule 7):
-  they go with the renderer's neutral step.
+  engine's own `render/` reads only `NICO_*` switches, one table of them
+  (`render/switches.cpp`, listed in `render/README.md`); their old `SR2_*`
+  and `LW_*` names are still read for now, with a line in the console.
 
 ## Order
 

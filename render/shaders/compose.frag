@@ -384,7 +384,7 @@ vec2 fxaa(vec2 p) {
 }
 
 void main() {
-    if (pc.sky.w > 3.5) {   // nothing to show (R3DRenderer::sr2_between_screens)
+    if (pc.sky.w > 3.5) {   // nothing to show (R3DRenderer::hud_between_screens)
         color = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }

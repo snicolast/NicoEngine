@@ -12,7 +12,7 @@ They were published there under that repository's `LICENSE` (the MIT License wit
 |---|---|
 | `r3d_renderer.*`, `r3d_raytrace.*`, `shaders/` | the 3D renderer, as it was |
 | `vk_presenter.*` | the window and the Vulkan device |
-| `ui_overlay.*` | a picture drawn over the window (the viewer's panel) |
+| `ui_overlay.*` | a picture drawn over the window, over the menu's moving backdrop (the viewer no longer uses it) |
 | `dlss.h`, `dlss_stub.cpp` | DLSS left out: the renderer keeps MSAA |
 | `image_io.*` | PNG files through Windows |
 
@@ -31,6 +31,10 @@ changed:
   translucent pass, out of the ambient occlusion and the depth the soft particles fade against (Star Wars
   Trilogy's explosions came out grainy with them).
 
+Since then the names that were a game's are the engine's: the environment switches below, and the HUD that goes
+to the corners of a wide window (`hud_to_corners`, `set_hud_over_picture`, `hud_between_screens`, where they were
+`sr2_*`).
+
 What is the engine's own is `frame_renderer.*` and `frame_scene.*`: a frame turned into the scene and the 2D layers
 the renderer takes; and `extras.*`: the effects the renderer adds to a frame, as values, as a menu's settings and
 as what the renderer is told.
@@ -47,3 +51,49 @@ as what the renderer is told.
 - The effects that are not in the original picture (sun shadows, ray tracing, haze, bloom, ambient occlusion)
   are asked for through `nico::Extras` (`extras.h`), each by itself, at the strengths Sega Rally 2's own
   program gives them. They were made for that game and never tried on the other two.
+
+## Switches
+
+Debugging aids and ways to compare a change with what was there before, read from the environment once. They are
+one table, `switches.cpp` (`nico::switches()`, `nico::env()`), each named `NICO_<what>` after what it does and
+never after a game. The names they had in the games' renderers (`SR2_*`, `LW_*`) are still read for now, with a
+line in the console that gives the new one.
+
+| Switch | Was | What it does |
+|---|---|---|
+| `NICO_WINDOW_POS` | `SR2_WINDOW_POS` | x,y: the window there (-30000,0: out of sight, for test runs) |
+| `NICO_BACKGROUND` | `LW_BACKGROUND` | set: the window opens behind the others and takes no keyboard |
+| `NICO_FAKE_MONITOR` | `SR2_FAKE_MONITOR` | x,y,w,h: full screen goes to that rectangle as if it were a monitor |
+| `NICO_DISPLAY_DRY_RUN` | `SR2_DISPLAY_DRYRUN` | set: full screen and display modes change nothing on the screen (tests) |
+| `NICO_ALL_MODES` | `LW_ALL_MODES` | set: every display mode the monitor lists, before the usual shapes are picked |
+| `NICO_NO_VSYNC` | `LW_NO_VSYNC` | set: no adaptive vsync and no mailbox, as when the driver forces vsync off |
+| `NICO_RT_ANY_GPU` |  | 1: ray tracing on any graphics card that has it, integrated or weak ones too |
+| `NICO_GPU_TIME` | `SR2_GPUTIME`, `LW_GPUTIME` | set: what each part of the frame takes on the GPU, in the console now and then |
+| `NICO_GPU_LOG` | `SR2_GPULOG` | file: the same, every frame, written to that file |
+| `NICO_SHADOW_DEPTH` | `SR2_SHADOW_DEPTH` | number: how dark the sun's shadows are (1: as they are) |
+| `NICO_SHADOW_RAYS` | `SR2_SHADOW_RAYS` | number: the rays toward the sun's disc each pixel (24) |
+| `NICO_SHADOW_FOUR` | `SR2_SHADOW_FOUR` | set: every pixel its own four rim rays |
+| `NICO_SHADOW_DISC_ALONE` | `SR2_SHADOW_DISC_ALONE` | set: the rays inside the disc every pixel's own, not shared by 2x2 pixels |
+| `NICO_SHADOWMAP_BACKS` | `SR2_SHADOWMAP_BACKS` | 0: the shadow map without the faces the game culled |
+| `NICO_RT_SPLIT` | `LW_RTSPLIT` | set: the picture traced on the left, shadow-mapped on the right |
+| `NICO_RT_SEAL` | `SR2_RT_SEAL` | number: how far the traced shadows' triangles are widened (0: not at all, as before) |
+| `NICO_RT_BACKS` | `SR2_RT_BACKS` | 0: the world's culled faces left out of the rays, as before |
+| `NICO_RT_FAST_BUILD` | `SR2_RT_FAST_BUILD` | set: the ray structures built fast rather than traced fast, as before |
+| `NICO_FLAT_SHADOWS` | `SR2_FLAT_SHADOWS` | set: flat figures cast shadows as before, to compare |
+| `NICO_LOD_SHADOWS` | `SR2_LOD_SHADOWS` | 0: shadows not from the last level of detail, as before (they popped in) |
+| `NICO_AO_ALL_RAYS` | `SR2_AO_ALL_RAYS` | set: the ambient occlusion without its probing rays first |
+| `NICO_GI` | `SR2_GI` | strength,rays,reach: the bounced light (1,2,30) |
+| `NICO_GI_TURN` | `SR2_GI_TURN` | set: with DLAA, the bounced light's rays turn every frame |
+| `NICO_FOG_SUN` | `LW_FOGSUN` | x,y,z: the sun the fog is lit by, in view space |
+| `NICO_MIST` | `LW_MIST` | upwards,banks: the mist's shape |
+| `NICO_TONE` | `SR2_TONE` | two numbers: the tone curve |
+| `NICO_CAR_FILL` | `SR2_CAR_FILL` | two numbers: the light the cars are filled with |
+| `NICO_CAR_SHADOW` | `SR2_CAR_SHADOW` | 0: the cars' shadows from the probes alone, not pixel by pixel |
+| `NICO_CAR_SHADE` | `SR2_CAR_SHADE` | three numbers: how much of the fill a car in the shade keeps |
+| `NICO_CAR_SHADOWMAP` | `SR2_CAR_SHADOWMAP` | 1: the cars cast into the shadow map as well, to compare |
+| `NICO_CAR_PROBE` | `SR2_CAR_PROBE` | two numbers: what the cars' light probes take |
+| `NICO_CAR_PROBE_TAU` | `SR2_CAR_PROBE_TAU` | seconds: how fast the cars' light probes follow (0.1) |
+| `NICO_SHOW_BETWEEN` | `SR2_SHOW_BETWEEN` | set: a HUD over what is left between two screens drawn as the game draws it, not black |
+| `NICO_MENU_TIME` | `SR2_MENU_TIME` | seconds: the backdrop starts that far into its movement |
+| `NICO_MENU_DUST` | `SR2_MENU_DUST` | 0 or 1: the backdrop's dust |
+| `NICO_MENU_FPS` | `SR2_MENU_FPS` | number: the backdrop moves as at that many frames a second |

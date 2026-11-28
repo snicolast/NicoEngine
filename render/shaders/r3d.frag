@@ -57,7 +57,7 @@ bool sun_shadowed() {
 }
 #ifdef RAY_TRACING
 // Whether they are traced here (traced_shadow) instead
-// (rt.x 2: on the left half only, for comparing: LW_RTSPLIT)
+// (rt.x 2: on the left half only, for comparing: NICO_RT_SPLIT)
 bool sun_traced() {
     return sun_shadowed() && (atm.rt.x > 1.5 ? gl_FragCoord.x * atm.backdrop.x < 0.5 : atm.rt.x > 0.0);
 }

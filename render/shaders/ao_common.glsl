@@ -9,7 +9,7 @@ layout(push_constant) uniform AmbientOcclusion {
     vec4 rect;     // world viewport in target pixels: x, y, width, height
     vec4 params;   // radius (view units), strength, fog density, fog start
     vec4 misc;     // x: noise seed, y: largest radius in pixels, z: rays per pixel when traced (0 = from the depth),
-                   // w: 1 = traced on the left half only (LW_RTSPLIT)
+                   // w: 1 = traced on the left half only (NICO_RT_SPLIT)
     vec4 gi;       // global illumination (traced): x strength (0 = off; negative: shown alone, for looking at it),
                    // y rays per pixel, z their reach (view units), w a turn of the rays (0: the same in every image)
     vec4 light;    // x: the world's ambient light

@@ -683,6 +683,7 @@ target_link_libraries(imgui PUBLIC imm32 dwmapi)
 # program: what it loads and what is selected is also printed
 add_executable(NicoViewer
     viewer/viewer_main.cpp
+    viewer/camera_control.cpp
     viewer/commands.cpp
     viewer/game_session.cpp
     viewer/mod_editing.cpp
@@ -754,6 +755,10 @@ if(NICO_TESTS)
     add_executable(mod_editing_test tests/mod_editing_test.cpp viewer/mod_editing.cpp frame/mod.cpp frame/free_view.cpp frame/entities.cpp)
     target_include_directories(mod_editing_test PRIVATE viewer frame api)
     add_test(NAME mod_editing COMMAND mod_editing_test)
+    # The viewer's free camera (viewer/camera_control.h): a made-up frame, the mouse as numbers, no window, no game
+    add_executable(camera_control_test tests/camera_control_test.cpp viewer/camera_control.cpp frame/free_view.cpp frame/mod.cpp frame/entities.cpp)
+    target_include_directories(camera_control_test PRIVATE viewer frame api)
+    add_test(NAME camera_control COMMAND camera_control_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
     target_include_directories(input_test PRIVATE frame input)
@@ -803,6 +808,7 @@ if(NICO_TESTS)
         target_compile_options(settings_test PRIVATE /W4 /utf-8)
         target_compile_options(commands_test PRIVATE /W4 /utf-8)
         target_compile_options(mod_editing_test PRIVATE /W4 /utf-8)
+        target_compile_options(camera_control_test PRIVATE /W4 /utf-8)
         target_compile_definitions(mod_editing_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)

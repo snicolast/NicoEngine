@@ -56,6 +56,7 @@
 #include <thread>
 #include <vector>
 
+#include "camera_control.h"
 #include "commands.h"
 #include "editor.h"
 #include "entities.h"
@@ -366,16 +367,12 @@ private:
     bool run(viewer::Cmd cmd);
     void shot();
     void click(int x, int y, bool let_go);
-    bool find_interest();
-    bool take_camera();
     // A model the camera can go to: in the world's space, not far away or over the picture
     bool in_world(const nico::Model& m) const {
         nico::View::Role role = base_.views[m.view].role;
         return role == nico::View::Role::World || role == nico::View::Role::WithWorld;
     }
     const nico::View* main_view() const;
-    float pixel_size() const;
-    void widen(float by);
     void next_width();
     void toggle_pack();
     void set_width(float aspect, bool rebuild = true);
@@ -497,18 +494,24 @@ private:
     nico::Frame base_, seen_, shown_;
     float up_[3] = {0, 1, 0};
 
-    nico::Camera cam_;
     nico::Options opt_;
-    float speed_ = 10.0f;   // units (metres) a second
-    // What the mouse is doing to the camera while a button is held: looking
-    // around (the right button), or Maya's three with Alt (left, middle, right)
-    enum class Drag { None, Look, Orbit, Track, Dolly };
-    Drag drag_ = Drag::None;
-    int drag_button_ = 0;
-    POINT drag_anchor_{};
-    bool was_down_[3] = {};
-    float interest_ = 10.0f;   // how far ahead the camera's centre of interest is (Maya's name): orbits turn about it
-    float wheel_ = 0;          // notches turned since the last frame
+    // The free camera (viewer/camera_control.h). What it asks of the viewer:
+    struct CameraHost : viewer::CameraControl::Host {
+        Viewer& v;
+        explicit CameraHost(Viewer& viewer) : v(viewer) {}
+        const nico::Frame& seen() const override { return v.seen_; }
+        nico::Layout layout() const override { return v.layout(); }
+        const float* up() const override { return v.up_; }
+        nico::Options options() const override { return v.opt_; }
+        const nico::Bounds* target() const override {
+            const nico::Model* m = v.selected();
+            return m && v.in_world(*m) ? &v.bounds_ : nullptr;
+        }
+        void say(const std::string& what) override { v.say(what); }
+    };
+    CameraHost camera_host_{*this};
+    viewer::CameraControl camera_{camera_host_};
+    using Drag = viewer::CameraControl::Drag;
     bool scene_dirty_ = true, panel_dirty_ = true, show_panel_ = true;
     int panel_w_ = 0, client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
@@ -849,7 +852,7 @@ void Viewer::move_selected(float dt, float right, float rise, float ahead, float
     const nico::View& v = seen_.views[m.view];
     float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, -1};
     if (v.role == nico::View::Role::World || v.role == nico::View::Role::WithWorld) {
-        cam_.rotate(up_, y);
+        camera_.camera().rotate(up_, y);
         const float away[3] = {y[1] * x[2] - y[2] * x[1], y[2] * x[0] - y[0] * x[2], y[0] * x[1] - y[1] * x[0]};
         memcpy(z, away, sizeof(z));
     } else {
@@ -936,13 +939,11 @@ void Viewer::play() {
     session_.go(!session_.playing());
     if (log_) fflush(log_);   // (held: what was written so far can be read)
     if (session_.playing()) {
-        cam_.reset();
+        camera_.reset();
         opt_.selected = -1;
         opt_.solo = -1;
         textures_.clear();
-        if (drag_ != Drag::None) presenter_.set_cursor_visible(true);
-        drag_ = Drag::None;
-        wheel_ = 0;
+        if (camera_.let_go()) presenter_.set_cursor_visible(true);
         status_.clear();
         printf("%s goes on\n", game_->name);
     } else {
@@ -984,7 +985,7 @@ bool Viewer::open(const std::string& given) {
     }
     capture_path_ = path;
     session_.leave_frame();   // (the game, if it runs, stays held: F5 goes back to it)
-    cam_.reset();
+    camera_.reset();
     opt_.selected = -1;
     opt_.solo = -1;
     textures_.clear();
@@ -1005,7 +1006,7 @@ bool Viewer::open(const std::string& given) {
 }
 
 void Viewer::refresh() {
-    nico::seen_from(base_, cam_, seen_);
+    nico::seen_from(base_, camera_.camera(), seen_);
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
     opt_.traces = !session_.playing();
     // (an edit to every copy of the model: all of them lit, the selected one the most)
@@ -1049,9 +1050,7 @@ void Viewer::focus() {
     const nico::Model* m = selected();
     if (!m) return say("Click a model first", true);
     if (!in_world(*m)) return say("That model is not part of the world: the camera cannot go to it", true);
-    take_camera();
-    float away = std::max(bounds_.radius * 2.5f, 2.0f);
-    for (int i = 0; i < 3; i++) cam_.pos[i] = bounds_.centre[i] + cam_.rot[6 + i] * away;
+    camera_.go_to(bounds_);
     scene_dirty_ = panel_dirty_ = true;
 }
 
@@ -1147,10 +1146,10 @@ bool Viewer::run(viewer::Cmd cmd) {
         // the editor R is the game's camera, as it always was
         if (!editor_on()) {
             if (cmd != Cmd::ToolScale) return false;
-            cam_.reset();
+            camera_.reset();
             break;
         }
-        if (drag_ == Drag::Look) return true;
+        if (camera_.flying()) return true;
         tool_ = cmd == Cmd::ToolSelect ? nico::Tool::Select : cmd == Cmd::ToolMove ? nico::Tool::Move : cmd == Cmd::ToolTurn ? nico::Tool::Turn : nico::Tool::Scale;
         break;
     case Cmd::Pivot:
@@ -1159,9 +1158,9 @@ bool Viewer::run(viewer::Cmd cmd) {
         say(pivot_ == nico::Pivot::Centre ? "The gizmo in the middle of the model: it turns and scales about that (Z: on its own origin)"
                                           : "The gizmo on the model's own origin, where the game places it (Z: in the middle of it)");
         break;
-    case Cmd::GameCamera: cam_.reset(); break;
-    case Cmd::Wider: widen(1.1f); break;
-    case Cmd::Narrower: widen(1 / 1.1f); break;
+    case Cmd::GameCamera: camera_.reset(); break;
+    case Cmd::Wider: camera_.widen(1.1f); break;
+    case Cmd::Narrower: camera_.widen(1 / 1.1f); break;
     case Cmd::Focus: focus(); break;
     case Cmd::SaveTextures: export_textures(); break;
     case Cmd::Open: ask_open_ = true; break;
@@ -1217,74 +1216,10 @@ void Viewer::click(int x, int y, bool let_go) {
     select(let_go ? nico::Pick{} : nico::pick_at(seen_, opt_, layout(), float(x), float(y)));
 }
 
-// How far ahead the camera's centre of interest is (interest_): the selected
-// model when the camera is on it (after F), or else whatever is in the middle
-// of the picture. false with nothing there (the sky): as far as the last time
-bool Viewer::find_interest() {
-    const float NEAREST = 0.5f, FARTHEST = 5000.0f;
-    if (selected() && in_world(*selected())) {
-        float c[3];
-        cam_.to_view(bounds_.centre, c);
-        if (c[2] < 0 && std::hypot(c[0], c[1]) <= std::max(bounds_.radius, 0.5f)) {
-            interest_ = std::clamp(-c[2], NEAREST, FARTHEST);
-            return true;
-        }
-    }
-    nico::Options world = opt_;
-    world.overlays = false;   // (the HUD's views do not move with the camera)
-    nico::Layout lay = layout();
-    float x = lay.ox + lay.view_w * lay.scale * lay.px_aspect / 2, y = lay.oy + seen_.screen_h * lay.scale / 2;
-    nico::Pick pick = nico::pick_at(seen_, world, lay, x, y);
-    if (pick.hit()) interest_ = std::clamp(pick.distance, NEAREST, FARTHEST);
-    return pick.hit();
-}
-
-// The first move away from the game's camera. The game films some shots (its
-// attract sequence) from far away through a long lens, a few degrees wide:
-// flown with, it shows next to no perspective (everything turns and slides as
-// one flat picture). A normal lens takes its place, and the camera goes
-// forward to where that lens shows what was in the middle of the picture as
-// large as it was. true when it did (seen_ is then a frame behind)
-bool Viewer::take_camera() {
-    if (cam_.moved()) return false;
-    const nico::View* v = main_view();
-    if (!v) return false;
-    float across = 0, down = 0;
-    nico::view_angles(seen_, *v, layout(), across, down);
-    const float LONG = 0.3153f, NORMAL = 0.5206f;   // from top to bottom: under 35 degrees, and 55
-    if (down <= 0 || down >= LONG) return false;
-    cam_.lens = NORMAL / down;
-    if (find_interest()) {
-        float nearer = std::max(interest_ / cam_.lens, 0.5f);
-        cam_.move(up_, 0, 0, interest_ - nearer);
-        interest_ = nearer;
-    }
-    say(strf("Long lens of the game (%.0f deg) swapped: R undoes", std::atan(down) * 2 * 57.29578f));
-    scene_dirty_ = true;
-    return true;
-}
-
 // The view the camera's own numbers are told from, as the free camera shows it
 const nico::View* Viewer::main_view() const {
     int i = nico::main_view(seen_);
     return i < 0 ? nullptr : &seen_.views[size_t(i)];
-}
-
-// The size of a pixel of the window at distance 1 from the camera
-float Viewer::pixel_size() const {
-    const nico::View* v = main_view();
-    float size = v ? nico::pixel_size(*v, layout()) : 0.0f;
-    return size > 0 ? size : 0.0015f;
-}
-
-// A wider or a narrower lens than the game's, between 5 and 140 degrees from
-// top to bottom
-void Viewer::widen(float by) {
-    float across = 0, down = 0;
-    if (const nico::View* v = main_view()) nico::view_angles(seen_, *v, layout(), across, down);
-    float lens = cam_.lens * by;
-    if (down > 0) lens = cam_.lens * std::clamp(down * by, 0.0437f, 2.747f) / down;
-    cam_.lens = std::clamp(lens, 0.05f, 20.0f);
 }
 
 // F7: the next of the widths the picture may get in a wide window (after one
@@ -1346,84 +1281,31 @@ void Viewer::poll(float dt) {
     // (GetAsyncKeyState tells the buttons as they are on the mouse: the other way round for a left-handed one)
     bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
     const int buttons[3] = {swapped ? VK_RBUTTON : VK_LBUTTON, VK_MBUTTON, swapped ? VK_LBUTTON : VK_RBUTTON};
-    const Drag with_alt[3] = {Drag::Orbit, Drag::Track, Drag::Dolly};
-    for (int b = 0; b < 3; b++) {
-        bool is_down = down(buttons[b]);
-        // (not one that began on one of the editor's panels)
-        if (is_down && !was_down_[b] && drag_ == Drag::None && !editor_.wants_mouse()) {
-            Drag wanted = down(VK_MENU) ? with_alt[b] : b == 2 ? Drag::Look : Drag::None;
-            POINT c = p;
-            RECT rc;
-            ScreenToClient(hwnd, &c);
-            GetClientRect(hwnd, &rc);
-            if (area_[2] >= 1) rc = {LONG(area_[0]), LONG(area_[1]), LONG(area_[0] + area_[2]), LONG(area_[1] + area_[3])};   // (the editor's hole)
-            if (wanted != Drag::None && PtInRect(&rc, c)) {
-                drag_ = wanted;
-                drag_button_ = buttons[b];
-                drag_anchor_ = p;
-                if (!take_camera() && drag_ != Drag::Look) find_interest();
-                presenter_.set_cursor_visible(false);
-            }
-        }
-        was_down_[b] = is_down;
-    }
-    if (drag_ != Drag::None && !down(drag_button_)) {
-        drag_ = Drag::None;
-        presenter_.set_cursor_visible(true);
-    }
-    if (drag_ != Drag::None && (p.x != drag_anchor_.x || p.y != drag_anchor_.y)) {
-        const float per_pixel = 0.0025f;   // radians
-        float dx = float(p.x - drag_anchor_.x), dy = float(p.y - drag_anchor_.y);
-        switch (drag_) {
-        case Drag::Look: cam_.turn(up_, -dx * per_pixel, -dy * per_pixel); break;
-        case Drag::Orbit: cam_.orbit(up_, -dx * per_pixel, -dy * per_pixel, interest_); break;
-        case Drag::Track: {   // what is at the centre of interest stays under the pointer
-            float size = interest_ * pixel_size();
-            cam_.track(-dx * size, dy * size);
-            break;
-        }
-        case Drag::Dolly: {   // to the right or down: nearer, never past the centre of interest
-            float nearer = std::clamp(interest_ * std::exp(-(dx + dy) * 0.005f), 0.2f, 5000.0f);
-            cam_.move(up_, 0, 0, interest_ - nearer);
-            interest_ = nearer;
-            break;
-        }
-        case Drag::None: break;
-        }
-        SetCursorPos(drag_anchor_.x, drag_anchor_.y);   // (so it never reaches an edge of the screen)
-        scene_dirty_ = true;
-    }
-
-    if (wheel_ != 0) {
-        float notches = wheel_;
-        wheel_ = 0;
-        if (drag_ == Drag::Look) {   // flying: how fast
-            speed_ = std::clamp(speed_ * std::pow(1.25f, notches), 0.5f, 400.0f);
-        } else {
-            // A part of the way to what is ahead, and no less than a short
-            // step: close to a wall it would otherwise never get through
-            if (!take_camera()) find_interest();
-            float d = interest_, step = d * (1.0f - std::pow(0.85f, notches));
-            if (notches > 0) step = std::max(step, 0.25f * notches);
-            cam_.move(up_, 0, 0, step);
-            interest_ = std::clamp(d - step, 0.5f, 5000.0f);
-            scene_dirty_ = true;
-        }
-        panel_dirty_ = true;
-    }
+    viewer::CameraControl::Mouse mouse;
+    for (int b = 0; b < 3; b++) mouse.down[b] = down(buttons[b]);
+    mouse.alt = down(VK_MENU);
+    mouse.taken = editor_.wants_mouse();
+    mouse.x = p.x, mouse.y = p.y;
+    POINT c = p;
+    RECT rc;
+    ScreenToClient(hwnd, &c);
+    GetClientRect(hwnd, &rc);
+    if (area_[2] >= 1) rc = {LONG(area_[0]), LONG(area_[1]), LONG(area_[0] + area_[2]), LONG(area_[1] + area_[3])};   // (the editor's hole)
+    mouse.over_picture = PtInRect(&rc, c) != 0;
+    const viewer::CameraControl::Done did = camera_.mouse(mouse);
+    if (did.began) presenter_.set_cursor_visible(false);
+    if (did.ended) presenter_.set_cursor_visible(true);
+    if (did.put_back) SetCursorPos(did.anchor_x, did.anchor_y);
+    if (did.scene) scene_dirty_ = true;
+    if (did.panel) panel_dirty_ = true;
 
     // (the keys are a field's while one of the editor's is typed in)
     if (editor_.wants_keyboard()) return edits_.end_move();
     const float pace = (down(VK_SHIFT) ? 4.0f : 1.0f) * (down(VK_CONTROL) ? 0.25f : 1.0f);
     float right = float(down('D')) - float(down('A')), rise = float(down('E')) - float(down('Q')),
           ahead = float(down('W')) - float(down('S'));
-    if (editor_on() && drag_ != Drag::Look) right = rise = ahead = 0;   // (in the editor the keys fly with the right button held: Q W E R are its tools)
-    if (right != 0 || rise != 0 || ahead != 0) {
-        take_camera();
-        float step = speed_ * dt * pace;
-        cam_.move(up_, right * step, rise * step, ahead * step);
-        scene_dirty_ = true;
-    }
+    if (editor_on() && !camera_.flying()) right = rise = ahead = 0;   // (in the editor the keys fly with the right button held: Q W E R are its tools)
+    if (camera_.fly(right, rise, ahead, pace, dt)) scene_dirty_ = true;
 
     // The selected model, moved (a Mod's edit) for as long as an arrow is down
     right = float(down(VK_RIGHT)) - float(down(VK_LEFT)), rise = float(down(VK_PRIOR)) - float(down(VK_NEXT)),
@@ -1785,7 +1667,7 @@ void Viewer::draw_top_bar() {
             run(viewer::Cmd::Whole);
         if (ImGui::MenuItem("The game's objects", viewer::keys(viewer::Cmd::Objects), object_marks_)) run(viewer::Cmd::Objects);
         ImGui::Separator();
-        if (ImGui::MenuItem("The game's camera", viewer::keys(viewer::Cmd::GameCamera), !cam_.moved())) run(viewer::Cmd::GameCamera);
+        if (ImGui::MenuItem("The game's camera", viewer::keys(viewer::Cmd::GameCamera), !camera_.free())) run(viewer::Cmd::GameCamera);
         if (ImGui::MenuItem("Wider lens", viewer::keys(viewer::Cmd::Wider))) run(viewer::Cmd::Wider);
         if (ImGui::MenuItem("Narrower lens", viewer::keys(viewer::Cmd::Narrower))) run(viewer::Cmd::Narrower);
         std::string width = width_line().substr(4);   // ("F7: " off)
@@ -1961,7 +1843,7 @@ void Viewer::draw_scene_tools() {
     }
     ImGui::End();
 
-    std::string camera = cam_.moved() ? strf("Free camera  ·  %.0f m/s", speed_) : "The game's camera";
+    std::string camera = camera_.free() ? strf("Free camera  ·  %.0f m/s", camera_.speed()) : "The game's camera";
     if (const nico::View* v = main_view()) {
         float across, down;
         nico::view_angles(seen_, *v, layout(), across, down);
@@ -1970,7 +1852,7 @@ void Viewer::draw_scene_tools() {
     if (corner("##camera", x + w - m, y + m, 1, 0)) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "%s", camera.c_str());
-        if (cam_.moved()) {
+        if (camera_.free()) {
             ImGui::SameLine();
             if (ui::icon_button("##reset_camera", ui::Icon::Camera, "R: back to the game's camera")) run(viewer::Cmd::ToolScale);
         }
@@ -2558,7 +2440,7 @@ void Viewer::draw_gizmo() {
     if (!gizmo_.shown) return;
     const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
     const bool inside = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x + w && io.MousePos.y < y + h;
-    if (gizmo_held_ < 0 && inside && !io.WantCaptureMouse && drag_ == Drag::None && !menu_.is_open())
+    if (gizmo_held_ < 0 && inside && !io.WantCaptureMouse && camera_.drag() == Drag::None && !menu_.is_open())
         gizmo_hover_ = nico::gizmo_handle(gizmo_, io.MousePos.x, io.MousePos.y, ImGui::GetFontSize() * 0.5f);
     const int lit = gizmo_held_ >= 0 ? gizmo_held_ : gizmo_hover_;
 
@@ -3308,13 +3190,13 @@ void Viewer::draw_panel() {
         const nico::View& v = base_.views[size_t(opt_.solo)];
         setting("Viewports", strf("only %d (priority %d%s)", opt_.solo, v.layer, v.role == nico::View::Role::World ? ", world" : ""), "V");
     }
-    setting("Camera", cam_.moved() ? strf("free, %.0f m/s", speed_) : "the game's", "R");
+    setting("Camera", camera_.free() ? strf("free, %.0f m/s", camera_.speed()) : "the game's", "R");
     if (const nico::View* v = main_view()) {
         float across, down;
         nico::view_angles(seen_, *v, layout(), across, down);
         const float degrees = 2 * 57.29578f;
         setting("Field of view", strf("%.0f x %.0f deg%s", std::atan(across) * degrees, std::atan(down) * degrees,
-                                      cam_.lens == 1 ? " (the game's)" : ""), "- +");
+                                      camera_.camera().lens == 1 ? " (the game's)" : ""), "- +");
     }
     y += lh / 2;
 
@@ -3434,7 +3316,7 @@ int Viewer::run(const Args& args) {
             if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
-            if (!session_.playing() && !menu_.is_open()) wheel_ += float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;   // (poll moves the camera)
+            if (!session_.playing() && !menu_.is_open()) camera_.wheel(float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA);   // (poll moves the camera)
             return true;
         }
         return false;
@@ -3512,9 +3394,9 @@ int Viewer::run(const Args& args) {
             session_.running()->controls(in_front ? &held : nullptr);
         }
         if (session_.on_frame()) take_live_frame();
-        const bool was_free = cam_.moved();
+        const bool was_free = camera_.free();
         if (!session_.playing() && !menu_.is_open()) poll(dt);
-        if (cam_.moved() != was_free) panel_dirty_ = true;
+        if (camera_.free() != was_free) panel_dirty_ = true;
         if (scene_dirty_) refresh();
         // (redrawn a few times a second at most: it is a picture of the whole window)
         // (the menu at once: it answers a key)
@@ -3527,7 +3409,7 @@ int Viewer::run(const Args& args) {
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
-        if (drag_ == Drag::None) presenter_.set_cursor_visible(!sights);
+        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!sights);
         editor_.end();
         place_picture();
 

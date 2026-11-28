@@ -19,10 +19,7 @@ struct Extras {
     bool haze = false;         // the far scenery fades into the sky
     int bloom = 0;             // a glow around what is bright: 0 off, 1 low, 2 medium, 3 high
     bool occlusion = false;    // corners and the ground around things go darker
-    // A stronger, warmer sunlight where the sky is clear, and a softer
-    // ambient: 0 off, 1 soft (the shade keeps its detail), 2 strong (the
-    // shade much darker: made for Sega Rally 2's bright desert)
-    int sun = 0;
+    bool sun = false;          // a stronger, warmer sunlight where the sky is clear, and deeper shade (as strong as the game's Look says)
     bool shadows = false;      // the world casts shadows away from the sun
     // The cars drawn in views of their own (Material::Bodywork: Sega Rally
     // 2's) darken in the world's shade, from light probes over them...
@@ -73,6 +70,24 @@ struct ExtraLevels {
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool operator==(const ExtraLevels&) const = default;
 };
-ExtraLevels levels_of(const Extras& extras);
+// A game's calibration of the extras: how strong each is when a player
+// turns it on. Set by whoever ports the game, in the editor (Game >
+// Calibrate the effects), and kept with the game, in LOOK_FILE of its
+// folder, which the game's own program reads too: a player only turns each
+// on or off, in the game's own menu or in the engine's (Extras)
+struct Look {
+    // Sun: 1 the strongest (the sun +45%, and the ambient, all the light the
+    // shade has, -40%: made for Sega Rally 2's bright desert), 0.4 the shade
+    // keeps its detail
+    float sun = 1.0f;
+    bool operator==(const Look&) const = default;
+};
+// Where a game keeps it, from its folder (not in its src/engine/: the game reads it)
+constexpr const char* LOOK_FILE = "look.ini";
+// false: no such file (`look` is left as it was). Lines `name = number`, '#' a note
+bool load_look(const std::string& path, Look& look);
+bool save_look(const std::string& path, const Look& look);
+
+ExtraLevels levels_of(const Extras& extras, const Look& look = {});
 
 }   // namespace nico

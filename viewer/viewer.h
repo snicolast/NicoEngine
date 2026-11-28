@@ -218,6 +218,7 @@ private:
     bool draw_sights();
     void draw_console();
     void draw_help();
+    void draw_look();   // Game > Calibrate the effects
     void place_picture();
     // The options (F1) as the editor's window: true when a click did something
     void draw_options();
@@ -238,7 +239,7 @@ private:
     nico::Renderer renderer_;
     Editor editor_;
     bool show_editor_ = true;
-    bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false;
+    bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false, show_look_ = false;
     // What the running game has placed in its world by itself (nico::Live::objects), read when a frame of it held comes
     std::vector<nico::WorldObject> objects_;
     char objects_filter_[64] = {};
@@ -285,6 +286,7 @@ private:
     nico::PackUse pack_ = nico::PackUse::all();
     // What the renderer adds to the frames (render/extras.h), as the menu has it
     nico::Extras extras_;
+    nico::Look look_, look_saved_;   // the game's calibration of the extras: as tried, and as its folder has it
     // L: every model the frame's memory holds, near or far (a whole course),
     // then what the game turned off too, then as the game draws it (Source::whole)
     int whole_ = 0;

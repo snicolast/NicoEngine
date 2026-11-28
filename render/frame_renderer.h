@@ -42,8 +42,10 @@ public:
     // What is added to the frames that the game did not draw, from now on:
     // none of it after init. The patches a game draws in the place of a
     // shadow go, or come back, with the next frame shown
-    void set_extras(const Extras& extras);
+    // As a player has them, as strong as the game has them calibrated
+    void set_extras(const Extras& extras, const Look& look = {});
     const Extras& extras() const { return extras_; }
+    const Look& look() const { return look_; }
     // Whether the graphics card can trace rays (what of the extras needs it
     // does nothing where it cannot)
     bool ray_queries() const { return r3d_.ray_tracing_available(); }
@@ -65,6 +67,7 @@ private:
     R3DScene scene_;
     float max_aspect_ = 4.0f / 3.0f;
     Extras extras_;
+    Look look_;
     // What the graphics card has now
     std::shared_ptr<const Picture> behind_, over_;
     std::shared_ptr<const Skies> skies_;

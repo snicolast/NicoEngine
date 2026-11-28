@@ -46,9 +46,9 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     return true;
 }
 
-void Renderer::set_extras(const Extras& extras) {
-    extras_ = extras;
-    const ExtraLevels l = levels_of(extras);
+void Renderer::set_extras(const Extras& extras, const Look& look) {
+    extras_ = extras, look_ = look;
+    const ExtraLevels l = levels_of(extras, look);
     r3d_.set_distance_haze(l.haze);
     r3d_.set_bloom(l.bloom);
     r3d_.set_picture(l.saturation, l.gamma);

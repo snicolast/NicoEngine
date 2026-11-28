@@ -469,6 +469,10 @@ bool Viewer::use_game(const std::string& folder) {
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     pack_ = nico::PackUse::all();
     extras_ = first_extras();
+    // (how strong they are, as the game is calibrated: its look.ini)
+    look_ = {};
+    if (nico::load_look(nico::LOOK_FILE, look_)) printf("Calibration: %s (sun %.2f)\n", nico::LOOK_FILE, look_.sun);
+    look_saved_ = look_;
     scene_dirty_ = true;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
     drop_spare();
@@ -681,7 +685,7 @@ void Viewer::refresh() {
     nico::to_show(seen_, opt_, layout(), shown_);
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{} : extras_;
-    if (!(extras == renderer_.extras())) renderer_.set_extras(extras);
+    if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
     renderer_.show(shown_);
     scene_dirty_ = false;
 }

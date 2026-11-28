@@ -56,7 +56,8 @@ sticks, the triggers and the buttons by their place on the pad
 (`frame/controls.h`), and its adapter says what each does in that game
 (`model3/games/sr2/live_drive.h`, `model3/games/swt/live_lever.h`), or one of
 the engine's control modules does, the same for every game played with it
-(`modules/light_guns.h`, the light guns: The Lost World). The
+(`modules/light_guns.h`, the light guns: The Lost World, whose table the
+engine's host calls, `host/game_table.h`). The
 mouse is given the same way: where it points over the game's own screen
 (`nico::Live::pointer`), its buttons among the keys. The steering wheel is not the engine's
 yet: it is read by the game's own code (its `src\runtime\wheel.cpp`,

@@ -69,6 +69,7 @@ void Viewer::draw_editor() {
     if (show_inspector_) draw_inspector();
     if (show_console_) draw_console();
     if (show_help_) draw_help();
+    if (show_look_) draw_look();
     if (under_menu) ImGui::EndDisabled();
 }
 
@@ -161,6 +162,7 @@ void Viewer::draw_top_bar() {
         const bool can_run = session_.can_run();
         if (ImGui::MenuItem(session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
         if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
+        ImGui::MenuItem("Calibrate the effects...", nullptr, &show_look_);
         ImGui::Separator();
         if (ImGui::MenuItem("Write a report of this frame", nullptr, false, session_.started() && !session_.playing() && session_.seen())) write_report();
         ImGui::EndMenu();
@@ -389,6 +391,39 @@ void Viewer::draw_console() {
         if (console_scroll_) ImGui::SetScrollHereY(1.0f), console_scroll_ = false;
     }
     ImGui::EndChild();
+    ImGui::End();
+}
+
+// Game > Calibrate the effects: how strong each of the renderer's extras is
+// for this game when a player turns it on (nico::Look). Tried on the picture
+// at once; saved in the game's folder (look.ini), which the game's own program
+// reads too. A player only turns them on or off, in the game's own menu
+void Viewer::draw_look() {
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 24, 0}, ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Calibrate the effects", &show_look_, ImGuiWindowFlags_NoDocking)) return ImGui::End();
+    ImGui::TextWrapped("How strong each effect is for %s when a player turns it on. Players only turn them on or off, in the game's own menu.",
+                       game_ ? game_->name : "the game");
+    ImGui::Separator();
+    float sun = look_.sun;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4);
+    if (ImGui::SliderFloat("Sun", &sun, 0.0f, 1.0f, "%.2f")) look_.sun = sun, scene_dirty_ = true;
+    ImGui::TextDisabled("1: the sun +45%%, the shade 40%% darker (made for a bright desert). 0.4: the shade keeps its detail");
+    if (!extras_.sun) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun is off in the Options (Effects): turn it on to see it");
+    ImGui::Separator();
+    const bool changed = !(look_ == look_saved_);
+    ImGui::BeginDisabled(!changed);
+    if (ImGui::Button("Save to the game")) {
+        if (nico::save_look(nico::LOOK_FILE, look_)) {
+            look_saved_ = look_;
+            report(strf("Saved in the game's folder: %s. Commit it with the game", nico::LOOK_FILE), false);
+        } else {
+            report(strf("Could not write %s in the game's folder", nico::LOOK_FILE), true);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Back to the saved one")) look_ = look_saved_, scene_dirty_ = true;
+    ImGui::EndDisabled();
+    if (changed) ImGui::TextDisabled("Not saved yet");
     ImGui::End();
 }
 

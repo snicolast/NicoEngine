@@ -375,3 +375,15 @@ elsewhere; where they are left is kept in `NicoEngine-editor.ini` beside the
 program, and Window > Reset layout puts them back. Every change goes to the
 Mod and its file at once, as with the keys. While a field is typed in, the
 keys are its own; a click or the wheel over a panel is not the picture's.
+
+## Calibrating a game's effects
+
+**Game > Calibrate the effects** sets how strong each of the renderer's
+extras is for the game in hand when a player turns it on (`nico::Look`,
+`render/extras.h`). Today that is **Sun**: 1 is the strongest (the sun +45%,
+the ambient, all the light the shade has, −40%: made for Sega Rally 2's
+desert), 0.4 keeps detail in the shade. A change shows on the picture at
+once; **Save to the game** writes `look.ini` in the game's folder, which the
+game's own program reads too (The Lost World does, its `app.cpp`), so a
+player sees the calibration and only turns Sun on or off, in the game's own
+menu. Commit `look.ini` with the game. A game without one gets the strongest.

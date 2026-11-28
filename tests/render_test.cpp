@@ -304,6 +304,20 @@ static void test_particles() {
 
 static void test_extras() {
     const Extras none, all = Extras::all();
+    // A game's calibration: how strong Sun is when a player turns it on, kept in its folder
+    {
+        Extras sun;
+        sun.sun = true;
+        Look soft;
+        soft.sun = 0.4f;
+        CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
+        const char* path = "render_test_look.ini";
+        Look read;
+        CHECK(save_look(path, soft) && load_look(path, read) && read == soft);
+        Look kept;
+        CHECK(!load_look("render_test_no_look.ini", kept) && kept == Look{});
+        remove(path);
+    }
     // None of them: the picture as the board's
     const ExtraLevels off = levels_of(none);
     CHECK(off == ExtraLevels{});
@@ -337,8 +351,7 @@ static void test_extras() {
             {"fx_bloom", 1, ex([](Extras& x) { x.bloom = 1; }), lv([](ExtraLevels& l) { l.bloom = 0.6f; })},
             {"fx_bloom", 3, ex([](Extras& x) { x.bloom = 3; }), lv([](ExtraLevels& l) { l.bloom = 1.6f; })},
             {"fx_occlusion", 1, ex([](Extras& x) { x.occlusion = true; }), lv([](ExtraLevels& l) { l.occlusion = 1; })},
-            {"fx_sun", 1, ex([](Extras& x) { x.sun = 1; }), lv([](ExtraLevels& l) { l.sun = 0.4f; })},
-            {"fx_sun", 2, ex([](Extras& x) { x.sun = 2; }), lv([](ExtraLevels& l) { l.sun = 1; })},
+            {"fx_sun", 1, ex([](Extras& x) { x.sun = true; }), lv([](ExtraLevels& l) { l.sun = 1; })},
             {"fx_shadows", 1, ex([](Extras& x) { x.shadows = true; }), lv([](ExtraLevels& l) { l.shadows = 1; })},
             {"fx_car_probes", 1, ex([](Extras& x) { x.car_probes = true; }), lv([](ExtraLevels& l) { l.car_probes = true; })},
             {"fx_car_shadows", 1, ex([](Extras& x) { x.car_shadows = true; }), lv([](ExtraLevels& l) { l.car_shadows = true; })},

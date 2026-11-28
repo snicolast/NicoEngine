@@ -1,0 +1,370 @@
+// NicoViewer's own parts, shared by its files: the program's settings, its
+// arguments, the helpers, and the Viewer itself. viewer_main.cpp has its
+// core (the window, the game in hand, the keys, the frame) and main(); each
+// panel of the editor is a file of its own (editor_window.cpp,
+// panel_scene.cpp, panel_inspector.cpp, picture_overlays.cpp,
+// options_window.cpp), as is the classic panel (classic_panel.cpp).
+#pragma once
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <commdlg.h>
+#include <objbase.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cctype>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <set>
+#include <span>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "camera_control.h"
+#include "commands.h"
+#include "editor.h"
+#include "entities.h"
+#include "free_view.h"
+#include "gizmo.h"
+#include "imgui.h"
+#include "imgui_internal.h"
+#include "frame_renderer.h"
+#include "game_session.h"
+#include "image_io.h"
+#include "mod.h"
+#include "mod_editing.h"
+#include "model_log.h"
+#include "nico_frame.h"
+#include "nico_games.h"
+#include "panel.h"
+#include "real3d_textures.h"
+#include "sdl_devices.h"
+#include "settings.h"
+#include "source.h"
+#include "ui_overlay.h"
+#include "vk_presenter.h"
+#include "widgets.h"
+
+
+inline constexpr const char* APP_NAME = "Nico Engine capture viewer";
+inline constexpr const char* EXPORT_DIR = "out/viewer_textures";
+// What the menu's settings are kept in, in the game's folder: beside what the
+// game run by the engine keeps, apart from the game's own program's
+inline constexpr const char* SETTINGS_FILE = "save/nico_engine/settings.ini";
+// How wide the picture may get in a wide window: F7 goes round them (--aspect: any)
+struct Width {
+    float aspect;
+    const char* name;
+};
+inline constexpr Width WIDTHS[] = {{4.0f / 3.0f, "4:3"}, {16.0f / 9.0f, "16:9"}, {21.0f / 9.0f, "21:9"}, {32.0f / 9.0f, "32:9"}};
+
+struct Args {
+    std::string capture;
+    std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
+    std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
+    std::string mod;                      // empty: mods/<game>.txt beside the program
+    std::string log_models;               // a file the running game's models are written to, frame by frame (empty: none)
+    std::vector<uint32_t> log_ids;        // only these models (none: all)
+    int msaa = 4;
+    float aspect = 16.0f / 9.0f;          // how wide the picture may get in a wide window
+    bool aspect_given = false;            // --aspect said so: what the menu last set does not win
+    bool play = false;                    // run the game at once
+    bool help = false;
+};
+
+// Files and folders
+bool file_exists(const std::string& path);
+bool dir_exists(const std::string& path);
+std::string exe_folder();
+std::string base_name(const std::string& path);
+bool file_has(const std::string& path, const std::string& text);
+std::string full_path(const std::string& path);
+const nico::Game* game_in(const std::string& dir);
+std::string parent_of(const std::string& path);
+std::string game_folder_of(const std::string& file);
+std::vector<std::string> known_folders();
+std::string newest_snapshot(const std::vector<std::string>& dirs);
+std::string usage();
+// A line on the console, and a box on the screen as well when it is an error
+void report(const std::string& message, bool error);
+std::string strf(const char* fmt, ...);
+// What a view is to a camera that moves, as the console and the panel tell it
+const char* role_name(nico::View::Role role);
+
+// The Windows file dialog, on a thread of its own: it wants a single-threaded
+// COM apartment, and this program's is multi-threaded (image_io.cpp).
+// The thread that asked goes on meanwhile and looks in with done(). It must
+// not wait for the dialog when the dialog has its window for an owner:
+// Windows disables the owner and tells it so, and a thread that only waited
+// would never take that message (each would wait for the other for ever)
+class CaptureDialog {
+public:
+    ~CaptureDialog() {
+        if (thread_.joinable()) thread_.join();
+    }
+    bool open() const { return thread_.joinable(); }
+    // `start`: the folder it opens in ("": wherever Windows last was)
+    void ask(HWND owner, const std::string& start) {
+        if (open()) return;
+        finished_ = false;
+        picked_.clear();
+        thread_ = std::thread([this, owner, start] {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            char file[MAX_PATH] = "";
+            OPENFILENAMEA ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = owner;
+            ofn.lpstrFilter = "Snapshots (*.bin)\0*.bin\0All files\0*.*\0";
+            ofn.lpstrFile = file;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrTitle = "Open a snapshot (a game saves them with F9 in its out\\snap)";
+            if (!start.empty()) ofn.lpstrInitialDir = start.c_str();
+            // (the current folder stays: the game's, where its files are looked for)
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+            if (GetOpenFileNameA(&ofn)) picked_ = file;
+            CoUninitialize();
+            finished_ = true;
+        });
+    }
+    // true once, when the dialog has been closed: `picked` is the file, "" if none was chosen
+    bool done(std::string& picked) {
+        if (!open() || !finished_) return false;
+        thread_.join();
+        picked = picked_;
+        return true;
+    }
+
+private:
+    std::thread thread_;
+    std::atomic<bool> finished_{false};
+    std::string picked_;   // (the dialog's thread writes it before finished_, this one reads it after)
+};
+
+class Viewer {
+public:
+    int run(const Args& args);
+
+private:
+    bool open(const std::string& path);
+    bool use_game(const std::string& folder);
+    void build_scene();
+    void play();
+    void take_live_frame();
+    void set_title();
+    void refresh();
+    nico::Layout layout() const;
+    void select(const nico::Pick& pick);
+    const nico::Model* selected() const;
+    nico::Lighting lighting() const { return {extras_.sun, extras_.shadows}; }   // what the frames are made for
+    void focus();
+    void next_viewport();
+    void export_textures();
+    void load_mod();
+    void log_models();
+    void measure();
+    void move_selected(float dt, float right, float rise, float ahead, float pace);
+    bool key(WPARAM vk, bool repeat);
+    bool run(viewer::Cmd cmd);
+    void shot();
+    void click(int x, int y, bool let_go);
+    // A model the camera can go to: in the world's space, not far away or over the picture
+    bool in_world(const nico::Model& m) const {
+        nico::View::Role role = base_.views[m.view].role;
+        return role == nico::View::Role::World || role == nico::View::Role::WithWorld;
+    }
+    const nico::View* main_view() const;
+    void next_width();
+    void toggle_pack();
+    void set_width(float aspect, bool rebuild = true);
+    // The menu (F1): what the program lets a player set and what the game does
+    std::vector<nico::Setting> own_settings() const;
+    nico::Extras first_extras() const;
+    std::vector<nico::Setting> all_settings();
+    bool set_own(const std::string& id, int value);
+    void load_settings();
+    void keep(const std::string& id, int value);
+    void toggle_menu();
+    bool menu_key(WPARAM vk, bool repeat);
+    void menu_done();
+    void menu_game();
+    void drop_spare();
+    void draw_menu();
+    void draw_own_page(int x0, int y0, int w, int h, int font);
+    void draw_prompt(int x0, int y0, int w, int h, int font);
+    std::vector<std::string> wrapped(const std::string& text, int width);
+    std::string width_line() const;
+    void tell_wide(bool rebuild = true);
+    void poll(float dt);
+    void draw_panel();
+    // The editor (F2): menus, panels docked around the picture, a status line
+    bool editor_on() const { return show_editor_ && editor_.ok() && !session_.playing(); }
+    void draw_editor();
+    void draw_top_bar();
+    void draw_status_bar();
+    void draw_scene_tools();
+    void draw_scene();
+    void draw_frame_models();
+    void draw_objects();
+    void write_report();
+    void draw_inspector();
+    void draw_transform(const nico::Edit* e);
+    void draw_gizmo();
+    void draw_object_marks();
+    bool draw_sights();
+    void draw_console();
+    void draw_help();
+    void place_picture();
+    // The options (F1) as the editor's window: true when a click did something
+    void draw_options();
+    bool draw_setting_rows();
+    bool draw_own_rows();
+    bool draw_game_window(ImVec2 over_min, ImVec2 over_max);
+    void say(const std::string& message, bool warning = false) {
+        status_ = message;
+        status_warning_ = warning;
+        panel_dirty_ = true;
+        console_.emplace_back(message, warning);
+        if (console_.size() > 400) console_.erase(console_.begin(), console_.begin() + 100);
+        console_scroll_ = true;
+        printf("%s\n", message.c_str());
+        fflush(stdout);
+    }
+
+    VkPresenter presenter_;
+    nico::Renderer renderer_;
+    UiOverlay ui_;
+    Panel panel_;
+    Editor editor_;
+    bool show_editor_ = true;
+    bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false;
+    // What the running game has placed in its world by itself (nico::Live::objects), read when a frame of it held comes
+    std::vector<nico::WorldObject> objects_;
+    char objects_filter_[64] = {};
+    bool object_marks_ = true;   // J: where they are, over the picture
+    int object_picked_ = -1;     // the one picked in the Objects panel (-1: none)
+    bool reset_layout_ = false;
+    float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in window pixels
+    float area_[4] = {0, 0, 0, 0};    // where the picture is drawn (0 wide: the whole window)
+    std::vector<std::pair<std::string, bool>> console_;   // what was said, and whether as a warning
+    bool console_scroll_ = false;
+    std::vector<ImTextureRef> thumbs_;   // the selected model's textures as the Inspector shows them...
+    std::vector<uint64_t> thumbs_of_;    // ...and which those are
+    float fps_ = 0;
+    int options_seen_ = -2, options_row_seen_ = -2;   // the options' chosen setting and row the last time they were drawn
+    char entity_filter_[32] = {};
+    int listed_ = -1;            // the selected model the Entities list last went to
+    bool field_moving_ = false;  // one of the Inspector's Transform fields is being dragged or typed in
+    nico::Which field_which_;    // ...and what that edit is to
+    char name_[64] = {};         // the Inspector's name field...
+    bool naming_ = false;        // ...while it is typed in
+    bool name_focus_ = false;    // (Scene > Rename: the field takes the keys)
+    char scene_filter_[32] = {};
+    // The gizmo over the selected model (W E R, Q none): as it was last drawn,
+    // the handle under the pointer, and the one dragged with what it began from
+    nico::Tool tool_ = nico::Tool::Move;
+    nico::Pivot pivot_ = nico::Pivot::Centre;   // Z: the gizmo in the middle of the model (Center), or on its origin (Pivot)
+    nico::Gizmo gizmo_;
+    int gizmo_hover_ = -1, gizmo_held_ = -1;
+    nico::Gizmo gizmo_start_;
+    nico::Edit gizmo_from_;
+    nico::Which gizmo_which_;
+    float gizmo_at_[2] = {0, 0};
+    bool ui_ok_ = false;
+
+    Args args_;
+    // The game the snapshot in hand is from: its adapter, and its folder (the current one)
+    const nico::Game* game_ = nullptr;
+    std::unique_ptr<nico::Source> source_;
+    std::string game_dir_;
+    bool data_ok_ = true;
+    std::string textures_dir_;
+    // The game's pack: whether there is one, and what of it is in use (the
+    // menu's two switches; T is both at once)
+    bool has_pack_ = false;
+    nico::PackUse pack_ = nico::PackUse::all();
+    // What the renderer adds to the frames (render/extras.h), as the menu has it
+    nico::Extras extras_;
+    // L: every model the frame's memory holds, near or far (a whole course),
+    // then what the game turned off too, then as the game draws it (Source::whole)
+    int whole_ = 0;
+    std::string capture_path_;
+
+    // The snapshot's frame: as the game's camera saw it, as the free camera
+    // sees it, and what is drawn of that (the view mode, the selection)
+    nico::Frame base_, seen_, shown_;
+    float up_[3] = {0, 1, 0};
+
+    nico::Options opt_;
+    // The free camera (viewer/camera_control.h). What it asks of the viewer:
+    struct CameraHost : viewer::CameraControl::Host {
+        Viewer& v;
+        explicit CameraHost(Viewer& viewer) : v(viewer) {}
+        const nico::Frame& seen() const override { return v.seen_; }
+        nico::Layout layout() const override { return v.layout(); }
+        const float* up() const override { return v.up_; }
+        nico::Options options() const override { return v.opt_; }
+        const nico::Bounds* target() const override {
+            const nico::Model* m = v.selected();
+            return m && v.in_world(*m) ? &v.bounds_ : nullptr;
+        }
+        void say(const std::string& what) override { v.say(what); }
+    };
+    CameraHost camera_host_{*this};
+    viewer::CameraControl camera_{camera_host_};
+    using Drag = viewer::CameraControl::Drag;
+    bool scene_dirty_ = true, panel_dirty_ = true, show_panel_ = true;
+    int panel_w_ = 0, client_w_ = 0, client_h_ = 0;
+    float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
+    float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
+    std::chrono::steady_clock::time_point panel_drawn_{};
+
+    std::vector<nico::real3d::TextureUse> textures_;   // of the selected model
+    nico::Bounds bounds_;
+    std::string status_;
+    bool status_warning_ = false;
+    int shots_ = 0;
+    std::string pending_open_;   // a file to open once the frame in hand is done
+    bool ask_open_ = false;
+    CaptureDialog dialog_;       // the file dialog of the O key, while it is open
+
+    // The Mod of the game in hand: laid over every frame that is shown
+    // (refresh), changed by the edits and written to its file at each one
+    // (viewer/mod_editing.h). What it asks of the viewer:
+    struct ModHost : viewer::ModEditing::Host {
+        Viewer& v;
+        explicit ModHost(Viewer& viewer) : v(viewer) {}
+        const nico::Frame& frame() const override { return v.base_; }
+        int selected() const override { return v.opt_.selected; }
+        void say(const std::string& what, bool warning) override { v.say(what, warning); }
+        void up_to_date(bool turned_on) override {
+            if (turned_on || v.scene_dirty_) v.refresh();
+        }
+        void changed() override {
+            v.measure();
+            v.scene_dirty_ = v.panel_dirty_ = true;
+        }
+    };
+    ModHost mod_host_{*this};
+    viewer::ModEditing edits_{mod_host_};
+    bool move_keys_ = false;    // the arrows were down the last picture
+    FILE* log_ = nullptr;       // --log-models
+    bool log_failed_ = false;
+
+    // The game itself, before it is started and once F5 has started it (it
+    // runs until the program ends): going, with the keyboard the cabinet's, or held
+    viewer::GameSession session_;
+    nico::Menu menu_;
+    nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
+    nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
+    int pads_ = 0;               // the ones plugged in, a bit each
+};

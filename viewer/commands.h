@@ -18,7 +18,7 @@ enum class Cmd : uint8_t {
     // Camera
     Wider, Narrower, GameCamera, Focus,
     // Models
-    LetGo, ToolSelect, ToolMove, ToolTurn, ToolScale, Hide, OneCopy, Restore, ClearMod, Undo, Redo, ModOn, SaveTextures,
+    LetGo, ToolSelect, ToolMove, ToolTurn, ToolScale, Pivot, Hide, OneCopy, Restore, ClearMod, Undo, Redo, ModOn, SaveTextures,
     // View
     ShadeNormal, ShadeFlat, ShadeWire, Culled, Hud, Backdrop, Pack, Viewport, Whole, Objects, Width, FullScreen, Shot,
     // Program

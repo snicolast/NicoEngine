@@ -22,17 +22,57 @@ float from_segment(float x, float y, const float* a, const float* b) {
 
 float snapped(float v, float step) { return std::round(v / step) * step; }
 
+// A point along a model's own axes turned and scaled as an edit does it (about its origin)
+void shaped(const float turn[3], const float scale[3], const float p[3], double out[3]) {
+    double r[9];
+    turn_matrix(turn, r);
+    const double l[3] = {double(p[0]) * scale[0], double(p[1]) * scale[1], double(p[2]) * scale[2]};
+    for (int i = 0; i < 3; i++) out[i] = r[i * 3] * l[0] + r[i * 3 + 1] * l[1] + r[i * 3 + 2] * l[2];
+}
+
+// The middle of the box about a model's triangles. false: it has none
+bool middle_of(const Frame& frame, const Model& m, float out[3]) {
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    bool any = false;
+    for (Range r : {m.opaque, m.translucent, m.culled}) {
+        const size_t end = std::min<size_t>(frame.vertices.size(), size_t(r.first) + r.count);
+        for (size_t i = r.first; i < end; i++)
+            for (int c = 0; c < 3; c++) lo[c] = std::min(lo[c], frame.vertices[i].pos[c]), hi[c] = std::max(hi[c], frame.vertices[i].pos[c]), any = true;
+    }
+    if (!any) return false;
+    for (int c = 0; c < 3; c++) out[c] = (lo[c] + hi[c]) / 2;
+    return true;
+}
+
 }  // namespace
 
-Gizmo gizmo_of(const Frame& seen, size_t model, const Edit* edit, Tool tool, const Layout& lay, float pixels) {
+Gizmo gizmo_of(const Frame& seen, size_t model, const Edit* edit, Tool tool, const Layout& lay, float pixels, Pivot pivot) {
     Gizmo g;
     g.tool = tool;
     if (tool == Tool::Select || model >= seen.models.size()) return g;
     const Model& m = seen.models[model];
     if (m.view >= seen.views.size()) return g;
     const View& v = seen.views[m.view];
-    if (!to_window(seen, v, lay, m.origin, g.centre[0], g.centre[1])) return g;
-    g.length = pixels * pixel_size(v, lay) * -m.origin[2];
+    for (int c = 0; c < 3; c++) g.at[c] = m.origin[c];
+    if (pivot == Pivot::Centre && middle_of(seen, m, g.at)) {
+        // (that point as it was before the edit turned and scaled it: along
+        // its axes, unturned, unscaled)
+        const float d[3] = {g.at[0] - m.origin[0], g.at[1] - m.origin[1], g.at[2] - m.origin[2]};
+        float l[3];
+        along_axes(m, d, l);
+        double r[9];
+        const float none[3] = {0, 0, 0};
+        turn_matrix(edit ? edit->turn : none, r);
+        for (int i = 0; i < 3; i++) {
+            const double back = r[i] * l[0] + r[3 + i] * l[1] + r[6 + i] * l[2];   // (the turn's inverse: its transpose)
+            const float by = edit ? edit->scale[i] : 1.0f;
+            g.about[i] = float(by != 0 ? back / by : back);
+        }
+        g.centred = true;
+    }
+    const float* o = g.at;
+    if (!to_window(seen, v, lay, o, g.centre[0], g.centre[1])) return g;
+    g.length = pixels * pixel_size(v, lay) * -o[2];
     if (!(g.length > 0)) return g;
     const float* ax = m.axes;
     g.mirrored = ax[0] * (ax[4] * ax[8] - ax[5] * ax[7]) - ax[1] * (ax[3] * ax[8] - ax[5] * ax[6]) + ax[2] * (ax[3] * ax[7] - ax[4] * ax[6]) < 0;
@@ -51,14 +91,14 @@ Gizmo gizmo_of(const Frame& seen, size_t model, const Edit* edit, Tool tool, con
         }
         const float l = length3(dir[i]);
         for (float& c : dir[i]) c = l > 0 ? c / l : 0.0f;
-        g.toward[i] = -(dir[i][0] * m.origin[0] + dir[i][1] * m.origin[1] + dir[i][2] * m.origin[2]) > 0;
+        g.toward[i] = -(dir[i][0] * o[0] + dir[i][1] * o[1] + dir[i][2] * o[2]) > 0;
     }
     for (int i = 0; i < 3; i++) {
         if (tool == Tool::Turn) {
             const float *a = dir[(i + 1) % 3], *b = dir[(i + 2) % 3];
             for (int k = 0; k <= RING; k++) {
                 const float t = 6.2831853f * float(k) / RING, ca = std::cos(t) * g.length, sb = std::sin(t) * g.length;
-                const float p[3] = {m.origin[0] + ca * a[0] + sb * b[0], m.origin[1] + ca * a[1] + sb * b[1], m.origin[2] + ca * a[2] + sb * b[2]};
+                const float p[3] = {o[0] + ca * a[0] + sb * b[0], o[1] + ca * a[1] + sb * b[1], o[2] + ca * a[2] + sb * b[2]};
                 std::array<float, 2> w;
                 if (!to_window(seen, v, lay, p, w[0], w[1])) {
                     g.ring[i].clear();   // (a ring partly behind the camera: none)
@@ -74,7 +114,7 @@ Gizmo gizmo_of(const Frame& seen, size_t model, const Edit* edit, Tool tool, con
             }
             g.usable[i] = !g.ring[i].empty() && least > 0.04f * wide;
         } else {
-            const float p[3] = {m.origin[0] + dir[i][0] * g.length, m.origin[1] + dir[i][1] * g.length, m.origin[2] + dir[i][2] * g.length};
+            const float p[3] = {o[0] + dir[i][0] * g.length, o[1] + dir[i][1] * g.length, o[2] + dir[i][2] * g.length};
             if (to_window(seen, v, lay, p, g.tip[i][0], g.tip[i][1])) {
                 const float dx = g.tip[i][0] - g.centre[0], dy = g.tip[i][1] - g.centre[1];
                 g.usable[i] = dx * dx + dy * dy > 0.15f * 0.15f * pixels * pixels;   // (not one that points at the camera)
@@ -108,8 +148,9 @@ int gizmo_handle(const Gizmo& g, float x, float y, float reach) {
     return best;
 }
 
-void gizmo_drag(const Gizmo& g, int handle, float x0, float y0, float x, float y, const Edit& from, bool snap, float move[3], float turn[3],
-                float scale[3]) {
+namespace {
+
+void drag(const Gizmo& g, int handle, float x0, float y0, float x, float y, const Edit& from, bool snap, float move[3], float turn[3], float scale[3]) {
     for (int i = 0; i < 3; i++) move[i] = from.move[i], turn[i] = from.turn[i], scale[i] = from.scale[i];
     if (!g.shown || handle < 0 || handle > 3) return;
     if (g.tool == Tool::Scale && handle == 3) {   // (all three: to the right or up, larger)
@@ -143,6 +184,20 @@ void gizmo_drag(const Gizmo& g, int handle, float x0, float y0, float x, float y
         scale[handle] = from.scale[handle] * std::max(0.01f, 1 + t);
         if (snap) scale[handle] = std::max(0.1f, snapped(scale[handle], 0.1f));
     }
+}
+
+}  // namespace
+
+void gizmo_drag(const Gizmo& g, int handle, float x0, float y0, float x, float y, const Edit& from, bool snap, float move[3], float turn[3],
+                float scale[3]) {
+    drag(g, handle, x0, y0, x, y, from, snap, move, turn, scale);
+    if (!g.centred || g.tool == Tool::Move) return;
+    // About the middle: where the edit had that point, and where the new
+    // turn and scale put it, the move the difference (it stays where it was)
+    double was[3], now[3];
+    shaped(from.turn, from.scale, g.about, was);
+    shaped(turn, scale, g.about, now);
+    for (int i = 0; i < 3; i++) move[i] = float(double(move[i]) + was[i] - now[i]);
 }
 
 }  // namespace nico

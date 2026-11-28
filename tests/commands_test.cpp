@@ -64,7 +64,7 @@ static void test_table() {
 static void test_find() {
     CHECK(found('3', false, false, false) == Cmd::ShadeWire);
     CHECK(found('M', true, false, false) == Cmd::ModOn);   // (a key alone, whatever is held)
-    CHECK(found('Z', false, false, false) == Cmd::None);
+    CHECK(found('Z', false, false, false) == Cmd::Pivot);   // (Z alone: Center or Pivot, as Unity's; with Ctrl the undo still)
     CHECK(found('Z', true, false, false) == Cmd::Undo);
     CHECK(found('Z', true, true, false) == Cmd::Redo);
     CHECK(found('Y', true, false, false) == Cmd::Redo);

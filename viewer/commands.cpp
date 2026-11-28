@@ -25,6 +25,7 @@ const Command COMMANDS[] = {
     {Cmd::ToolMove, "W", {{'W'}}, F, "Models", "the gizmo moves", nullptr},
     {Cmd::ToolTurn, "E", {{'E'}}, F, "Models", "the gizmo rotates", nullptr},
     {Cmd::ToolScale, "R", {{'R'}}, F, "Models", "the gizmo scales (without the editor: the game's camera)", nullptr},
+    {Cmd::Pivot, "Z", {{'Z'}}, F, "Models", "the gizmo in the middle of the model, or on its own origin (pivot)", nullptr},
     {Cmd::None, "Drag a handle", {}, F, "Models", "one change (Ctrl: in steps)", nullptr},
     {Cmd::Hide, "Del", {{VK_DELETE}}, F, "Models", "hide it, or show it again", nullptr},
     {Cmd::None, "Arrows, PgUp PgDn", {}, F, "Models", "move it", nullptr},

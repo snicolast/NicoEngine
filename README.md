@@ -3,7 +3,7 @@ A 3D Engine
 
 ## Where it is
 
-What there is to run is `NicoViewer.exe`: the engine's **editor**, which is
+What there is to run is `NicoEngine.exe`: the engine's **editor**, which is
 also its viewer and the host of the games it runs. It opens a frame saved by a game (F9 in Sega Rally 2 Native, Star Wars
 Trilogy Native or Lost World Native) and lets you fly around it, pick a model
 and see its textures. One program opens the snapshots of the three games. See
@@ -25,7 +25,7 @@ What is here:
 | `frame/` | **Nico Frame**: one frame of a game as the engine holds it, whatever board the game ran on, and the tools that work on it (the free camera, picking, the view modes, a Mod's edits). No game is compiled into it. See [docs/NICO_FRAME.md](docs/NICO_FRAME.md). |
 | `render/` | The engine's **renderer**: it draws a Nico Frame. It began as Sega Rally 2 Native's renderer; [render/README.md](render/README.md) says what came from where and what it cannot do yet. |
 | `model3/` | The **Model 3 adapter**: a game's snapshot, or the frames of a game that is running, made into Nico Frames. |
-| `viewer/` | `NicoViewer.exe`: the editor (Dear ImGui), the viewer and the host of a running game. It knows no game: it asks an adapter for frames and gives them to the renderer. |
+| `viewer/` | `NicoEngine.exe`: the editor (Dear ImGui), the viewer and the host of a running game. It knows no game: it asks an adapter for frames and gives them to the renderer. |
 | `input/` | The **devices**: gamepads and steering wheels through SDL3, the same for every game. |
 | `modules/` | The **control modules** a game is played with (`NICO_MODULE_*` in the API), the same for every game: the light guns so far. |
 | `tests/` | The tests, one program each: Nico Frame's and the renderer's need no game; each game's adapter is tested with that game's checkout. |

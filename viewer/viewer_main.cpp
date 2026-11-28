@@ -1,4 +1,4 @@
-// NicoViewer: the capture viewer of Nico Engine.
+// NicoEngine.exe: Nico Engine's editor, viewer and host of a running game.
 //
 // Opens a debug snapshot of a game (F9 in the game:
 // out/snap/snap_<frame>.bin) and shows it from a camera that moves freely:
@@ -37,7 +37,7 @@ std::string usage() {
     std::string games;
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
-    return "NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
+    return "NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
            "           [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
@@ -118,7 +118,7 @@ std::string game_folder_of(const std::string& file) {
 }
 
 // The folders of the games, where they can be found without being told: the
-// ones build_viewer.bat wrote down (viewer_game_<game>.txt next to the
+// ones build_engine.bat wrote down (viewer_game_<game>.txt next to the
 // program), each game's usual folder beside the program's, and the current
 // folder or the program's when a game is there
 std::vector<std::string> known_folders() {
@@ -1003,7 +1003,10 @@ int Viewer::run(const Args& args) {
     printf("Ray tracing: %s\n", renderer_.ray_queries() ? "the graphics card has it" : "not on this graphics card (the effects that need it are left out)");
     devices_.init();   // (no gamepads this run if it cannot: it says why)
     // (the places the panels are left in are kept beside the program)
-    if (editor_.init(presenter_, exe_folder() + "NicoViewer-editor.ini")) g_editor = &editor_;
+    // (the program was NicoViewer.exe before: the places it kept are taken on, once)
+    const std::string places = exe_folder() + "NicoEngine-editor.ini", old_places = exe_folder() + "NicoViewer-editor.ini";
+    if (!file_exists(places) && file_exists(old_places)) CopyFileA(old_places.c_str(), places.c_str(), TRUE);
+    if (editor_.init(presenter_, places)) g_editor = &editor_;
     else printf("The editor's panels could not be started: the picture alone, and what they would say in the console\n");
     presenter_.set_cursor_visible(true);
 

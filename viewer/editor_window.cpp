@@ -23,7 +23,7 @@ void Viewer::place_picture() {
 // the picture (Entities left, Inspector right, the Mod's changes and the
 // console below). The picture is drawn in the hole they leave (area_), with
 // the view's switches over its corners. Where the panels are left is kept
-// (NicoViewer-editor.ini); Window > Reset layout puts them back.
+// (NicoEngine-editor.ini); Window > Reset layout puts them back.
 // Under the menu (F1) it is drawn as it is and answers nothing
 void Viewer::draw_editor() {
     const bool under_menu = menu_.is_open();

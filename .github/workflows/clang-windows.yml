@@ -1,4 +1,4 @@
-# Builds the capture viewer and runs the tests (Nico Frame's, the renderer's,
+# Builds NicoEngine.exe and runs the tests (Nico Frame's, the renderer's,
 # the gamepads' and each game's adapter's) with a free toolchain (llvm-mingw: clang, lld,
 # libc++) on Windows, without Visual Studio. What reads a game's snapshot is
 # compiled from that game's sources, so the games' repositories are checked
@@ -110,7 +110,7 @@ jobs:
       - name: Every game was built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoViewer.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "live_test_lw.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "settings_test.exe", "commands_test.exe", "mod_editing_test.exe", "camera_control_test.exe", "sr2_drive_test.exe", "sr2_wheel_test.exe", "swt_lever_test.exe", "light_guns_test.exe", "sr2_hud_test.exe") {
+          foreach ($exe in "NicoEngine.exe", "adapter_test_sr2.exe", "adapter_test_swt.exe", "adapter_test_lw.exe", "live_test_sr2.exe", "live_test_swt.exe", "live_test_lw.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "settings_test.exe", "commands_test.exe", "mod_editing_test.exe", "camera_control_test.exe", "sr2_drive_test.exe", "sr2_wheel_test.exe", "swt_lever_test.exe", "light_guns_test.exe", "sr2_hud_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test

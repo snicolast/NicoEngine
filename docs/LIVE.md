@@ -70,7 +70,7 @@ repository**, nor does anything built from it.
 
 ## Building
 
-`build_viewer.bat`, as for the viewer. The game has to have been built in its
+`build_engine.bat`, as for the viewer. The game has to have been built in its
 own folder with its own `build.bat` (that is what leaves the recompiled
 program in `build\gen` and the ROM's files in `data`). If it was, the viewer
 is built able to run it; if it was not, the viewer is built as before, and
@@ -95,7 +95,7 @@ Two CMake options:
 
 ## Using it
 
-Run `NicoViewer.exe` and press **F5**, with a snapshot of the game open, or
+Run `NicoEngine.exe` and press **F5**, with a snapshot of the game open, or
 start it with `--play` (no snapshot is needed then). What follows is Sega
 Rally 2; the controls and options of [Star Wars Trilogy](#star-wars-trilogy)
 and of [The Lost World](#the-lost-world) are further down.
@@ -430,7 +430,7 @@ To look at what the game does with something else than the eye (which way a
 driver's head is turned in each of the frames after a cut), the viewer can
 write where the game's models are in every frame it takes, as text:
 
-    NicoViewer --play --log-models heads.txt --log-ids 0x1A2B3C,0x4D5E6F
+    NicoEngine --play --log-models heads.txt --log-ids 0x1A2B3C,0x4D5E6F
 
 `--log-ids` keeps it to those models. The ids here are made up: a model's
 id is in the Inspector when it is selected, or run a few seconds without

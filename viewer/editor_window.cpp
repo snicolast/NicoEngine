@@ -13,7 +13,7 @@ void Viewer::place_picture() {
     if (memcmp(want, area_, sizeof(want)) == 0) return;
     memcpy(area_, want, sizeof(area_));
     renderer_.set_area(area_[0], area_[1], area_[2], area_[3]);
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
     tell_wide();
 }
 

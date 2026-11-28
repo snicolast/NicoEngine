@@ -54,8 +54,8 @@ const Command COMMANDS[] = {
     {Cmd::Play, "F5", {{VK_F5}}, F | G, "Program", "run the game, hold it, go on", "holds the game"},
     {Cmd::Hold, "Esc", {{VK_ESCAPE}}, G, "Program", "while the game plays: hold it", "holds the game"},
     {Cmd::Options, "F1", {{VK_F1}}, F | G, "Program", "options", "opens this menu"},
-    {Cmd::Editor, "F2", {{VK_F2}}, F, "Program", "the editor, or the classic panel (Tab)", nullptr},
-    {Cmd::Panel, "Tab", {{VK_TAB}}, F | G, "Program", "the classic panel", "hides the panel"},
+    {Cmd::Editor, "F2", {{VK_F2}}, F, "Program", "the editor, or the picture alone", nullptr},
+    {Cmd::Panel, "Tab", {{VK_TAB}}, G, "Program", "the card of the game's controls, while it plays", "hides the card"},
     {Cmd::Open, "O", {{'O'}}, F, "Program", "open a snapshot", nullptr},
 };
 

@@ -158,10 +158,10 @@ belong in this repository.
 | M | the Mod (what was hidden and moved) off, and on |
 | O | open another snapshot |
 | F5 | run the game the snapshot is from, or hold it ([LIVE.md](LIVE.md)) |
-| Tab | the side panel, on or off |
-| F2 | the editor (menus, panels about the picture) on or off: off, the classic side panel (Tab) |
+| Tab | while the game plays: the card of its controls, on or off |
+| F2 | the editor (menus, panels about the picture) on or off: off, the picture alone |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
-| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the side panel says which) |
+| F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the View menu says which) |
 | F11 | full screen |
 | Esc | let go of the selection; with nothing selected, close |
 
@@ -178,7 +178,7 @@ where what was in the middle of the picture looks as large as it did. A lens
 of 35 degrees or more is left as the game has it. **-** and **+** change it
 by hand, and **R** goes back to the game's camera and lens.
 
-The side panel shows the snapshot, the camera and, for the selected model, its
+The Inspector shows, for the selected model, its
 address (and whether it is in the ROM or in polygon RAM), its size, its
 viewport and its textures. Each texture is listed under the name a texture pack gives it
 (`textures\<name>.png`), which is also the name **X** saves it under, so a
@@ -287,8 +287,11 @@ spectators, signs, cones) is not in it.
 
 The editor (roadmap milestone 4) is drawn with Dear ImGui over the whole window
 while the game is held or a snapshot is looked at; while the game goes, the
-picture has the window to itself, as before. F2 turns it off, back to the
-classic side panel (Tab).
+picture has the window to itself but for a card in its corner with the game's
+controls and the engine's keys (Tab hides it; it takes no key and no click, all
+are the game's). F2 turns the editor off: the picture alone. Without it (if
+its panels could not be started) the options cannot be opened either, and
+what it would say is in the console.
 
 - **The top bar**: the menus (File, Edit, View, Game, Window, Help; each item
   does what its key does, and names the key), what is in hand, the game's

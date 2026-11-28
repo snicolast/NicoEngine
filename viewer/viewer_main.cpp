@@ -206,7 +206,7 @@ static LRESULT CALLBACK alt_filter(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return CallWindowProcA(g_window_proc, hwnd, msg, wp, lp);
 }
 
-// What a view is to a camera that moves, as the console and the panel tell it
+// What a view is to a camera that moves, as the console and the editor tell it
 const char* role_name(nico::View::Role role) {
     switch (role) {
     case nico::View::Role::World: return " (the game world)";
@@ -243,7 +243,7 @@ void Viewer::build_scene() {
     std::vector<nico::Image> images = source_->take_images();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
 }
 
 // T: the game's pack, all of it on or off: its textures in the place of the
@@ -297,7 +297,6 @@ std::vector<nico::Setting> Viewer::all_settings() {
 bool Viewer::set_own(const std::string& id, int value) {
     if (id == "hd_textures" || id == "hd_screen") {
         (id == "hd_textures" ? pack_.textures : pack_.screen) = value != 0;
-        panel_dirty_ = true;
         // (the same models in the same order: the selection stays. A game that
         // goes, or is held under the menu, takes it with its next frame)
         if (!session_.playing() && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
@@ -320,7 +319,6 @@ bool Viewer::set_own(const std::string& id, int value) {
 // and to the game, each its own. (--aspect wins over the width it has)
 void Viewer::load_settings() {
     saved_.clear();
-    panel_dirty_ = true;
     if (!nico::load_settings(SETTINGS_FILE, saved_)) return;
     printf("Settings: %s\n", SETTINGS_FILE);
     nico::Live* live = session_.live();
@@ -355,6 +353,7 @@ void Viewer::toggle_menu() {
         return menu_done();
     }
     if (!game_) return;
+    if (!editor_.ok()) return say("The options are a window of the editor's, which could not be started", true);
     edits_.end_move();
     // (the game's own pages are about its devices: it has them from now on, started or not)
     nico::Live* live = session_.live();
@@ -367,7 +366,6 @@ void Viewer::toggle_menu() {
                 if (b.vk) taken.push_back({b.vk, c.in_game});
     menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
     session_.under_menu(true);
-    panel_dirty_ = true;
 }
 
 // The keyboard while the menu is open. Listening for a key, the next one is
@@ -414,7 +412,6 @@ void Viewer::menu_done() {
             keep(id, s.value);
         }
     if (!menu_.is_open()) session_.under_menu(false);
-    panel_dirty_ = true;
 }
 
 // The game's own pages of the menu: what the menu asked goes to the game, and
@@ -424,7 +421,7 @@ void Viewer::menu_game() {
     if (!live) return;
     for (const nico::Ask& what : menu_.take_asks()) live->ask(what);
     const int page = menu_.own();
-    if (menu_.shows(page >= 0 ? live->rows(page) : std::vector<nico::Row>{}, page >= 0 ? live->prompt() : nico::Prompt{})) panel_dirty_ = true;
+    menu_.shows(page >= 0 ? live->rows(page) : std::vector<nico::Row>{}, page >= 0 ? live->prompt() : nico::Prompt{});
 }
 
 // A game that never started and had the devices for the menu lets them go
@@ -554,15 +551,12 @@ void Viewer::log_models() {
 
 // The newest frame of the running game, if it made one, in the place of the one in hand
 void Viewer::take_live_frame() {
-    const bool seen = session_.seen();
     std::vector<nico::Image> images;
     if (!session_.frame(pack_, lighting(), whole_, base_, images)) return;
     log_models();
-    if (!seen) panel_dirty_ = true;
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = true;
-    if (!session_.playing()) panel_dirty_ = true;   // (going, the panel tells nothing of the frame)
     if (!session_.playing()) {   // (held: the game's memory stays as it is)
         objects_ = session_.running()->objects();
         if (object_picked_ >= int(objects_.size())) object_picked_ = -1;
@@ -610,7 +604,7 @@ void Viewer::play() {
     }
     fflush(stdout);
     set_title();
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
 }
 
 bool Viewer::open(const std::string& given) {
@@ -685,7 +679,7 @@ void Viewer::select(const nico::Pick& pick) {
     edits_.end_move();
     opt_.selected = -1;
     textures_.clear();
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
     if (!pick.hit()) {
         status_.clear();
         return;
@@ -710,7 +704,7 @@ void Viewer::focus() {
     if (!m) return say("Click a model first", true);
     if (!in_world(*m)) return say("That model is not part of the world: the camera cannot go to it", true);
     camera_.go_to(bounds_);
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
 }
 
 // All the viewports (the frame's views), then each one that draws anything alone
@@ -722,7 +716,7 @@ void Viewer::next_viewport() {
         const nico::View& v = base_.views[size_t(opt_.solo)];
         if (v.opaque.count + v.translucent.count > 0 && opt_.shows(base_, size_t(opt_.solo))) break;
     }
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
 }
 
 void Viewer::export_textures() {
@@ -743,7 +737,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing());
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
-    // which hold the game, the panel, the shot, F7's width, M and T, which are
+    // which hold the game, the card, the shot, F7's width, M and T, which are
     // no keys of the cabinet's, and F11's full screen)
     if (session_.playing()) {
         if (!repeat && c && !(c->flags & viewer::Window)) run(c->cmd);
@@ -770,9 +764,9 @@ bool Viewer::run(viewer::Cmd cmd) {
         switch (cmd) {
         case Cmd::Options: toggle_menu(); break;
         case Cmd::Play: case Cmd::Hold: play(); break;
-        case Cmd::Panel: show_panel_ = !show_panel_, panel_dirty_ = true; break;
+        case Cmd::Panel: show_card_ = !show_card_; break;
         case Cmd::Width: next_width(); break;
-        case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = panel_dirty_ = true; break;
+        case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = true; break;
         case Cmd::Pack: toggle_pack(); break;
         case Cmd::Shot: shot(); break;
         default: return false;
@@ -842,7 +836,6 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::Options: toggle_menu(); break;
     case Cmd::Play: play(); break;
     case Cmd::Width: next_width(); break;
-    case Cmd::Panel: show_panel_ = !show_panel_; break;
     case Cmd::Editor: show_editor_ = !show_editor_; break;
     case Cmd::Shot: shot(); break;
     case Cmd::FullScreen: PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0); return true;   // (the window's own)
@@ -852,14 +845,14 @@ bool Viewer::run(viewer::Cmd cmd) {
         break;
     default: return false;
     }
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
     return true;
 }
 
 // A click in the picture selects the model under it; with Ctrl it lets go of
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
-    if (session_.playing() || menu_.is_open() || (show_panel_ && x < panel_w_)) return;
+    if (session_.playing() || menu_.is_open()) return;
     if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
     // (on one of the gizmo's handles: a drag of it begins, and nothing is picked)
     if (editor_on() && gizmo_hover_ >= 0 && gizmo_held_ < 0) {   // (Ctrl as well: it is for steps)
@@ -901,7 +894,7 @@ void Viewer::set_width(float aspect, bool rebuild) {
     aspect_ = aspect;
     renderer_.set_max_aspect(aspect_);
     tell_wide(rebuild);
-    scene_dirty_ = panel_dirty_ = true;
+    scene_dirty_ = true;
 }
 
 // The panel's line for it: how wide the picture may get now
@@ -956,7 +949,6 @@ void Viewer::poll(float dt) {
     if (did.ended) presenter_.set_cursor_visible(true);
     if (did.put_back) SetCursorPos(did.anchor_x, did.anchor_y);
     if (did.scene) scene_dirty_ = true;
-    if (did.panel) panel_dirty_ = true;
 
     // (the keys are a field's while one of the editor's is typed in)
     if (editor_.wants_keyboard()) return edits_.end_move();
@@ -1009,12 +1001,10 @@ int Viewer::run(const Args& args) {
         return 1;
     }
     printf("Ray tracing: %s\n", renderer_.ray_queries() ? "the graphics card has it" : "not on this graphics card (the effects that need it are left out)");
-    ui_ok_ = ui_.init(presenter_);
     devices_.init();   // (no gamepads this run if it cannot: it says why)
-    if (!ui_ok_) printf("The side panel could not be started: the console has the same information\n");
     // (the places the panels are left in are kept beside the program)
     if (editor_.init(presenter_, exe_folder() + "NicoViewer-editor.ini")) g_editor = &editor_;
-    else printf("The editor's panels could not be started\n");
+    else printf("The editor's panels could not be started: the picture alone, and what they would say in the console\n");
     presenter_.set_cursor_visible(true);
 
     if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;
@@ -1060,7 +1050,7 @@ int Viewer::run(const Args& args) {
         GetClientRect(presenter_.hwnd(), &rc);
         if (rc.right != client_w_ || rc.bottom != client_h_) {
             client_w_ = rc.right, client_h_ = rc.bottom;
-            scene_dirty_ = panel_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
+            scene_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
             tell_wide();
         }
         // The game going: the keyboard, the pads and the wheel are its controls
@@ -1070,9 +1060,6 @@ int Viewer::run(const Args& args) {
         // Held, the frame it stopped on comes once more (the last it made)
         const bool in_front = GetForegroundWindow() == presenter_.hwnd();
         devices_.poll(in_front);
-        int pads = 0;
-        for (int i = 0; i < nico::Devices::PADS; i++) pads |= int(devices_.pad(i).connected) << i;
-        if (pads != pads_) pads_ = pads, panel_dirty_ = true;   // (the panel names the pads plugged in)
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
         if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open()) {
@@ -1108,20 +1095,15 @@ int Viewer::run(const Args& args) {
             session_.running()->controls(in_front ? &held : nullptr);
         }
         if (session_.on_frame()) take_live_frame();
-        const bool was_free = camera_.free();
         if (!session_.playing() && !menu_.is_open()) poll(dt);
-        if (camera_.free() != was_free) panel_dirty_ = true;
         if (scene_dirty_) refresh();
-        // (redrawn a few times a second at most: it is a picture of the whole window)
-        // (the menu at once: it answers a key)
-        if (panel_dirty_ && now - panel_drawn_ > std::chrono::milliseconds(menu_.is_open() ? 15 : 120)) draw_panel();
-
         // The editor: made anew every picture (not while the game goes; under
         // the menu as it is, answering nothing), and the picture in its hole
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
         editor_.begin(float(std::clamp(client_h_ / 52, 13, 20)));
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
+        if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
         if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!sights);
         editor_.end();
@@ -1129,7 +1111,6 @@ int Viewer::run(const Args& args) {
 
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
-            if (ui_ok_) ui_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);
         });
     }
@@ -1142,7 +1123,6 @@ int Viewer::run(const Args& args) {
     g_editor = nullptr;
     if (editor_.ok()) vkDeviceWaitIdle(presenter_.device());
     editor_.shutdown();
-    if (ui_ok_) ui_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();
     if (ran) {   // (its thread cannot be ended, only left behind: no way out through main's own)

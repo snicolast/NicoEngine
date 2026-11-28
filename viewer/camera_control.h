@@ -52,9 +52,9 @@ public:
     };
     // What the mouse did: a drag began (the pointer hidden) or ended (shown
     // again), the pointer to be put back at anchor (so it never reaches an
-    // edge of the screen), the picture and the panel to be made again
+    // edge of the screen), the picture to be made again
     struct Done {
-        bool began = false, ended = false, put_back = false, scene = false, panel = false;
+        bool began = false, ended = false, put_back = false, scene = false;
         int anchor_x = 0, anchor_y = 0;
     };
 

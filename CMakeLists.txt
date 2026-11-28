@@ -31,7 +31,7 @@ endif()
 #   modules/  the control modules a game is played with (NICO_MODULE_*): the
 #             light guns, so far. Compiled with no game
 #   api/      the game API (docs/GAME_API.md): what a game gives the engine
-#   viewer/   NicoViewer, the capture viewer: one program for every game
+#   viewer/   NicoEngine.exe, the editor and viewer: one program for every game
 #
 # The adapter does not read a game's frames by itself yet: it is compiled with
 # each game's own scene builder, tile generator and texture pack, read from a
@@ -679,9 +679,9 @@ target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTY
                                         IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_link_libraries(imgui PUBLIC imm32 dwmapi)
 
-# NicoViewer: the capture viewer, with every game that was found. A console
+# NicoEngine.exe: the editor, the viewer and the host of a running game, with every game that was found. A console
 # program: what it loads and what is selected is also printed
-add_executable(NicoViewer
+add_executable(NicoEngine
     viewer/viewer_main.cpp
     viewer/editor_window.cpp
     viewer/panel_scene.cpp
@@ -715,8 +715,8 @@ add_executable(NicoViewer
     input/sdl_devices.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )
-add_dependencies(NicoViewer shaders)
-target_include_directories(NicoViewer PRIVATE
+add_dependencies(NicoEngine shaders)
+target_include_directories(NicoEngine PRIVATE
     ${shader_out}
     ${CMAKE_BINARY_DIR}/generated
     viewer
@@ -727,20 +727,20 @@ target_include_directories(NicoViewer PRIVATE
     ${NICO_THIRD_PARTY}/volk
 )
 foreach(id ${NICO_GAMES})
-    target_link_libraries(NicoViewer PRIVATE model3_${id})
+    target_link_libraries(NicoEngine PRIVATE model3_${id})
 endforeach()
 foreach(id ${NICO_LIVE_GAMES})
-    target_link_libraries(NicoViewer PRIVATE live_${id} live_game_${id})
+    target_link_libraries(NicoEngine PRIVATE live_${id} live_game_${id})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
-target_compile_definitions(NicoViewer PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoViewer PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+target_compile_definitions(NicoEngine PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
+target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
 if(MSVC)
-    target_compile_options(NicoViewer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
-    target_compile_definitions(NicoViewer PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(NicoEngine PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
+    target_compile_definitions(NicoEngine PRIVATE _CRT_SECURE_NO_WARNINGS)
 elseif(WIN32)
     # (the renderer's code as the game it comes from builds it)
-    target_compile_options(NicoViewer PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
+    target_compile_options(NicoEngine PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
 endif()
 
 if(NICO_TESTS)

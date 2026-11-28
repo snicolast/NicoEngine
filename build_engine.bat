@@ -1,8 +1,8 @@
 @echo off
-rem Builds NicoViewer.exe, the capture viewer (docs\VIEWER.md), with MSVC. It
+rem Builds NicoEngine.exe, the engine: its editor, viewer and host of the games (docs\VIEWER.md), with MSVC. It
 rem is one program for every game that is found: Sega Rally 2, Star Wars
 rem Trilogy, The Lost World.
-rem Usage: build_viewer.bat [folder of a game] [folder of another game] ...
+rem Usage: build_engine.bat [folder of a game] [folder of another game] ...
 rem A game not given is looked for in SR2_DIR / SWT_DIR / LW_DIR, then next to
 rem this folder (..\SegaRally2Native, ..\StarWarsTrilogyNative,
 rem ..\LostWorldNative), then in every folder inside NICO_GAMES, the folder the
@@ -82,8 +82,10 @@ echo [2/2] Building ^(the first time takes a good while: the shader compiler is 
 echo       and the recompiled program of each game the viewer can run^)
 rem (a game that was not found is given as an empty folder: CMake leaves it out)
 "%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" "-DLW_DIR=%LW%" || goto fail
-"%CMAKE%" --build build --target NicoViewer || goto fail
-copy /y build\NicoViewer.exe NicoViewer.exe >nul || goto fail
+"%CMAKE%" --build build --target NicoEngine || goto fail
+copy /y build\NicoEngine.exe NicoEngine.exe >nul || goto fail
+rem (the program was called NicoViewer.exe before: an old one left here would be run by mistake)
+if exist NicoViewer.exe del NicoViewer.exe
 rem Where each game is, for the viewer: it works in the folder of the game a
 rem snapshot is from (a game left out this time: no file of an earlier build)
 if exist viewer_game_sr2.txt del viewer_game_sr2.txt
@@ -93,11 +95,11 @@ if defined SR2 >viewer_game_sr2.txt echo(%SR2%
 if defined SWT >viewer_game_swt.txt echo(%SWT%
 if defined LW >viewer_game_lw.txt echo(%LW%
 echo.
-echo Done: NicoViewer.exe, with
+echo Done: NicoEngine.exe, with
 if defined SR2 echo   Sega Rally 2
 if defined SWT echo   Star Wars Trilogy
 if defined LW echo   The Lost World
-echo Press F9 in a game to save a snapshot, then run NicoViewer.exe: it opens
+echo Press F9 in a game to save a snapshot, then run NicoEngine.exe: it opens
 echo the newest one, of any of them. O opens another. F5 runs the game, where
 echo the viewer was built able to ^(docs\LIVE.md^).
 if defined PAUSE_AT_END pause
@@ -144,7 +146,7 @@ goto fail
 :no_game
 echo No game found. Give the folders of the games there are, of Sega Rally 2 Native,
 echo Star Wars Trilogy Native and Lost World Native:
-echo   build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
+echo   build_engine.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
 echo ^(or set SR2_DIR, SWT_DIR and LW_DIR, or keep the games next to this folder,
 echo or set NICO_GAMES to the folder they are all in^).
 goto fail

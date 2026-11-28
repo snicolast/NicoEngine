@@ -77,7 +77,7 @@ are back, which they are not.
 
 ## Where it is kept
 
-In `mods\<game>.txt` beside `NicoViewer.exe` (`mods\sr2.txt`), written at
+In `mods\<game>.txt` beside `NicoEngine.exe` (`mods\sr2.txt`), written at
 every change: there is nothing to save. `--mod FILE` uses another file. It is
 read when the viewer takes up a game, and laid over every frame of that game
 from then on.

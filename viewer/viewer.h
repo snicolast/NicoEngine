@@ -1,4 +1,4 @@
-// NicoViewer's own parts, shared by its files: the program's settings, its
+// NicoEngine.exe's own parts, shared by its files: the program's settings, its
 // arguments, the helpers, and the Viewer itself. viewer_main.cpp has its
 // core (the window, the game in hand, the keys, the frame) and main(); each
 // panel of the editor is a file of its own (editor_window.cpp,
@@ -54,7 +54,7 @@
 #include "widgets.h"
 
 
-inline constexpr const char* APP_NAME = "Nico Engine capture viewer";
+inline constexpr const char* APP_NAME = "Nico Engine";
 inline constexpr const char* EXPORT_DIR = "out/viewer_textures";
 // What the menu's settings are kept in, in the game's folder: beside what the
 // game run by the engine keeps, apart from the game's own program's

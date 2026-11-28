@@ -5,7 +5,7 @@ to the Real3D board, and lets you fly around it: a free camera, wire frame,
 the faces the game's camera could not see, a click to pick a model and a list
 of the textures that model uses.
 
-It is one program, `NicoViewer.exe`, for every game it was built with:
+It is one program, `NicoEngine.exe`, for every game it was built with:
 
 | Game | Built with a checkout of |
 |---|---|
@@ -50,7 +50,7 @@ extracts `data\vrom.bin`, the models, from your ROM), and its tools (Visual
 Studio 2022 with the C++ tools; the game's `install.bat` installs them). One
 game is enough: the viewer is built with every game that is found.
 
-    build_viewer.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
+    build_engine.bat D:\code\SegaRally2Native D:\code\StarWarsTrilogyNative D:\code\LostWorldNative
 
 The folders can be given in any order (the script tells the games apart). A
 game that is not given is looked for in the `SR2_DIR`, `SWT_DIR` or `LW_DIR` environment
@@ -59,14 +59,14 @@ variable, then next to this repository's folder (`..\SegaRally2Native`,
 `NICO_GAMES`, the folder the games are kept in (`D:\Emus` unless that variable
 is set), whatever the games' folders are called there. The first build takes a few minutes (the shader
 compiler is built too), and a good while longer with a game the viewer can
-run ([LIVE.md](LIVE.md)): that game's recompiled program is compiled too. The result is `NicoViewer.exe` in this folder. The
+run ([LIVE.md](LIVE.md)): that game's recompiled program is compiled too. The result is `NicoEngine.exe` in this folder. The
 script notes where each game is in `viewer_game_sr2.txt` and
 `viewer_game_swt.txt` and so on, for the viewer.
 
 With the games in their usual folders next to this one, no folder has to be
 given:
 
-    build_viewer.bat
+    build_engine.bat
 
 By hand:
 
@@ -83,7 +83,7 @@ downloaded once otherwise.
 
 1. In the game, press **F9** at the moment you want to look at. The frame is
    saved to the game's `out\snap\snap_<frame>.bin`.
-2. Run `NicoViewer.exe`. It opens the newest snapshot of the games it knows
+2. Run `NicoEngine.exe`. It opens the newest snapshot of the games it knows
    where to find; a snapshot can also be dragged onto it or given as an
    argument, and **O** opens another, of any of the games.
 
@@ -93,7 +93,7 @@ file is: the game whose folder it is in (a snapshot is saved in its game's
 `--game`.
 
 ```
-NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]
+NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]
            [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]
 
   snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
@@ -113,7 +113,7 @@ NicoViewer [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
                   written to FILE as text; --log-ids: only those models (LIVE.md)
 ```
 
-The games are found where `build_viewer.bat` noted them, in their usual
+The games are found where `build_engine.bat` noted them, in their usual
 folders next to this one, or in the folder the viewer is run from.
 
 The viewer works in the folder of the game whose snapshot is open: what it writes (screenshots, exported
@@ -364,7 +364,7 @@ what it would say is in the console.
   the Mod is kept, the pads, the pictures a second.
 
 The panels can be moved, resized, closed (Window brings them back) and docked
-elsewhere; where they are left is kept in `NicoViewer-editor.ini` beside the
+elsewhere; where they are left is kept in `NicoEngine-editor.ini` beside the
 program, and Window > Reset layout puts them back. Every change goes to the
 Mod and its file at once, as with the keys. While a field is typed in, the
 keys are its own; a click or the wheel over a panel is not the picture's.

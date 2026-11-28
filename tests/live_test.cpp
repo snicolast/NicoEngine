@@ -31,6 +31,9 @@
 #include "game_scene.h"
 #include "image_io.h"
 #include "live_game.h"
+#ifdef NICO_GAME_TABLE
+#include "nico_game_api.h"
+#endif
 #include "nico_frame.h"
 #include "r3d_scene.h"
 #include "real3d_memory.h"
@@ -138,6 +141,54 @@ std::vector<nico::Menu::Key> live_in_menu(bool in_front) {
 void live_stop() { g_stops++; }
 }   // namespace game
 
+#ifdef NICO_GAME_TABLE
+// A game that gives its table (api/nico_game_api.h, version 2 on): the same
+// game, through plain C. Played with no module of the engine's (the host's
+// own are tried by tests/game_table_test.cpp): the keys reach it through the
+// host, as a game reads them
+namespace table {
+static const NicoHost* g_host = nullptr;
+static int start(const NicoHost* host, char* error, size_t size) {
+    std::string why;
+    if (!game::live_start(host->data_dir, host->save_dir, why)) {
+        snprintf(error, size, "%s", why.c_str());
+        return 0;
+    }
+    g_host = host;
+    return 1;
+}
+static void hold(int on) { game::live_hold(on != 0); }
+static int shown() { return game::live_shown(); }
+static void stop() { game::live_stop(); }
+static void controls(const NicoControls* now) {
+    const std::function<bool(int)> keys = [](int vk) { return g_host->key_down(g_host->self, vk) != 0; };
+    game::live_controls(now->keys_held ? &keys : nullptr, nullptr);
+}
+static size_t key_help(const char** lines, size_t most) {
+    if (most) lines[0] = "5: coin";
+    return 1;
+}
+static std::string g_id, g_group, g_label;   // (the setting's words, as long as the call)
+static size_t setting_count() { return game::live_settings().size(); }
+static int setting(size_t index, NicoSetting* out) {
+    const std::vector<nico::Setting> all = game::live_settings();
+    if (index >= all.size()) return 0;
+    const nico::Setting& s = all[index];
+    g_id = s.id, g_group = s.group, g_label = s.label;
+    *out = NicoSetting{};
+    out->id = g_id.c_str(), out->group = g_group.c_str(), out->label = g_label.c_str();
+    out->kind = NICO_SETTING_LEVEL;
+    out->value = s.value, out->least = s.least, out->most = s.most, out->step = s.step, out->initial = s.initial;
+    out->hint = out->unit = "";
+    return 1;
+}
+static int set(const char* id, int value) { return game::live_set(id, value); }
+static const NicoGameInfo INFO = {NICO_GAME_API_VERSION, "Made Up", "test", "", "", "model3"};
+static const NicoGame TABLE = {&INFO, start, hold, shown, stop, 0, controls, nullptr, key_help, setting_count, setting, set, nullptr, nullptr, nullptr, nullptr};
+}   // namespace table
+extern "C" const NicoGame* nico_game_entry(void) { return &table::TABLE; }
+#endif
+
 // Devices with nothing plugged in
 class NoDevices final : public nico::Devices {
 public:
@@ -183,8 +234,13 @@ int live_test_main() {
     CHECK(live->pages().empty());
     live->devices(&devices);
     live->stop();
+#ifdef NICO_GAME_TABLE
+    CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 0);   // (the devices are the engine's host's)
+#else
     CHECK(g_holds == 0 && g_keys_given == 0 && g_stops == 0 && g_devices_calls == 1 && g_devices_given == &devices);
+#endif
     CHECK(live->objects().empty() && live->report().empty() && live->sights().empty());   // (no game: nothing of its memory)
+#ifndef NICO_GAME_TABLE
     // Those pages are the game's to say: their names, their rows, its window, what is asked of it and what its devices say to a menu
     CHECK(live->pages() == std::vector<std::string>{"Wheel"});
     CHECK(live->rows(3).size() == 1 && live->rows(3)[0].label == "STEERING" && live->rows(3)[0].value == "AXIS 3");
@@ -194,6 +250,10 @@ int live_test_main() {
     live->ask({nico::Ask::What::Stop, 0, 0, 0});
     CHECK(!live->prompt().on);
     CHECK(live->in_menu(true) == std::vector<nico::Menu::Key>{nico::Menu::Key::Down} && live->in_menu(false).empty() && game::g_menu_reads == 2);
+#else
+    // (a table has no pages of the game's own yet)
+    CHECK(live->pages().empty() && !live->prompt().on && live->in_menu(true).empty() && game::g_menu_reads == 0);
+#endif
     publish(nullptr);
 
     // A game that cannot start says why, and is still not started
@@ -233,7 +293,11 @@ int live_test_main() {
     // What the game placed by itself is the game's to say; a report is its
     // words, then the memory of the frame in hand, as the game wrote it
     CHECK(live->objects().size() == 1 && live->objects()[0].kind == "CONE" && live->objects()[0].track == 12);
+#ifdef NICO_GAME_TABLE
+    CHECK(live->sights().empty());   // (the sights are the gun module's: this game has none)
+#else
     CHECK(live->sights().size() == 1 && live->sights()[0].player == 1 && live->sights()[0].x == 0.25f);
+#endif
     {
         const std::string report = live->report();
         CHECK(report.rfind("O 0 7 12\n", 0) == 0 && report.find("frame 4242") != std::string::npos && report.find("model 0x000400") != std::string::npos);
@@ -372,11 +436,22 @@ int live_test_main() {
     live->hold(true);
     live->hold(false);
     live->devices(&devices);
+#ifndef NICO_GAME_TABLE
     CHECK(g_devices_calls == 2 && g_devices_given == &devices);
+#endif
     live->controls(&held);
     CHECK(!game::g_pointed);   // (nobody said where the mouse points)
     live->controls(nullptr);
     CHECK(g_holds == 1 && g_lets_go == 1 && g_keys_given == 1 && g_keys_taken == 1);
+#ifdef NICO_GAME_TABLE
+    // (where the mouse points is the gun module's, the host's: this game has none)
+    live->pointer(0.25f, 1.5f);
+    live->controls(&held);
+    CHECK(!game::g_pointed && g_keys_given == 2);
+    live->stop();
+    live->stop();
+    CHECK(g_stops == 1);
+#else
     // Where the mouse points goes with the controls given next, and only with those
     live->pointer(0.25f, 1.5f);
     live->controls(&held);
@@ -388,6 +463,7 @@ int live_test_main() {
     CHECK(g_stops == 1);
     live->devices(nullptr);   // (stopped: the game is not told any more, and its devices are not read for a menu)
     CHECK(g_devices_calls == 2 && live->in_menu(true).empty() && game::g_menu_reads == 2);
+#endif
     publish(nullptr);
     if (g_failed) return 1;
     printf("live: a game's frames as it publishes them, its 2D layers, a pack's letters in them and its texture memory all as expected\n");

@@ -182,3 +182,6 @@ z80_gen_int
 z80_gen_nmi
 z80_init
 z80_step
+# The table a game gives the engine (api/nico_game_api.h): a game built as a
+# module exports it by this name, and each game compiled into the engine has its own
+nico_game_entry

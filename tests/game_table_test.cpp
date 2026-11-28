@@ -1,0 +1,264 @@
+// The engine's host of a game's table (host/game_table.h): a game made up
+// here gives its table as a real one would (api/nico_game_api.h), and what
+// it is given back is checked: its settings and the gun module's on the
+// menu, its controls from the keys, the mouse and a pad, the pads that shake
+// for a player who is hit, its switches. No window, no board, no game.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "game_table.h"
+
+static int g_failed = 0;
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::printf("FAILED %s:%d  %s\n", __FILE__, __LINE__, #cond); \
+            g_failed++;                                                   \
+        }                                                                 \
+    } while (0)
+
+using nico::GameTable;
+using nico::Setting;
+
+namespace {
+
+constexpr int MOUSE_LEFT = 0x01;
+
+// ---- The game made up for the test ----------------------------------------
+struct Made {
+    const NicoHost* host = nullptr;
+    std::string data_dir;
+    bool started = false, stopped = false, fail = false;
+    int held = -1;
+    int volume = 5, sky = 1;
+    int controls_calls = 0, needs_calls = 0;
+    NicoControls last{};
+    bool space_down = false;   // what the host said of the space bar, in controls
+    bool hit = false;          // player 1 is hit at the next controls
+    int fast = 0;              // a switch
+} g;
+
+const NicoGameInfo INFO = {NICO_GAME_API_VERSION, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+const char* const SKIES[] = {"Original", "Procedural"};
+
+int made_start(const NicoHost* host, char* error, size_t size) {
+    if (g.fail) {
+        snprintf(error, size, "no crom.bin in %s", host->data_dir);
+        return 0;
+    }
+    g.host = host, g.data_dir = host->data_dir, g.started = true;
+    host->log(host->self, "Made Up: started");
+    return 1;
+}
+void made_hold(int on) { g.held = on; }
+int made_shown(void) { return g.started ? 1 : 0; }
+void made_stop(void) { g.stopped = true; }
+void made_controls(const NicoControls* now) {
+    g.controls_calls++;
+    g.last = *now;
+    g.space_down = g.host && g.host->key_down(g.host->self, ' ') != 0;
+    if (g.hit && g.host) g.host->rumble(g.host->self, 0, 0.9f, 0.7f, 0.32f), g.hit = false;
+}
+void made_needs(NicoGunNeeds* out) {
+    g.needs_calls++;
+    out->playing[0] = 1;
+    out->reach = 0.1f;
+    out->target_count = 1;
+    out->target[0][0] = 0.4f, out->target[0][1] = 0.4f, out->target[0][2] = 0.6f, out->target[0][3] = 0.6f;
+}
+size_t made_keys(const char** lines, size_t most) {
+    if (most > 0) lines[0] = "Made Up: the joystick is not this game's";
+    return 1;
+}
+size_t made_setting_count(void) { return 2; }
+int made_setting(size_t i, NicoSetting* out) {
+    if (i == 0) {
+        *out = NicoSetting{"volume", "Sound", "Sound", NICO_SETTING_LEVEL, g.volume, 0, 10, 1, nullptr, 5, 0, "As loud as the cabinet at 5", ""};
+        return 1;
+    }
+    if (i == 1) {
+        *out = NicoSetting{"sky", "Effects", "Sky", NICO_SETTING_CHOICE, g.sky, 0, 1, 1, SKIES, 1, 0, "Drawn anew, or the cabinet's", nullptr};
+        return 1;
+    }
+    return 0;
+}
+int made_set(const char* id, int value) {
+    if (!strcmp(id, "volume") && value >= 0 && value <= 10) return g.volume = value, 1;
+    if (!strcmp(id, "sky") && (value == 0 || value == 1)) return g.sky = value, 1;
+    return 0;
+}
+size_t made_switch_count(void) { return 1; }
+int made_get_switch(size_t i, NicoSwitch* out) {
+    if (i != 0) return 0;
+    *out = NicoSwitch{"MADE_FAST", "the game at full speed", g.fast};
+    return 1;
+}
+int made_set_switch(const char* name, int value) { return !strcmp(name, "MADE_FAST") ? (g.fast = value, 1) : 0; }
+
+const NicoGame GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                       made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr};
+
+// ---- The devices: pads made up by hand, and what shook ---------------------
+class Pads final : public nico::Devices {
+public:
+    nico::Pad pads[PADS];
+    struct Shake {
+        int pad;
+        float low, high;
+        int ms;
+    };
+    std::vector<Shake> shook;
+    const nico::Pad& pad(int i) const override { return pads[i]; }
+    void rumble(int pad, float low, float high, int ms) override { shook.push_back({pad, low, high, ms}); }
+    void rumble_triggers(int, float, float, int) override {}
+    bool joysticks(nico::Joysticks*) override { return false; }
+};
+
+const Setting* find(const std::vector<Setting>& all, const std::string& id) {
+    for (const Setting& s : all)
+        if (s.id == id) return &s;
+    return nullptr;
+}
+
+void test_life() {
+    g = Made{};
+    GameTable t(&GAME);
+    CHECK(t.version() == NICO_GAME_API_VERSION && t.uses(NICO_MODULE_GUN) && !t.uses(NICO_MODULE_WHEEL));
+    std::string error;
+    g.fail = true;
+    CHECK(!t.start("D:/made/data", "save", "", error) && error == "no crom.bin in D:/made/data" && !g.started);
+    g.fail = false;
+    CHECK(t.start("D:/made/data", "save", "", error) && g.started && g.data_dir == "D:/made/data");
+    CHECK(g.host && g.host->api_version == NICO_GAME_API_VERSION && !strcmp(g.host->save_dir, "save") && !strcmp(g.host->pack_dir, ""));
+    CHECK(!t.log().empty() && t.log().back() == "Made Up: started");
+    CHECK(t.shown());
+    t.hold(true);
+    CHECK(g.held == 1);
+    t.hold(false);
+    CHECK(g.held == 0);
+    t.stop();
+    CHECK(g.stopped);
+
+    // A table with nothing in it: nothing breaks
+    const NicoGame empty{};
+    GameTable none(&empty);
+    CHECK(!none.start("d", "s", "", error) && !error.empty());
+    none.controls(nullptr, nullptr, 1.0);
+    CHECK(none.settings().empty() && none.keys().empty() && none.sights().empty() && none.switches().empty() && !none.set("volume", 3));
+    GameTable nothing(nullptr);
+    CHECK(nothing.version() == 0 && !nothing.shown());
+}
+
+void test_settings() {
+    g = Made{};
+    GameTable t(&GAME);
+    const std::vector<Setting> all = t.settings();
+    // The game's own, as its table gives them
+    const Setting* volume = find(all, "volume");
+    CHECK(volume && volume->kind == Setting::Kind::Level && volume->group == "Sound" && volume->value == 5 && volume->initial == 5 &&
+          volume->least == 0 && volume->most == 10 && volume->hint == "As loud as the cabinet at 5" && volume->unit.empty());
+    const Setting* sky = find(all, "sky");
+    CHECK(sky && sky->kind == Setting::Kind::Choice && sky->choices.size() == 2 && sky->choices[1] == "Procedural" && sky->takes(1) && !sky->takes(2));
+    // ...the gun module's, and a pad's vibration first on its page
+    size_t vibration = all.size(), first_pad = all.size(), guns = 0;
+    std::set<std::string> ids;
+    for (size_t i = 0; i < all.size(); i++) {
+        CHECK(ids.insert(all[i].id).second);
+        if (all[i].id == "pad_vibration") vibration = i;
+        if (all[i].group == "Pad" && first_pad == all.size()) first_pad = i;
+        if (all[i].id != "volume" && all[i].id != "sky") guns++;
+    }
+    CHECK(vibration < all.size() && vibration == first_pad && all[vibration].value == 2 && all[vibration].choices.size() == 4);
+    CHECK(guns > 5);
+    // Set: the game's to the game, the module's and the vibration not
+    CHECK(t.set("volume", 8) && g.volume == 8);
+    CHECK(!t.set("volume", 11) && g.volume == 8);
+    CHECK(t.set("pad_vibration", 0) && find(t.settings(), "pad_vibration")->value == 0);
+    CHECK(!t.set("pad_vibration", 4));
+    std::string gun_id;
+    for (const Setting& s : all)
+        if (s.id != "volume" && s.id != "sky" && s.id != "pad_vibration" && s.kind == Setting::Kind::Level) gun_id = s.id;
+    CHECK(!gun_id.empty());
+    const Setting* before = find(all, gun_id);
+    CHECK(before && t.set(gun_id, before->least) && find(t.settings(), gun_id)->value == before->least);
+    CHECK(!t.set("no_such_setting", 1));
+    // The keys: the module's lines, then the game's own
+    const std::vector<std::string> keys = t.keys();
+    CHECK(keys.size() > 1 && keys.back() == "Made Up: the joystick is not this game's");
+    // The switches
+    const std::vector<GameTable::Switch> sw = t.switches();
+    CHECK(sw.size() == 1 && sw[0].name == "MADE_FAST" && sw[0].about == "the game at full speed" && sw[0].value == 0);
+    CHECK(t.set_switch("MADE_FAST", 1) && g.fast == 1 && t.switches()[0].value == 1);
+    CHECK(!t.set_switch("MADE_SLOW", 1));
+}
+
+void test_controls() {
+    g = Made{};
+    GameTable t(&GAME);
+    std::string error;
+    CHECK(t.start("data", "save", "", error));
+    Pads pads;
+    t.devices(&pads);
+    std::set<int> down;
+    const std::function<bool(int)> held = [&](int vk) { return down.count(vk) != 0; };
+    double now = 10;
+
+    // The cabinet's buttons, as the keys are; the game asked what it needs first
+    down = {'5', '2', ' '};
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.controls_calls == 1 && g.needs_calls == 1);
+    CHECK(g.last.modules == NICO_MODULE_GUN && g.last.keys_held == 1);
+    CHECK(g.last.cabinet.coin[0] && !g.last.cabinet.coin[1] && !g.last.cabinet.start[0] && g.last.cabinet.start[1] && !g.last.cabinet.test);
+    CHECK(g.space_down);   // (the host tells the keys while the controls are given)
+    CHECK(g.last.gun[0].present && g.last.gun[1].present);
+
+    // The mouse aims player 1's gun and its button fires
+    down = {MOUSE_LEFT};
+    const float at[2] = {0.25f, 0.75f};
+    t.controls(&held, at, now += 1.0 / 60);
+    CHECK(g.last.gun[0].aims && g.last.gun[0].trigger && std::fabs(g.last.gun[0].aim[0] - 0.25f) < 1e-4f && std::fabs(g.last.gun[0].aim[1] - 0.75f) < 1e-4f);
+    CHECK(!g.space_down);
+    CHECK(!t.sights().empty());
+
+    // Held (the window behind another): nothing is, and the keys are not told
+    t.controls(nullptr, nullptr, now += 1.0 / 60);
+    CHECK(g.last.keys_held == 0 && !g.last.gun[0].trigger && !g.last.cabinet.coin[0] && !g.space_down);
+
+    // A pad that fires shakes; then its player is hit, and only the pads in that player's hands shake
+    down.clear();
+    pads.pads[0].connected = true;
+    pads.pads[1].connected = true;   // (player 2's, never touched)
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    pads.pads[0].trigger[1] = 1.0f;
+    pads.shook.clear();
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.last.gun[0].trigger && !pads.shook.empty() && pads.shook[0].pad == 0);   // (the shot's jolt, at medium)
+    pads.pads[0].trigger[1] = 0.0f;
+    pads.shook.clear();
+    g.hit = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(pads.shook.size() == 1 && pads.shook[0].pad == 0 && pads.shook[0].ms == 320 && std::fabs(pads.shook[0].low - 0.9f * 0.75f) < 1e-4f);
+    // ...not at all with the vibration off
+    CHECK(t.set("pad_vibration", 0));
+    pads.shook.clear();
+    g.hit = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(pads.shook.empty());
+    t.stop();
+}
+
+}   // namespace
+
+int main() {
+    test_life();
+    test_settings();
+    test_controls();
+    if (g_failed) return 1;
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches: all as expected\n");
+    return 0;
+}

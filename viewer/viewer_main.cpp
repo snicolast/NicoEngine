@@ -67,6 +67,7 @@
 #include "game_session.h"
 #include "image_io.h"
 #include "mod.h"
+#include "mod_editing.h"
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
@@ -359,18 +360,8 @@ private:
     void export_textures();
     void load_mod();
     void log_models();
-    bool can_edit();
-    void edited(const std::string& what);
     void measure();
-    const nico::Edit* own_edit() const;
-    bool which(nico::Which& it);
-    void hide_selected();
-    void restore_selected();
-    void clear_mod();
-    void undo(bool again);
     void move_selected(float dt, float right, float rise, float ahead, float pace);
-    void end_move();
-    size_t copies(uint32_t id) const;
     bool key(WPARAM vk, bool repeat);
     bool run(viewer::Cmd cmd);
     void shot();
@@ -426,11 +417,6 @@ private:
     void draw_console();
     void draw_help();
     void place_picture();
-    // A change to the selected model's Transform, from the Inspector or the
-    // gizmo, as one step of the undo: begun (false: it cannot be), and done
-    bool begin_transform(nico::Which& it);
-    void end_transform(const nico::Which& it);
-    void name_selected(const std::string& name);
     // The options (F1) as the editor's window: true when a click did something
     void draw_options();
     bool draw_setting_rows();
@@ -539,18 +525,26 @@ private:
 
     // The Mod of the game in hand: laid over every frame that is shown
     // (refresh), changed by the edits and written to its file at each one
-    nico::Mod mod_;
-    nico::History history_;
-    std::string mod_path_;
-    bool mod_on_ = true;        // off: the frames as the game makes them, to compare
-    bool mod_bad_ = false;      // its file is there and cannot be read: it is left alone, and nothing is edited
+    // (viewer/mod_editing.h). What it asks of the viewer:
+    struct ModHost : viewer::ModEditing::Host {
+        Viewer& v;
+        explicit ModHost(Viewer& viewer) : v(viewer) {}
+        const nico::Frame& frame() const override { return v.base_; }
+        int selected() const override { return v.opt_.selected; }
+        void say(const std::string& what, bool warning) override { v.say(what, warning); }
+        void up_to_date(bool turned_on) override {
+            if (turned_on || v.scene_dirty_) v.refresh();
+        }
+        void changed() override {
+            v.measure();
+            v.scene_dirty_ = v.panel_dirty_ = true;
+        }
+    };
+    ModHost mod_host_{*this};
+    viewer::ModEditing edits_{mod_host_};
+    bool move_keys_ = false;    // the arrows were down the last picture
     FILE* log_ = nullptr;       // --log-models
     bool log_failed_ = false;
-    bool one_copy_ = true;      // an edit is to the selected copy alone (C: to every copy of the model)
-    std::vector<int> own_;      // for each model of the frame on screen, which of the Mod's edits is to that copy alone (-1: none)
-    nico::Which moving_which_;  // what is being moved
-    bool moving_ = false;       // the selected model is being moved (the arrows are down)
-    bool move_keys_ = false;
 
     // The game itself, before it is started and once F5 has started it (it
     // runs until the program ends): going, with the keyboard the cabinet's, or held
@@ -698,7 +692,7 @@ void Viewer::toggle_menu() {
         return menu_done();
     }
     if (!game_) return;
-    end_move();
+    edits_.end_move();
     // (the game's own pages are about its devices: it has them from now on, started or not)
     nico::Live* live = session_.live();
     if (live) live->devices(&devices_);
@@ -820,30 +814,11 @@ bool Viewer::use_game(const std::string& folder) {
 // kept out of the game's folder). No file yet: an empty Mod, written at the
 // first edit
 void Viewer::load_mod() {
-    mod_path_ = args_.mod.empty() ? exe_folder() + "mods\\" + game_->id + ".txt" : args_.mod;
-    mod_ = nico::Mod{};
-    history_.clear();
-    mod_on_ = true;
-    moving_ = false;
+    const std::string path = args_.mod.empty() ? exe_folder() + "mods\\" + game_->id + ".txt" : args_.mod;
     std::string error;
-    nico::Mod read;
-    nico::ModFile file = nico::load_mod(mod_path_, read, error);
-    if (file == nico::ModFile::Read && !read.game.empty() && read.game != game_->id) {
-        file = nico::ModFile::Bad;
-        error = "it is a Mod for another game (" + read.game + ")";
-    }
-    mod_bad_ = file == nico::ModFile::Bad;
-    if (file == nico::ModFile::Read) mod_ = std::move(read);
-    mod_.game = game_->id;
-    if (mod_bad_) report("The Mod in " + mod_path_ + " cannot be used: " + error + ".\nNothing is changed and no model can be edited until it is put right or deleted.", true);
-    else printf("Mod: %s (%s)\n", mod_path_.c_str(), file == nico::ModFile::Missing ? "none yet" : strf("%zu edits", mod_.edits().size()).c_str());
-}
-
-// How many of a model the frame in hand has
-size_t Viewer::copies(uint32_t id) const {
-    size_t n = 0;
-    for (const nico::Model& m : base_.models) n += m.id == id;
-    return n;
+    const nico::ModFile file = edits_.load(path, game_->id, error);
+    if (file == nico::ModFile::Bad) report("The Mod in " + path + " cannot be used: " + error + ".\nNothing is changed and no model can be edited until it is put right or deleted.", true);
+    else printf("Mod: %s (%s)\n", path.c_str(), file == nico::ModFile::Missing ? "none yet" : strf("%zu edits", edits_.mod().edits().size()).c_str());
 }
 
 // Where the selected model is and how large, in the frame as the game made
@@ -852,130 +827,13 @@ void Viewer::measure() {
     const nico::Model* m = selected();
     if (!m) return;
     bounds_ = nico::bounds_of(base_, *m);
-    if (!mod_on_) return;
-    for (const nico::Edit* e : {mod_.find(m->id), own_edit()}) {
+    if (!edits_.on()) return;
+    for (const nico::Edit* e : {edits_.mod().find(m->id), edits_.own_edit()}) {
         if (!e || !e->moved()) continue;
         float step[3];
         nico::in_frame(*m, e->move, step);
         for (int i = 0; i < 3; i++) bounds_.centre[i] += step[i];
     }
-}
-
-// The Mod's edit to the selected copy alone, if it has one
-const nico::Edit* Viewer::own_edit() const {
-    const nico::Model* m = selected();
-    if (!m) return nullptr;
-    if (moving_ && moving_which_.one()) return mod_.find(moving_which_);
-    const size_t n = size_t(opt_.selected);
-    if (n >= own_.size() || own_[n] < 0 || size_t(own_[n]) >= mod_.edits().size()) return nullptr;
-    const nico::Edit& e = mod_.edits()[size_t(own_[n])];
-    return e.one() && e.id == m->id ? &e : nullptr;
-}
-
-// What an edit to the selected model is to: the copy alone or every copy
-// (C). The copy's own edit if it has one, or else what names the copy, for
-// a new one. false: this copy alone cannot be edited (said why)
-bool Viewer::which(nico::Which& it) {
-    const nico::Model* m = selected();
-    if (!m) return false;
-    it = nico::Which(m->id);
-    if (!one_copy_) return true;
-    if (const nico::Edit* e = own_edit()) {
-        it = *e;
-        return true;
-    }
-    // (what is not in the world, a gauge or the car in a view of its own, has no copies to tell apart)
-    if (!nico::placed(base_, size_t(opt_.selected))) return true;
-    it.around = nico::around(base_, size_t(opt_.selected));
-    if (it.one()) return true;
-    say(strf("This copy of model 0x%06X cannot be told from the others here: too little stands around it, or they stand alike. C: edit every copy", m->id), true);
-    return false;
-}
-
-// An edit wants a selected model and a Mod that can be written
-bool Viewer::can_edit() {
-    if (!selected()) {
-        say("Click a model first", true);
-        return false;
-    }
-    if (mod_bad_) {
-        say("The Mod's file cannot be read: put it right or delete it (" + mod_path_ + ")", true);
-        return false;
-    }
-    if (!mod_on_ || scene_dirty_) {   // (own_ is of the frame in hand with the Mod as it is now)
-        mod_on_ = true;
-        refresh();
-    }
-    return true;
-}
-
-// After each change to the Mod: it is on, in its file, and on screen
-void Viewer::edited(const std::string& what) {
-    mod_on_ = true;
-    CreateDirectoryA(parent_of(mod_path_).c_str(), nullptr);
-    if (nico::save_mod(mod_path_, mod_)) say(what);
-    else say(what + ", but the Mod could not be written to " + mod_path_, true);
-    measure();
-    scene_dirty_ = panel_dirty_ = true;
-}
-
-// Del: the selected model hidden, or shown again
-void Viewer::hide_selected() {
-    end_move();
-    if (!can_edit()) return;
-    const uint32_t id = selected()->id;
-    const size_t n = copies(id);
-    nico::Which it;
-    // One that is hidden is shown again, by whichever edit hides it
-    const nico::Edit* own = own_edit();
-    const nico::Edit* all = mod_.find(id);
-    const bool shown = !(own && own->hidden) && !(all && all->hidden);
-    if (shown) {
-        if (!which(it)) return;
-    } else {
-        it = own && own->hidden ? nico::Which(*own) : nico::Which(id);
-    }
-    history_.before(mod_);
-    mod_.hide(it, shown);
-    std::string what = strf("Model 0x%06X %s", id, shown ? "hidden" : "shown again");
-    if (it.one()) what += ": this copy alone";
-    else if (n > 1) what += strf(": all %zu of it in this frame", n);
-    edited(what + (shown ? " (its red lines can be clicked: Del shows it again)" : ""));
-}
-
-// Backspace: the selected model as the game has it. The copy's own edit, or
-// the one to every copy (C says which first)
-void Viewer::restore_selected() {
-    end_move();
-    if (!can_edit()) return;
-    const uint32_t id = selected()->id;
-    nico::Which it;
-    const nico::Edit* own = own_edit();
-    const bool every = mod_.find(id) != nullptr;
-    if (!own && !every) return say(strf("Model 0x%06X is as the game has it", id));
-    it = own && (one_copy_ || !every) ? nico::Which(*own) : nico::Which(id);
-    history_.before(mod_);
-    mod_.restore(it);
-    edited(strf("Model 0x%06X is as the game has it again%s", id, it.one() ? ": this copy" : copies(id) > 1 ? ": every copy" : ""));
-}
-
-// Ctrl+Backspace: no Mod, everything as the game has it (Ctrl+Z brings it back)
-void Viewer::clear_mod() {
-    if (mod_bad_) return say("The Mod's file cannot be read: put it right or delete it (" + mod_path_ + ")", true);
-    end_move();
-    if (mod_.empty()) return say("The Mod changes nothing");
-    const size_t n = mod_.edits().size();
-    history_.before(mod_);
-    mod_.clear();
-    edited(strf("The Mod emptied: all %zu of its edits taken away (Ctrl+Z brings them back)", n));
-}
-
-// Ctrl+Z, Ctrl+Y: the Mod as it was before the last change, and forth again
-void Viewer::undo(bool again) {
-    if (mod_bad_) return;
-    end_move();
-    if (!(again ? history_.redo(mod_) : history_.undo(mod_))) return say(again ? "Nothing to do again" : "Nothing to undo", true);
-    edited(strf("%s: the Mod has %zu edits", again ? "Done again" : "Undone", mod_.edits().size()));
 }
 
 // The arrows and PgUp, PgDn, held: the selected model goes that way, a
@@ -984,11 +842,7 @@ void Viewer::undo(bool again) {
 // faster or slower (Shift, Ctrl). The speed is told from how far away it is:
 // much the same on screen wherever it is
 void Viewer::move_selected(float dt, float right, float rise, float ahead, float pace) {
-    if (!moving_) {
-        if (!can_edit() || !which(moving_which_)) return;
-        history_.before(mod_);
-        moving_ = true;
-    }
+    if (!edits_.begin_move()) return;
     if (size_t(opt_.selected) >= seen_.models.size()) return;
     const nico::Model& m = seen_.models[size_t(opt_.selected)];   // (as the camera sees it: its axes are in that space)
     const nico::View& v = seen_.views[m.view];
@@ -1008,65 +862,7 @@ void Viewer::move_selected(float dt, float right, float rise, float ahead, float
     float step[3], move[3];
     for (int i = 0; i < 3; i++) step[i] = (x[i] * right + y[i] * rise + z[i] * ahead) * speed;
     nico::along_axes(m, step, move);
-    mod_.move(moving_which_, move);
-    measure();
-    scene_dirty_ = panel_dirty_ = true;
-}
-
-// The arrows let go: the move is one change, kept
-void Viewer::end_move() {
-    if (!moving_) return;
-    moving_ = false;
-    const nico::Model* m = selected();
-    const nico::Edit* e = m ? mod_.find(moving_which_) : nullptr;
-    if (!m) return edited("Moved");
-    const size_t n = copies(m->id);
-    std::string what = e && e->moved() ? strf("Model 0x%06X moved %.2f, %.2f, %.2f along its own axes", m->id, e->move[0], e->move[1], e->move[2])
-                                       : strf("Model 0x%06X back where the game has it", m->id);
-    if (moving_which_.one()) what += ": this copy alone";
-    else if (n > 1) what += strf(": all %zu of it in this frame", n);
-    edited(what);
-}
-
-// A change to the selected model's Transform begins: the Mod can be
-// written, C says what it goes to, and the undo has the Mod as it was
-bool Viewer::begin_transform(nico::Which& it) {
-    if (!can_edit() || !which(it)) return false;
-    history_.before(mod_);
-    return true;
-}
-
-// ...and it is done: one step of the undo, kept, and said
-void Viewer::end_transform(const nico::Which& it) {
-    if (history_.forget(mod_)) return;   // (a click that changed nothing)
-    const nico::Edit* e = mod_.find(it);
-    std::string what = strf("Model 0x%06X", it.id);
-    if (e && !e->name.empty()) what = e->name + strf(" (0x%06X)", it.id);
-    if (!e || (!e->moved() && !e->shaped())) {
-        what += " as the game has it";
-    } else {
-        if (e->moved()) what += strf(": moved %.2f, %.2f, %.2f", e->move[0], e->move[1], e->move[2]);
-        if (e->turned()) what += strf("%s turned %.1f°, %.1f°, %.1f°", e->moved() ? "," : ":", e->turn[0], e->turn[1], e->turn[2]);
-        if (e->scaled()) what += strf("%s scaled %.2f, %.2f, %.2f", e->moved() || e->turned() ? "," : ":", e->scale[0], e->scale[1], e->scale[2]);
-    }
-    if (it.one()) what += " (this copy alone)";
-    else if (copies(it.id) > 1) what += strf(" (all %zu of it in this frame)", copies(it.id));
-    edited(what);
-}
-
-// The selected model named: an Entity of the Scene from now on, changed or
-// not. No name: just its changes (none: the Mod forgets it)
-void Viewer::name_selected(const std::string& name) {
-    end_move();
-    nico::Which it;
-    if (!can_edit() || !which(it)) return;
-    const nico::Edit* e = mod_.find(it);
-    if ((e ? e->name : std::string()) == name) return;
-    history_.before(mod_);
-    mod_.name(it, name);
-    e = mod_.find(it);
-    edited(e && !e->name.empty() ? strf("Model 0x%06X is \"%s\" in the Scene%s", it.id, e->name.c_str(), it.one() ? " (this copy)" : "")
-                                 : strf("Model 0x%06X has no name now", it.id));
+    edits_.move(move);
 }
 
 // The window's title: the game, and the snapshot or what the game is doing
@@ -1135,7 +931,7 @@ void Viewer::play() {
         base_.clear();
         base_.screen_w = w, base_.screen_h = h;
     }
-    end_move();
+    edits_.end_move();
     session_.go(!session_.playing());
     if (log_) fflush(log_);   // (held: what was written so far can be read)
     if (session_.playing()) {
@@ -1212,11 +1008,10 @@ void Viewer::refresh() {
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
     opt_.traces = !session_.playing();
     // (an edit to every copy of the model: all of them lit, the selected one the most)
-    opt_.copies = !one_copy_;
+    opt_.copies = !edits_.one_copy();
     // (the world's far side for the renderer's shadows: not drawn)
     opt_.world_backs = true;
-    own_.clear();
-    if (mod_on_) nico::apply(mod_, seen_, nico::Hidden::Marked, &own_);
+    edits_.lay_over(seen_);
     nico::to_show(seen_, opt_, layout(), shown_);
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{} : extras_;
@@ -1226,7 +1021,7 @@ void Viewer::refresh() {
 }
 
 void Viewer::select(const nico::Pick& pick) {
-    end_move();
+    edits_.end_move();
     opt_.selected = -1;
     textures_.clear();
     scene_dirty_ = panel_dirty_ = true;
@@ -1318,7 +1113,7 @@ bool Viewer::run(viewer::Cmd cmd) {
         case Cmd::Play: case Cmd::Hold: play(); break;
         case Cmd::Panel: show_panel_ = !show_panel_, panel_dirty_ = true; break;
         case Cmd::Width: next_width(); break;
-        case Cmd::ModOn: mod_on_ = !mod_on_, scene_dirty_ = panel_dirty_ = true; break;
+        case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = panel_dirty_ = true; break;
         case Cmd::Pack: toggle_pack(); break;
         case Cmd::Shot: shot(); break;
         default: return false;
@@ -1364,21 +1159,21 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::SaveTextures: export_textures(); break;
     case Cmd::Open: ask_open_ = true; break;
     case Cmd::ModOn:
-        end_move();
-        mod_on_ = !mod_on_;
+        edits_.end_move();
+        edits_.toggle_on();
         measure();
         break;
     case Cmd::OneCopy:
-        end_move();
-        one_copy_ = !one_copy_;
+        edits_.end_move();
+        edits_.toggle_one_copy();
         scene_dirty_ = true;
-        say(one_copy_ ? "An edit is to the selected copy alone (C: to every copy of the model)" : "An edit is to every copy of the model (C: to the selected copy alone)");
+        say(edits_.one_copy() ? "An edit is to the selected copy alone (C: to every copy of the model)" : "An edit is to every copy of the model (C: to the selected copy alone)");
         break;
-    case Cmd::Hide: hide_selected(); break;
-    case Cmd::Restore: restore_selected(); break;
-    case Cmd::ClearMod: clear_mod(); break;
-    case Cmd::Undo: undo(false); break;
-    case Cmd::Redo: undo(true); break;
+    case Cmd::Hide: edits_.hide_selected(); break;
+    case Cmd::Restore: edits_.restore_selected(); break;
+    case Cmd::ClearMod: edits_.clear(); break;
+    case Cmd::Undo: edits_.undo(false); break;
+    case Cmd::Redo: edits_.undo(true); break;
     case Cmd::Options: toggle_menu(); break;
     case Cmd::Play: play(); break;
     case Cmd::Width: next_width(); break;
@@ -1403,9 +1198,9 @@ void Viewer::click(int x, int y, bool let_go) {
     if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
     // (on one of the gizmo's handles: a drag of it begins, and nothing is picked)
     if (editor_on() && gizmo_hover_ >= 0 && gizmo_held_ < 0) {   // (Ctrl as well: it is for steps)
-        end_move();
-        if (!begin_transform(gizmo_which_)) return;
-        const nico::Edit* e = mod_.find(gizmo_which_);
+        edits_.end_move();
+        if (!edits_.begin_transform(gizmo_which_)) return;
+        const nico::Edit* e = edits_.mod().find(gizmo_which_);
         gizmo_from_ = e ? *e : nico::Edit{};
         gizmo_start_ = gizmo_;
         gizmo_held_ = gizmo_hover_;
@@ -1611,7 +1406,7 @@ void Viewer::poll(float dt) {
     }
 
     // (the keys are a field's while one of the editor's is typed in)
-    if (editor_.wants_keyboard()) return end_move();
+    if (editor_.wants_keyboard()) return edits_.end_move();
     const float pace = (down(VK_SHIFT) ? 4.0f : 1.0f) * (down(VK_CONTROL) ? 0.25f : 1.0f);
     float right = float(down('D')) - float(down('A')), rise = float(down('E')) - float(down('Q')),
           ahead = float(down('W')) - float(down('S'));
@@ -1628,8 +1423,8 @@ void Viewer::poll(float dt) {
     ahead = float(down(VK_UP)) - float(down(VK_DOWN));
     const bool keys = right != 0 || rise != 0 || ahead != 0;
     // (a move that cannot begin says why once, not at every picture)
-    if (keys && (moving_ || !move_keys_)) move_selected(dt, right, rise, ahead, pace);
-    if (!keys) end_move();
+    if (keys && (edits_.moving() || !move_keys_)) move_selected(dt, right, rise, ahead, pace);
+    if (!keys) edits_.end_move();
     move_keys_ = keys;
 }
 
@@ -1940,8 +1735,8 @@ void Viewer::draw_top_bar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        if (ImGui::MenuItem("Undo", viewer::keys(viewer::Cmd::Undo), false, !mod_bad_)) run(viewer::Cmd::Undo);
-        if (ImGui::MenuItem("Redo", viewer::keys(viewer::Cmd::Redo), false, !mod_bad_)) run(viewer::Cmd::Redo);
+        if (ImGui::MenuItem("Undo", viewer::keys(viewer::Cmd::Undo), false, !edits_.bad())) run(viewer::Cmd::Undo);
+        if (ImGui::MenuItem("Redo", viewer::keys(viewer::Cmd::Redo), false, !edits_.bad())) run(viewer::Cmd::Redo);
         ImGui::Separator();
         const bool has = selected() != nullptr;
         if (ImGui::MenuItem("Hide it, or show it again", viewer::keys(viewer::Cmd::Hide), false, has)) run(viewer::Cmd::Hide);
@@ -1954,15 +1749,15 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("Rotate tool", viewer::keys(viewer::Cmd::ToolTurn), tool_ == nico::Tool::Turn)) run(viewer::Cmd::ToolTurn);
         if (ImGui::MenuItem("Scale tool", viewer::keys(viewer::Cmd::ToolScale), tool_ == nico::Tool::Scale)) run(viewer::Cmd::ToolScale);
         ImGui::Separator();
-        if (ImGui::MenuItem("Edits to this copy alone", viewer::keys(viewer::Cmd::OneCopy), one_copy_)) {
-            if (!one_copy_) run(viewer::Cmd::OneCopy);
+        if (ImGui::MenuItem("Edits to this copy alone", viewer::keys(viewer::Cmd::OneCopy), edits_.one_copy())) {
+            if (!edits_.one_copy()) run(viewer::Cmd::OneCopy);
         }
-        if (ImGui::MenuItem("Edits to every copy", viewer::keys(viewer::Cmd::OneCopy), !one_copy_)) {
-            if (one_copy_) run(viewer::Cmd::OneCopy);
+        if (ImGui::MenuItem("Edits to every copy", viewer::keys(viewer::Cmd::OneCopy), !edits_.one_copy())) {
+            if (edits_.one_copy()) run(viewer::Cmd::OneCopy);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Mod on", viewer::keys(viewer::Cmd::ModOn), mod_on_)) run(viewer::Cmd::ModOn);
-        if (ImGui::MenuItem("Empty the Mod", viewer::keys(viewer::Cmd::ClearMod), false, !mod_.empty())) run(viewer::Cmd::ClearMod);
+        if (ImGui::MenuItem("Mod on", viewer::keys(viewer::Cmd::ModOn), edits_.on())) run(viewer::Cmd::ModOn);
+        if (ImGui::MenuItem("Empty the Mod", viewer::keys(viewer::Cmd::ClearMod), false, !edits_.mod().empty())) run(viewer::Cmd::ClearMod);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -2044,7 +1839,7 @@ void Viewer::draw_top_bar() {
     ImGui::EndDisabled();
 
     // At the right: the Mod, its undo and redo, the options
-    const std::string mod = mod_bad_ ? "Mod: cannot be read" : mod_.empty() ? "Mod: no changes" : strf("Mod  ·  %zu changes%s", mod_.edits().size(), mod_on_ ? "" : " (off)");
+    const std::string mod = edits_.bad() ? "Mod: cannot be read" : edits_.mod().empty() ? "Mod: no changes" : strf("Mod  ·  %zu changes%s", edits_.mod().edits().size(), edits_.on() ? "" : " (off)");
     const float mod_w = ImGui::CalcTextSize(mod.c_str()).x + 20;
     const float right = ImGui::GetWindowWidth() - mod_w - 3 * h - 18;
     if (right > ImGui::GetCursorPosX() + 12) {
@@ -2052,11 +1847,11 @@ void Viewer::draw_top_bar() {
         ImGui::SetCursorPosY(top);
         const ImVec2 at = ImGui::GetCursorScreenPos();
         ImDrawList* draw = ImGui::GetWindowDrawList();
-        const bool warm = !mod_.empty() && mod_on_;
+        const bool warm = !edits_.mod().empty() && edits_.on();
         if (ImGui::InvisibleButton("##mod", {mod_w, h})) run(viewer::Cmd::ModOn);
         ImGui::SetItemTooltip("M: the Mod on or off (off: the frame as the game makes it)");
         draw->AddRectFilled({at.x, at.y + 6}, {at.x + mod_w, at.y + h - 6}, warm ? IM_COL32(0x2A, 0x24, 0x18, 255) : c.raised, 6);
-        draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, mod_bad_ ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
+        draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, edits_.bad() ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
         ImGui::SameLine(0, 6);
         if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) run(viewer::Cmd::Undo);
         ImGui::SameLine(0, 0);
@@ -2085,7 +1880,7 @@ void Viewer::draw_status_bar() {
             ImGui::SameLine(0, 24);
             ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
         }
-        std::string right = mod_path_.empty() ? std::string() : "Mod kept in " + mod_path_;
+        std::string right = edits_.path().empty() ? std::string() : "Mod kept in " + edits_.path();
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (devices_.pad(i).connected) right += strf("   ·   Pad %d", i + 1);
         right += strf("   ·   %.0f fps", fps_);
@@ -2247,7 +2042,7 @@ void Viewer::draw_frame_models() {
                     for (int k = clipper.DisplayStart; k < clipper.DisplayEnd; k++) {
                         const uint32_t i = g.models[size_t(k)];
                         const nico::Model& m = base_.models[i];
-                        const bool hidden = mod_on_ && i < seen_.models.size() && seen_.models[i].hidden;
+                        const bool hidden = edits_.on() && i < seen_.models.size() && seen_.models[i].hidden;
                         const bool is = opt_.selected == int(i);
                         ImGui::PushID(int(i));
                         if (ImGui::Selectable("##row", is, ImGuiSelectableFlags_None, {0, row_h})) {
@@ -2266,8 +2061,8 @@ void Viewer::draw_frame_models() {
                         ui::icon(draw, ui::Icon::Cube, {a.x + 10 + fs * 0.4f, (a.y + b.y) / 2}, fs * 0.85f, ink);
                         // (its name in the Scene: this copy's, or every copy's)
                         std::string named;
-                        if (i < own_.size() && own_[i] >= 0 && size_t(own_[i]) < mod_.edits().size()) named = mod_.edits()[size_t(own_[i])].name;
-                        if (const nico::Edit* all = named.empty() ? mod_.find(m.id) : nullptr) named = all->name;
+                        if (i < edits_.own().size() && edits_.own()[i] >= 0 && size_t(edits_.own()[i]) < edits_.mod().edits().size()) named = edits_.mod().edits()[size_t(edits_.own()[i])].name;
+                        if (const nico::Edit* all = named.empty() ? edits_.mod().find(m.id) : nullptr) named = all->name;
                         const bool plain = named.empty();
                         if (plain) ImGui::PushFont(editor_.mono(), 0.0f);
                         const std::string name = plain ? nico::entity_name(m) : named;
@@ -2426,10 +2221,10 @@ void Viewer::draw_inspector() {
         return ImGui::End();
     }
     const nico::View& v = base_.views[m->view];
-    const size_t n = copies(m->id);
+    const size_t n = edits_.copies(m->id);
     // The edit the fields show: the one being made, or else the one C says
     // a new change goes to
-    const nico::Edit* e = field_moving_ ? mod_.find(field_which_) : one_copy_ ? own_edit() : mod_.find(nico::Which(m->id));
+    const nico::Edit* e = field_moving_ ? edits_.mod().find(field_which_) : edits_.one_copy() ? edits_.own_edit() : edits_.mod().find(nico::Which(m->id));
 
     ui::caption("Entity");
     if (!naming_) snprintf(name_, sizeof(name_), "%s", e ? e->name.c_str() : "");
@@ -2448,7 +2243,7 @@ void Viewer::draw_inspector() {
     const bool named = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopFont();
     ImGui::SetItemTooltip("A name puts it in the Scene, changed or not (Enter keeps it)");
-    if (named) name_selected(name_), scene_dirty_ = panel_dirty_ = true;
+    if (named) edits_.name_selected(name_), scene_dirty_ = panel_dirty_ = true;
     if (naming_) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.accent), "Type its name: Enter keeps it, Esc leaves it as it was");
     ImGui::PushFont(editor_.mono(), 0.0f);
     ImGui::TextUnformatted(nico::entity_name(*m).c_str());
@@ -2461,31 +2256,31 @@ void Viewer::draw_inspector() {
     {
         const std::string every = n > 1 ? strf("Every copy (%zu)", n) : "Every copy";
         const char* const scopes[] = {"This copy", every.c_str()};
-        int scope = one_copy_ ? 0 : 1;
-        if (ui::segmented("scope", scopes, 2, &scope, ImGui::GetContentRegionAvail().x, c.select, IM_COL32_WHITE) && (scope == 0) != one_copy_) run(viewer::Cmd::OneCopy);
+        int scope = edits_.one_copy() ? 0 : 1;
+        if (ui::segmented("scope", scopes, 2, &scope, ImGui::GetContentRegionAvail().x, c.select, IM_COL32_WHITE) && (scope == 0) != edits_.one_copy()) run(viewer::Cmd::OneCopy);
         ImGui::SetItemTooltip("C: what an edit is to");
     }
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
-    if (ui::heading(editor_.bold(), "Transform", "Reset")) restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ui::heading(editor_.bold(), "Transform", "Reset")) edits_.restore_selected(), scene_dirty_ = panel_dirty_ = true;
     draw_transform(e);
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
     bool hidden = false;
-    for (const nico::Edit* any : {own_edit(), mod_.find(nico::Which(m->id))}) hidden |= any && any->hidden;
+    for (const nico::Edit* any : {edits_.own_edit(), edits_.mod().find(nico::Which(m->id))}) hidden |= any && any->hidden;
     bool visible = !hidden;
     ImGui::PushFont(editor_.bold(), 0.0f);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Visible");
     ImGui::PopFont();
     ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 2.25f);
-    if (ui::toggle("##visible", &visible)) hide_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ui::toggle("##visible", &visible)) edits_.hide_selected(), scene_dirty_ = panel_dirty_ = true;
     ImGui::SetItemTooltip("Del: hidden, nothing of it drawn (its red lines can still be clicked)");
-    if (!mod_on_) ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod is off (M): the frame as the game makes it");
+    if (!edits_.on()) ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod is off (M): the frame as the game makes it");
 
     ImGui::Spacing();
     ImGui::Separator();
@@ -2575,7 +2370,7 @@ void Viewer::draw_inspector() {
     if (ImGui::Button("Go to it (F)", {half, 0})) focus();
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("As the game has it", {half, 0})) restore_selected(), scene_dirty_ = panel_dirty_ = true;
+    if (ImGui::Button("As the game has it", {half, 0})) edits_.restore_selected(), scene_dirty_ = panel_dirty_ = true;
     ImGui::End();
 }
 
@@ -2610,19 +2405,19 @@ void Viewer::draw_transform(const nico::Edit* e) {
             changed |= ui::axis_field("##v", axes[i], tags[i], field_w, &rows[r].values[i], rows[r].speed, rows[r].format);
             ImGui::SetItemTooltip(rows[r].tip, axes[i]);
             if (ImGui::IsItemActivated() && !field_moving_) {
-                end_move();
-                field_moving_ = begin_transform(field_which_);
+                edits_.end_move();
+                field_moving_ = edits_.begin_transform(field_which_);
             }
             if (ImGui::IsItemDeactivated() && field_moving_) {
                 field_moving_ = false;
-                end_transform(field_which_);
+                edits_.end_transform(field_which_);
             }
             ImGui::PopID();
         }
         ImGui::PopID();
     }
     if (changed && field_moving_) {
-        mod_.place(field_which_, now.move, now.turn, now.scale);
+        edits_.place(field_which_, now.move, now.turn, now.scale);
         measure();
         scene_dirty_ = panel_dirty_ = true;
     }
@@ -2730,20 +2525,20 @@ void Viewer::draw_gizmo() {
     if (gizmo_held_ >= 0) {
         if (!m || !io.MouseDown[0]) {
             gizmo_held_ = -1;
-            end_transform(gizmo_which_);
+            edits_.end_transform(gizmo_which_);
         } else {
             float move[3], turn[3], scale[3];
             nico::gizmo_drag(gizmo_start_, gizmo_held_, gizmo_at_[0], gizmo_at_[1], io.MousePos.x, io.MousePos.y, gizmo_from_, io.KeyCtrl, move, turn, scale);
-            mod_.place(gizmo_which_, move, turn, scale);
+            edits_.place(gizmo_which_, move, turn, scale);
             measure();
             scene_dirty_ = panel_dirty_ = true;
         }
     }
     gizmo_ = nico::Gizmo{};
     gizmo_hover_ = -1;
-    if (!m || !mod_on_ || mod_bad_) return;
+    if (!m || !edits_.on() || edits_.bad()) return;
     if (size_t(opt_.selected) >= seen_.models.size() || !opt_.shows(seen_, seen_.models[size_t(opt_.selected)].view)) return;
-    const nico::Edit* e = gizmo_held_ >= 0 ? mod_.find(gizmo_which_) : one_copy_ ? own_edit() : mod_.find(nico::Which(m->id));
+    const nico::Edit* e = gizmo_held_ >= 0 ? edits_.mod().find(gizmo_which_) : edits_.one_copy() ? edits_.own_edit() : edits_.mod().find(nico::Which(m->id));
     gizmo_ = nico::gizmo_of(seen_, size_t(opt_.selected), e, tool_, layout(), ImGui::GetFontSize() * 6);
     if (!gizmo_.shown) return;
     const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
@@ -2811,9 +2606,9 @@ void Viewer::draw_gizmo() {
 void Viewer::draw_scene() {
     const Editor::Colors& c = Editor::colors();
     if (!ImGui::Begin("Scene", &show_scene_)) return ImGui::End();
-    if (mod_bad_) {
+    if (edits_.bad()) {
         ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod's file cannot be read: put it right or delete it");
-        ImGui::TextDisabled("%s", mod_path_.c_str());
+        ImGui::TextDisabled("%s", edits_.path().c_str());
         return ImGui::End();
     }
     {   // (the filter, with a magnifying glass in front)
@@ -2825,14 +2620,14 @@ void Viewer::draw_scene() {
         ImGui::PopStyleVar();
         ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Search, {at.x + fh / 2, at.y + fh / 2}, ImGui::GetFontSize() * 0.9f, c.dim);
     }
-    const std::vector<nico::Edit>& edits = mod_.edits();
+    const std::vector<nico::Edit>& edits = edits_.mod().edits();
     auto lower = [](std::string t) {
         for (char& ch : t) ch = char(tolower((unsigned char)ch));
         return t;
     };
     const std::string filter = lower(scene_filter_);
     ImGui::PushFont(nullptr, ui::em(0.85f));
-    ImGui::TextDisabled("%zu %s  ·  %s", edits.size(), edits.size() == 1 ? "entity" : "entities", mod_on_ ? "kept in the Mod" : "the Mod is off (M)");
+    ImGui::TextDisabled("%zu %s  ·  %s", edits.size(), edits.size() == 1 ? "entity" : "entities", edits_.on() ? "kept in the Mod" : "the Mod is off (M)");
     ImGui::PopFont();
     int remove = -1;
     const float add_h = selected() ? ImGui::GetFrameHeightWithSpacing() + 4 : 0.0f;
@@ -2848,11 +2643,11 @@ void Viewer::draw_scene() {
             // (the copy it is to, or the first of the model, in the frame in hand)
             int in_frame = -1;
             for (size_t i = 0; i < base_.models.size() && in_frame < 0; i++)
-                if (base_.models[i].id == e.id && (!e.one() || (i < own_.size() && own_[i] == int(k)))) in_frame = int(i);
-            const bool is = in_frame >= 0 && opt_.selected == in_frame && e.one() == one_copy_;
+                if (base_.models[i].id == e.id && (!e.one() || (i < edits_.own().size() && edits_.own()[i] == int(k)))) in_frame = int(i);
+            const bool is = in_frame >= 0 && opt_.selected == in_frame && e.one() == edits_.one_copy();
             ImGui::PushID(int(k));
             if (ImGui::Selectable("##row", is, ImGuiSelectableFlags_None, {0, row_h}) && in_frame >= 0) {
-                if (e.one() != one_copy_) run(viewer::Cmd::OneCopy);   // (the Inspector shows this edit)
+                if (e.one() != edits_.one_copy()) run(viewer::Cmd::OneCopy);   // (the Inspector shows this edit)
                 nico::Pick pick;
                 pick.view = int(base_.models[size_t(in_frame)].view);
                 pick.model = in_frame;
@@ -2861,7 +2656,7 @@ void Viewer::draw_scene() {
             if (in_frame < 0) ImGui::SetItemTooltip("Not in this frame");
             if (ImGui::BeginPopupContextItem("entity")) {
                 if (ImGui::MenuItem("Rename", nullptr, false, in_frame >= 0)) {
-                    if (e.one() != one_copy_) run(viewer::Cmd::OneCopy);
+                    if (e.one() != edits_.one_copy()) run(viewer::Cmd::OneCopy);
                     nico::Pick pick;
                     pick.view = int(base_.models[size_t(in_frame)].view);
                     pick.model = in_frame;
@@ -2903,18 +2698,15 @@ void Viewer::draw_scene() {
     ImGui::EndChild();
     // (the selected model, there with no change yet: named, it is an Entity)
     if (const nico::Model* m = selected()) {
-        const nico::Edit* e = one_copy_ ? own_edit() : mod_.find(nico::Which(m->id));
+        const nico::Edit* e = edits_.one_copy() ? edits_.own_edit() : edits_.mod().find(nico::Which(m->id));
         ImGui::BeginDisabled(e != nullptr);
         if (ImGui::Button(e ? "The selected model is in the Scene" : "Add the selected model to the Scene", {-FLT_MIN, 0}))
-            name_selected(strf("Model %06X", m->id)), name_focus_ = show_inspector_ = true;
+            edits_.name_selected(strf("Model %06X", m->id)), name_focus_ = show_inspector_ = true;
         ImGui::EndDisabled();
     }
     if (remove >= 0) {
-        end_move();
-        const nico::Which it = mod_.edits()[size_t(remove)];
-        history_.before(mod_);
-        mod_.restore(it);
-        edited(strf("Model 0x%06X is as the game has it again%s (Ctrl+Z undoes it)", it.id, it.one() ? ": that copy" : ""));
+        const nico::Which it = edits_.mod().edits()[size_t(remove)];   // (a copy: the edit goes)
+        edits_.restore(it);
     }
     ImGui::End();
 }
@@ -3458,7 +3250,7 @@ void Viewer::draw_panel() {
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (const nico::Pad& pad = devices_.pad(i); pad.connected) line(strf("Pad %d: %s", i + 1, pad.name.c_str()), GOOD);
         y += lh / 2;
-        if (!mod_.empty()) line(mod_on_ ? strf("Mod on: %zu edits (M: off)", mod_.edits().size()) : "Mod off: the game as it is (M: on)", mod_on_ ? GOOD : WARN);
+        if (!edits_.mod().empty()) line(edits_.on() ? strf("Mod on: %zu edits (M: off)", edits_.mod().edits().size()) : "Mod off: the game as it is (M: on)", edits_.on() ? GOOD : WARN);
         line("F5, Esc: hold the game", INK);
         line("Held, the frame it stopped on is the viewer's:", DIM);
         line("fly around it, click its models, see its textures", DIM);
@@ -3493,7 +3285,7 @@ void Viewer::draw_panel() {
                                                     : "its letters and HUD only",
             "T");
     setting("Options", "the picture, the sound, the controls", "F1");
-    setting("Mod", mod_bad_ ? "its file cannot be read" : mod_.empty() ? "nothing changed" : strf("%zu edits%s", mod_.edits().size(), mod_on_ ? "" : " (off)"),
+    setting("Mod", edits_.bad() ? "its file cannot be read" : edits_.mod().empty() ? "nothing changed" : strf("%zu edits%s", edits_.mod().edits().size(), edits_.on() ? "" : " (off)"),
             "M");
     if (opt_.solo < 0) {
         setting("Viewports", "all", "V");
@@ -3518,17 +3310,17 @@ void Viewer::draw_panel() {
         line(strf("0x%06X  %s", m->id, m->id < 0x100000 ? "polygon RAM" : "VROM"));
         line(strf("%u polygons, %u vertices, %.1f m across", m->polygons, bounds_.vertices, bounds_.radius * 2), DIM);
         line(strf("viewport %u, priority %d%s", m->view, v.layer, v.role == nico::View::Role::Overlay ? " (HUD)" : role_name(v.role)), DIM);
-        line(strf("instance %08X, %zu of it in this frame", m->key, copies(m->id)), DIM);
-        for (const nico::Edit* e : {own_edit(), mod_.find(m->id)}) {
+        line(strf("instance %08X, %zu of it in this frame", m->key, edits_.copies(m->id)), DIM);
+        for (const nico::Edit* e : {edits_.own_edit(), edits_.mod().find(m->id)}) {
             if (!e) continue;
             std::string edit = e->hidden ? "hidden" : "";
             if (e->moved()) edit += strf("%smoved %.2f, %.2f, %.2f", edit.empty() ? "" : ", ", e->move[0], e->move[1], e->move[2]);
             if (e->turned()) edit += strf("%srotated", edit.empty() ? "" : ", ");
             if (e->scaled()) edit += strf("%sscaled", edit.empty() ? "" : ", ");
             if (edit.empty()) edit = "\"" + e->name + "\"";
-            line((e->one() ? "Mod, this copy: " : "Mod, every copy: ") + edit + (mod_on_ ? "" : " (off)"), mod_on_ ? GOOD : WARN);
+            line((e->one() ? "Mod, this copy: " : "Mod, every copy: ") + edit + (edits_.on() ? "" : " (off)"), edits_.on() ? GOOD : WARN);
         }
-        line(one_copy_ ? "Edits: to this copy alone (C)" : "Edits: to every copy of it (C)", DIM);
+        line(edits_.one_copy() ? "Edits: to this copy alone (C)" : "Edits: to every copy of it (C)", DIM);
         y += lh / 2;
         line(textures_.empty() ? "No textures" : strf("TEXTURES (%zu)", textures_.size()), TITLE);
         const int thumb = 2 * lh + lh / 2;

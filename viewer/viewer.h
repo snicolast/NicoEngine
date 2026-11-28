@@ -82,6 +82,7 @@ struct Args {
 
 // Files and folders
 bool file_exists(const std::string& path);
+float screen_scale(HWND hwnd);
 bool dir_exists(const std::string& path);
 std::string exe_folder();
 std::string base_name(const std::string& path);

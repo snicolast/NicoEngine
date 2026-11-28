@@ -683,6 +683,12 @@ target_link_libraries(imgui PUBLIC imm32 dwmapi)
 # program: what it loads and what is selected is also printed
 add_executable(NicoViewer
     viewer/viewer_main.cpp
+    viewer/editor_window.cpp
+    viewer/panel_scene.cpp
+    viewer/panel_inspector.cpp
+    viewer/picture_overlays.cpp
+    viewer/options_window.cpp
+    viewer/classic_panel.cpp
     viewer/camera_control.cpp
     viewer/commands.cpp
     viewer/game_session.cpp

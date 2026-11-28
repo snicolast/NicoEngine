@@ -1,0 +1,409 @@
+// The editor's window (F2): the picture in its hole, the menu bar, the chips
+// and the camera over the picture's corners, the status line, the Console
+// and the Help
+#include "viewer.h"
+
+// Where the picture is drawn: in the hole the editor's panels leave while
+// the editor is shown, or else in the whole window. A change is a picture of
+// another shape: the game is told how wide, and the frame made again
+void Viewer::place_picture() {
+    float want[4] = {0, 0, 0, 0};
+    if (editor_on() && scene_[2] >= 64 && scene_[3] >= 48)
+        for (int i = 0; i < 4; i++) want[i] = std::round(scene_[i]);
+    if (memcmp(want, area_, sizeof(want)) == 0) return;
+    memcpy(area_, want, sizeof(area_));
+    renderer_.set_area(area_[0], area_[1], area_[2], area_[3]);
+    scene_dirty_ = panel_dirty_ = true;
+    tell_wide();
+}
+
+// The editor (F2), over the whole window while the game is held or a
+// snapshot is looked at: a bar of menus and the game's buttons along the top,
+// a status line along the bottom, and between them the panels docked around
+// the picture (Entities left, Inspector right, the Mod's changes and the
+// console below). The picture is drawn in the hole they leave (area_), with
+// the view's switches over its corners. Where the panels are left is kept
+// (NicoViewer-editor.ini); Window > Reset layout puts them back.
+// Under the menu (F1) it is drawn as it is and answers nothing
+void Viewer::draw_editor() {
+    const bool under_menu = menu_.is_open();
+    if (under_menu) ImGui::BeginDisabled();
+    draw_top_bar();
+    draw_status_bar();
+
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImGuiID dock = ImHashStr("NicoEditorDock.3");   // (.3: the Objects beside the Frame; .2: the Scene and the Frame, where Entities and Mod changes were)
+    if (reset_layout_ || !ImGui::DockBuilderGetNode(dock)) {
+        reset_layout_ = false;
+        show_scene_ = show_frame_ = show_objects_ = show_inspector_ = show_console_ = true;
+        ImGui::DockBuilderRemoveNode(dock);
+        ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
+        ImGui::DockBuilderSetNodeSize(dock, vp->WorkSize);
+        ImGuiID centre = dock;
+        const ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.19f, nullptr, &centre);
+        const ImGuiID right = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.29f, nullptr, &centre);
+        const ImGuiID below = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.22f, nullptr, &centre);
+        ImGuiID scene = left;
+        const ImGuiID frame = ImGui::DockBuilderSplitNode(scene, ImGuiDir_Down, 0.55f, nullptr, &scene);
+        ImGui::DockBuilderDockWindow("Scene", scene);
+        ImGui::DockBuilderDockWindow("Frame", frame);
+        ImGui::DockBuilderDockWindow("Objects", frame);
+        ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Console", below);
+        ImGui::DockBuilderFinish(dock);
+    }
+    ImGui::DockSpaceOverViewport(dock, vp, ImGuiDockNodeFlags_PassthruCentralNode);
+    // (the hole: the picture goes there, next time it is drawn)
+    if (const ImGuiDockNode* hole = ImGui::DockBuilderGetCentralNode(dock)) {
+        scene_[0] = hole->Pos.x, scene_[1] = hole->Pos.y, scene_[2] = hole->Size.x, scene_[3] = hole->Size.y;
+    } else {
+        scene_[0] = vp->WorkPos.x, scene_[1] = vp->WorkPos.y, scene_[2] = vp->WorkSize.x, scene_[3] = vp->WorkSize.y;
+    }
+
+    draw_scene_tools();
+    draw_object_marks();
+    draw_gizmo();
+    if (show_scene_) draw_scene();
+    if (show_objects_) draw_objects();   // (before the Frame: the Frame is the tab in front)
+    if (show_frame_) draw_frame_models();
+    if (show_inspector_) draw_inspector();
+    if (show_console_) draw_console();
+    if (show_help_) draw_help();
+    if (under_menu) ImGui::EndDisabled();
+}
+
+// The bar along the top: the menus (each item does what its key does), what
+// is in hand and the game's button in the middle, the Mod and its undo at
+// the right
+void Viewer::draw_top_bar() {
+    const Editor::Colors& c = Editor::colors();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, 8});
+    ImGui::PushStyleColor(ImGuiCol_Header, c.raised_hover);   // (an open menu: not the selection's blue)
+    if (!ImGui::BeginMainMenuBar()) {
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        return;
+    }
+    const float h = ImGui::GetFrameHeight(), top = ImGui::GetCursorPosY();
+    {   // (the engine's mark and name)
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Cube, {at.x + h * 0.45f, at.y + h / 2}, ImGui::GetFontSize() * 1.25f, c.accent);
+        ImGui::Dummy({h * 0.9f, h});
+        ImGui::SameLine(0, 4);
+        ImGui::PushFont(editor_.bold(), 0.0f);
+        ImGui::TextUnformatted("Nico Engine");
+        ImGui::PopFont();
+        ImGui::SameLine(0, 18);
+    }
+    const bool snapshot = !session_.on_frame();
+    if (ImGui::BeginMenu("File")) {
+        if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
+        if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
+        if (ImGui::MenuItem("Save a picture of the window", viewer::keys(viewer::Cmd::Shot))) run(viewer::Cmd::Shot);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Quit", "Alt+F4")) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Edit")) {
+        if (ImGui::MenuItem("Undo", viewer::keys(viewer::Cmd::Undo), false, !edits_.bad())) run(viewer::Cmd::Undo);
+        if (ImGui::MenuItem("Redo", viewer::keys(viewer::Cmd::Redo), false, !edits_.bad())) run(viewer::Cmd::Redo);
+        ImGui::Separator();
+        const bool has = selected() != nullptr;
+        if (ImGui::MenuItem("Hide it, or show it again", viewer::keys(viewer::Cmd::Hide), false, has)) run(viewer::Cmd::Hide);
+        if (ImGui::MenuItem("As the game has it", viewer::keys(viewer::Cmd::Restore), false, has)) run(viewer::Cmd::Restore);
+        if (ImGui::MenuItem("Go to it", viewer::keys(viewer::Cmd::Focus), false, has && in_world(*selected()))) run(viewer::Cmd::Focus);
+        if (ImGui::MenuItem("Let go of it", viewer::keys(viewer::Cmd::LetGo), false, has)) run(viewer::Cmd::LetGo);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Select tool", viewer::keys(viewer::Cmd::ToolSelect), tool_ == nico::Tool::Select)) run(viewer::Cmd::ToolSelect);
+        if (ImGui::MenuItem("Move tool", viewer::keys(viewer::Cmd::ToolMove), tool_ == nico::Tool::Move)) run(viewer::Cmd::ToolMove);
+        if (ImGui::MenuItem("Rotate tool", viewer::keys(viewer::Cmd::ToolTurn), tool_ == nico::Tool::Turn)) run(viewer::Cmd::ToolTurn);
+        if (ImGui::MenuItem("Scale tool", viewer::keys(viewer::Cmd::ToolScale), tool_ == nico::Tool::Scale)) run(viewer::Cmd::ToolScale);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Gizmo in the middle (Center)", viewer::keys(viewer::Cmd::Pivot), pivot_ == nico::Pivot::Centre) && pivot_ != nico::Pivot::Centre) run(viewer::Cmd::Pivot);
+        if (ImGui::MenuItem("Gizmo on its origin (Pivot)", viewer::keys(viewer::Cmd::Pivot), pivot_ == nico::Pivot::Origin) && pivot_ != nico::Pivot::Origin) run(viewer::Cmd::Pivot);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Edits to this copy alone", viewer::keys(viewer::Cmd::OneCopy), edits_.one_copy())) {
+            if (!edits_.one_copy()) run(viewer::Cmd::OneCopy);
+        }
+        if (ImGui::MenuItem("Edits to every copy", viewer::keys(viewer::Cmd::OneCopy), !edits_.one_copy())) {
+            if (edits_.one_copy()) run(viewer::Cmd::OneCopy);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Mod on", viewer::keys(viewer::Cmd::ModOn), edits_.on())) run(viewer::Cmd::ModOn);
+        if (ImGui::MenuItem("Empty the Mod", viewer::keys(viewer::Cmd::ClearMod), false, !edits_.mod().empty())) run(viewer::Cmd::ClearMod);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("View")) {
+        if (ImGui::MenuItem("As the game draws it", viewer::keys(viewer::Cmd::ShadeNormal), opt_.mode == nico::Shading::Normal)) run(viewer::Cmd::ShadeNormal);
+        if (ImGui::MenuItem("No textures", viewer::keys(viewer::Cmd::ShadeFlat), opt_.mode == nico::Shading::Flat)) run(viewer::Cmd::ShadeFlat);
+        if (ImGui::MenuItem("Wire frame", viewer::keys(viewer::Cmd::ShadeWire), opt_.mode == nico::Shading::Wire)) run(viewer::Cmd::ShadeWire);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Culled faces", viewer::keys(viewer::Cmd::Culled), opt_.culled)) run(viewer::Cmd::Culled);
+        if (ImGui::MenuItem("HUD", viewer::keys(viewer::Cmd::Hud), opt_.overlays)) run(viewer::Cmd::Hud);
+        if (ImGui::MenuItem("2D backdrop", viewer::keys(viewer::Cmd::Backdrop), opt_.behind)) run(viewer::Cmd::Backdrop);
+        if (ImGui::MenuItem("Texture pack", viewer::keys(viewer::Cmd::Pack), has_pack_ && !(pack_ == nico::PackUse{}), has_pack_)) run(viewer::Cmd::Pack);
+        if (ImGui::MenuItem(opt_.solo < 0 ? "Viewports: all (next alone)" : "Viewports: the next one", viewer::keys(viewer::Cmd::Viewport))) run(viewer::Cmd::Viewport);
+        if (ImGui::MenuItem(whole_ == 0 ? "The whole course (all of the memory)" : whole_ == 1 ? "The whole course, and what the game turned off" : "As the game draws it", viewer::keys(viewer::Cmd::Whole),
+                            whole_ > 0))
+            run(viewer::Cmd::Whole);
+        if (ImGui::MenuItem("The game's objects", viewer::keys(viewer::Cmd::Objects), object_marks_)) run(viewer::Cmd::Objects);
+        ImGui::Separator();
+        if (ImGui::MenuItem("The game's camera", viewer::keys(viewer::Cmd::GameCamera), !camera_.free())) run(viewer::Cmd::GameCamera);
+        if (ImGui::MenuItem("Wider lens", viewer::keys(viewer::Cmd::Wider))) run(viewer::Cmd::Wider);
+        if (ImGui::MenuItem("Narrower lens", viewer::keys(viewer::Cmd::Narrower))) run(viewer::Cmd::Narrower);
+        std::string width = width_line().substr(4);   // ("F7: " off)
+        if (!width.empty()) width[0] = char(toupper((unsigned char)width[0]));
+        if (ImGui::MenuItem(width.c_str(), viewer::keys(viewer::Cmd::Width))) run(viewer::Cmd::Width);
+        if (ImGui::MenuItem("Full screen", viewer::keys(viewer::Cmd::FullScreen))) run(viewer::Cmd::FullScreen);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Game")) {
+        const bool can_run = session_.can_run();
+        if (ImGui::MenuItem(session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
+        if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Write a report of this frame", nullptr, false, session_.started() && !session_.playing() && session_.seen())) write_report();
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Window")) {
+        ImGui::MenuItem("Scene", nullptr, &show_scene_);
+        ImGui::MenuItem("Frame", nullptr, &show_frame_);
+        ImGui::MenuItem("Objects", nullptr, &show_objects_);
+        ImGui::MenuItem("Inspector", nullptr, &show_inspector_);
+        ImGui::MenuItem("Console", nullptr, &show_console_);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset layout")) reset_layout_ = true;
+        if (ImGui::MenuItem("Hide the editor", viewer::keys(viewer::Cmd::Editor))) run(viewer::Cmd::Editor);
+        ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Help")) {
+        ImGui::MenuItem("Keys and mouse", nullptr, &show_help_);
+        ImGui::EndMenu();
+    }
+
+    // In the middle: what is in hand, and the game's button
+    const std::string what = strf("%s  ·  %s", game_->name,
+                                  snapshot ? base_name(capture_path_).c_str() : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
+    const bool can_run = session_.can_run();
+    const char* play_name = session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Play";
+    const float what_w = ImGui::CalcTextSize(what.c_str()).x + h * 0.9f;
+    const float play_w = ImGui::GetFontSize() + ImGui::CalcTextSize(play_name).x + h * 0.9f;
+    const float middle = std::max(ImGui::GetCursorPosX() + 16, (ImGui::GetWindowWidth() - what_w - play_w - 10) / 2);
+    ImGui::SetCursorPosX(middle);
+    {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float pill_h = h - 10;
+        draw->AddRectFilled({at.x, at.y + 5}, {at.x + what_w, at.y + 5 + pill_h}, c.raised, pill_h / 2);
+        draw->AddRect({at.x, at.y + 5}, {at.x + what_w, at.y + 5 + pill_h}, c.line, pill_h / 2);
+        draw->AddCircleFilled({at.x + pill_h * 0.55f, at.y + h / 2}, 4, snapshot ? c.dim : c.accent);
+        draw->AddText({at.x + pill_h, at.y + (h - ImGui::GetFontSize()) / 2}, c.text, what.c_str());
+        ImGui::Dummy({what_w, h});
+    }
+    ImGui::SameLine(0, 10);
+    ImGui::BeginDisabled(!can_run);
+    {
+        ImGui::SetCursorPosY(top + 5);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
+        if (ui::icon_button("##play", ui::Icon::Play, session_.started() ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
+            run(viewer::Cmd::Play);
+        ImGui::PopStyleVar();
+    }
+    ImGui::EndDisabled();
+
+    // At the right: the Mod, its undo and redo, the options
+    const std::string mod = edits_.bad() ? "Mod: cannot be read" : edits_.mod().empty() ? "Mod: no changes" : strf("Mod  ·  %zu changes%s", edits_.mod().edits().size(), edits_.on() ? "" : " (off)");
+    const float mod_w = ImGui::CalcTextSize(mod.c_str()).x + 20;
+    const float right = ImGui::GetWindowWidth() - mod_w - 3 * h - 18;
+    if (right > ImGui::GetCursorPosX() + 12) {
+        ImGui::SameLine(right);
+        ImGui::SetCursorPosY(top);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const bool warm = !edits_.mod().empty() && edits_.on();
+        if (ImGui::InvisibleButton("##mod", {mod_w, h})) run(viewer::Cmd::ModOn);
+        ImGui::SetItemTooltip("M: the Mod on or off (off: the frame as the game makes it)");
+        draw->AddRectFilled({at.x, at.y + 6}, {at.x + mod_w, at.y + h - 6}, warm ? IM_COL32(0x2A, 0x24, 0x18, 255) : c.raised, 6);
+        draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, edits_.bad() ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
+        ImGui::SameLine(0, 6);
+        if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) run(viewer::Cmd::Undo);
+        ImGui::SameLine(0, 0);
+        if (ui::icon_button("##redo", ui::Icon::Redo, "Redo (Ctrl+Y)")) run(viewer::Cmd::Redo);
+        ImGui::SameLine(0, 0);
+        if (ui::icon_button("##options", ui::Icon::Gear, "Options (F1): the picture, the sound, the controls")) run(viewer::Cmd::Options);
+    }
+    ImGui::EndMainMenuBar();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
+// The line along the bottom: what is going on, the last thing said, where
+// the Mod is kept, the pads, how fast the pictures come
+void Viewer::draw_status_bar() {
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {12, 4});
+    const bool open = ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), flags);
+    ImGui::PopStyleVar();
+    if (open && ImGui::BeginMenuBar()) {
+        ImGui::PushFont(nullptr, ui::em(0.85f));
+        const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(c.dim);
+        ImGui::TextColored(dim, "%s", session_.on_frame() ? "The game is held  ·  F5 goes on" : "A snapshot  ·  O opens another");
+        if (!status_.empty()) {
+            ImGui::SameLine(0, 24);
+            ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
+        }
+        std::string right = edits_.path().empty() ? std::string() : "Mod kept in " + edits_.path();
+        for (int i = 0; i < nico::Devices::PADS; i++)
+            if (devices_.pad(i).connected) right += strf("   ·   Pad %d", i + 1);
+        right += strf("   ·   %.0f fps", fps_);
+        const float w = ImGui::CalcTextSize(right.c_str()).x;
+        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24, ImGui::GetWindowWidth() - w - 14));
+        ImGui::TextColored(dim, "%s", right.c_str());
+        ImGui::PopFont();
+        ImGui::EndMenuBar();
+    }
+    ImGui::End();
+}
+
+// Over the picture's corners: how it is drawn and what of it is shown at the
+// top left, the camera at the top right, the mouse's ways at the bottom
+void Viewer::draw_scene_tools() {
+    const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
+    if (w < 320 || h < 200) return;
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoMove;
+    const float m = 10;
+    auto corner = [&](const char* name, float px, float py, float ax, float ay) {
+        ImGui::SetNextWindowPos({px, py}, ImGuiCond_Always, {ax, ay});
+        ImGui::SetNextWindowBgAlpha(0.86f);
+        return ImGui::Begin(name, nullptr, flags);
+    };
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {6, 6});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, c.bar);
+
+    float below_view = y + m;
+    if (corner("##view", x + m, y + m, 0, 0)) {
+        static const char* const modes[] = {"As the game", "No textures", "Wire frame"};
+        int mode = opt_.mode == nico::Shading::Normal ? 0 : opt_.mode == nico::Shading::Flat ? 1 : 2;
+        if (ui::segmented("shading", modes, 3, &mode)) run(mode == 0 ? viewer::Cmd::ShadeNormal : mode == 1 ? viewer::Cmd::ShadeFlat : viewer::Cmd::ShadeWire);
+        ImGui::SetItemTooltip("1 2 3");
+        ImGui::SameLine(0, 10);
+        if (ui::chip("Culled faces", opt_.culled, "B: the faces the game leaves out, in red")) run(viewer::Cmd::Culled);
+        ImGui::SameLine(0, 6);
+        if (ui::chip("HUD", opt_.overlays, "H")) run(viewer::Cmd::Hud);
+        ImGui::SameLine(0, 6);
+        if (ui::chip("2D backdrop", opt_.behind, "K")) run(viewer::Cmd::Backdrop);
+        if (has_pack_) {
+            ImGui::SameLine(0, 6);
+            if (ui::chip("HD pack", !(pack_ == nico::PackUse{}), "T: the pack's textures, sharp letters and HUD")) run(viewer::Cmd::Pack);
+        }
+        ImGui::SameLine(0, 6);
+        if (ui::chip(whole_ == 2 ? "Whole + off" : "Whole course", whole_ > 0,
+                     "L: every model the frame's memory holds, near or far; again: what the game turned off too"))
+            run(viewer::Cmd::Whole);
+        ImGui::SameLine(0, 6);
+        if (ui::chip(opt_.solo < 0 ? "Viewports: all" : strf("Viewport %d alone", opt_.solo).c_str(), opt_.solo >= 0, "V: all, then each one alone")) run(viewer::Cmd::Viewport);
+        below_view = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() + 6;
+    }
+    ImGui::End();
+    // (the tools, under it: what a drag on the selected model does)
+    if (corner("##tools", x + m, below_view, 0, 0)) {
+        static const char* const tools[] = {"Select", "Move", "Rotate", "Scale"};
+        int tool = int(tool_);
+        if (ui::segmented("tool", tools, 4, &tool)) run(tool == 0 ? viewer::Cmd::ToolSelect : tool == 1 ? viewer::Cmd::ToolMove : tool == 2 ? viewer::Cmd::ToolTurn : viewer::Cmd::ToolScale);
+        ImGui::SetItemTooltip("Q W E R: the gizmo on the selected model");
+        ImGui::SameLine(0, 6);
+        static const char* const pivots[] = {"Center", "Pivot"};
+        int pivot = pivot_ == nico::Pivot::Centre ? 0 : 1;
+        if (ui::segmented("pivot", pivots, 2, &pivot) && (pivot == 0) != (pivot_ == nico::Pivot::Centre)) run(viewer::Cmd::Pivot);
+        ImGui::SetItemTooltip("Z: the gizmo in the middle of the model (it turns and scales about that), or on its own origin, where the game places it");
+    }
+    ImGui::End();
+
+    std::string camera = camera_.free() ? strf("Free camera  ·  %.0f m/s", camera_.speed()) : "The game's camera";
+    if (const nico::View* v = main_view()) {
+        float across, down;
+        nico::view_angles(seen_, *v, layout(), across, down);
+        camera += strf("  ·  %.0f°", std::atan(down) * 2 * 57.29578f);
+    }
+    if (corner("##camera", x + w - m, y + m, 1, 0)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "%s", camera.c_str());
+        if (camera_.free()) {
+            ImGui::SameLine();
+            if (ui::icon_button("##reset_camera", ui::Icon::Camera, "R: back to the game's camera")) run(viewer::Cmd::ToolScale);
+        }
+    }
+    ImGui::End();
+
+    ImGui::PushFont(nullptr, ui::em(0.85f));
+    if (corner("##mouse", x + m, y + h - m, 0, 1)) {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.mid), "Right button + W A S D: fly   ·   Alt + buttons: orbit, pan, zoom");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), selected() ? "Drag the gizmo (W move, E rotate, R scale)   ·   Del: hide it   ·   F: go to it"
+                                                                              : "Click a model to select it   ·   Wheel: nearer, farther");
+    }
+    ImGui::End();
+    if (corner("##counts", x + w - m, y + h - m, 1, 1)) {
+        ImGui::PushFont(editor_.mono(), 0.0f);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%zu polygons  ·  %zu models", base_.polygons, base_.models.size());
+        ImGui::PopFont();
+    }
+    ImGui::End();
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+}
+
+// What the viewer said, the last of it: the status line's messages one under another
+void Viewer::draw_console() {
+    if (!ImGui::Begin("Console", &show_console_)) return ImGui::End();
+    if (ui::link("Clear")) console_.clear();
+    ImGui::SameLine();
+    ImGui::TextDisabled("  what the viewer said; more is in its own console window");
+    ImGui::Separator();
+    if (ImGui::BeginChild("lines", {0, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {
+        ImGui::PushFont(editor_.mono(), ui::em(0.9f));
+        for (const auto& [text, warning] : console_) {
+            if (warning) ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", text.c_str());
+            else ImGui::TextUnformatted(text.c_str());
+        }
+        ImGui::PopFont();
+        if (console_scroll_) ImGui::SetScrollHereY(1.0f), console_scroll_ = false;
+    }
+    ImGui::EndChild();
+    ImGui::End();
+}
+
+// Help > Keys and mouse: every key of the viewer, in a window of its own,
+// read from the viewer's commands (viewer/commands.cpp) a table a group
+void Viewer::draw_help() {
+    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 30, ImGui::GetFontSize() * 30}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, {0.5f, 0.5f});
+    if (!ImGui::Begin("Keys and mouse", &show_help_, ImGuiWindowFlags_NoDocking)) return ImGui::End();
+    const std::span<const viewer::Command> all = viewer::commands();
+    for (size_t first = 0; first < all.size();) {
+        const char* group = all[first].group;
+        size_t end = first;
+        while (end < all.size() && std::strcmp(all[end].group, group) == 0) end++;
+        ui::heading(editor_.bold(), group);
+        if (ImGui::BeginTable(group, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            for (size_t i = first; i < end; i++) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::PushFont(editor_.mono(), 0.0f);
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(Editor::colors().accent), "%s", all[i].keys);
+                ImGui::PopFont();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(all[i].help);
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+        first = end;
+    }
+    ImGui::End();
+}

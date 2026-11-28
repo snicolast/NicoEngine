@@ -15,7 +15,7 @@ layout(push_constant) uniform Params {
     float anchor_x;        // the picture's crop when the window is narrower: 0 keeps its left side
     float height;          // window height in pixels
     float blurred;         // 1: the blurred picture behind the settings; 2: the frozen game (pause settings), still
-    float dust;            // 1: the haze and the motes (SR2_MENU_DUST=0: off)
+    float dust;            // 1: the haze and the motes (NICO_MENU_DUST=0: off)
 } pc;
 
 const float TAU = 6.2831853;

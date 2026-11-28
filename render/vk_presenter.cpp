@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dlss.h"
+#include "switches.h"
 
 namespace {
 
@@ -130,7 +131,7 @@ void VkPresenter::restore_display() {   // the monitor back to the desktop's mod
 }
 
 void VkPresenter::set_mode(int mode, int w, int h) {
-    static const bool dry_run = getenv("SR2_DISPLAY_DRYRUN") != nullptr;
+    static const bool dry_run = nico::env("NICO_DISPLAY_DRY_RUN") != nullptr;
     mode = std::clamp(mode, 0, 2);
     MONITORINFOEXA mi{};
     mi.cbSize = sizeof(mi);
@@ -170,7 +171,7 @@ void VkPresenter::set_mode(int mode, int w, int h) {
             double k = std::min({1.0, double(ww - bw) / w, double(wh - bh) / h});
             int cw = std::max(320, int(w * k + 0.5)), ch = std::max(240, int(h * k + 0.5));
             int x = work.left + (ww - cw - bw) / 2, y = work.top + (wh - ch - bh) / 2;
-            if (getenv("SR2_WINDOW_POS")) x = mi.rcWork.left - 30000, y = 0;   // (the test's: out of sight)
+            if (nico::env("NICO_WINDOW_POS")) x = mi.rcWork.left - 30000, y = 0;   // (the test's: out of sight)
             SetWindowPos(hwnd_, nullptr, x, y, cw + bw, ch + bh, SWP_NOZORDER | SWP_NOOWNERZORDER);
         }
         RECT got;
@@ -191,7 +192,7 @@ void VkPresenter::set_mode(int mode, int w, int h) {
             }
             GetMonitorInfoA(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY), &mi);
         }
-        if (const char* fake = getenv("SR2_FAKE_MONITOR")) {   // debugging aid: "x,y,w,h", full screen there (out of sight)
+        if (const char* fake = nico::env("NICO_FAKE_MONITOR")) {   // debugging aid: "x,y,w,h", full screen there (out of sight)
             int x = 0, y = 0, fw = 0, fh = 0;
             if (sscanf(fake, "%d,%d,%d,%d", &x, &y, &fw, &fh) == 4) mi.rcMonitor = RECT{x, y, x + fw, y + fh};
         }
@@ -222,7 +223,7 @@ std::vector<std::pair<int, int>> VkPresenter::display_modes() const {
             modes.push_back({int(dm.dmPelsWidth), int(dm.dmPelsHeight)});
     std::sort(modes.begin(), modes.end());
     modes.erase(std::unique(modes.begin(), modes.end()), modes.end());
-    if (getenv("LW_ALL_MODES")) return modes;   // debugging aid: the list before the filter below
+    if (nico::env("NICO_ALL_MODES")) return modes;   // debugging aid: the list before the filter below
     // Only the usual shapes (4:3, 5:4, 16:10, 16:9, the 21:9 ones, 32:9; within 0.2 %,
     // even sizes), plus the desktop's mode and the largest (the monitor's own)
     DEVMODEA cur{};
@@ -253,16 +254,16 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     RegisterClassA(&wc);
     RECT r{0, 0, width, height};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    // Debugging aid: LW_BACKGROUND, the window behind all the others, never
+    // Debugging aid: NICO_BACKGROUND, the window behind all the others, never
     // taking the keyboard (test runs while somebody is using the computer)
-    static const bool background = getenv("LW_BACKGROUND") != nullptr;
+    static const bool background = nico::env("NICO_BACKGROUND") != nullptr;
     hwnd_ = CreateWindowExA(background ? WS_EX_NOACTIVATE : 0, wc.lpszClassName, title,
                             WS_OVERLAPPEDWINDOW | (background ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd_) return false;
     if (background)
         SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (const char* at = getenv("SR2_WINDOW_POS")) {   // debugging aid: the window there (e.g. -30000,0: out of sight)
+    if (const char* at = nico::env("NICO_WINDOW_POS")) {   // debugging aid: the window there (e.g. -30000,0: out of sight)
         int x = 0, y = 0;
         if (sscanf(at, "%d,%d", &x, &y) == 2) SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -399,7 +400,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
         // NICO_RT_ANY_GPU=1: offered on any GPU whose driver has ray queries
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(gpu_, &p);
-        static const bool any_gpu = getenv("NICO_RT_ANY_GPU") && atoi(getenv("NICO_RT_ANY_GPU")) != 0;
+        static const bool any_gpu = nico::env("NICO_RT_ANY_GPU") && atoi(nico::env("NICO_RT_ANY_GPU")) != 0;
         const char* too_weak = nullptr;
         if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
             too_weak = "an integrated GPU";
@@ -547,7 +548,7 @@ bool VkPresenter::create_swapchain() {
             }
         }
     } log_mode{ci};
-    if (vsync_ == 2 && !getenv("LW_NO_VSYNC")) {   // VSYNC ADAPTIVE
+    if (vsync_ == 2 && !nico::env("NICO_NO_VSYNC")) {   // VSYNC ADAPTIVE
         uint32_t pn = 0;
         vkGetPhysicalDeviceSurfacePresentModesKHR(gpu_, surface_, &pn, nullptr);
         std::vector<VkPresentModeKHR> pm(pn);
@@ -556,7 +557,7 @@ bool VkPresenter::create_swapchain() {
             if (m == VK_PRESENT_MODE_FIFO_RELAXED_KHR) ci.presentMode = m;
         if (ci.presentMode != VK_PRESENT_MODE_FIFO_RELAXED_KHR) printf("[video] VSYNC ADAPTIVE: not offered by the driver, VSYNC ON instead\n");
     }
-    if (!vsync_ || getenv("LW_NO_VSYNC")) {   // VSYNC OFF (LW_NO_VSYNC=1: as when the driver forces it off)
+    if (!vsync_ || nico::env("NICO_NO_VSYNC")) {   // VSYNC OFF (NICO_NO_VSYNC=1: as when the driver forces it off)
         uint32_t pn = 0;
         vkGetPhysicalDeviceSurfacePresentModesKHR(gpu_, surface_, &pn, nullptr);
         std::vector<VkPresentModeKHR> pm(pn);
@@ -564,7 +565,7 @@ bool VkPresenter::create_swapchain() {
         for (VkPresentModeKHR m : pm)
             if (m == VK_PRESENT_MODE_IMMEDIATE_KHR && ci.presentMode == VK_PRESENT_MODE_FIFO_KHR) ci.presentMode = m;
         for (VkPresentModeKHR m : pm)   // MAILBOX first: no tearing, the newest picture at each refresh
-            if (m == VK_PRESENT_MODE_MAILBOX_KHR && !getenv("LW_NO_VSYNC")) ci.presentMode = m;
+            if (m == VK_PRESENT_MODE_MAILBOX_KHR && !nico::env("NICO_NO_VSYNC")) ci.presentMode = m;
     }
     ci.clipped = VK_TRUE;
     std::unique_lock<std::shared_mutex> lock(swapchain_mutex_);

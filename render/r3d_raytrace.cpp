@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "switches.h"
 
 bool R3DRayTracer::create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -62,8 +63,8 @@ void R3DRayTracer::build_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
     // Rebuilt every image, yet built for the rays rather than for the build:
     // with some 15000 triangles it takes 0.1 ms more to build, and the tens
     // of millions of rays of an image (shadows, ambient occlusion) go through
-    // it 0.2 to 0.6 ms sooner. SR2_RT_FAST_BUILD: as before, for comparing
-    static const bool fast_build = getenv("SR2_RT_FAST_BUILD") != nullptr;
+    // it 0.2 to 0.6 ms sooner. NICO_RT_FAST_BUILD: as before, for comparing
+    static const bool fast_build = nico::env("NICO_RT_FAST_BUILD") != nullptr;
     info.flags = fast_build ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
                             : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
     info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
@@ -212,8 +213,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         // white lines flickering between the chunks of a cliff's shadow. Each
         // edge moves out by a few centimetres, a little more far off; less
         // than the rays' own lift off the surface (r3d.frag sun_rays), so
-        // nothing shades itself. SR2_RT_SEAL=0: as before
-        static const float seal = getenv("SR2_RT_SEAL") ? float(atof(getenv("SR2_RT_SEAL"))) : 1.0f;
+        // nothing shades itself. NICO_RT_SEAL=0: as before
+        static const float seal = nico::env("NICO_RT_SEAL") ? float(atof(nico::env("NICO_RT_SEAL"))) : 1.0f;
         auto widen = [&](float* p) {
             float q[9];
             for (int k = 0; k < 3; k++) {
@@ -265,8 +266,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             // by the roadside. For the rays the card is turned about its upright
             // middle to face the sun, and it is the figure's outline (its
             // texture's alpha) that stops them: a person's shadow, there from
-            // afar and steady. SR2_FLAT_SHADOWS: as before, to compare
-            static const bool flat_shadows = getenv("SR2_FLAT_SHADOWS") != nullptr;
+            // afar and steady. NICO_FLAT_SHADOWS: as before, to compare
+            static const bool flat_shadows = nico::env("NICO_FLAT_SHADOWS") != nullptr;
             const uint32_t figure = R3D_ACTOR | R3D_LUMINOUS | R3D_ALPHA_TEST | R3D_TEXTURED;
             bool card = false;
             if (!flat_shadows && !car && (flags & figure) == figure) {
@@ -328,8 +329,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         };
         // The solid polygons, the cars' see-through textured ones (their
         // glass), and what the game's LOD is fading in or out (R3D_LOD_FADE).
-        // SR2_LOD_SHADOWS=0: not the last, as before (their shadows popped in)
-        static const bool lod_shadows = !(getenv("SR2_LOD_SHADOWS") && atoi(getenv("SR2_LOD_SHADOWS")) == 0);
+        // NICO_LOD_SHADOWS=0: not the last, as before (their shadows popped in)
+        static const bool lod_shadows = !(nico::env("NICO_LOD_SHADOWS") && atoi(nico::env("NICO_LOD_SHADOWS")) == 0);
         for (int pass = 0; pass < 2; pass++) {
             size_t first = pass ? vp.trans_first : vp.opaque_first;
             size_t end = std::min<size_t>(first + (pass ? vp.trans_count : vp.opaque_count), scene.vertices.size());
@@ -357,8 +358,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         // curve on the mountain) they came back one by one: the cliffs'
         // shadows popped in over the road in chunks (issue #131). Moved as
         // the camera moved (R3DSceneBuilder::link_previous).
-        // SR2_RT_BACKS=0: left out, as before
-        static const bool world_backs = !(getenv("SR2_RT_BACKS") && atoi(getenv("SR2_RT_BACKS")) == 0);
+        // NICO_RT_BACKS=0: left out, as before
+        static const bool world_backs = !(nico::env("NICO_RT_BACKS") && atoi(nico::env("NICO_RT_BACKS")) == 0);
         if (&vp == &world && world_backs) {
             size_t end = std::min<size_t>(size_t(vp.back_first) + vp.back_count, scene.backs.size());
             for (size_t i = vp.back_first; i + 2 < end; i += 3) add(&scene.backs[i], true);

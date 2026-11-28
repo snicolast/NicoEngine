@@ -285,7 +285,7 @@ private:
     VkPipeline car_probe_pass_ = VK_NULL_HANDLE;
     void car_boxes(float* box, float* count, const float* up);
     void record_car_probes(const Frame& f);
-    // Measurement (SR2_GPUTIME, or LW_GPUTIME): GPU time of each pass of the
+    // Measurement (NICO_GPU_TIME): GPU time of each pass of the
     // frame, averaged over 300 frames and printed. Timestamps in this order
     enum GpuMark : uint32_t {
         GPU_START, GPU_UPLOADS, GPU_RT, GPU_SHADOWS, GPU_AO_FROM, GPU_AO_TO, GPU_WORLD, GPU_DLAA, GPU_BLOOM,
@@ -324,24 +324,24 @@ private:
     std::vector<float> back_rows_ = std::vector<float>(384 * 4);   // per back layer row: colour sum, pixels
     float back_luma_ = 0;   // average brightness of the back layer (0..1, set_layers)
     // A HUD whose ends go to the sides of a widescreen window
-    // (r3d_renderer.cpp, sr2_hud_on; Sega Rally 2's race, its corners). The
-    // 2D columns where the top left (the rows above sr2_rows_[1]) and the
-    // top right (those above sr2_rows_[0]) part from the middle, and where
-    // the bottom band (from row sr2_rows_[2] down) splits into left / right
+    // (r3d_renderer.cpp, hud_to_corners; Sega Rally 2's race, its corners). The
+    // 2D columns where the top left (the rows above hud_rows_[1]) and the
+    // top right (those above hud_rows_[0]) part from the middle, and where
+    // the bottom band (from row hud_rows_[2] down) splits into left / right
     // (0: no split there). All of them even (frame_scene.h, bands_to_splits)
-    bool sr2_hud_over_picture_ = false;
-    int sr2_split_[3] = {0, 0, 0};       // top left, top right, bottom
-    int sr2_rows_[3] = {128, 200, 264};   // (the race's)
+    bool hud_over_picture_ = false;
+    int hud_split_[3] = {0, 0, 0};       // top left, top right, bottom
+    int hud_rows_[3] = {128, 200, 264};   // (the race's)
 public:
     void set_hud_splits(const int* s, const int* rows) {
-        std::copy(s, s + 3, sr2_split_);
-        std::copy(rows, rows + 3, sr2_rows_);
+        std::copy(s, s + 3, hud_split_);
+        std::copy(rows, rows + 3, hud_rows_);
     }
-    // the race HUD's texts are up over a 2D picture that fills the screen (sr2_between_screens)
-    void set_sr2_hud_over_picture(bool on) { sr2_hud_over_picture_ = on; }
-    bool sr2_between_screens() const;
+    // the race HUD's texts are up over a 2D picture that fills the screen (hud_between_screens)
+    void set_hud_over_picture(bool on) { hud_over_picture_ = on; }
+    bool hud_between_screens() const;
 private:
-    bool sr2_hud_on() const;   // the race HUD is on screen and goes to the corners
+    bool hud_to_corners() const;   // the race HUD is on screen and goes to the corners
     bool layers_dirty_ = false;
     int tex_y0_ = 0, tex_y1_ = 0;
 

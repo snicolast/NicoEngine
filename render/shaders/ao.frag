@@ -143,7 +143,7 @@ void main() {
     vec3 bounce = vec3(0.0);
 #ifdef RAY_TRACING
     if (ao.gi.y > 0.0) bounce = traced_bounce(p, n) * (1.0 - fog);
-    // misc.w 1: traced on the left half only, for comparing (LW_RTSPLIT)
+    // misc.w 1: traced on the left half only, for comparing (NICO_RT_SPLIT)
     if (ao.misc.z > 0.0 && (ao.misc.w == 0.0 || frag.x < ao.rect.x + ao.rect.z * 0.5)) {
         // The same spread of rays for every pixel and every image: turned per
         // pixel, as the screen-space version below is, the traced rays left a

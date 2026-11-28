@@ -22,6 +22,7 @@
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
 #include "r3d_rt.vert.h"
+#include "switches.h"
 
 namespace {
 
@@ -76,9 +77,9 @@ constexpr float SHADOW_RANGE = 100.0f;   // how far in front of the camera shado
 // the scenery cast no shadow, and as the camera turned the hills' and
 // cliffs' sides came and went, their shadows sweeping over the road in
 // chunks (GitHub issue #131). Uploaded after the scene's vertices.
-// SR2_SHADOWMAP_BACKS=0: as before
+// NICO_SHADOWMAP_BACKS=0: as before
 bool shadowmap_backs() {
-    static const bool on = !(getenv("SR2_SHADOWMAP_BACKS") && atoi(getenv("SR2_SHADOWMAP_BACKS")) == 0);
+    static const bool on = !(nico::env("NICO_SHADOWMAP_BACKS") && atoi(nico::env("NICO_SHADOWMAP_BACKS")) == 0);
     return on;
 }
 // The 3D pass's depth, with a stencil for the cars' patch (blob_)
@@ -1205,7 +1206,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.camera[3] = time;
         for (int i = 0; i < 3; i++) u.sun[i] = pose.sun[i];
         u.sun[3] = w->sun_intensity;
-        static const char* force_sun = getenv("LW_FOGSUN");   // debugging aid: "x,y,z" in view space
+        static const char* force_sun = nico::env("NICO_FOG_SUN");   // debugging aid: "x,y,z" in view space
         if (force_sun) {
             float f[3] = {0, 0, -1};
             sscanf(force_sun, "%f,%f,%f", &f[0], &f[1], &f[2]);
@@ -1311,8 +1312,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             memcpy(u.shadow_matrix, m, sizeof(u.shadow_matrix));
             // (All of the sun's light is cut; 0.75 of it at first: beside the arcade, whose shadow under the car is black,
             // the sun's shadows were faint, more so with the light the global
-            // illumination puts back into them. SR2_SHADOW_DEPTH: debugging aid)
-            static const float depth = getenv("SR2_SHADOW_DEPTH") ? float(atof(getenv("SR2_SHADOW_DEPTH"))) : 1.0f;
+            // illumination puts back into them. NICO_SHADOW_DEPTH: debugging aid)
+            static const float depth = nico::env("NICO_SHADOW_DEPTH") ? float(atof(nico::env("NICO_SHADOW_DEPTH"))) : 1.0f;
             u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth;
             u.shadow[1] = 1.0f / float(SHADOW_SIZE);
             u.shadow[2] = 2.5f * texel;   // normal offset
@@ -1321,18 +1322,18 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             if (ray_tracing_ >= 1 && rt_.ready()) {
                 rt_frame_ = true;
                 rt_world_ = w;
-                static const bool split = getenv("LW_RTSPLIT");   // debugging aid: traced left, shadow map right
+                static const bool split = nico::env("NICO_RT_SPLIT");   // debugging aid: traced left, shadow map right
                 shadow_frame_ = split;
                 u.rt[0] = split ? 2.0f : 1.0f;
                 // A little more than the real sun's 0.27 degrees: softer edges. Only
                 // the penumbra traces them all (r3d.frag traced_shadow): 4 left its
                 // edges grainy, 16 grade them smoothly
                 u.rt[1] = 0.016f;
-                static const bool probe_alone = getenv("SR2_SHADOW_FOUR") != nullptr;   // debugging aid: every pixel its own four rim rays
-                static const float sun_rays = getenv("SR2_SHADOW_RAYS") ? float(atoi(getenv("SR2_SHADOW_RAYS"))) : 24.0f;   // debugging aid
+                static const bool probe_alone = nico::env("NICO_SHADOW_FOUR") != nullptr;   // debugging aid: every pixel its own four rim rays
+                static const float sun_rays = nico::env("NICO_SHADOW_RAYS") ? float(atoi(nico::env("NICO_SHADOW_RAYS"))) : 24.0f;   // debugging aid
                 // (.5: debugging; .25: the rays inside the disc every pixel's own. Shared
                 // across blocks of 2x2 pixels, they need DLAA to tell the pixels apart again)
-                static const bool disc_shared = !getenv("SR2_SHADOW_DISC_ALONE");   // debugging aid
+                static const bool disc_shared = !nico::env("NICO_SHADOW_DISC_ALONE");   // debugging aid
                 u.rt[2] = sun_rays + (probe_alone ? 0.5f : dlaa_.ready() && disc_shared ? 0.0f : 0.25f);
                 // With DLAA the spread of the rays turns every image, and DLAA averages them
                 float golden = float(jitter_index_) * 0.618034f;
@@ -1353,7 +1354,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             u.mist[0] = std::min(haze_strength_, 1.0f);
             u.mist[1] = 0.45f;
             u.mist[2] = 0.12f;
-            static const char* tune = getenv("LW_MIST");   // debugging aid: "upwards,banks"
+            static const char* tune = nico::env("NICO_MIST");   // debugging aid: "upwards,banks"
             if (tune) sscanf(tune, "%f,%f", &u.mist[1], &u.mist[2]);
         }
     } else {
@@ -1362,10 +1363,10 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.soft[2] = hdr_ ? 1.0f : 0.0f;
     // HDR tone curve (compose.frag): where the roll-off of the highlights
     // starts, and the least exposure a bright scene is given.
-    // SR2_TONE=knee,min to compare (the old ones: 0.8,0.9)
+    // NICO_TONE=knee,min to compare (the old ones: 0.8,0.9)
     static float tone[2] = {0.9f, 1.0f};
     static const bool tone_read = [] {
-        if (const char* e = getenv("SR2_TONE")) sscanf(e, "%f,%f", &tone[0], &tone[1]);
+        if (const char* e = nico::env("NICO_TONE")) sscanf(e, "%f,%f", &tone[0], &tone[1]);
         return true;
     }();
     (void)tone_read;
@@ -1388,12 +1389,12 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.spot_fog[3] = w->spot_extent;
     }
     // Fill light on the player's car where the traced bounce is not there
-    // (r3d.frag; SR2_CAR_FILL=without,with to compare, 0 = none)
+    // (r3d.frag; NICO_CAR_FILL=without,with to compare, 0 = none)
     // (0.3 matched the arcade's Lancer at the start, but on the Corolla's
     // side in the shade its whites came out brighter than the arcade's)
     static float car_fill[2] = {0.2f, 0.1f};
     static const bool fill_read = [] {
-        if (const char* e = getenv("SR2_CAR_FILL")) sscanf(e, "%f,%f", &car_fill[0], &car_fill[1]);
+        if (const char* e = nico::env("NICO_CAR_FILL")) sscanf(e, "%f,%f", &car_fill[0], &car_fill[1]);
         return true;
     }();
     (void)fill_read;
@@ -1408,18 +1409,18 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // traced shadows, or the shadow map)
     car_probe_cars_ = 0;
     if (w && car_probes_on_ && (shadow_frame_ || u.rt[0] > 0.0f)) car_boxes(u.car_box, u.car_probe, &u.axes[4]);
-    // ... and their sun shadows pixel by pixel on top (SR2_CAR_SHADOW=0: the probes' alone)
-    static const bool car_shadow = !(getenv("SR2_CAR_SHADOW") && atoi(getenv("SR2_CAR_SHADOW")) == 0);
+    // ... and their sun shadows pixel by pixel on top (NICO_CAR_SHADOW=0: the probes' alone)
+    static const bool car_shadow = !(nico::env("NICO_CAR_SHADOW") && atoi(nico::env("NICO_CAR_SHADOW")) == 0);
     u.car_shadow[0] = w && car_shadow && car_shadows_on_ && (shadow_frame_ || u.rt[0] > 0.0f) ? 1.0f : 0.0f;
     // The car in the shade (r3d.frag): how much of the fill it keeps, of the
     // sheen on its paint (that mirrors the sky as much as the sun: without it
     // the shaded car looked matt), and the light of the open sky the sun's
     // loss leaves (a share of the sun as ambient: with the game's own ambient
     // alone, 0.26 on FOREST, a white car in the shade came out a muddy grey,
-    // darker than the road beside it). SR2_CAR_SHADE="fill,sheen,sky" (0.6,0.2,0.15)
+    // darker than the road beside it). NICO_CAR_SHADE="fill,sheen,sky" (0.6,0.2,0.15)
     static float shade_keep[3] = {0.6f, 0.2f, 0.15f};
     static const bool shade_read = [] {
-        if (const char* e = getenv("SR2_CAR_SHADE")) sscanf(e, "%f,%f,%f", &shade_keep[0], &shade_keep[1], &shade_keep[2]);
+        if (const char* e = nico::env("NICO_CAR_SHADE")) sscanf(e, "%f,%f,%f", &shade_keep[0], &shade_keep[1], &shade_keep[2]);
         return true;
     }();
     (void)shade_read;
@@ -1500,10 +1501,10 @@ void R3DRenderer::record_uploads(const Frame& f) {
 // far they reach: two, 30 units (the walls, the banks and the trees beside
 // the road). (A HIGH level, four rays reaching 60 units, cost a lot more on
 // the graphics card for little to see: dropped, GitHub issue #14.)
-// SR2_GI="strength,rays,reach": debugging aid (a negative strength shows the
+// NICO_GI="strength,rays,reach": debugging aid (a negative strength shows the
 // bounced light alone)
 R3DRenderer::GiTune R3DRenderer::gi_tune() const {
-    static const char* env = getenv("SR2_GI");
+    static const char* env = nico::env("NICO_GI");
     GiTune t{1.0f, 2.0f, 30.0f};
     if (env) sscanf(env, "%f,%f,%f", &t.strength, &t.rays, &t.reach);
     return t;
@@ -1512,9 +1513,9 @@ R3DRenderer::GiTune R3DRenderer::gi_tune() const {
 // Its rays keep the same spread in every image. (Turned every image for DLAA
 // to average, as the sun shadows' are, the cars flickered: four rays each,
 // and what one of them brings back differs too much from image to image.)
-// SR2_GI_TURN: debugging aid, turned all the same
+// NICO_GI_TURN: debugging aid, turned all the same
 float R3DRenderer::gi_turn() const {
-    static const bool turning = getenv("SR2_GI_TURN") != nullptr;
+    static const bool turning = nico::env("NICO_GI_TURN") != nullptr;
     float turn = float(jitter_index_) * 0.618034f;
     return dlaa_.ready() && turning ? turn - std::floor(turn) : 0.0f;
 }
@@ -1572,8 +1573,8 @@ void R3DRenderer::record_shadows(const Frame& f) {
         // The world. The cars drawn in viewports of their own (CAR: the player's,
         // the rivals near it) do not cast here: without ray tracing their shadow
         // is the game's own dark patch under each car, as in the arcade
-        // (SR2_CAR_SHADOWMAP=1 casts them as well, to compare)
-        static const bool cars = getenv("SR2_CAR_SHADOWMAP") && atoi(getenv("SR2_CAR_SHADOWMAP")) == 1;
+        // (NICO_CAR_SHADOWMAP=1 casts them as well, to compare)
+        static const bool cars = nico::env("NICO_CAR_SHADOWMAP") && atoi(nico::env("NICO_CAR_SHADOWMAP")) == 1;
         for (const R3DViewport& v : scene_->viewports) {
             if (!v.opaque_count || size_t(v.opaque_first) >= scene_->vertices.size()) continue;
             bool car = !v.world && cars && (scene_->vertices[v.opaque_first].flags & R3D_CAR);
@@ -1610,19 +1611,19 @@ void R3DRenderer::record_shadows(const Frame& f) {
 // across the world's up), across it and up, for car_probe.frag to place its
 // probes on and r3d.frag to read them back. box: CAR_PROBE_CARS x 3 vec4
 // (atmosphere.glsl car_box), probe: car_probe; up: the world's up (view space).
-// SR2_CAR_PROBE="sun,sky": how much of each the cars take (1,0.35; 0 = off);
-// SR2_CAR_PROBE_TAU=S: how long the probes take to settle (0.1 s; 0 = at once)
+// NICO_CAR_PROBE="sun,sky": how much of each the cars take (1,0.35; 0 = off);
+// NICO_CAR_PROBE_TAU=S: how long the probes take to settle (0.1 s; 0 = at once)
 void R3DRenderer::car_boxes(float* box, float* probe, const float* up) {
     static float take[2] = {1.0f, 0.35f};   // the sky only partly: a rock or wall to one side hides little of it
     static const bool read = [] {
-        if (const char* e = getenv("SR2_CAR_PROBE")) {
+        if (const char* e = nico::env("NICO_CAR_PROBE")) {
             take[1] = 0.0f;
             sscanf(e, "%f,%f", &take[0], &take[1]);
         }
         return true;
     }();
     (void)read;
-    static const float tau = getenv("SR2_CAR_PROBE_TAU") ? float(atof(getenv("SR2_CAR_PROBE_TAU"))) : 0.1f;
+    static const float tau = nico::env("NICO_CAR_PROBE_TAU") ? float(atof(nico::env("NICO_CAR_PROBE_TAU"))) : 0.1f;
     probe[0] = 0.0f;
     if (!scene_ || (take[0] <= 0.0f && take[1] <= 0.0f)) return;
     float ul = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
@@ -1767,7 +1768,7 @@ void R3DRenderer::record_world(const Frame& f) {
     const uint32_t out_w = f.out_w, out_h = f.out_h;
     const size_t vcount = f.vcount;
     const float before = f.before, jitter_x = f.jitter_x, jitter_y = f.jitter_y, alpha_seed = f.alpha_seed;
-    const bool sr2_on = sr2_hud_on();
+    const bool corners = hud_to_corners();
     // 3D pass
     bool msaa = samples_ != VK_SAMPLE_COUNT_1_BIT;
     color_.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // contents are cleared every frame
@@ -1893,7 +1894,7 @@ void R3DRenderer::record_world(const Frame& f) {
                     float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
                     // A small viewport of the HUD (a rev counter's needle)
                     // goes with its side of the 2D HUD
-                    if (!full && sr2_on) vx += float(v.side) * lay.hud_x;
+                    if (!full && corners) vx += float(v.side) * lay.hud_x;
                     VkViewport viewport{vx * sx + jitter_x, v.y * sy + jitter_y, vw * sx, v.h * sy, 0.0f, 1.0f};
                     vkCmdSetViewport(cmd, 0, 1, &viewport);
                     int32_t x0 = std::max(0, int32_t(vx * sx)), y0 = std::max(0, int32_t(v.y * sy));
@@ -2022,8 +2023,8 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     // its few rays left them grainy
     float ao_radius = w.scenery_far > 0 ? std::clamp(0.01f * w.scenery_far, 1.5f, 6.0f) : 6.0f;
     float ao_gain = w.scenery_far > 0 ? std::clamp(w.scenery_far / 250.0f, 0.2f, 1.0f) : 1.0f;
-    static const bool rt_split = getenv("LW_RTSPLIT") != nullptr;   // debugging aid: traced left, shadow map right
-    static const float ao_rays = getenv("SR2_AO_ALL_RAYS") ? 20.5f : 20.0f;   // debugging aid: no probing rays first (ao.frag)
+    static const bool rt_split = nico::env("NICO_RT_SPLIT") != nullptr;   // debugging aid: traced left, shadow map right
+    static const float ao_rays = nico::env("NICO_AO_ALL_RAYS") ? 20.5f : 20.0f;   // debugging aid: no probing rays first (ao.frag)
     const GiTune gi = gi_tune();
     float ap[24] = {w.proj[0] / (full ? widen : 1.0f), w.proj[5], w.proj[8] / (full ? widen : 1.0f),
                     w.proj[9], vx * sx + jitter_x, w.y * sy + jitter_y, vw * sx, w.h * sy,
@@ -2141,8 +2142,8 @@ void R3DRenderer::record_dlaa(const Frame& f) {
 // frames says it has ends that do (set_hud_band) and where they part
 // (set_hud_splits): which screens of a game have such a HUD is not the
 // renderer's to tell
-bool R3DRenderer::sr2_hud_on() const {
-    return hud_edges_ && hud_band_ && (sr2_split_[0] > 0 || sr2_split_[1] > 0 || sr2_split_[2] > 0);
+bool R3DRenderer::hud_to_corners() const {
+    return hud_edges_ && hud_band_ && (hud_split_[0] > 0 || hud_split_[1] > 0 || hud_split_[2] > 0);
 }
 
 // Sega Rally 2: between a stage's START!! card and the race the game shows,
@@ -2150,10 +2151,10 @@ bool R3DRenderer::sr2_hud_on() const {
 // streaks across the whole screen) with no game world behind yet. A black
 // picture instead, as the fade it comes out of: while the HUD's labels are up
 // (as high-resolution text) and the scene has no game world.
-// SR2_SHOW_BETWEEN: as the game draws it, to compare
-bool R3DRenderer::sr2_between_screens() const {
-    static const bool show = getenv("SR2_SHOW_BETWEEN") != nullptr;
-    if (show || !sr2_hud_over_picture_) return false;
+// NICO_SHOW_BETWEEN: as the game draws it, to compare
+bool R3DRenderer::hud_between_screens() const {
+    static const bool show = nico::env("NICO_SHOW_BETWEEN") != nullptr;
+    if (show || !hud_over_picture_) return false;
     return !scene_ || std::none_of(scene_->viewports.begin(), scene_->viewports.end(), [](const R3DViewport& v) { return v.world; });
 }
 
@@ -2170,22 +2171,22 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     const ScreenLayout& lay = f.lay;
     float W = float(extent.width), H = float(extent.height);
     bool extend_back = back_layer_extended();
-    const bool sr2_on = sr2_hud_on();
+    const bool corners = hud_to_corners();
     ComposePush pc{.scale = {lay.view_w * lay.scale * lay.px_aspect / W, SCREEN_H * lay.scale / H},
                    .offset = {lay.ox / W, lay.oy / H},
                    .sharpen = {sharpen_, fxaa() ? 1.0f : 0.0f},
                    .window = {W, H},
                    .layer2d = {lay.game_x0 / lay.view_w, SCREEN_W / lay.view_w},
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},
-                   .hud = {sr2_on ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
+                   .hud = {corners ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
-                   .sky = {clouds_drift(), 0, 0, sr2_between_screens() ? 4.0f : 0.0f},
+                   .sky = {clouds_drift(), 0, 0, hud_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
                    .motion = {back_shift_,
-                              sr2_on ? float(sr2_rows_[0] / 2 | (sr2_rows_[1] / 2) << 8 | (sr2_rows_[2] / 2) << 16) : 0.0f, 0,
-                              sr2_on ? float(sr2_split_[0] / 2 | (sr2_split_[1] / 2) << 8 | (sr2_split_[2] / 2) << 16)
+                              corners ? float(hud_rows_[0] / 2 | (hud_rows_[1] / 2) << 8 | (hud_rows_[2] / 2) << 16) : 0.0f, 0,
+                              corners ? float(hud_split_[0] / 2 | (hud_split_[1] / 2) << 8 | (hud_split_[2] / 2) << 16)
                                      : 0.0f}};
     return pc;
 }
@@ -2405,7 +2406,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     ensure_targets(f.out_w, f.out_h, f.up_w, f.up_h);
     // Always timed: out/slow.log notes the slowest image of a slow second
-    // (worst_gpu_frame); SR2_GPUTIME also prints the averages
+    // (worst_gpu_frame); NICO_GPU_TIME also prints the averages
     if (!gpu_times_) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -2503,15 +2504,15 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
         gpu_worst_ms_ = total;
         gpu_worst_ = text;
     }
-    // Debugging aid: SR2_GPULOG=file, a line per image (the game frame being
+    // Debugging aid: NICO_GPU_LOG=file, a line per image (the game frame being
     // drawn when it is read, one image later; ms: whole, traced structure, 3D,
     // occlusion, DLAA; polygons)
-    static FILE* each = getenv("SR2_GPULOG") ? fopen(getenv("SR2_GPULOG"), "w") : nullptr;
+    static FILE* each = nico::env("NICO_GPU_LOG") ? fopen(nico::env("NICO_GPU_LOG"), "w") : nullptr;
     if (each)
         fprintf(each, "%llu %.2f %.2f %.2f %.2f %.2f %zu\n", (unsigned long long)(scene_ ? scene_->frame : 0), total,
                 ms(GPU_UPLOADS, GPU_RT), ms(GPU_SHADOWS, GPU_AO_FROM) + ms(GPU_AO_TO, GPU_WORLD), ms(GPU_AO_FROM, GPU_AO_TO),
                 ms(GPU_WORLD, GPU_DLAA), scene_ ? scene_->polygons : size_t(0));
-    static const bool print = getenv("SR2_GPUTIME") || getenv("LW_GPUTIME");
+    static const bool print = nico::env("NICO_GPU_TIME");
     if (!print) return;
     for (uint32_t i = 1; i < GPU_MARKS; i++) gpu_sum_[i] += ms(i - 1, i);
     gpu_sum_[0] += ms(GPU_START, GPU_COMPOSE);   // the whole frame

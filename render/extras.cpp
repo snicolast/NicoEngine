@@ -10,6 +10,8 @@ namespace {
 // (Sega Rally 2's own: its settings_bridge.cpp and app.cpp)
 constexpr float BLOOM[4] = {0.0f, 0.6f, 1.0f, 1.6f};
 constexpr float SHARPEN = 0.5f;
+// The sun: off, soft, strong (strong: as Sega Rally 2's own program has it)
+constexpr float SUN[3] = {0.0f, 0.4f, 1.0f};
 constexpr const char* NEEDS_RAYS = "Needs ray tracing on the card: NVIDIA RTX 30, AMD RX 7000 or newer, Intel Arc";
 
 // A switch of the page: its id and the value it is
@@ -23,7 +25,6 @@ struct Switch {
 constexpr Switch SWITCHES[] = {
     {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
     {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under the cars and on the ground around things", false},
-    {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight", false},
     {"fx_shadows", &Extras::shadows, "Sun shadows", "Cars, trees and scenery cast shadows away from the sun", false},
     {"fx_car_probes", &Extras::car_probes, "Car light probes", "The cars darken in the shade of trees and stands and under roofs (with Sun shadows on)", false},
     {"fx_car_shadows", &Extras::car_shadows, "Car shadows", "The shadows of trees and scenery fall on the cars themselves (with Sun shadows on)", false},
@@ -42,8 +43,9 @@ constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = true;
+    e.haze = e.occlusion = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = true;
     e.bloom = 2;
+    e.sun = 2;
     e.ray_tracing = 2;
     return e;
 }
@@ -61,6 +63,9 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
         if (name == "fx_bloom") {
             add(id, "Bloom", Setting::Kind::Choice, now.bloom, initial.bloom, "Soft glow around the sun, lights and bright reflections", false).choices = {
                 "Off", "Low", "Medium", "High"};
+        } else if (name == "fx_sun") {
+            add(id, "Sun", Setting::Kind::Choice, now.sun, initial.sun, "Stronger, warmer sunlight and deeper shade: Soft keeps detail in the shadows", false)
+                .choices = {"Off", "Soft", "Strong"};
         } else if (name == "fx_ray_tracing") {
             add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
                 "The sun's shadows, and the ambient occlusion, traced through the world", true)
@@ -86,6 +91,7 @@ bool set_extra(Extras& extras, const std::string& id, int value) {
         if (!s.takes(value)) return false;
         if (id == "fx_bloom") extras.bloom = value;
         else if (id == "fx_ray_tracing") extras.ray_tracing = value;
+        else if (id == "fx_sun") extras.sun = value;
         else if (id == "fx_saturation") extras.saturation = value;
         else if (id == "fx_gamma") extras.gamma = value;
         else
@@ -109,7 +115,8 @@ ExtraLevels levels_of(const Extras& e) {
     l.gamma = float(std::clamp(e.gamma, 50, 150)) / 100.0f;
     l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
     l.bounced = e.bounced ? 1 : 0;
-    l.sun = e.sun, l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
+    l.sun = SUN[std::clamp(e.sun, 0, int(std::size(SUN)) - 1)];
+    l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     return l;
 }

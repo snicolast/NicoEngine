@@ -90,15 +90,16 @@ struct R3DViewport {
     float scenery_far = 0;      // distance of the farthest scenery (most of it is nearer)
 };
 
-// SUN (sun on): more contrast in clear outdoor scenes (sunlit, little of the
-// game's own fog), the fogged, dark and indoor ones keep the game's light.
-// The world viewport's gains on the sun and the ambient, and how clear it is
-// (0: the game's own light; R3DRenderer's atmosphere, r3d.frag)
-inline float r3d_sun_gains(const R3DViewport& w, bool sun_on, float& sun_gain, float& ambient_gain) {
+// SUN (`strength` 0..1): more contrast in clear outdoor scenes (sunlit, little
+// of the game's own fog), the fogged, dark and indoor ones keep the game's
+// light. The world viewport's gains on the sun and the ambient, and how clear
+// it is, times the strength (0: the game's own light; R3DRenderer's
+// atmosphere, r3d.frag). At 1 the ambient, all the shade has, loses 40%
+inline float r3d_sun_gains(const R3DViewport& w, float strength, float& sun_gain, float& ambient_gain) {
     sun_gain = ambient_gain = 1.0f;
-    if (!sun_on || w.sun_intensity <= 0.3f) return 0.0f;
+    if (strength <= 0.0f || w.sun_intensity <= 0.3f) return 0.0f;
     float fogged = std::clamp(w.scroll_fog * 2.0f + w.fog_density * 300.0f, 0.0f, 1.0f);
-    float k = 1.0f - fogged;
+    float k = (1.0f - fogged) * std::min(strength, 1.0f);
     sun_gain = 1.0f + 0.45f * k;
     ambient_gain = 1.0f - 0.4f * k;
     return k;

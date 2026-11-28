@@ -115,8 +115,9 @@ public:
     // Ambient occlusion (not in the original): corners, creases and the ground
     // around objects darken, from the depth of the game world; 0 = off, 1 = default
     void set_ambient_occlusion(float strength) { ao_strength_ = strength; }
-    // SUN: a stronger, warmer sunlight in clear outdoor scenes (not in the original)
-    void set_sun(bool on) { sun_ = on; }
+    // SUN: a stronger, warmer sunlight and a softer ambient in clear outdoor
+    // scenes (not in the original): 0 off, 1 the strongest
+    void set_sun(float strength) { sun_ = strength; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -241,7 +242,7 @@ private:
     Image depth_resolved_;   // MSAA: sample 0 of the world's depth, for the ambient occlusion
     Image ao_;               // raw ambient occlusion (R8)
     float ao_strength_ = 0;
-    bool sun_ = false;
+    float sun_ = 0;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

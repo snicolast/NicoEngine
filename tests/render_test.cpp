@@ -308,11 +308,11 @@ static void test_extras() {
     const ExtraLevels off = levels_of(none);
     CHECK(off == ExtraLevels{});
     CHECK(off.haze == 0 && off.bloom == 0 && off.occlusion == 0 && off.shadows == 0 && off.sharpen == 0 && off.saturation == 1 && off.gamma == 1);
-    CHECK(off.ray_tracing == 0 && off.bounced == 0 && !off.sun && !off.soft && !off.hdr && !off.reflections && !off.fxaa && !off.car_probes && !off.car_shadows);
+    CHECK(off.ray_tracing == 0 && off.bounced == 0 && off.sun == 0 && !off.soft && !off.hdr && !off.reflections && !off.fxaa && !off.car_probes && !off.car_shadows);
     // All of them, at the strengths the game's own program gives them
     const ExtraLevels on = levels_of(all);
     CHECK(on.haze == 1 && on.bloom == 1 && on.occlusion == 1 && on.shadows == 1 && on.sharpen == 0.5f && on.saturation == 1 && on.gamma == 1);
-    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun && on.soft && on.hdr && on.reflections && !on.fxaa && on.car_probes && on.car_shadows);
+    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun == 1 && on.soft && on.hdr && on.reflections && !on.fxaa && on.car_probes && on.car_shadows);
     // Each one by itself: its setting sets it and nothing else, and the
     // renderer is told of it and of nothing else
     {
@@ -337,7 +337,8 @@ static void test_extras() {
             {"fx_bloom", 1, ex([](Extras& x) { x.bloom = 1; }), lv([](ExtraLevels& l) { l.bloom = 0.6f; })},
             {"fx_bloom", 3, ex([](Extras& x) { x.bloom = 3; }), lv([](ExtraLevels& l) { l.bloom = 1.6f; })},
             {"fx_occlusion", 1, ex([](Extras& x) { x.occlusion = true; }), lv([](ExtraLevels& l) { l.occlusion = 1; })},
-            {"fx_sun", 1, ex([](Extras& x) { x.sun = true; }), lv([](ExtraLevels& l) { l.sun = true; })},
+            {"fx_sun", 1, ex([](Extras& x) { x.sun = 1; }), lv([](ExtraLevels& l) { l.sun = 0.4f; })},
+            {"fx_sun", 2, ex([](Extras& x) { x.sun = 2; }), lv([](ExtraLevels& l) { l.sun = 1; })},
             {"fx_shadows", 1, ex([](Extras& x) { x.shadows = true; }), lv([](ExtraLevels& l) { l.shadows = 1; })},
             {"fx_car_probes", 1, ex([](Extras& x) { x.car_probes = true; }), lv([](ExtraLevels& l) { l.car_probes = true; })},
             {"fx_car_shadows", 1, ex([](Extras& x) { x.car_shadows = true; }), lv([](ExtraLevels& l) { l.car_shadows = true; })},

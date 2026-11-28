@@ -19,7 +19,10 @@ struct Extras {
     bool haze = false;         // the far scenery fades into the sky
     int bloom = 0;             // a glow around what is bright: 0 off, 1 low, 2 medium, 3 high
     bool occlusion = false;    // corners and the ground around things go darker
-    bool sun = false;          // a stronger, warmer sunlight where the sky is clear
+    // A stronger, warmer sunlight where the sky is clear, and a softer
+    // ambient: 0 off, 1 soft (the shade keeps its detail), 2 strong (the
+    // shade much darker: made for Sega Rally 2's bright desert)
+    int sun = 0;
     bool shadows = false;      // the world casts shadows away from the sun
     // The cars drawn in views of their own (Material::Bodywork: Sega Rally
     // 2's) darken in the world's shade, from light probes over them...
@@ -64,9 +67,10 @@ bool traces_shadows(const Extras& extras, bool ray_queries);
 // What the renderer is told (R3DRenderer's set_...)
 struct ExtraLevels {
     float haze = 0, bloom = 0, occlusion = 0, shadows = 0, sharpen = 0;
+    float sun = 0;   // how strong (R3DRenderer::set_sun): 0 off, 1 the strongest
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
-    bool sun = false, soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
+    bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool operator==(const ExtraLevels&) const = default;
 };
 ExtraLevels levels_of(const Extras& extras);

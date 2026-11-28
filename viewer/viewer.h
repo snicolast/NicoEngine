@@ -164,7 +164,7 @@ private:
     nico::Layout layout() const;
     void select(const nico::Pick& pick);
     const nico::Model* selected() const;
-    nico::Lighting lighting() const { return {extras_.sun, extras_.shadows}; }   // what the frames are made for
+    nico::Lighting lighting() const { return {extras_.sun > 0, extras_.shadows}; }   // what the frames are made for
     void focus();
     void next_viewport();
     void export_textures();

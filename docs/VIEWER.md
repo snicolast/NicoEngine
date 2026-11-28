@@ -305,7 +305,12 @@ classic side panel (Tab).
   for Ctrl+Z, and Ctrl held while dragging goes in steps (a tenth of a metre,
   15 degrees, a tenth of the size). Moving is along the model's axes as the game
   has them; rotating and scaling are about its own axes as it is turned, so
-  those handles turn with it. In the editor W A S D Q E fly only with the right
+  those handles turn with it. **Z** (or Center / Pivot next to the tools) says
+  where the handles stand: in the middle of the model (**Center**, the box
+  about its triangles: rotating and scaling go about that point, and the move
+  makes up for it) or on its own origin, where the game places it (**Pivot**).
+  Center is the first: a piece of scenery the game places by an origin far away
+  still has its gizmo on it. In the editor W A S D Q E fly only with the right
   button held, and the game's camera is Home (R without the editor).
 - **Scene** (left, above): the Entities the Mod keeps, a row each: its name,
   or its model's id; whether it is every copy of the model or one; what it

@@ -465,6 +465,7 @@ private:
     // The gizmo over the selected model (W E R, Q none): as it was last drawn,
     // the handle under the pointer, and the one dragged with what it began from
     nico::Tool tool_ = nico::Tool::Move;
+    nico::Pivot pivot_ = nico::Pivot::Centre;   // Z: the gizmo in the middle of the model (Center), or on its origin (Pivot)
     nico::Gizmo gizmo_;
     int gizmo_hover_ = -1, gizmo_held_ = -1;
     nico::Gizmo gizmo_start_;
@@ -1152,6 +1153,12 @@ bool Viewer::run(viewer::Cmd cmd) {
         if (drag_ == Drag::Look) return true;
         tool_ = cmd == Cmd::ToolSelect ? nico::Tool::Select : cmd == Cmd::ToolMove ? nico::Tool::Move : cmd == Cmd::ToolTurn ? nico::Tool::Turn : nico::Tool::Scale;
         break;
+    case Cmd::Pivot:
+        if (!editor_on()) return false;
+        pivot_ = pivot_ == nico::Pivot::Centre ? nico::Pivot::Origin : nico::Pivot::Centre;
+        say(pivot_ == nico::Pivot::Centre ? "The gizmo in the middle of the model: it turns and scales about that (Z: on its own origin)"
+                                          : "The gizmo on the model's own origin, where the game places it (Z: in the middle of it)");
+        break;
     case Cmd::GameCamera: cam_.reset(); break;
     case Cmd::Wider: widen(1.1f); break;
     case Cmd::Narrower: widen(1 / 1.1f); break;
@@ -1749,6 +1756,9 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("Rotate tool", viewer::keys(viewer::Cmd::ToolTurn), tool_ == nico::Tool::Turn)) run(viewer::Cmd::ToolTurn);
         if (ImGui::MenuItem("Scale tool", viewer::keys(viewer::Cmd::ToolScale), tool_ == nico::Tool::Scale)) run(viewer::Cmd::ToolScale);
         ImGui::Separator();
+        if (ImGui::MenuItem("Gizmo in the middle (Center)", viewer::keys(viewer::Cmd::Pivot), pivot_ == nico::Pivot::Centre) && pivot_ != nico::Pivot::Centre) run(viewer::Cmd::Pivot);
+        if (ImGui::MenuItem("Gizmo on its origin (Pivot)", viewer::keys(viewer::Cmd::Pivot), pivot_ == nico::Pivot::Origin) && pivot_ != nico::Pivot::Origin) run(viewer::Cmd::Pivot);
+        ImGui::Separator();
         if (ImGui::MenuItem("Edits to this copy alone", viewer::keys(viewer::Cmd::OneCopy), edits_.one_copy())) {
             if (!edits_.one_copy()) run(viewer::Cmd::OneCopy);
         }
@@ -1943,6 +1953,11 @@ void Viewer::draw_scene_tools() {
         int tool = int(tool_);
         if (ui::segmented("tool", tools, 4, &tool)) run(tool == 0 ? viewer::Cmd::ToolSelect : tool == 1 ? viewer::Cmd::ToolMove : tool == 2 ? viewer::Cmd::ToolTurn : viewer::Cmd::ToolScale);
         ImGui::SetItemTooltip("Q W E R: the gizmo on the selected model");
+        ImGui::SameLine(0, 6);
+        static const char* const pivots[] = {"Center", "Pivot"};
+        int pivot = pivot_ == nico::Pivot::Centre ? 0 : 1;
+        if (ui::segmented("pivot", pivots, 2, &pivot) && (pivot == 0) != (pivot_ == nico::Pivot::Centre)) run(viewer::Cmd::Pivot);
+        ImGui::SetItemTooltip("Z: the gizmo in the middle of the model (it turns and scales about that), or on its own origin, where the game places it");
     }
     ImGui::End();
 
@@ -2539,7 +2554,7 @@ void Viewer::draw_gizmo() {
     if (!m || !edits_.on() || edits_.bad()) return;
     if (size_t(opt_.selected) >= seen_.models.size() || !opt_.shows(seen_, seen_.models[size_t(opt_.selected)].view)) return;
     const nico::Edit* e = gizmo_held_ >= 0 ? edits_.mod().find(gizmo_which_) : edits_.one_copy() ? edits_.own_edit() : edits_.mod().find(nico::Which(m->id));
-    gizmo_ = nico::gizmo_of(seen_, size_t(opt_.selected), e, tool_, layout(), ImGui::GetFontSize() * 6);
+    gizmo_ = nico::gizmo_of(seen_, size_t(opt_.selected), e, tool_, layout(), ImGui::GetFontSize() * 6, pivot_);
     if (!gizmo_.shown) return;
     const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
     const bool inside = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x + w && io.MousePos.y < y + h;

@@ -2171,6 +2171,58 @@ static void test_gizmo() {
         apply(mod, f);
         CHECK(close_to(f.vertices[corner].pos[0] - 6, -1, 1e-4f) && close_to(f.vertices[corner].pos[1], -1, 1e-4f));
     }
+    {   // In the middle of it (Pivot::Centre, as Unity's Center): a model whose
+        // origin the game puts away from it has its handles on it all the same,
+        // and it turns and scales about that middle (its move makes up for it)
+        Frame off = base;
+        off.models[MODEL_B].origin[0] -= 10;
+        off.models[MODEL_B].origin[1] += 3;
+        auto middle = [](const Frame& f, size_t n, float out[3]) {
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            const Model& m = f.models[n];
+            for (Range r : {m.opaque, m.translucent, m.culled})
+                for (size_t i = r.first; i < size_t(r.first) + r.count && i < f.vertices.size(); i++)
+                    for (int c = 0; c < 3; c++) lo[c] = std::min(lo[c], f.vertices[i].pos[c]), hi[c] = std::max(hi[c], f.vertices[i].pos[c]);
+            for (int c = 0; c < 3; c++) out[c] = (lo[c] + hi[c]) / 2;
+        };
+        float mid[3], cx, cy;
+        middle(off, MODEL_B, mid);
+        CHECK(to_window(off, off.views[WORLD], lay, mid, cx, cy));
+        const Gizmo o = gizmo_of(off, MODEL_B, nullptr, Tool::Turn, lay, 100);
+        const Gizmo g = gizmo_of(off, MODEL_B, nullptr, Tool::Turn, lay, 100, Pivot::Centre);
+        CHECK(!o.centred && !close_to(o.centre[0], cx, 1));
+        CHECK(g.shown && g.centred && close_to(g.centre[0], cx, 1e-2f) && close_to(g.centre[1], cy, 1e-2f) && g.usable[2]);
+        // A quarter round about z: the middle stays where it was
+        const auto right = g.ring[2][0];
+        gizmo_drag(g, 2, right[0], right[1], g.centre[0], g.centre[1] - 100, plain, false, move, turn, scale);
+        CHECK(close_to(turn[2], 90, 1e-3f) && (std::fabs(move[0]) > 1 || std::fabs(move[1]) > 1));
+        Mod mod;
+        mod.place(Which(0x400), move, turn, scale);
+        Frame f = off;
+        apply(mod, f);
+        float after[3];
+        middle(f, MODEL_B, after);
+        for (int c = 0; c < 3; c++) CHECK(close_to(after[c], mid[c], 1e-3f));
+        // ...and from there, all three twice as large: still there
+        const Edit e = *mod.find(Which(0x400));
+        const Gizmo s = gizmo_of(f, MODEL_B, &e, Tool::Scale, lay, 100, Pivot::Centre);
+        CHECK(s.shown && close_to(s.centre[0], cx, 1e-2f) && close_to(s.centre[1], cy, 1e-2f));
+        gizmo_drag(s, 3, 100, 100, 100 + 150 * std::log(2.0f), 100, e, false, move, turn, scale);
+        CHECK(close_to(scale[0], 2, 1e-3f) && close_to(scale[2], 2, 1e-3f) && close_to(turn[2], 90, 1e-3f));
+        mod.place(Which(0x400), move, turn, scale);
+        f = off;
+        apply(mod, f);
+        middle(f, MODEL_B, after);
+        for (int c = 0; c < 3; c++) CHECK(close_to(after[c], mid[c], 1e-3f));
+        // Moving is the same wherever the handles stand: nothing made up for
+        const Gizmo m = gizmo_of(off, MODEL_B, nullptr, Tool::Move, lay, 100, Pivot::Centre);
+        gizmo_drag(m, 0, m.tip[0][0], m.tip[0][1], 2 * m.tip[0][0] - m.centre[0], m.tip[0][1], plain, false, move, turn, scale);
+        CHECK(close_to(move[0], m.length, 1e-4f) && move[1] == 0 && move[2] == 0);
+        // (a model of no triangles: on its origin)
+        Frame empty = off;
+        empty.models[MODEL_B].opaque = empty.models[MODEL_B].translucent = empty.models[MODEL_B].culled = Range{};
+        CHECK(!gizmo_of(empty, MODEL_B, nullptr, Tool::Turn, lay, 100, Pivot::Centre).centred);
+    }
 }
 
 int main() {

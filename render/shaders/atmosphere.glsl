@@ -50,6 +50,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // y: 1 = the spotlight (spec 7.1) as a modern torch: shaded, soft, glowing in the air;
     // z: how much of the night sky shows behind the world, 0..1 (compose.frag, sky_night)
     vec4 looks;
+    // The sun drawn in the drawn skies and its light shafts: direction in view
+    // space, unit length (R3DRenderer::step_sky_sun)
+    vec4 sky_sun;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

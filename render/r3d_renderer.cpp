@@ -22,6 +22,7 @@
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
 #include "r3d_rt.vert.h"
+#include "rays.frag.h"
 #include "switches.h"
 
 namespace {
@@ -66,6 +67,7 @@ struct AtmosphereUniform {
     float car_box[48];
     float car_shadow[4];
     float looks[4];
+    float sky_sun[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -353,7 +355,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     li.pNext = nullptr;
     // 5: high-resolution text atlas (only bound when there is one), 6: text cells,
     // 7: alpha of the 3D image (in red), 9: backdrop replacement coordinates
-    // (the bloom, exposure, diffusion and tight bloom, once 8, 11, 12, 13: set 1, compose_fx_layout_)
+    // (the bloom, exposure, diffusion, tight bloom and light shafts: set 1, compose_fx_layout_)
     VkDescriptorSetLayoutBinding cb[9];
     for (uint32_t i = 0; i < 3; i++)
         cb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -372,13 +374,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &compose_set_layout_);
     li.pNext = nullptr;
     // The second sets (issue #158 of the game): images that some pass draws into
-    VkDescriptorSetLayoutBinding fxb[4];
-    for (uint32_t i = 0; i < 4; i++)
+    VkDescriptorSetLayoutBinding fxb[5];
+    for (uint32_t i = 0; i < 5; i++)
         fxb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     li.bindingCount = 3;   // shadow map, world depth, the cars' light probes
     li.pBindings = fxb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &r3d_aux_layout_);
-    li.bindingCount = 4;   // bloom, exposure, diffusion, tight bloom
+    li.bindingCount = 5;   // bloom, exposure, diffusion, tight bloom, light shafts
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &compose_fx_layout_);
     // Bloom passes: one source image each
     li.bindingCount = 1;
@@ -392,13 +394,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 50 + texture_slots_ + PICTURE_SLOTS},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 54 + texture_slots_ + PICTURE_SLOTS},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
     };
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 18;
+    pi.maxSets = 19;
     if (uab) pi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     pi.poolSizeCount = rt_.ready() ? 4 : 2;
     pi.pPoolSizes = ps;
@@ -413,6 +415,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     ai.pSetLayouts = &bloom_set_layout_;
     for (VkDescriptorSet& s : bloom_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
     for (VkDescriptorSet& s : diff_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
+    vkAllocateDescriptorSets(dev_, &ai, &rays_set_);
     ai.pSetLayouts = &ao_set_layout_;
     vkAllocateDescriptorSets(dev_, &ai, &ao_set_);
     ai.pSetLayouts = &alpha_set_layout_;
@@ -444,6 +447,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
             put(s, 1, nearest_, s == compose_fx_measure_set_ ? blank_color_.view : exposure_.view);
             put(s, 2, linear_, blank_color_.view);
             put(s, 3, linear_, blank_color_.view);
+            put(s, 4, linear_, blank_color_.view);
         }
     }
 
@@ -690,6 +694,7 @@ bool R3DRenderer::create_pipelines() {
     VkShaderModule c_vs = make_module(dev_, spv_compose_vert, sizeof(spv_compose_vert));
     VkShaderModule c_fs = make_module(dev_, spv_compose_frag, sizeof(spv_compose_frag));
     VkShaderModule b_fs = make_module(dev_, spv_bloom_frag, sizeof(spv_bloom_frag));
+    VkShaderModule rays_fs = make_module(dev_, spv_rays_frag, sizeof(spv_rays_frag));
     VkShaderModule ao_fs = rt_.ready() ? make_module(dev_, spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
                                        : make_module(dev_, spv_ao_frag, sizeof(spv_ao_frag));
     VkShaderModule aoa_fs = make_module(dev_, spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
@@ -727,6 +732,9 @@ bool R3DRenderer::create_pipelines() {
     compose_ = make_pipeline(compose);
     PipelineDesc blur{.vs = c_vs, .fs = b_fs, .layout = bloom_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM};
     bloom_ = make_pipeline(blur);
+    PipelineDesc rays = blur;
+    rays.fs = rays_fs;
+    rays_ = make_pipeline(rays);
     // A twentieth of the way per frame: the eye adapts over about a second
     PipelineDesc measure = compose;
     measure.color = VK_FORMAT_R16_SFLOAT;
@@ -745,7 +753,7 @@ bool R3DRenderer::create_pipelines() {
     // The cars' light probes: blended over the stored ones by the alpha the shader gives
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
-    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, ao_fs, aoa_fs, alpha_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
     return opaque_ && translucent_ && blob_ && trans_depth_ && shadow_ && compose_measure_ && compose_ && bloom_ && ao_pass_ && ao_apply_ && ao_apply_glow_ && alpha_taa_ && car_probe_pass_;
 }
 
@@ -761,7 +769,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
     destroy_image(dlaa_out_);
     destroy_image(alpha_out_);
     destroy_image(alpha_history_);
-    for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_})
+    for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_, &rays_a_, &rays_b_})
         destroy_image(*img);
     create_image(color_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -899,6 +907,24 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         }
         vkUpdateDescriptorSets(dev_, 3, dw, 0, nullptr);
     }
+    // Light shafts: the mask and its smear, a quarter of the size
+    for (Image* img : {&rays_a_, &rays_b_})
+        create_image(*img, std::max(1u, w / 4), std::max(1u, h / 4), VK_FORMAT_R8G8B8A8_UNORM, target,
+                     VK_IMAGE_ASPECT_COLOR_BIT);
+    {
+        VkDescriptorImageInfo src[2] = {{linear_, rays_a_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                        {linear_, rays_b_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+        VkWriteDescriptorSet rw[2];
+        for (int i = 0; i < 2; i++) {
+            rw[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            rw[i].dstSet = i == 0 ? rays_set_ : compose_fx_set_;
+            rw[i].dstBinding = i == 0 ? 0 : 4;
+            rw[i].descriptorCount = 1;
+            rw[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            rw[i].pImageInfo = &src[i];
+        }
+        vkUpdateDescriptorSets(dev_, 2, rw, 0, nullptr);
+    }
     composed_view_ = VK_NULL_HANDLE;
     if (dlaa_.ready()) bind_scene_image(dlaa_out_.view, alpha_out_.view);
     else bind_scene_image(color_.view, color_.alpha_view);
@@ -990,6 +1016,33 @@ void R3DRenderer::set_text_cells(const uint32_t* cells) {
 void R3DRenderer::set_sky_coords(const uint32_t* coords) {
     memcpy(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES, coords,
            SKY_COORDS_BYTES);
+    // How far each row of the drawn skies scrolled since the previous picture
+    // (step_sky_sun): at a few columns of the screen, the first that shows
+    // the same sky in both (its index, fade, upper and drawn bits: B above
+    // its two ninth bits, fit_skies). A step beyond 40 pixels is a cut
+    const size_t n = size_t(BACK_W) * SCREEN_H;
+    const bool before = sky_prev_.size() == n;
+    for (int y = 0; y < SCREEN_H; y++) {
+        sky_step_known_[y] = false;
+        if (!before) continue;
+        const uint32_t* a = &sky_prev_[size_t(y) * BACK_W];
+        const uint32_t* b = coords + size_t(y) * BACK_W;
+        for (int k = 0; k < 9 && !sky_step_known_[y]; k++) {
+            const int x = BACK_MARGIN + SCREEN_W / 2 + (k % 2 ? 1 : -1) * ((k + 1) / 2) * (SCREEN_W / 10);
+            const uint32_t p = a[x], q = b[x];
+            if (!(p >> 24) || !(q >> 24) || (p & 0xFCu) != (q & 0xFCu)) continue;
+            auto px = [](uint32_t t) { return int((t >> 16) & 0xFFu) | int(t & 1u) << 8; };
+            auto py = [](uint32_t t) { return int((t >> 8) & 0xFFu) | int((t >> 1) & 1u) << 8; };
+            auto wrap = [](int d) { return ((d + 256) & 511) - 256; };
+            const int dx = wrap(px(q) - px(p)), dy = wrap(py(q) - py(p));
+            if (std::abs(dx) > 40 || std::abs(dy) > 40) break;
+            sky_step_[y][0] = int16_t(dx);
+            sky_step_[y][1] = int16_t(dy);
+            sky_step_known_[y] = true;
+        }
+    }
+    sky_prev_.assign(coords, coords + n);
+    sky_serial_++;
 }
 
 void R3DRenderer::set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba) {
@@ -1182,10 +1235,58 @@ R3DRenderer::WorldPose R3DRenderer::world_pose(const R3DViewport* w) {
     return p;
 }
 
+// The sun drawn in the drawn skies and its light shafts (view space, unit
+// length). A game's sky is a picture that it scrolls as the camera turns,
+// though not always as far as the 3D world turns (The Lost World: looking up
+// at the brachiosaurs the clouds swing from side to side while the game's
+// light, high above, hardly moves). So the sun starts where the game's light
+// comes from and then goes with the clouds, by the scroll of the row it is on
+// (set_sky_coords); back to the game's light after a cut, where there is no
+// drawn sky, or once it has gone well outside the picture
+void R3DRenderer::step_sky_sun(const WorldPose& pose, const float view[4], float view_w, float out[3]) {
+    const float* L = pose.sun;
+    const bool seen = view[0] != 0 && view[1] != 0 && view_w > 0;
+    const bool in_front = L[2] < -0.05f && seen;
+    float light_uv[2] = {};
+    if (in_front) {
+        light_uv[0] = (view[0] * L[0] / -L[2] - view[2]) * 0.5f + 0.5f;
+        light_uv[1] = (view[1] * L[1] / -L[2] - view[3]) * 0.5f + 0.5f;
+    }
+    if (pose_cut_) sky_sun_carried_ = false;
+    if (sky_sun_serial_ != sky_serial_) {   // once per picture of the skies
+        sky_sun_serial_ = sky_serial_;
+        if (sky_sun_carried_ && seen) {
+            const int row = std::clamp(int(sky_sun_uv_[1] * SCREEN_H), 0, SCREEN_H - 1);
+            const bool known = sky_step_known_[row];
+            if (known) {   // the picture moves left as its scroll goes up
+                sky_sun_uv_[0] -= float(sky_step_[row][0]) / view_w;
+                sky_sun_uv_[1] -= float(sky_step_[row][1]) / float(SCREEN_H);
+            }
+            float outside = std::max({-sky_sun_uv_[0], sky_sun_uv_[0] - 1.0f, -sky_sun_uv_[1], sky_sun_uv_[1] - 1.0f});
+            sky_sun_carried_ = known && outside < 0.5f;
+        } else {
+            sky_sun_carried_ = false;
+        }
+        if (!sky_sun_carried_ && in_front) {
+            sky_sun_carried_ = true;
+            sky_sun_uv_[0] = light_uv[0];
+            sky_sun_uv_[1] = light_uv[1];
+        }
+    }
+    if (!sky_sun_carried_ || !seen) {
+        memcpy(out, L, sizeof(float) * 3);
+        return;
+    }
+    float d[3] = {(sky_sun_uv_[0] * 2.0f - 1.0f + view[2]) / view[0], (sky_sun_uv_[1] * 2.0f - 1.0f + view[3]) / view[1], -1.0f};
+    float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    for (int i = 0; i < 3; i++) out[i] = d[i] / l;
+}
+
 // Atmosphere parameters for this frame (atmosphere.glsl)
 void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h) {
     AtmosphereUniform u{};
     rt_frame_ = rt_ao_ = rt_gi_ = false;
+    sun_light_ = 0;
     u.backdrop[0] = 1.0f / float(target_w);
     u.backdrop[1] = 1.0f / float(target_h);
     // The original scroll fog, laid over the 2D layers behind the 3D image
@@ -1232,6 +1333,17 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.view[1] = w->proj[5];
         u.view[2] = w->proj[8] / widen;
         u.view[3] = w->proj[9];
+        // The sun of the drawn skies, and where its light shafts stream from
+        step_sky_sun(pose, u.view, lay.view_w, u.sky_sun);
+        if (force_sun) memcpy(u.sky_sun, u.sun, sizeof(float) * 3);
+        const float* S = u.sky_sun;
+        if (S[2] < -0.05f && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0) {
+            sun_uv_[0] = (u.view[0] * S[0] / -S[2] - u.view[2]) * 0.5f + 0.5f;
+            sun_uv_[1] = (u.view[1] * S[1] / -S[2] - u.view[3]) * 0.5f + 0.5f;
+            // Fades out as it goes far outside the picture
+            float out = std::max({-sun_uv_[0], sun_uv_[0] - 1.0f, -sun_uv_[1], sun_uv_[1] - 1.0f, 0.0f});
+            sun_light_ = u.sun[3] * std::clamp(1.0f - out / 0.6f, 0.0f, 1.0f);
+        }
 
         // Distance haze. Horizon colour: a pale haze, tinted by the back
         // layer just above the horizon (where a level view direction meets
@@ -2201,7 +2313,7 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},
                    .hud = {corners ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
-                   .sky = {clouds_drift(), 0, 0, hud_between_screens() ? 4.0f : 0.0f},
+                   .sky = {clouds_drift(), 0, sun_ > 0 ? 1.0f : 0.0f, hud_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
@@ -2212,7 +2324,7 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     return pc;
 }
 
-// The reduced passes (glow, diffusion) see the whole 3D
+// The reduced passes (glow, light shaft mask, diffusion) see the whole 3D
 // view in their own target, without sky glow
 R3DRenderer::ComposePush R3DRenderer::reduced(const ComposePush& pc, const Image& to) {
     ComposePush p = pc;
@@ -2223,7 +2335,7 @@ R3DRenderer::ComposePush R3DRenderer::reduced(const ComposePush& pc, const Image
     return p;
 }
 
-// Starts rendering into a quarter-size image (the diffusion)
+// Starts rendering into a quarter-size image (light shafts, diffusion)
 void R3DRenderer::begin_quarter(VkCommandBuffer cmd, Image& to, VkAttachmentLoadOp load) {
     to.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten
     transition(cmd, to, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -2308,6 +2420,33 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
     } else {
         for (Image* img : {&bloom_a_, &bloom_c_})   // bound, though not read
             if (img->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) transition(cmd, *img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+}
+
+void R3DRenderer::record_light_shafts(const Frame& f, const ComposePush& pc, bool shafts) {
+    VkCommandBuffer cmd = f.cmd;
+    if (shafts) {
+        // The visible sky around the sun (the composition in mask mode)...
+        begin_quarter(cmd, rays_a_, VK_ATTACHMENT_LOAD_OP_CLEAR);   // cleared: the mask pass adds onto it
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compose_glow_);
+        bind_compose_sets(cmd, compose_fx_inner_set_);   // (stand-ins: the mask reads none of them)
+        ComposePush mp = reduced(pc, rays_a_);
+        mp.sky[3] = 1;   // mask mode
+        vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(mp), &mp);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        transition(cmd, rays_a_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // ... smeared towards the sun
+        begin_quarter(cmd, rays_b_, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rays_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout_, 0, 1, &rays_set_, 0, nullptr);
+        float rp[4] = {sun_uv_[0], sun_uv_[1], 0.5f * std::min(rays_strength_, 2.0f) * sun_light_, 0};
+        vkCmdPushConstants(cmd, bloom_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rp), rp);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        transition(cmd, rays_b_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    } else if (rays_b_.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        transition(cmd, rays_b_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);   // bound, though not read
     }
 }
 
@@ -2494,6 +2633,11 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     if (gpu_times_) gpu_time_mark(cmd, GPU_DLAA);
     ComposePush pc = compose_push(f);
     record_bloom(f, pc);
+    // Light shafts: the visible sky around the sun, then smeared towards it
+    // (timed with the bloom)
+    const bool shafts = rays_strength_ > 0 && sun_light_ > 0;
+    pc.effects[3] = shafts ? 1.0f : 0.0f;
+    record_light_shafts(f, pc, shafts);
     if (gpu_times_) gpu_time_mark(cmd, GPU_BLOOM);
     record_diffusion(f, pc);
     if (gpu_times_) gpu_time_mark(cmd, GPU_DIFFUSION);
@@ -2566,13 +2710,13 @@ void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
-    for (auto p : {opaque_, translucent_, blob_, trans_depth_, shadow_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_, alpha_taa_, car_probe_pass_})
+    for (auto p : {opaque_, translucent_, blob_, trans_depth_, shadow_, compose_measure_, compose_, bloom_, rays_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_, alpha_taa_, car_probe_pass_})
         if (p) vkDestroyPipeline(dev_, p, nullptr);
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
     for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
-                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &exposure_, &diff_a_, &diff_b_, &blank_color_, &blank_depth_, &car_probe_})
+                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);

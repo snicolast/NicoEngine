@@ -43,6 +43,8 @@ struct Extras {
     bool torch = false;
     // A night sky behind dark scenes the game leaves on black. Not in Extras::all(): as rim
     bool night_sky = false;
+    // Shafts of sunlight from the sun in or near the picture. Not in Extras::all(): as rim
+    bool shafts = false;
     // Edges smoothed over the finished picture (FXAA): what a card without
     // DLSS gets in Sega Rally 2 in the place of MSAA. Not in Extras::all()
     bool fxaa = false;
@@ -78,7 +80,7 @@ struct ExtraLevels {
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
-    bool rim = false, torch = false, night_sky = false;
+    bool rim = false, torch = false, night_sky = false, shafts = false;
     bool operator==(const ExtraLevels&) const = default;
 };
 // Where a game keeps its calibration of the extras (nico::Look, frame/source.h),

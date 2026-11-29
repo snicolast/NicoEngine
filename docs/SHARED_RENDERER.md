@@ -47,8 +47,14 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
    `fx_rim` and `fx_torch` on the Effects page.
 4. **The sky:** the night sky, the back layers between frames, the drifting clouds. *The night sky is done:*
-   `fx_night_sky` on the Effects page.
-5. **Light shafts, diffusion and the adapting exposure.**
+   `fx_night_sky` on the Effects page. The back layers between frames wait for step 1: the engine draws one
+   picture per game frame, so there is nothing between them to move yet. The drifting clouds' own pass
+   (`sky_fields.frag`) only saves time: the engine works them out for each pixel, as the game's program did
+   before it, and they look the same.
+5. **Light shafts, diffusion and the adapting exposure.** *The diffusion and the exposure were already in the
+   engine (Bloom, HDR lighting). The light shafts are done* (`fx_shafts`), with the sun in the drawn skies
+   under Sun, which goes with the clouds by the scroll of their rows (`step_sky_sun`, from the skies'
+   picture of each frame).
 6. **The weather:** rain, the roof, lightning, the weather's light and fog, given by the game as values
    (no game's name), with what the sound needs back.
 7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's

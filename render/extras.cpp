@@ -33,6 +33,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_rim", &Extras::rim, "Rim light", "A soft edge of light on creatures, people and vehicles lifts them off the background", false},
     {"fx_torch", &Extras::torch, "Modern torch", "The night's spotlight as a modern torch: shaded, soft, its beam glowing in the air", false},
     {"fx_night_sky", &Extras::night_sky, "Night sky", "Faint moonlit clouds on a deep blue behind dark scenes the game leaves black", false},
+    {"fx_shafts", &Extras::shafts, "Light shafts", "Shafts of sunlight stream out between trees and silhouettes when the sun is in view", false},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -41,7 +42,7 @@ constexpr Switch SWITCHES[] = {
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
+                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
 
 }   // namespace
 
@@ -117,7 +118,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.sun = e.sun ? std::clamp(look.sun, 0.0f, 1.0f) : 0.0f;
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
-    l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky;
+    l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
     return l;
 }
 

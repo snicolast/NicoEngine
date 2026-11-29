@@ -21,6 +21,7 @@ layout(set = 0, binding = 9) uniform sampler2D sky_coords;   // backdrop replace
 layout(set = 1, binding = 2) uniform sampler2D diffusion;   // the picture behind the HUD, blurred (bloom.frag)
 layout(set = 1, binding = 1) uniform sampler2D exposure_log;   // 1x1: average log brightness of the 3D image, eased
 layout(set = 1, binding = 3) uniform sampler2D bloom_tight;   // the same glow, blurred only a little (halos)
+layout(set = 1, binding = 4) uniform sampler2D light_shafts;   // rays.frag
 
 layout(push_constant) uniform Compose {
     vec2 scale;       // image size relative to the window
@@ -34,11 +35,13 @@ layout(push_constant) uniform Compose {
                       // w: 1 = background layers continue beside the 4:3 area
     vec4 sky;         // x: how far the clouds of the drawn skies have drifted (sky_procedural.glsl);
                       // y > 0: glow mode, for the bloom: only the bright part of the sky, times y;
-                      // w: 2 = measure mode: average log brightness of the 3D image;
+                      // z: 1 = a sun in the drawn skies (sky_sun);
+                      // w: 1 = mask mode, for the light shafts: the visible sky around the sun;
+                      // 2 = measure mode: average log brightness of the 3D image;
                       // 3 = scene mode: the picture behind the HUD (backdrop and 3D), for the diffusion;
                       // 4 = a black picture
     vec4 effects;     // x: bloom strength (0 = off); y: colour saturation (1 = original);
-                      // z: gamma (1 = original, higher = brighter mid-tones)
+                      // z: gamma (1 = original, higher = brighter mid-tones); w: 1 = light shafts
     vec4 motion;      // x: interpolation of the back layers: the fraction of each row's scroll
                       // since the previous game frame (in sky_coords) to draw them back by;
                       // w: where the HUD's bands split, and y: the rows they end and
@@ -173,11 +176,11 @@ const uint SKY_FIRST_SLOT = 56u;        // screen_2d.h: SKY_FIRST_SLOT
 // (sky_procedural.glsl, worked out here for every pixel of the sky). dx, dy:
 // screen derivatives of qb * SIZE_BACK / 512 (explicit, as the position
 // wraps every 512 pixels)
-void sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
+bool sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
     vec2 pos = qb * vec2(SIZE_BACK);
     ivec2 t = clamp(ivec2(floor(pos)), ivec2(0), SIZE_BACK - 1);
     vec4 v = texelFetch(sky_coords, t, 0);
-    if (v.a < 0.5) return;
+    if (v.a < 0.5) return false;
     uvec4 b = uvec4(round(v * 255.0));
     vec2 at = vec2(b.r | ((b.b & 1u) << 8), b.g | (((b.b >> 1) & 1u) << 8)) + clamp(pos - vec2(t), 0.0, 1.0);
     uint slot = SKY_FIRST_SLOT + ((b.b >> 2) & 7u);
@@ -210,6 +213,22 @@ void sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
     // Fade offset of the layer pair, in the last row
     vec3 offset = (texelFetch(sky_coords, ivec2((b.b >> 5) & 1u, SIZE_BACK.y), 0).rgb * 255.0 - 128.0) * (2.0 / 255.0);
     back = vec4(clamp(s.rgb + offset, 0.0, 1.0) * s.a, s.a);
+    return (b.b & 128u) != 0u;
+}
+
+// The sun in the drawn skies (SUN), where the game's own light comes from: a
+// small bright disc with a warm halo around it. p: position in the 3D image
+vec3 sky_sun(vec3 c, vec2 p) {
+    if (atm.sun.w <= 0.0 || atm.view.x == 0.0 || atm.view.y == 0.0) return c;
+    vec2 ndc = p * 2.0 - 1.0;
+    vec3 dir = normalize(vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0));
+    float mu = dot(dir, atm.sky_sun.xyz);
+    if (mu <= 0.0) return c;
+    // Clouds (grey, where the clear sky is blue) hide the disc and dim the halo
+    float clear = smoothstep(0.05, 0.22, c.b - c.r);
+    float disc = smoothstep(0.99990, 0.99994, mu) * clear;   // about half a degree across
+    float halo = (0.55 * pow(mu, 900.0) + 0.18 * pow(mu, 60.0)) * mix(0.45, 1.0, clear);
+    return min(c + disc * vec3(1.0, 0.97, 0.88) + halo * vec3(1.0, 0.86, 0.62) * atm.sun.w, vec3(1.0));
 }
 
 // The night sky (NIGHT SKY, not in the original) where the game leaves a
@@ -463,8 +482,8 @@ void main() {
         vec4 back = vec4(0.0);
         if (pc.hud.w > 0.5 || inside_43) {
             back = layer(layer2d_back, qb, SIZE_BACK);
-            sky_layer(qb, sky_dx, sky_dy, back);
-            if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
+            if (sky_layer(qb, sky_dx, sky_dy, back) && pc.sky.z > 0.5) back.rgb = sky_sun(back.rgb, p);
+            else if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
                 back = vec4(sky_night(p) * atm.looks.z, 1.0);
         }
         // 2D replacement pictures of the layers below the 3D image (title and
@@ -524,6 +543,17 @@ void main() {
         // fogged sky) would stand out as a slightly darker silhouette
         if (pc.hud.y > 0.5 && atm.view.x != 0.0 && back.a > 0.0)
             back.rgb = tone_curve(back.rgb / back.a * exposure()) * back.a;
+        if (pc.sky.w > 0.5 && pc.sky.w < 1.5) {   // light shaft mask: the visible sky, more of it near the sun
+            vec3 b = back.rgb * (1.0 - s.a);
+            float mu = 0.0;
+            if (atm.view.x != 0.0 && atm.view.y != 0.0) {
+                vec2 ndc = p * 2.0 - 1.0;
+                vec3 dir = normalize(vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0));
+                mu = max(dot(dir, atm.sky_sun.xyz), 0.0);
+            }
+            color = vec4(vec3(dot(b, vec3(0.2126, 0.7152, 0.0722)) * pow(mu, 20.0)), 0.0);
+            return;
+        }
         // Glow mode (r3d_renderer.cpp, bloom): the sky's bright part where the 3D leaves it visible
         if (pc.sky.y > 0.0) {
             // A sky hidden by the scroll fog is just fog: it glows no more than
@@ -583,6 +613,8 @@ void main() {
             vec3 tight = max(texture(bloom_tight, p).rgb - cut, vec3(0.0));
             c += (wide * 0.5 * (1.0 + dark) + tight * (0.3 + 1.7 * dark)) * bloom_strength;
         }
+        // Shafts of sunlight between trees and silhouettes, warm like the sun
+        if (pc.effects.w > 0.0) c += texture(light_shafts, p).r * vec3(1.0, 0.9, 0.72);
         // Sega Rally 2's stages: a little more contrast (a gentle S-curve about
         // the mid-tones). The haze, the diffusion and the lifted shadows of
         // the added lighting each take a little of it, and beside the

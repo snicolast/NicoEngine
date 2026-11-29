@@ -153,6 +153,9 @@ public:
     // A night sky behind a dim world the game leaves on a black backdrop:
     // the drawn skies' clouds, faintly moonlit on a deep blue (not in the original)
     void set_night_sky(bool on) { night_sky_ = on; }
+    // Shafts of sunlight streaming out between trees and silhouettes where
+    // the sun is in or near the picture (not in the original); 0 = off, 1 = default
+    void set_light_shafts(float strength) { rays_strength_ = strength; }
 
 private:
     struct Buffer {
@@ -223,6 +226,7 @@ private:
     static ComposePush reduced(const ComposePush& pc, const Image& to);
     void begin_quarter(VkCommandBuffer cmd, Image& to, VkAttachmentLoadOp load);
     void record_bloom(const Frame& f, const ComposePush& pc);
+    void record_light_shafts(const Frame& f, const ComposePush& pc, bool shafts);
     void record_diffusion(const Frame& f, const ComposePush& pc);
     void record_exposure(const Frame& f, const ComposePush& pc);
     void record_compose(const Frame& f, const ComposePush& pc, VkImageView target);
@@ -319,6 +323,14 @@ private:
     bool night_sky_ = false;
     bool back_black_ = false;   // the back layer is all black in the 4:3 area (set_layers)
     float night_level_ = 0;     // how much of the night sky shows, eased towards 0 or 1
+    // Light shafts: the visible sky around the sun (the composition in mask
+    // mode, into rays_a_), then smeared towards the sun (rays.frag, into
+    // rays_b_). Quarter size
+    Image rays_a_, rays_b_;
+    VkDescriptorSet rays_set_ = VK_NULL_HANDLE;   // source: rays_a_
+    VkPipeline rays_ = VK_NULL_HANDLE;
+    float rays_strength_ = 0;
+    float sun_uv_[2] = {}, sun_light_ = 0;   // the sky's sun in the 3D image this frame; 0: none to stream from
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;
@@ -425,4 +437,14 @@ private:
     bool pose_cut_ = false;   // the latest game frame cut to another shot
     WorldPose world_pose(const R3DViewport* w);
     float back_shift_ = 0.0f;
+    // The sun drawn in the drawn skies goes with their clouds (step_sky_sun):
+    // how far each row of them scrolled between the last two pictures given
+    // (set_sky_coords), in pixels of their picture, x then y
+    std::vector<uint32_t> sky_prev_;
+    int16_t sky_step_[SCREEN_H][2] = {};
+    bool sky_step_known_[SCREEN_H] = {};
+    uint64_t sky_serial_ = 0, sky_sun_serial_ = 0;
+    bool sky_sun_carried_ = false;   // sky_sun_uv_ goes with the sky
+    float sky_sun_uv_[2] = {};       // where the sky's sun is in the 3D image
+    void step_sky_sun(const WorldPose& pose, const float view[4], float view_w, float out[3]);
 };

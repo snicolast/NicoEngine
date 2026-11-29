@@ -18,16 +18,20 @@ void Viewer::draw_options() {
     const float fs = ImGui::GetFontSize();
     const ImVec2 size{std::min(vp->Size.x - 32, fs * 62), std::min(vp->Size.y - 32, fs * 40)};
     // In the middle the first time; dragged by any empty part of it, it stays
-    // where it was put (for the run), kept inside the window. Kept there
-    // before it is drawn: put back after, the frame it went out was drawn
-    // where it had been, cut off by where it went (squeezed against the edge)
-    if (const ImGuiWindow* was = ImGui::FindWindowByName("##options")) {
+    // where it was put (for the run). Taken out of the window it is a window
+    // of its own, on any monitor (Editor: multi-viewport). Without that, kept
+    // inside the window, before it is drawn: put back after, the frame it
+    // went out was drawn where it had been, cut off by where it went
+    // (squeezed against the edge)
+    const ImGuiWindow* was = ImGui::FindWindowByName("##options");
+    const bool own_windows = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
+    if (!was) {
+        ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+    } else if (!own_windows) {
         const ImVec2 at = was->Pos;
         const ImVec2 lo = vp->Pos, hi{vp->Pos.x + vp->Size.x - size.x, vp->Pos.y + vp->Size.y - size.y};
         const ImVec2 in{std::clamp(at.x, lo.x, std::max(lo.x, hi.x)), std::clamp(at.y, lo.y, std::max(lo.y, hi.y))};
         if (in.x != at.x || in.y != at.y) ImGui::SetNextWindowPos(in, ImGuiCond_Always);
-    } else {
-        ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
     }
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::SetNextWindowFocus();

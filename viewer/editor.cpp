@@ -14,6 +14,19 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg
 
 namespace {
 
+// A window of ImGui's own (a panel taken out of the main one) gets its
+// Vulkan surface here: the Win32 back end leaves it to the program
+int create_surface(ImGuiViewport* vp, ImU64 instance, const void* allocator, ImU64* out) {
+    VkWin32SurfaceCreateInfoKHR ci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+    ci.hinstance = GetModuleHandleW(nullptr);
+    ci.hwnd = static_cast<HWND>(vp->PlatformHandleRaw ? vp->PlatformHandleRaw : vp->PlatformHandle);
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    const VkResult r = vkCreateWin32SurfaceKHR(reinterpret_cast<VkInstance>(instance), &ci,
+                                               static_cast<const VkAllocationCallbacks*>(allocator), &surface);
+    *out = reinterpret_cast<ImU64>(surface);
+    return int(r);
+}
+
 void check(VkResult result) {
     if (result != VK_SUCCESS) printf("The editor's drawing: Vulkan error %d\n", int(result));
 }
@@ -155,6 +168,12 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     // (the viewer shows and hides the pointer itself: hidden while the camera is dragged)
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+    // Panels and the options can be dragged out of the window, onto another
+    // monitor: each a window of its own there (ImGui's multi-viewport), kept
+    // above the main one and off the taskbar. Then ImGui's coordinates are
+    // the desktop's, the main window's at GetMainViewport()->Pos
+    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+    io.ConfigViewportsNoTaskBarIcon = true;
     settings_ = settings;
     io.IniFilename = settings_.c_str();
     theme();
@@ -179,6 +198,7 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     }
 
     if (!ImGui_ImplWin32_Init(presenter.hwnd())) return false;
+    ImGui::GetPlatformIO().Platform_CreateVkSurface = create_surface;
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3;
     info.Instance = presenter.instance();
@@ -293,6 +313,11 @@ void Editor::end() {
         dying_.erase(dying_.begin() + std::ptrdiff_t(i));
     }
     ImGui::Render();
+    // (the windows of ImGui's own: made, moved and drawn now, each presented by itself)
+    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+    }
     drawn_ = true;
 }
 

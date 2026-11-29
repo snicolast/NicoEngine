@@ -8,8 +8,11 @@
 // another shape: the game is told how wide, and the frame made again
 void Viewer::place_picture() {
     float want[4] = {0, 0, 0, 0};
+    // (the hole in ImGui's coordinates, the desktop's: the renderer takes the window's own pixels)
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    const float from[4] = {scene_[0] - origin.x, scene_[1] - origin.y, scene_[2], scene_[3]};
     if (editor_on() && scene_[2] >= 64 && scene_[3] >= 48)
-        for (int i = 0; i < 4; i++) want[i] = std::round(scene_[i]);
+        for (int i = 0; i < 4; i++) want[i] = std::round(from[i]);
     if (memcmp(want, area_, sizeof(want)) == 0) return;
     memcpy(area_, want, sizeof(area_));
     renderer_.set_area(area_[0], area_[1], area_[2], area_[3]);

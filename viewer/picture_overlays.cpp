@@ -3,6 +3,32 @@
 // gizmo on the selected model
 #include "viewer.h"
 
+#include "imgui_internal.h"
+
+namespace {
+
+// The picture's layout (nico::Layout, the gizmo) is in the main window's
+// own pixels, ImGui's in the desktop's: panels can be taken out of the
+// window, onto another monitor (multi-viewport). What is drawn on a list of
+// the main window while one of these lives is moved by where the window is
+struct InWindowPixels {
+    ImDrawList* draw;
+    int first;
+    explicit InWindowPixels(ImDrawList* list) : draw(list), first(list->VtxBuffer.Size) {}
+    ~InWindowPixels() {
+        const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+        if (origin.x != 0 || origin.y != 0) ImGui::ShadeVertsTransformPos(draw, first, draw->VtxBuffer.Size, {0, 0}, 1, 0, origin);
+    }
+};
+
+// The pointer in the main window's own pixels
+ImVec2 pointer_in_window() {
+    const ImVec2 at = ImGui::GetIO().MousePos, origin = ImGui::GetMainViewport()->Pos;
+    return {at.x - origin.x, at.y - origin.y};
+}
+
+}   // namespace
+
 // While the game plays (Tab: on or off): a card in the corner with what its
 // keys are, the pads plugged in and the viewer's own keys. It takes nothing:
 // no click, no key and no wheel is ImGui's (the game reads the devices
@@ -13,7 +39,7 @@ void Viewer::draw_card() {
     const ImVec4 accent = ImGui::ColorConvertU32ToFloat4(c.accent), dim = ImGui::ColorConvertU32ToFloat4(c.dim),
                  good = ImVec4(0.47f, 0.85f, 0.56f, 1), warn = ImVec4(1.0f, 0.44f, 0.38f, 1);
     const float margin = ui::em(0.8f);
-    ImGui::SetNextWindowPos({margin, margin});
+    ImGui::SetNextWindowPos({ImGui::GetMainViewport()->Pos.x + margin, ImGui::GetMainViewport()->Pos.y + margin});
     ImGui::SetNextWindowBgAlpha(0.78f);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
                                    ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
@@ -71,7 +97,8 @@ bool Viewer::draw_sights() {
     const nico::Layout lay = layout();
     const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
     if (lay.scale <= 0 || screen_w <= 0 || screen_h <= 0) return false;
-    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    ImDrawList* draw = ImGui::GetForegroundDrawList(ImGui::GetMainViewport());
+    const InWindowPixels moved(draw);
     for (const nico::Sight& s : sights) {
         const ImVec2 at{lay.ox + (s.x * screen_w + lay.game_x0) * lay.scale * lay.px_aspect, lay.oy + s.y * screen_h * lay.scale};
         const float r = std::max(4.0f, screen_h * lay.scale * (0.008f + 0.003f * float(s.size)));
@@ -110,9 +137,12 @@ void Viewer::draw_object_marks() {
     if (!world) return;
     const Editor::Colors& c = Editor::colors();
     const ImGuiIO& io = ImGui::GetIO();
-    const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    draw->PushClipRect({x, y}, {x + w, y + h}, true);
+    ImDrawList* draw = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
+    draw->PushClipRect({scene_[0], scene_[1]}, {scene_[0] + scene_[2], scene_[1] + scene_[3]}, true);
+    const InWindowPixels moved(draw);
+    // (the hole and the pointer in the window's own pixels, as the layout)
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos, mouse = pointer_in_window();
+    const float x = scene_[0] - origin.x, y = scene_[1] - origin.y, w = scene_[2], h = scene_[3];
     const nico::Layout lay = layout();
     const float r = std::max(2.5f, ImGui::GetFontSize() * 0.2f);
     int under = -1;
@@ -128,7 +158,7 @@ void Viewer::draw_object_marks() {
         draw->AddCircleFilled({wx, wy}, r, ink);
         draw->AddCircle({wx, wy}, r, IM_COL32(0, 0, 0, 160));
         if (int(i) == object_picked_) picked_seen = true, picked_at = {wx, wy};
-        const float d = std::hypot(io.MousePos.x - wx, io.MousePos.y - wy);
+        const float d = std::hypot(mouse.x - wx, mouse.y - wy);
         if (d < nearest && !io.WantCaptureMouse) nearest = d, under = int(i), under_at = {wx, wy};
     }
     auto name = [&](int i, ImVec2 at) {
@@ -159,7 +189,8 @@ void Viewer::draw_gizmo() {
             edits_.end_transform(gizmo_which_);
         } else {
             float move[3], turn[3], scale[3];
-            nico::gizmo_drag(gizmo_start_, gizmo_held_, gizmo_at_[0], gizmo_at_[1], io.MousePos.x, io.MousePos.y, gizmo_from_, io.KeyCtrl, move, turn, scale);
+            const ImVec2 mouse = pointer_in_window();
+            nico::gizmo_drag(gizmo_start_, gizmo_held_, gizmo_at_[0], gizmo_at_[1], mouse.x, mouse.y, gizmo_from_, io.KeyCtrl, move, turn, scale);
             edits_.place(gizmo_which_, move, turn, scale);
             measure();
             scene_dirty_ = true;
@@ -174,12 +205,14 @@ void Viewer::draw_gizmo() {
     if (!gizmo_.shown) return;
     const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
     const bool inside = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x + w && io.MousePos.y < y + h;
+    const ImVec2 mouse = pointer_in_window();
     if (gizmo_held_ < 0 && inside && !io.WantCaptureMouse && camera_.drag() == Drag::None && !menu_.is_open())
-        gizmo_hover_ = nico::gizmo_handle(gizmo_, io.MousePos.x, io.MousePos.y, ImGui::GetFontSize() * 0.5f);
+        gizmo_hover_ = nico::gizmo_handle(gizmo_, mouse.x, mouse.y, ImGui::GetFontSize() * 0.5f);
     const int lit = gizmo_held_ >= 0 ? gizmo_held_ : gizmo_hover_;
 
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ImDrawList* draw = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
     draw->PushClipRect({x, y}, {x + w, y + h}, true);
+    const InWindowPixels moved(draw);
     const ImU32 colours[3] = {IM_COL32(0xE5, 0x53, 0x4B, 255), IM_COL32(0x57, 0xAB, 0x5A, 255), IM_COL32(0x53, 0x9B, 0xF5, 255)};
     const ImU32 lit_colour = Editor::colors().accent;
     const float thick = std::max(2.0f, ImGui::GetFontSize() * 0.16f), head = ImGui::GetFontSize() * 0.6f;

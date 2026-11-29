@@ -73,6 +73,7 @@ enum {
     NICO_MAT_DRAWN_SHADOW = 1u << 20,     /* a dark patch in the place of a shadow */
     NICO_MAT_PARTICLE = 1u << 21,         /* drawn by a rule of the renderer's (NicoParticle) */
     NICO_MAT_CASTS_NO_SHADOW = 1u << 22,  /* casts none: light, not a thing */
+    NICO_MAT_RAIN = 1u << 23,             /* the game's own rain: a renderer's rain may fall in its place */
 };
 
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws

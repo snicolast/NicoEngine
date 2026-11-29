@@ -68,6 +68,14 @@ struct AtmosphereUniform {
     float car_shadow[4];
     float looks[4];
     float sky_sun[4];
+    // The weather (r3d_weather.h, r3d_rain.h): rain x amount; wind x, z drift;
+    // the lightning's flash, its channel and the weather's grey over the sky
+    float rain[4];
+    float wind[4];
+    float bolt[4];
+    float bolt_light[4];
+    float bolt_seg[R3DRenderer::BOLT_SEGMENTS * 4];
+    float weather[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -1282,6 +1290,151 @@ void R3DRenderer::step_sky_sun(const WorldPose& pose, const float view[4], float
     for (int i = 0; i < 3; i++) out[i] = d[i] / l;
 }
 
+static float lightning_hash(uint32_t k) {
+    k ^= k >> 16;
+    k *= 0x7FEB352Du;
+    k ^= k >> 15;
+    k *= 0x846CA68Bu;
+    k ^= k >> 16;
+    return float(k & 0xFFFFFF) / float(0x1000000);
+}
+
+// The lightning at a game time in seconds: every 4 seconds a strike happens
+// (three times out of four) at a random moment, so they come every 5 or 6
+// seconds on average, irregularly. A strike flickers three times and dies away; its
+// channel shows while it flickers.
+struct LightningStrike {
+    float flash = 0;   // brightness of the light (0 most of the time)
+    float bolt = 0;    // brightness of the visible channel
+    int id = -1;       // which strike (seeds its shape and place)
+};
+
+static LightningStrike lightning_strike(float time) {
+    const float SLOT = 4.0f;
+    LightningStrike s;
+    int slot = int(std::floor(time / SLOT));
+    for (int k = slot - 1; k <= slot; k++) {
+        if (k < 0 || lightning_hash(uint32_t(k) * 2u) > 0.75f) continue;
+        float t = time - (float(k) + 0.75f * lightning_hash(uint32_t(k) * 2u + 1u)) * SLOT;
+        if (t < 0 || t > 2.5f) continue;
+        auto pulse = [&](float at, float width, float height) {
+            float x = (t - at) / width;
+            return height * std::exp(-x * x);
+        };
+        float f = pulse(0.0f, 0.04f, 0.7f) + pulse(0.16f, 0.05f, 0.4f) + pulse(0.30f, 0.06f, 0.65f);
+        float bolt = t < 0.6f ? std::max(std::min(f / 0.4f, 1.0f), 0.35f * (1.0f - t / 0.6f)) : 0.0f;
+        if (t > 0.30f) f += 0.25f * std::exp(-(t - 0.30f) / 0.4f);
+        if (f > s.flash) s.flash = f, s.bolt = bolt, s.id = k;
+    }
+    return s;
+}
+
+// The channel of a strike, in directions around the camera: azimuth (from
+// the strike's own, radians) and elevation at both ends of each segment. A
+// main channel zigzags from the clouds down to the horizon, with a few
+// shorter branches off it. Returns the number of main segments.
+static int lightning_channel(int id, float* seg, int& count) {
+    uint32_t seed = uint32_t(id) * 7919u + 17u;
+    auto rnd = [&]() { return lightning_hash(seed++); };
+    const int MAIN = 12;
+    float az = 0, top = 0.55f + 0.25f * rnd();
+    float points[MAIN + 1][2];
+    for (int i = 0; i <= MAIN; i++) {   // even steps down, each a little longer or shorter
+        float jitter = i > 0 && i < MAIN ? (rnd() - 0.5f) * 0.6f : 0.0f;
+        points[i][0] = az;
+        points[i][1] = top * (1.0f - (float(i) + jitter) / float(MAIN));
+        az += (rnd() - 0.5f) * 0.07f;
+    }
+    count = 0;
+    for (int i = 0; i < MAIN; i++, count++) {
+        float* s = seg + count * 4;
+        s[0] = points[i][0], s[1] = points[i][1], s[2] = points[i + 1][0], s[3] = points[i + 1][1];
+    }
+    for (int b = 0; b < 3 && count + 4 <= R3DRenderer::BOLT_SEGMENTS; b++) {
+        int from = 1 + int(rnd() * 5.0f);
+        float bx = points[from][0], by = points[from][1];
+        float side = rnd() < 0.5f ? -1.0f : 1.0f;
+        for (int i = 0; i < 4; i++, count++) {
+            float nx = bx + side * (0.03f * rnd() - 0.004f), ny = by - (0.015f + 0.035f * rnd());
+            float* s = seg + count * 4;
+            s[0] = bx, s[1] = by, s[2] = nx, s[3] = ny;
+            bx = nx, by = std::max(ny, 0.0f);
+        }
+    }
+    return MAIN;
+}
+
+// The weather (r3d_weather.h), once per game frame: the shown one moves
+// towards the one asked for over a few seconds, and it shows only outdoors
+// in daylight, with a backdrop behind the world (not in the caves, the
+// corridors or the night, where the backdrop is black) and no roof over the
+// camera (r3d_shelter.h: the buildings, whose backdrop may still be the sky)
+void R3DRenderer::step_weather(const R3DScene& scene) {
+    // With rain, lightning and the weather all off (as for a game that never
+    // asks for them) nothing is looked for: the game's light stays as it is
+    if (!lightning_ && rain_.level() == 0 && weather_target_.neutral() && weather_.neutral(0.002f)) {
+        weather_ = weather_target_;
+        shelter_.clear();
+        outdoor_ = 0;
+        rain_.set_sheltered(false);
+        rain_.set_forced(0);
+        return;
+    }
+    const R3DViewport* w = nullptr;
+    for (const R3DViewport& v : scene.viewports)
+        if (v.world) w = &v;
+    if (w) {
+        size_t first = std::min<size_t>(w->opaque_first, scene.vertices.size());
+        size_t count = std::min<size_t>(w->opaque_count, scene.vertices.size() - first);
+        shelter_.step(scene.vertices.data() + first, count, w->world_axes);
+    } else {
+        shelter_.clear();
+    }
+    static const bool debug = nico::env("NICO_SHELTER_LOG") != nullptr;   // debugging aid
+    if (debug && w)
+        printf("[shelter] %d/%d rays covered%s\n", shelter_.last_hits(), R3DShelter::RAYS,
+               shelter_.sheltered() ? ", sheltered" : "");
+    bool sheltered = shelter_.sheltered();
+    float outdoor = w && !back_black_ && w->sun_intensity > 0.15f && !sheltered ? 1.0f : 0.0f;
+    // Into a building the weather goes in a few frames (often a cut), out of it as before
+    outdoor_ += (sheltered ? 0.15f : 0.02f) * (outdoor - outdoor_);
+    rain_.set_sheltered(sheltered);
+    const float k = 0.01f;   // about four seconds to change
+    R3DWeather& a = weather_;
+    const R3DWeather& b = weather_target_;
+    auto ease = [&](float& x, float to) { x += k * (to - x); };
+    ease(a.sun, b.sun);
+    ease(a.ambient, b.ambient);
+    ease(a.overcast, b.overcast);
+    ease(a.fog, b.fog);
+    ease(a.rain, b.rain);
+    ease(a.storm, b.storm);
+    for (int i = 0; i < 3; i++) ease(a.sky[i], b.sky[i]), ease(a.fog_color[i], b.fog_color[i]);
+    rain_.set_forced(a.rain * outdoor_);
+}
+
+void R3DRenderer::weather_light(const R3DViewport& v, float& sun, float& ambient, float& fog_density,
+                                float fog_color[4]) const {
+    sun = v.sun_intensity;
+    ambient = v.ambient;
+    fog_density = v.fog_density;
+    for (int i = 0; i < 3; i++) fog_color[i] = v.fog_color[i];
+    fog_color[3] = v.fog_ambient;
+    if (!v.world || outdoor_ <= 0.001f) return;
+    const R3DWeather& wx = weather_;
+    sun *= 1.0f + (wx.sun - 1.0f) * outdoor_;
+    ambient *= 1.0f + (wx.ambient - 1.0f) * outdoor_;
+    // The weather's fog where it is thicker than the game's, taking its colour
+    // as it does (the game's fog colour times its own ambient)
+    float fog = wx.fog * outdoor_;
+    if (fog > fog_density) {
+        float t = fog_density > 0 ? 1.0f - fog_density / fog : 1.0f;
+        for (int i = 0; i < 3; i++) fog_color[i] = v.fog_color[i] * v.fog_ambient * (1 - t) + wx.fog_color[i] * t;
+        fog_color[3] = 1;
+        fog_density = fog;
+    }
+}
+
 // Atmosphere parameters for this frame (atmosphere.glsl)
 void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h) {
     AtmosphereUniform u{};
@@ -1316,8 +1469,14 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.camera[1] = pose.camera[1];
         u.camera[2] = pose.camera[2];
         u.camera[3] = time;
+        // The game's light and fog with the weather's
+        float w_sun, w_ambient, w_fog, w_fog_color[4];
+        weather_light(*w, w_sun, w_ambient, w_fog, w_fog_color);
+        const float overcast = weather_.overcast * outdoor_;
+        u.weather[0] = overcast;
+        for (int i = 0; i < 3; i++) u.weather[1 + i] = weather_.sky[i];
         for (int i = 0; i < 3; i++) u.sun[i] = pose.sun[i];
-        u.sun[3] = w->sun_intensity;
+        u.sun[3] = w_sun;
         static const char* force_sun = nico::env("NICO_FOG_SUN");   // debugging aid: "x,y,z" in view space
         if (force_sun) {
             float f[3] = {0, 0, -1};
@@ -1366,6 +1525,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                     target[i] = 0.3f * sky + 0.7f * haze[i];
                 }
         }
+        for (int i = 0; i < 3; i++) target[i] += (weather_.sky[i] - target[i]) * overcast;   // a grey sky
         for (int i = 0; i < 3; i++) haze_color_[i] += 0.05f * (target[i] - haze_color_[i]);
         for (int i = 0; i < 3; i++) u.haze[i] = haze_color_[i];
         u.haze[3] = haze_strength_;
@@ -1437,7 +1597,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             // the sun's shadows were faint, more so with the light the global
             // illumination puts back into them. NICO_SHADOW_DEPTH: debugging aid)
             static const float depth = nico::env("NICO_SHADOW_DEPTH") ? float(atof(nico::env("NICO_SHADOW_DEPTH"))) : 1.0f;
-            u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth;
+            // (fainter under the weather's clouds)
+            u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth * (1.0f + (std::min(weather_.sun, 1.0f) - 1.0f) * outdoor_);
             u.shadow[1] = 1.0f / float(SHADOW_SIZE);
             u.shadow[2] = 2.5f * texel;   // normal offset
             u.shadow[3] = 1.5f * texel / zr;   // depth bias
@@ -1473,13 +1634,57 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.dust_mv[2] = 0.5f;
         // Light in the game's fog, with the distance haze: strength, brighter
         // upwards, drifting banks
-        if (w->fog_density > 0) {
+        if (w_fog > 0) {
             u.mist[0] = std::min(haze_strength_, 1.0f);
             u.mist[1] = 0.45f;
             u.mist[2] = 0.12f;
             static const char* tune = nico::env("NICO_MIST");   // debugging aid: "upwards,banks"
             if (tune) sscanf(tune, "%f,%f", &u.mist[1], &u.mist[2]);
         }
+        // Lightning in a dark grey fog (The Lost World's rainy forest): the
+        // fog lights up for a moment, so the trees stand out against it
+        float fc[3], lo = 1, hi = 0;
+        for (int i = 0; i < 3; i++) {
+            fc[i] = w_fog_color[i] * w_fog_color[3];
+            lo = std::min(lo, fc[i]);
+            hi = std::max(hi, fc[i]);
+        }
+        float luma = 0.2126f * fc[0] + 0.7152f * fc[1] + 0.0722f * fc[2];
+        LightningStrike strike;
+        // A storm: the game's own rain (Material::Rain, the game_scene.h hook
+        // rain), its dark grey fog, or the weather's storm
+        bool grey_fog = w_fog > 0.003f && luma > 0.05f && luma < 0.4f && hi - lo < 0.08f;
+        bool storm = weather_.storm * outdoor_ > 0.5f;
+        if (lightning_ && (grey_fog || storm || rain_.game_rain() > 0.5f)) strike = lightning_strike(time);
+        static const char* force_flash = nico::env("NICO_FLASH");   // debugging aid: fixed brightness, channel shown
+        if (force_flash) strike.flash = float(atof(force_flash)), strike.bolt = 1, strike.id = 1;
+        u.mist[3] = strike.flash;
+        if (strike.id >= 0 && strike.flash > 0.005f) {
+            // Where it strikes: picked when it begins, a little to either side
+            // of where the camera looks then, and kept for the whole strike
+            if (strike.id != bolt_id_ || force_flash) {   // (NICO_FLASH: kept where the camera looks)
+                if (strike.id != bolt_id_) strikes_++;   // its thunder (strikes)
+                bolt_id_ = strike.id;
+                const float* a = w->world_axes;
+                float yaw = std::atan2(-a[8], -a[2]);   // the view direction in the world frame
+                bolt_azimuth_ = yaw + (lightning_hash(uint32_t(strike.id) * 31u + 5u) - 0.5f) * 1.6f;
+                if (force_flash) bolt_azimuth_ = yaw;   // in the middle of the picture, to judge it
+                bolt_main_ = lightning_channel(strike.id, bolt_seg_, bolt_count_);
+            }
+            // The channel only where the fog or the weather's grey sky hides the backdrop (painted foliage elsewhere)
+            u.bolt[0] = grey_fog || storm || force_flash ? strike.bolt : 0.0f;
+            u.bolt[1] = float(bolt_count_);
+            u.bolt[2] = bolt_azimuth_;
+            u.bolt[3] = float(bolt_main_);
+            memcpy(u.bolt_seg, bolt_seg_, sizeof(u.bolt_seg));
+            // Its light comes from the clouds above it
+            float el = 0.6f;
+            float d[3] = {std::cos(el) * std::cos(bolt_azimuth_), std::sin(el), std::cos(el) * std::sin(bolt_azimuth_)};
+            for (int i = 0; i < 3; i++)
+                u.bolt_light[i] = w->world_axes[i] * d[0] + w->world_axes[3 + i] * d[1] + w->world_axes[6 + i] * d[2];
+        }
+        u.rain[0] = rain_.amount();
+        R3DRain::wind(time, u.wind);
     } else {
         shadow_frame_ = false;
     }
@@ -1496,7 +1701,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.soft[3] = tone[0];
     u.sunlight[3] = tone[1];
     // SUN: more contrast in clear outdoor scenes (r3d_sun_gains)
-    if (w) u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1]);
+    if (w)
+        u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1], weather_.fog * outdoor_, weather_.overcast * outdoor_);
     u.mirror[3] = reflections_ ? 1.0f : 0.0f;   // r3d.frag: ray traced reflections on the cars
     // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
     u.looks[0] = w && rim_ ? 0.6f : 0.0f;
@@ -1617,7 +1823,7 @@ void R3DRenderer::record_uploads(const Frame& f) {
         layers_dirty_ = false;
     }
     const size_t nbacks = vcount && shadowmap_backs() ? scene_->backs.size() : 0;
-    size_t total = vcount + nbacks;
+    size_t total = vcount + nbacks + rain_vertices_.size();
     if (total * sizeof(R3DVertex) > vertices_.size) {
         vkDeviceWaitIdle(dev_);
         destroy_buffer(vertices_);
@@ -1627,6 +1833,21 @@ void R3DRenderer::record_uploads(const Frame& f) {
     if (nbacks)
         memcpy(static_cast<R3DVertex*>(vertices_.mapped) + vcount, scene_->backs.data(), nbacks * sizeof(R3DVertex));
     backs_uploaded_ = nbacks;
+    // Our rain (fx_rain) after them
+    R3DVertex* mapped = static_cast<R3DVertex*>(vertices_.mapped);
+    if (!rain_vertices_.empty())
+        memcpy(mapped + vcount + nbacks, rain_vertices_.data(), rain_vertices_.size() * sizeof(R3DVertex));
+    // The game's own rain (Material::Rain) fades out as ours comes in. Its
+    // colours come from the scene (the buffer is write-combined memory, slow
+    // to read back)
+    const float keep = 1.0f - rain_.amount();
+    if (vcount && keep < 1.0f)
+        for (uint32_t first : rain_.game_streaks())
+            for (uint32_t k = first; k < first + 3 && k < vcount; k++) {
+                uint32_t color = scene_->vertices[k].color;
+                uint32_t alpha = uint32_t(float(color >> 24) * keep);
+                mapped[k].color = (color & 0xFFFFFFu) | (alpha << 24);
+            }
 }
 
 // Global illumination: the rays for every pixel of the half-size image (16
@@ -2020,7 +2241,8 @@ void R3DRenderer::record_world(const Frame& f) {
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
                     uint32_t count = pass == 0 ? v.opaque_count : v.trans_count;
-                    if (!count) continue;
+                    const bool rain_here = pass == 1 && v.world && !rain_vertices_.empty();
+                    if (!count && !rain_here) continue;
                     // Full-screen viewports are widened (wider horizontal field of
                     // view, same vertical one); smaller ones keep their 4:3 place
                     bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
@@ -2047,13 +2269,12 @@ void R3DRenderer::record_world(const Frame& f) {
                     // The --light-gain knob: more light on the sun and on the ambient. It lands here
                     // rather than in the push block because that block is exactly 128 bytes,
                     // the guaranteed minimum, and there is no room left in it.
-                    pc.sun[3] = v.sun_intensity * light_gain_;
-                    pc.fog_color[0] = v.fog_color[0];
-                    pc.fog_color[1] = v.fog_color[1];
-                    pc.fog_color[2] = v.fog_color[2];
-                    pc.fog_color[3] = v.fog_ambient;
-                    pc.params[0] = v.ambient * light_gain_;
-                    pc.params[1] = v.fog_density;
+                    // (the game's light and fog with the weather's, weather_light)
+                    float sun, ambient, fog_density;
+                    weather_light(v, sun, ambient, fog_density, pc.fog_color);
+                    pc.sun[3] = sun * light_gain_;
+                    pc.params[0] = ambient * light_gain_;
+                    pc.params[1] = fog_density;
                     pc.params[2] = v.fog_start;
                     pc.params[3] = before;
                     pc.quality[0] = pass == 0 ? float(samples_) + alpha_seed : -float(samples_);
@@ -2109,6 +2330,9 @@ void R3DRenderer::record_world(const Frame& f) {
                     }
                     draw_runs(translucent_, blob_);
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_);
+                    // Our rain falls among the world's see-through surfaces
+                    if (rain_here)
+                        vkCmdDraw(cmd, uint32_t(rain_vertices_.size()), 1, uint32_t(f.vcount + backs_uploaded_), 0);
                 }
             }
             i = j;
@@ -2159,12 +2383,15 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     static const bool rt_split = nico::env("NICO_RT_SPLIT") != nullptr;   // debugging aid: traced left, shadow map right
     static const float ao_rays = nico::env("NICO_AO_ALL_RAYS") ? 20.5f : 20.0f;   // debugging aid: no probing rays first (ao.frag)
     const GiTune gi = gi_tune();
+    // The occlusion fades with the fog actually drawn, the weather's included
+    float ao_sun, ao_ambient, ao_fog, ao_fog_color[4];
+    weather_light(w, ao_sun, ao_ambient, ao_fog, ao_fog_color);
     float ap[24] = {w.proj[0] / (full ? widen : 1.0f), w.proj[5], w.proj[8] / (full ? widen : 1.0f),
                     w.proj[9], vx * sx + jitter_x, w.y * sy + jitter_y, vw * sx, w.h * sy,
-                    ao_radius, std::min(ao_strength_, 1.0f) * 0.85f * ao_gain, w.fog_density, w.fog_start,
+                    ao_radius, std::min(ao_strength_, 1.0f) * 0.85f * ao_gain, ao_fog, w.fog_start,
                     alpha_seed, 0.12f * float(out_h), rt_ao_ ? ao_rays : 0.0f, rt_split ? 1.0f : 0.0f,
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
-                    w.ambient * light_gain_, 0.0f, 0.0f, 0.0f};
+                    ao_ambient * light_gain_, 0.0f, 0.0f, 0.0f};
     auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;
@@ -2313,7 +2540,7 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},
                    .hud = {corners ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
-                   .sky = {clouds_drift(), 0, sun_ > 0 ? 1.0f : 0.0f, hud_between_screens() ? 4.0f : 0.0f},
+                   .sky = {clouds_drift(), 0, sun_ > 0 && weather_.overcast * outdoor_ < 0.5f ? 1.0f : 0.0f, hud_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
@@ -2583,6 +2810,14 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         gpu_time_mark(cmd, GPU_START);
     }
     f.vcount = scene_ ? scene_->vertices.size() : 0;
+    // Our rain, in the world viewport's view space, after the scene's vertices
+    rain_vertices_.clear();
+    if (scene_)
+        for (const R3DViewport& v : scene_->viewports)
+            if (v.world && v.proj[5] != 0) {
+                float time = (float(scene_->frame % 100000) + interp_) / 57.5f;
+                rain_.build(v, time, 2.0f / (std::fabs(v.proj[5]) * float(f.out_h)), rain_vertices_);
+            }
     record_uploads(f);
     update_atmosphere(f.lay, f.out_w, f.out_h);
 

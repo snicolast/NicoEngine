@@ -15,7 +15,10 @@
 
 #include "dlss.h"
 #include "r3d_raytrace.h"
+#include "r3d_rain.h"
 #include "r3d_scene.h"
+#include "r3d_shelter.h"
+#include "r3d_weather.h"
 #include "image_io.h"
 #include "screen_2d.h"
 #include "vk_presenter.h"
@@ -63,6 +66,10 @@ public:
     void set_scene(const R3DScene* scene) {
         scene_ = scene;
         scene_serial_++;
+        if (scene) {
+            step_weather(*scene);
+            rain_.observe(*scene);
+        }
     }
     void set_layers(const uint32_t* back, const uint32_t* front);   // 496x384 BGRA each
     // High-resolution text: the glyph atlas (once) and, with every set_layers,
@@ -156,6 +163,20 @@ public:
     // Shafts of sunlight streaming out between trees and silhouettes where
     // the sun is in or near the picture (not in the original); 0 = off, 1 = default
     void set_light_shafts(float strength) { rays_strength_ = strength; }
+    // Rain where the game has its own (Material::Rain) or the weather asks
+    // for it (not in the original): 0 = off, 1 = light, 2 = heavy
+    void set_rain(int level) { rain_.set_level(level); }
+    // Lightning where it rains or in a dark grey fog (not in the original):
+    // flashes light up the fog now and then, so the trees stand out against it
+    void set_lightning(bool on) { lightning_ = on; }
+    // Weather over the game's light (r3d_weather.h); it changes over a few seconds
+    void set_weather(const R3DWeather& w) { weather_target_ = w; }
+    // For the weather's sound: how much of the renderer's own rain falls now
+    // (0..1), and the lightning strikes begun so far, with the last one's id
+    float own_rain() const { return std::min(rain_.amount(), weather_.rain * outdoor_); }
+    int strikes() const { return strikes_; }
+    int last_strike() const { return bolt_id_; }
+    static constexpr int BOLT_SEGMENTS = 24;   // atmosphere.glsl: segments of a lightning channel
 
 private:
     struct Buffer {
@@ -331,6 +352,20 @@ private:
     VkPipeline rays_ = VK_NULL_HANDLE;
     float rays_strength_ = 0;
     float sun_uv_[2] = {}, sun_light_ = 0;   // the sky's sun in the 3D image this frame; 0: none to stream from
+    // The weather (r3d_weather.h, r3d_rain.h, r3d_shelter.h)
+    bool lightning_ = false;
+    int bolt_id_ = -1, bolt_count_ = 0, bolt_main_ = 0;   // the lightning channel of the current strike
+    int strikes_ = 0;                                     // strikes begun (strikes)
+    float bolt_azimuth_ = 0;
+    float bolt_seg_[BOLT_SEGMENTS * 4] = {};
+    R3DRain rain_;
+    R3DWeather weather_target_, weather_;   // asked for, and shown (eased towards it)
+    float outdoor_ = 0;    // 0..1: how much the weather shows (daylight, a backdrop behind the world, no roof)
+    R3DShelter shelter_;   // a roof over the camera
+    void step_weather(const R3DScene& scene);
+    // The weather's light and fog on a viewport of the world
+    void weather_light(const R3DViewport& v, float& sun, float& ambient, float& fog_density, float fog_color[4]) const;
+    std::vector<R3DVertex> rain_vertices_;   // this image's drops, after the scene's vertices (and the backs)
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;

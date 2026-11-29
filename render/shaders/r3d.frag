@@ -371,6 +371,63 @@ vec3 sky_ambient(vec3 n) {
     return mix(vec3(1.0), c, 0.35 * atm.sunlight.z);
 }
 
+// Where lightning lights the world from (view space): above the strike, or
+// straight overhead
+vec3 lightning_dir() {
+    return dot(atm.bolt_light.xyz, atm.bolt_light.xyz) > 0.0 ? atm.bolt_light.xyz : atm.axes[1].xyz;
+}
+
+// Rain on the world (r3d_rain.h): soaked surfaces are darker and reflect the
+// light of the fog around them (and the lightning) with a Fresnel sheen,
+// strongest on the ground, where puddles gather and falling drops ring the
+// water. lit: the lit colour; n: the normal (view space); p: world position;
+// px: size of a pixel there (world units). Returns the wet colour.
+vec3 wet_surface(vec3 lit, vec3 n, vec3 p, float px) {
+    float wet = atm.rain.x;
+    vec3 N = normalize(n);
+    float up = dot(atm.axes[1].xyz, N);
+    float ground = smoothstep(0.55, 0.9, up);
+    // Puddles in the hollows of a slow noise, with ragged edges
+    float hollow = 0.7 * atm_noise(vec3(p.xz * 0.06, 0.5)) + 0.3 * atm_noise(vec3(p.xz * 0.3, 2.5));
+    float puddle = ground * smoothstep(0.6, 0.65, hollow);
+    lit *= 1.0 - wet * (0.15 + 0.2 * ground + 0.25 * puddle);
+    // Ripples: in each cell of the ground a drop lands now and then, splashes
+    // and a ring spreads from it; they fade out where a ring gets thinner
+    // than a pixel. Splashes also land on whatever faces up (an animal's back).
+    float ripple = 0.0, splash = 0.0;
+    float detail = 1.0 - smoothstep(0.1, 0.35, px);
+    if (up > 0.5) {
+        const float CELL = 3.0;
+        vec2 cell = floor(p.xz / CELL);
+        for (int k = 0; k < 2; k++) {   // two drops per cell, out of step
+            vec3 h = vec3(cell, float(k) * 7.31);
+            float t = fract(atm.camera.w * 1.3 + atm_hash(h + 0.17));
+            vec2 at = (cell + 0.25 + 0.5 * vec2(atm_hash(h + 3.1), atm_hash(h + 5.7))) * CELL;
+            float r = length(p.xz - at);
+            float d = r - t * 0.9;
+            ripple += exp(-d * d / 0.012) * (1.0 - t) * (1.0 - t);
+            splash += exp(-r * r / 0.06) * (1.0 - smoothstep(0.0, 0.12, t));
+        }
+        ripple *= detail * smoothstep(0.85, 0.97, up) * wet;
+        splash *= smoothstep(0.5, 0.8, up) * wet;
+    }
+    vec3 V = normalize(view_pos);
+    vec3 R = reflect(V, N);
+    float facing = clamp(dot(-V, N), 0.0, 1.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    float gloss = wet * mix(0.2, 1.6, max(0.25 * ground, puddle));
+    vec3 sky = vp.fog_color.rgb * vp.fog_color.a;
+    if (max(sky.r, max(sky.g, sky.b)) < 0.02) sky = atm.haze.rgb * 0.4;
+    // Low reflections meet the trees around, dark; high ones the lit fog
+    float rise = dot(atm.axes[1].xyz, R);
+    vec3 env = sky * (min(mist_light(R), vec3(2.5)) * mix(0.5, 1.3, smoothstep(0.0, 0.4, rise)) + lightning_glow(R) * puddle);
+    // Lightning glints on the wet ground, from overhead
+    float glint = pow(max(dot(R, lightning_dir()), 0.0), 16.0) * atm.mist.w * 0.6;
+    // Rings catch the light of the fog, most of all on the puddles
+    vec3 rings = (ripple * (0.2 + 0.8 * puddle) + splash * 1.5) * sky * mist_light(N);
+    return mix(lit, env, min(fresnel * gloss, 1.0)) + rings + glint * gloss * vec3(0.9, 0.95, 1.0);
+}
+
 // Spotlight of the original (spec 7.1): a lobe around a point of the view
 // (spot_lobe), fading with distance past the extent. x: lobe on the light,
 // y: lobe on the fog
@@ -475,6 +532,10 @@ void main() {
     // the picture it makes: the textures are filtered for the latter)
     float lod_scale = vp.quality.z > 0.0 ? vp.quality.z : 1.0;
     vec2 duv_dx = dFdx(uv) * lod_scale, duv_dy = dFdy(uv) * lod_scale;
+    // World position (rain on the world), and its size of a pixel
+    vec3 world_pos = atm.camera.xyz + vec3(dot(atm.axes[0].xyz, view_pos), dot(atm.axes[1].xyz, view_pos),
+                                          dot(atm.axes[2].xyz, view_pos));
+    float world_px = length(fwidth(world_pos));
     // Motion vector in pixels; NDC is linear across the screen, so its
     // derivatives give the viewport size without passing it in
     vec2 ndc = clip_now.xy / clip_now.w;
@@ -563,12 +624,22 @@ void main() {
     bool effect = vp.fog_color.w >= 0.0 &&
                   (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR | ACTOR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
     if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
+    // Our rain (r3d_rain.cpp): a streak lit like the fog around it, brightest
+    // along its middle and towards its head; lightning makes it flash
+    if ((flags & RAIN) != 0u) {
+        float across = 1.0 - uv.x * uv.x;
+        float along = smoothstep(0.0, 0.12, uv.y) * (1.0 - 0.7 * uv.y);
+        vec3 air = vp.fog_color.rgb * vp.fog_color.a;
+        if (max(air.r, max(air.g, air.b)) < 0.02) air = atm.haze.rgb * 0.4;
+        vec3 lit = air * mist_light(view_pos) * 1.5 + 0.05 + atm.mist.w * vec3(0.9, 0.95, 1.0);
+        c = vec4(lit, c.a * across * along);
+    }
 
     vec3 n = normal;
     float s = 0.0;
     bool sunlit = false;      // the sun lights it: its shadows are looked for
     vec2 sun_count = vec2(-1.0, 0.0);   // traced shadows: this pixel's two rays (sun_probe), -1 where there are none
-    if ((flags & LUMINOUS) == 0u) {
+    if ((flags & (LUMINOUS | RAIN)) == 0u) {
         s = (flags & FIXED_SHADE) != 0u ? fixed_shade : dot(vp.sun.xyz, n);
         s = clamp(s, -1.0, 1.0);
         s = max(s, 0.0);
@@ -593,7 +664,7 @@ void main() {
     // probes' smooth sun stays for its glint and fill
     bool car_pixel = (flags & CAR) != 0u && sun_shadowed();
     float car_sun = probe.x;
-    if ((flags & LUMINOUS) == 0u) {
+    if ((flags & (LUMINOUS | RAIN)) == 0u) {
         if (sunlit) {
 #ifdef RAY_TRACING
             float shade = sun_count.x >= 0.0 ? traced_shadow(sun_part, sun_block) : sun_shadow(n);
@@ -629,6 +700,10 @@ void main() {
             float sunward = max(dot(nn, vp.sun.xyz), 0.0) * clamp(vp.sun.w, 0.0, 1.0);
             light += rim * atm.looks.x * (vec3(0.62, 0.72, 0.9) * sky + vec3(1.0, 0.82, 0.58) * sunward);
         }
+        // Lightning lights the world for a moment from where it strikes:
+        // what faces it stands out, what faces away stays dark
+        if (atm.mist.w > 0.0 && (flags & WORLD) != 0u && length(n) > 0.0)
+            light += atm.mist.w * (0.12 + 0.75 * max(dot(normalize(n), lightning_dir()), 0.0));
         // Global illumination: the ambient light in the colour of the sky
         if (atm.gi.y > 0.0 && atm.sunlight.z > 0.0) {
             bool clear = (flags & WORLD) != 0u;
@@ -715,6 +790,8 @@ void main() {
                       (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u ? atm.sunlight.x : 1.0);
             c.rgb += f;
         }
+        if (atm.rain.x > 0.0 && (flags & WORLD) != 0u && vp.quality.x > 0.0 && length(n) > 0.0)
+            c.rgb = wet_surface(c.rgb, n, world_pos, world_px);
     }
     // Sega Rally 2 (not in the original): clear coat on the cars' paint, and
     // their glass. The game marks both specular; the cars are the player's
@@ -795,7 +872,10 @@ void main() {
 
     float fog = params.y * clamp(vp.params.z + (-view_pos.z) * vp.params.y, 0.0, 1.0);
     vec3 fog_color = vp.fog_color.rgb * vp.fog_color.a;
-    if ((flags & WORLD) != 0u && fog > 0.0) fog_color = fog_color * mist_light(view_pos) + atm.spot_fog.rgb * spotlight().y;
+    // The lightning channel shows only where the fog hides almost everything
+    if ((flags & WORLD) != 0u && fog > 0.0)
+        fog_color = fog_color * (mist_light(view_pos) + lightning_glow(view_pos) * pow(fog, 6.0) * smoothstep(0.9, 1.0, fog)) +
+                    atm.spot_fog.rgb * spotlight().y;
     c.rgb = mix(c.rgb, fog_color, fog);
     // The modern torch's beam in the air between the eye and this surface
     if ((flags & WORLD) != 0u && -view_pos.z > 0.0) c.rgb += torch_air(view_pos.xy / -view_pos.z, length(view_pos));

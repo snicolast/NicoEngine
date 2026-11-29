@@ -30,6 +30,7 @@ Material material_of(const R3DVertex& x) {
         if (x.flags & f.r3d) m.flags |= f.material;
     m.flags |= game::traits(x.flags);
     if (game::drawn_shadow(x)) m.flags |= Material::DrawnShadow;
+    if (game::rain(x)) m.flags |= Material::Rain;
     m.texture = x.tex;
     m.replacement = replacement(x);
     m.fog = x.fog;

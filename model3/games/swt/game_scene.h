@@ -74,6 +74,9 @@ inline int follows(const R3DViewport& v) {
 // Nothing the game draws is known to be a shadow's patch
 inline bool drawn_shadow(const R3DVertex&) { return false; }
 
+// No rain of its own
+inline bool rain(const R3DVertex&) { return false; }
+
 // The renderer's extras (render/extras.h) were made for another game and
 // never tried on this one: off until a player turns them on
 constexpr bool EXTRAS = false;

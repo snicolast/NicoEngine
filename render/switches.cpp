@@ -40,6 +40,11 @@ const std::vector<Switch>& switches() {
         // Light and colour
         {"NICO_FOG_SUN", "LW_FOGSUN", "x,y,z: the sun the fog is lit by, in view space"},
         {"NICO_MIST", "LW_MIST", "upwards,banks: the mist's shape"},
+        // The weather
+        {"NICO_RAIN", "LW_RAIN", "0 to 1: it rains that much, wherever the camera is (with Rain on)"},
+        {"NICO_RAIN_LOG", "LW_RAINDBG", "set: the game's rain and the renderer's, each game frame, in the console"},
+        {"NICO_SHELTER_LOG", "LW_SHELTERDBG", "set: whether a roof is over the camera, in the console"},
+        {"NICO_FLASH", "LW_FLASH", "0 to 1: a lightning flash that brightness, its channel where the camera looks"},
         {"NICO_TONE", "SR2_TONE", "two numbers: the tone curve"},
         // The cars
         {"NICO_CAR_FILL", "SR2_CAR_FILL", "two numbers: the light the cars are filled with"},

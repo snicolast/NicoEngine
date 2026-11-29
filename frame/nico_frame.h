@@ -81,6 +81,10 @@ struct Material {
         // It casts no shadow of its own: light, not a thing (Star Wars
         // Trilogy's laser bolts, blades, engines and fire)
         CastsNoShadow = 1 << 22,
+        // The game's own rain (a few streaks drawn where it rains: The Lost
+        // World's T-Rex forest). A renderer with rain of its own lets it fall
+        // there in their place, slanted as they are, and hides them
+        Rain = 1 << 23,
     };
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured

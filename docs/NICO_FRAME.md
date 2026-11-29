@@ -106,5 +106,7 @@ shadow itself leaves out; the puffs, stones and drops of its remade dust are
 no model, in a view of their own after the world's (the material's `texture`
 and `specular` are then the builder's words about the particle, not a
 texture's: a renderer that knows them draws it, and a camera elsewhere finds
-it turned to itself); Star Wars Trilogy's explosions and sand have none
-yet.
+it turned to itself); The Lost World's own rain, a few dozen streaks in its
+T-Rex forest, is `Material::Rain` (the hook `game::rain`), which a renderer
+with rain of its own fades out where its drops fall; Star Wars Trilogy's
+explosions and sand have none yet.

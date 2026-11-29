@@ -5,6 +5,8 @@
 #include <cstring>
 #include <iterator>
 
+#include "r3d_weather.h"
+
 namespace nico {
 
 namespace {
@@ -34,6 +36,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_torch", &Extras::torch, "Modern torch", "The night's spotlight as a modern torch: shaded, soft, its beam glowing in the air", false},
     {"fx_night_sky", &Extras::night_sky, "Night sky", "Faint moonlit clouds on a deep blue behind dark scenes the game leaves black", false},
     {"fx_shafts", &Extras::shafts, "Light shafts", "Shafts of sunlight stream out between trees and silhouettes when the sun is in view", false},
+    {"fx_lightning", &Extras::lightning, "Lightning", "Lightning flashes and bolts in storms, in the game's own rain and its grey fog", false},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -42,7 +45,7 @@ constexpr Switch SWITCHES[] = {
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
+                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
 
 }   // namespace
 
@@ -71,6 +74,15 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
             add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
                 "The sun's shadows, and the ambient occlusion, traced through the world", true)
                 .choices = {"Off", "Shadows", "Shadows + AO"};
+        } else if (name == "fx_weather") {
+            Setting& s = add(id, "Weather", Setting::Kind::Choice, now.weather, initial.weather,
+                             "Clouds, fog, rain or a storm over the game's own light, outdoors in daylight", false);
+            s.choices = {"Game's own"};
+            for (const char* n : R3DWeather::NAMES) s.choices.push_back(n);
+        } else if (name == "fx_rain") {
+            add(id, "Rain", Setting::Kind::Choice, now.rain, initial.rain,
+                "A dense fall of rain where the game or the weather rains; the world gets wet", false)
+                .choices = {"Off", "Light", "Heavy"};
         } else if (name == "fx_saturation") {
             Setting& s = add(id, "Colour saturation", Setting::Kind::Level, now.saturation, initial.saturation, "How vivid the colours are (100% = original)", false);
             s.least = 0, s.most = 200, s.step = 10, s.unit = "%";
@@ -92,6 +104,8 @@ bool set_extra(Extras& extras, const std::string& id, int value) {
         if (!s.takes(value)) return false;
         if (id == "fx_bloom") extras.bloom = value;
         else if (id == "fx_ray_tracing") extras.ray_tracing = value;
+        else if (id == "fx_weather") extras.weather = value;
+        else if (id == "fx_rain") extras.rain = value;
         else if (id == "fx_saturation") extras.saturation = value;
         else if (id == "fx_gamma") extras.gamma = value;
         else
@@ -119,6 +133,8 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
+    l.weather = std::clamp(e.weather, 0, int(std::size(R3DWeather::NAMES))), l.rain = std::clamp(e.rain, 0, 2);
+    l.lightning = e.lightning;
     return l;
 }
 

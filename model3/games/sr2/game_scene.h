@@ -64,6 +64,9 @@ inline bool drawn_shadow(const R3DVertex& x) {
            (x.color >> 24) < 255;
 }
 
+// It never rains in its stages
+inline bool rain(const R3DVertex&) { return false; }
+
 // The renderer's extras (render/extras.h) were made for this game: they are
 // on where a player never said otherwise, as in the game's own program
 constexpr bool EXTRAS = true;

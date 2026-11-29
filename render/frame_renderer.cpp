@@ -61,6 +61,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_hdr(l.hdr);
     r3d_.set_rim_light(l.rim);
     r3d_.set_modern_torch(l.torch);
+    r3d_.set_night_sky(l.night_sky);
     r3d_.set_reflections(l.reflections);
     r3d_.set_global_illumination(l.bounced);
     r3d_.set_sharpen(l.sharpen);

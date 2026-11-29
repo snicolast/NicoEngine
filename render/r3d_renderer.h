@@ -150,6 +150,9 @@ public:
     // The spotlight (spec 7.1) drawn as a modern torch: shaded by the
     // surfaces, soft rim, glowing in the air (not in the original)
     void set_modern_torch(bool on) { modern_torch_ = on; }
+    // A night sky behind a dim world the game leaves on a black backdrop:
+    // the drawn skies' clouds, faintly moonlit on a deep blue (not in the original)
+    void set_night_sky(bool on) { night_sky_ = on; }
 
 private:
     struct Buffer {
@@ -313,6 +316,9 @@ private:
     bool soft_particles_ = false;
     bool hdr_ = false;
     bool rim_ = false, modern_torch_ = false;
+    bool night_sky_ = false;
+    bool back_black_ = false;   // the back layer is all black in the 4:3 area (set_layers)
+    float night_level_ = 0;     // how much of the night sky shows, eased towards 0 or 1
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;

@@ -349,6 +349,7 @@ void Viewer::load_settings() {
 
 // A setting's value kept in the file from now on
 void Viewer::keep(const std::string& id, int value) {
+    if (menu_.is_open()) menu_.refresh(id, value);   // (changed by a key while the options are open beside)
     if (const auto it = saved_.find(id); it != saved_.end() && it->second == value) return;
     saved_[id] = value;
     CreateDirectoryA("save", nullptr);
@@ -376,6 +377,7 @@ void Viewer::toggle_menu() {
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
     menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
+    options_focused_ = options_take_focus_ = true;
     session_.under_menu(true);
 }
 
@@ -747,7 +749,7 @@ void Viewer::export_textures() {
 // true: the key was the viewer's (Esc otherwise closes the window, F11 goes
 // full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
-    if (menu_.is_open()) return menu_key(vk, repeat);
+    if (menu_has_keys()) return menu_key(vk, repeat);
     const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing());
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
@@ -866,7 +868,7 @@ bool Viewer::run(viewer::Cmd cmd) {
 // A click in the picture selects the model under it; with Ctrl it lets go of
 // the selected one, wherever it lands
 void Viewer::click(int x, int y, bool let_go) {
-    if (session_.playing() || menu_.is_open()) return;
+    if (session_.playing()) return;   // (a click on the options' window is ImGui's, never here)
     if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
     // (on one of the gizmo's handles: a drag of it begins, and nothing is picked)
     if (editor_on() && gizmo_hover_ >= 0 && gizmo_held_ < 0) {   // (Ctrl as well: it is for steps)
@@ -1045,7 +1047,7 @@ int Viewer::run(const Args& args) {
             if (GetKeyState(VK_MENU) >= 0) click(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), (wp & MK_CONTROL) != 0);
             return true;
         case WM_MOUSEWHEEL:
-            if (!session_.playing() && !menu_.is_open()) camera_.wheel(float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA);   // (poll moves the camera)
+            if (!session_.playing()) camera_.wheel(float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA);   // (poll moves the camera)
             return true;
         }
         return false;
@@ -1120,7 +1122,7 @@ int Viewer::run(const Args& args) {
             session_.running()->controls(in_front ? &held : nullptr);
         }
         if (session_.on_frame()) take_live_frame();
-        if (!session_.playing() && !menu_.is_open()) poll(dt);
+        if (!session_.playing() && !menu_has_keys()) poll(dt);
         if (scene_dirty_) refresh();
         // The editor: made anew every picture (not while the game goes; under
         // the menu as it is, answering nothing), and the picture in its hole

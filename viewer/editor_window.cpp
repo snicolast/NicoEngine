@@ -27,10 +27,8 @@ void Viewer::place_picture() {
 // console below). The picture is drawn in the hole they leave (area_), with
 // the view's switches over its corners. Where the panels are left is kept
 // (NicoEngine-editor.ini); Window > Reset layout puts them back.
-// Under the menu (F1) it is drawn as it is and answers nothing
+// The options (F1) open beside it leave it working
 void Viewer::draw_editor() {
-    const bool under_menu = menu_.is_open();
-    if (under_menu) ImGui::BeginDisabled();
     draw_top_bar();
     draw_status_bar();
 
@@ -73,7 +71,6 @@ void Viewer::draw_editor() {
     if (show_console_) draw_console();
     if (show_help_) draw_help();
     if (show_look_) draw_look();
-    if (under_menu) ImGui::EndDisabled();
 }
 
 // The bar along the top: the menus (each item does what its key does), what

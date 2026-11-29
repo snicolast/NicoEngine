@@ -34,12 +34,14 @@ void Viewer::draw_options() {
         if (in.x != at.x || in.y != at.y) ImGui::SetNextWindowPos(in, ImGuiCond_Always);
     }
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
-    ImGui::SetNextWindowFocus();
+    // (in front when it opens; then only when clicked, so the panels and the picture can be)
+    if (options_take_focus_) ImGui::SetNextWindowFocus(), options_take_focus_ = false;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0x1A, 0x1C, 0x20, 246));
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav;
     const bool shown = ImGui::Begin("##options", nullptr, flags);
+    options_focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
     if (!shown) return ImGui::End();

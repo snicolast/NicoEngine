@@ -635,6 +635,11 @@ void test_pointer() {
     CHECK(of(m, "volume").value == 7 && of(m, "share").value == 100 && m.chosen() == 3);
     std::vector<std::string> changed = m.take_changed();
     CHECK(changed.size() == 1 && changed[0] == "volume");
+    // (changed elsewhere: shown as it is, not the menu's change)
+    m.refresh("volume", 4);
+    m.refresh("volume", 11);   // (more than it may be)
+    m.refresh("nothing", 1);
+    CHECK(of(m, "volume").value == 4 && m.take_changed().empty() && m.chosen() == 3);
     m.go_to(0);
     m.set(1, 2);
     m.set(0, 0);

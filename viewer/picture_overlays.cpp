@@ -206,7 +206,7 @@ void Viewer::draw_gizmo() {
     const float x = scene_[0], y = scene_[1], w = scene_[2], h = scene_[3];
     const bool inside = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x + w && io.MousePos.y < y + h;
     const ImVec2 mouse = pointer_in_window();
-    if (gizmo_held_ < 0 && inside && !io.WantCaptureMouse && camera_.drag() == Drag::None && !menu_.is_open())
+    if (gizmo_held_ < 0 && inside && !io.WantCaptureMouse && camera_.drag() == Drag::None)
         gizmo_hover_ = nico::gizmo_handle(gizmo_, mouse.x, mouse.y, ImGui::GetFontSize() * 0.5f);
     const int lit = gizmo_held_ >= 0 ? gizmo_held_ : gizmo_hover_;
 

@@ -356,6 +356,13 @@ private:
     // runs until the program ends): going, with the keyboard the cabinet's, or held
     viewer::GameSession session_;
     nico::Menu menu_;
+    // The options (F1) beside the editor, not over it: with the game held the
+    // picture, its camera and the panels go on working while it is open. The
+    // keys are the menu's while its window is in front (clicked), and the
+    // program's otherwise. While the game plays the menu holds it, as before
+    bool options_focused_ = false;
+    bool options_take_focus_ = false;   // (put in front the next time it is drawn: just opened)
+    bool menu_has_keys() const { return menu_.is_open() && (options_focused_ || session_.playing()); }
     nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
     nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
 };

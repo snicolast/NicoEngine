@@ -46,14 +46,31 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // y how much of the fill a car in the shade keeps, z how much of its paint's sheen,
     // w the share of its sun it takes back as sky light there
     vec4 car_shadow;
+    // x: rim light on the world's creatures, people and vehicles (ACTOR; 0 = off);
+    // y: 1 = the spotlight (spec 7.1) as a modern torch: shaded, soft, glowing in the air
+    vec4 looks;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 
 // Spotlight lobe across the view (spec 7.1) for a view direction given as
-// slopes (x / -z, y / -z): the original's ellipse 1 - r^2
+// slopes (x / -z, y / -z): the original's ellipse 1 - r^2, or for the modern
+// torch a bright core fading softly into a dim spill a little past the
+// original rim, with the faint rings of a reflector
 float spot_lobe(vec2 slope) {
     vec2 e = (slope - atm.spot.xy) * atm.spot.zw;
-    return max(1.0 - dot(e, e), 0.0);
+    float r2 = dot(e, e);
+    if (atm.looks.y < 0.5) return max(1.0 - r2, 0.0);
+    float r = sqrt(r2);
+    float beam = pow(1.0 - smoothstep(0.0, 1.5, r), 1.3) + 0.35 * exp(-r2 * 5.0);
+    return beam * (1.0 + 0.05 * sin(r * 19.0) * (1.0 - smoothstep(0.6, 1.2, r)));
+}
+
+// The modern torch: its warm colour, and the light it leaves in the night
+// air along a view ray of length d (in-scattering), so the beam itself shows
+const vec3 TORCH_TINT = vec3(1.0, 0.93, 0.8);
+vec3 torch_air(vec2 slope, float d) {
+    if (atm.looks.y < 0.5 || atm.spot.z <= 0.0) return vec3(0.0);
+    return atm.spot_color.rgb * TORCH_TINT * spot_lobe(slope) * (1.0 - exp(-d / 250.0)) * 0.11;
 }
 
 // Scroll fog of the original hardware over a colour of the 2D layers behind

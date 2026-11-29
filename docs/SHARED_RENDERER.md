@@ -1,0 +1,62 @@
+# One renderer for the engine and the games
+
+Each Model 3 game draws with its own copy of the same Vulkan renderer (`src/video`), and the engine with
+another (`render/`, Sega Rally 2's of commit `1c39d9a`). They have grown apart. The aim: one renderer, the
+engine's, that every game builds and draws with, and that names no game (docs/GAME_API.md, rule 1). The Lost
+World goes first, as it went first with the game API.
+
+## Where they differ (The Lost World and `render/`, 2026-11-29)
+
+About 2,260 lines of `r3d_renderer.cpp` differ, 730 of `r3d.frag`, 400 of `compose.frag` and 400 of
+`vk_presenter.cpp`.
+
+What The Lost World's renderer has and `render/` has not:
+
+| What | Where in the game | What the game gives it |
+|---|---|---|
+| MSAA, anisotropic filtering and supersampling changed while running (`set_msaa`, `set_aniso`, `set_supersample`, `apply_pending`) | `r3d_renderer.*` | the video menu |
+| Texture uploads waiting for the next frame's commands, not the GPU idle (`Upload`, `record_pending_uploads`, `bind_pending_uploads`) | `r3d_renderer.*` | nothing |
+| The last image composed again on a fast monitor (`record_repeat`, HALF FRAME RATE) | `r3d_renderer.*` | the frame rate setting |
+| Dynamic resolution within a GPU budget (`set_gpu_budget`, `update_dynamic_scale`) | `r3d_renderer.*` | the time between images |
+| NVIDIA DLAA and DLSS (`dlss.cpp`, `dlss_bridge.*`, `dlss_loader.cpp`) | `src/video`, `third_party/ngx` | mode and model |
+| Rim light on the world's creatures, people and vehicles | `r3d.frag` | a switch |
+| The night stages' spotlight as a modern torch | `r3d.frag`, `atmosphere.glsl` | a switch |
+| A procedural night sky behind a black backdrop | `r3d_renderer.*`, `atmosphere.glsl` | a switch |
+| The back layers moving between game frames (`SkyMotion`, `set_sky_rows`, `set_back_shift` with the camera) | `sky_motion.*`, `compose.frag` | each back row's layer and scroll |
+| Soft drifting clouds drawn in their own pass (`sky_fields.frag`) | `r3d_renderer.*` | the procedural skies |
+| Light shafts from the sun (`rays.frag`) | `r3d_renderer.*` | a level |
+| Diffusion behind the HUD and an exposure that adapts (`record_diffusion`, `record_exposure`) | `r3d_renderer.*`, `compose.frag` | bloom, HDR |
+| Weather: rain, a roof over the camera, lightning, the weather's light and fog (`r3d_rain.*`, `r3d_shelter.*`, `r3d_weather.h`) | `src/video`, `atmosphere.glsl` | the weather asked for; the renderer tells the sound how much rain falls and when lightning strikes |
+| The guns' crosshairs, a player's own picture too (`set_crosshair`, `set_crosshair_picture`) | `compose.frag` | where each gun points |
+
+What `render/` has and The Lost World's renderer has not: global illumination and reflections (ray traced),
+a picture in part of the window (`set_area`, the editor), the HUD to the corners and split screens, Sega
+Rally 2's car probes and car light, the alpha pass for anti-aliasing (`alpha_taa.frag`), the menu's backdrop,
+the pixel aspect and the GPU time report. And the cut it made from the game: it reads no game class
+(`screen_2d.h` holds the few numbers it took from the tile generator and the packs; a pack's picture is a
+`nico::Image`).
+
+## The order
+
+Part 1 is the engine's alone, a pull request each. With each new effect off, Sega Rally 2's and Star Wars
+Trilogy's frames are drawn as before; with it on, The Lost World run with F5 looks as its own program does.
+
+1. **The plumbing, nothing seen:** settings changed while running, uploads that wait for the next frame,
+   the repeated image, dynamic resolution.
+2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
+3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
+   `fx_rim` and `fx_torch` on the Effects page.
+4. **The sky:** the night sky, the back layers between frames, the drifting clouds.
+5. **Light shafts, diffusion and the adapting exposure.**
+6. **The weather:** rain, the roof, lightning, the weather's light and fog, given by the game as values
+   (no game's name), with what the sound needs back.
+7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's
+   own program gives its own.
+
+Part 2: where a public game takes the renderer from (it is not decided: a public repository of the renderer
+alone, NicoEngine made public, or a copy in each game).
+
+Part 3: The Lost World deletes its own renderer (`r3d_renderer.*`, `r3d_raytrace.*`, `vk_presenter.*`,
+`ui_overlay.*`, `dlss*`, `r3d_rain.*`, `r3d_shelter.*`, the shaders) and builds the shared one; its scene
+builder, tile generator and packs stay the game's. The picture is compared with today's before it is merged:
+a player sees no change.

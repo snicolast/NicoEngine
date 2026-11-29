@@ -145,6 +145,11 @@ public:
     // HDR lighting (not in the original): the 3D image keeps highlights above
     // white and the composition rolls them off, with a gently adapting exposure
     void set_hdr(bool on) { hdr_ = on; }
+    // Rim light on the world's creatures, people and vehicles (R3D_ACTOR; not in the original)
+    void set_rim_light(bool on) { rim_ = on; }
+    // The spotlight (spec 7.1) drawn as a modern torch: shaded by the
+    // surfaces, soft rim, glowing in the air (not in the original)
+    void set_modern_torch(bool on) { modern_torch_ = on; }
 
 private:
     struct Buffer {
@@ -307,6 +312,7 @@ private:
     VkDescriptorSet diff_sets_[2] = {};   // sources: diff_a_, diff_b_
     bool soft_particles_ = false;
     bool hdr_ = false;
+    bool rim_ = false, modern_torch_ = false;
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;

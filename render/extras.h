@@ -45,6 +45,14 @@ struct Extras {
     bool night_sky = false;
     // Shafts of sunlight from the sun in or near the picture. Not in Extras::all(): as rim
     bool shafts = false;
+    // The weather over the game's light, outdoors in daylight: 0 the game's
+    // own, then R3DWeather::NAMES (Sunny, Cloudy, Fog, Rain, Storm). Not in Extras::all(): as rim
+    int weather = 0;
+    // Rain where the game rains or the weather asks for it: 0 off, 1 light,
+    // 2 heavy; the world gets wet. Not in Extras::all(): as rim
+    int rain = 0;
+    // Lightning in storms, in the game's own rain and its dark grey fog. Not in Extras::all(): as rim
+    bool lightning = false;
     // Edges smoothed over the finished picture (FXAA): what a card without
     // DLSS gets in Sega Rally 2 in the place of MSAA. Not in Extras::all()
     bool fxaa = false;
@@ -81,6 +89,8 @@ struct ExtraLevels {
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool rim = false, torch = false, night_sky = false, shafts = false;
+    int weather = 0, rain = 0;   // as Extras'
+    bool lightning = false;
     bool operator==(const ExtraLevels&) const = default;
 };
 // Where a game keeps its calibration of the extras (nico::Look, frame/source.h),

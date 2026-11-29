@@ -44,7 +44,9 @@ enum : uint32_t {
     R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people
     R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)
     R3D_CASTS_NO_SHADOW = 1 << 21,   // casts none: light, not a thing (Material::CastsNoShadow)
+    R3D_RAIN = 1 << 22,        // a drop of the renderer's rain (r3d_rain.h), not the game's
     R3D_DUST = 1 << 23,        // DUST: ENHANCED: a particle drawn by r3d.frag's dust()
+    R3D_GAME_RAIN = 1 << 24,   // the game's own rain (Material::Rain): hidden while the renderer's falls
     // Fading in or out by the game's LOD (drawn translucent only for that): it
     // still casts a traced sun shadow, as solid as the top 6 bits say (0..63).
     // (As Sega Rally 2's own; no frame says so yet: r3d_raytrace.cpp)
@@ -95,10 +97,12 @@ struct R3DViewport {
 // light. The world viewport's gains on the sun and the ambient, and how clear
 // it is, times the strength (0: the game's own light; R3DRenderer's
 // atmosphere, r3d.frag). At 1 the ambient, all the shade has, loses 40%
-inline float r3d_sun_gains(const R3DViewport& w, float strength, float& sun_gain, float& ambient_gain) {
+// (weather_fog, overcast: the renderer's own weather where it shows, r3d_weather.h)
+inline float r3d_sun_gains(const R3DViewport& w, float strength, float& sun_gain, float& ambient_gain,
+                           float weather_fog = 0.0f, float overcast = 0.0f) {
     sun_gain = ambient_gain = 1.0f;
     if (strength <= 0.0f || w.sun_intensity <= 0.3f) return 0.0f;
-    float fogged = std::clamp(w.scroll_fog * 2.0f + w.fog_density * 300.0f, 0.0f, 1.0f);
+    float fogged = std::clamp(w.scroll_fog * 2.0f + std::max(w.fog_density, weather_fog) * 300.0f + overcast, 0.0f, 1.0f);
     float k = (1.0f - fogged) * std::min(strength, 1.0f);
     sun_gain = 1.0f + 0.45f * k;
     ambient_gain = 1.0f - 0.4f * k;

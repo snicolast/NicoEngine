@@ -63,6 +63,10 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_modern_torch(l.torch);
     r3d_.set_night_sky(l.night_sky);
     r3d_.set_light_shafts(l.shafts ? 1.0f : 0.0f);
+    // (weather 0: the game's own light, R3DWeather::preset's default)
+    r3d_.set_weather(R3DWeather::preset(l.weather - 1));
+    r3d_.set_rain(l.rain);
+    r3d_.set_lightning(l.lightning);
     r3d_.set_reflections(l.reflections);
     r3d_.set_global_illumination(l.bounced);
     r3d_.set_sharpen(l.sharpen);

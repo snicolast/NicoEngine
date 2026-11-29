@@ -730,6 +730,8 @@ add_executable(NicoEngine
     render/switches.cpp
     render/r3d_renderer.cpp
     render/r3d_raytrace.cpp
+    render/r3d_rain.cpp
+    render/r3d_shelter.cpp
     input/sdl_devices.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )

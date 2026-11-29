@@ -41,7 +41,7 @@ static Frame test_frame() {
                   Material::Bright | Material::Bodywork | Material::NoShadow;
     glass.texture = 0x0ABCDEF0;
     Material lamp;
-    lamp.flags = Material::SelfLit | Material::OwnShade | Material::CastsNoShadow;
+    lamp.flags = Material::SelfLit | Material::OwnShade | Material::CastsNoShadow | Material::Rain;
     Material mark;
     mark.flags = Material::Mark | Material::OwnShade | Material::InWorld;
     f.materials = {rock, glass, lamp, mark};
@@ -111,7 +111,7 @@ static void test_scene() {
     CHECK(glass.flags == (R3D_TEXTURED | R3D_TEX_ALPHA | R3D_ALPHA_TEST | R3D_MIRROR_V | R3D_SMOOTH_U | R3D_INVERT_RGB | R3D_TRANSLATOR |
                           R3D_CAR | R3D_NO_SHADOW));
     CHECK(glass.tex == 0x0ABCDEF0 && glass.replace == 0 && glass.fog == 0 && glass.spec == 0);
-    CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_CASTS_NO_SHADOW));
+    CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_CASTS_NO_SHADOW | R3D_GAME_RAIN));
     // A tool's mark: self-lit whatever shading it asks for, and still in the world
     CHECK(mark.flags == (R3D_LUMINOUS | R3D_WORLD));
     CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists, and among the backs)
@@ -331,6 +331,7 @@ static void test_extras() {
     const ExtraLevels on = levels_of(all);
     CHECK(on.haze == 1 && on.bloom == 1 && on.occlusion == 1 && on.shadows == 1 && on.sharpen == 0.5f && on.saturation == 1 && on.gamma == 1);
     CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun == 1 && on.soft && on.hdr && on.reflections && !on.fxaa && on.car_probes && on.car_shadows && !on.rim && !on.torch && !on.night_sky && !on.shafts);
+    CHECK(on.weather == 0 && on.rain == 0 && !on.lightning);   // (nor the weather)
     // Each one by itself: its setting sets it and nothing else, and the
     // renderer is told of it and of nothing else
     {
@@ -366,6 +367,11 @@ static void test_extras() {
             {"fx_torch", 1, ex([](Extras& x) { x.torch = true; }), lv([](ExtraLevels& l) { l.torch = true; })},
             {"fx_night_sky", 1, ex([](Extras& x) { x.night_sky = true; }), lv([](ExtraLevels& l) { l.night_sky = true; })},
             {"fx_shafts", 1, ex([](Extras& x) { x.shafts = true; }), lv([](ExtraLevels& l) { l.shafts = true; })},
+            {"fx_weather", 1, ex([](Extras& x) { x.weather = 1; }), lv([](ExtraLevels& l) { l.weather = 1; })},
+            {"fx_weather", 5, ex([](Extras& x) { x.weather = 5; }), lv([](ExtraLevels& l) { l.weather = 5; })},
+            {"fx_rain", 1, ex([](Extras& x) { x.rain = 1; }), lv([](ExtraLevels& l) { l.rain = 1; })},
+            {"fx_rain", 2, ex([](Extras& x) { x.rain = 2; }), lv([](ExtraLevels& l) { l.rain = 2; })},
+            {"fx_lightning", 1, ex([](Extras& x) { x.lightning = true; }), lv([](ExtraLevels& l) { l.lightning = true; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -394,8 +400,9 @@ static void test_extras() {
         e.bloom = k;
         CHECK(levels_of(e).bloom == bloom[k]);
     }
-    e.bloom = 9, e.ray_tracing = 7, e.saturation = 1000, e.gamma = 1;   // (values no menu gives)
+    e.bloom = 9, e.ray_tracing = 7, e.saturation = 1000, e.gamma = 1, e.weather = 40, e.rain = -3;   // (values no menu gives)
     CHECK(levels_of(e).bloom == 1.6f && levels_of(e).ray_tracing == 2 && levels_of(e).saturation == 2 && levels_of(e).gamma == 0.5f);
+    CHECK(levels_of(e).weather == 5 && levels_of(e).rain == 0);
     e = none;
     e.saturation = 150, e.gamma = 85;
     CHECK(levels_of(e).saturation == 1.5f && std::fabs(levels_of(e).gamma - 0.85f) < 1e-6f);
@@ -403,12 +410,13 @@ static void test_extras() {
     // (all of them on: FXAA, the rim light and the modern torch are not among
     // what the game starts with)
     Extras most = all;
-    most.fxaa = most.rim = most.torch = most.night_sky = most.shafts = true;
-    CHECK(!all.fxaa && !all.rim && !all.torch && !all.night_sky && !all.shafts);
+    most.fxaa = most.rim = most.torch = most.night_sky = most.shafts = most.lightning = true;
+    most.weather = 4, most.rain = 2;
+    CHECK(!all.fxaa && !all.rim && !all.torch && !all.night_sky && !all.shafts && !all.lightning && all.weather == 0 && all.rain == 0);
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 20);
+    CHECK(page.size() == 23);
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);
@@ -457,6 +465,11 @@ static void test_extras() {
     CHECK(sat->least == 0 && sat->most == 200 && sat->step == 10 && sat->text() == "100%");
     CHECK(gamma->least == 50 && gamma->most == 150 && gamma->step == 5 && gamma->text() == "100%");
     CHECK(sh->kind == Setting::Kind::Switch && sh->text() == "on");
+    const Setting *weather = find("fx_weather"), *rain = find("fx_rain");
+    CHECK(weather && rain);
+    if (!weather || !rain) return;
+    CHECK(weather->choices.size() == 6 && weather->choices[0] == "Game's own" && weather->text() == "Rain");
+    CHECK(rain->choices.size() == 3 && rain->text() == "Heavy");
 
     // A graphics card that traces no rays: what needs them is listed, off,
     // and cannot be changed; the values a player had are still theirs

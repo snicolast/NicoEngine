@@ -21,7 +21,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 shadow;     // strength (0 = off), texel size, normal offset (view units), depth bias
     vec4 soft;       // soft particles: x 1 = on, y: distance over which they fade into what is behind (view units);
                      // z: 1 = HDR lighting (no clipping at white in the 3D image)
-    vec4 mist;       // light in the game's fog: x strength (0 = off), y brighter upwards, z drifting banks
+    vec4 mist;       // light in the game's fog: x strength (0 = off), y brighter upwards, z drifting banks,
+                     // w lightning flash (0 = none)
     vec4 sunlight;   // clear outdoor scenes (SUN): x sun gain, y ambient gain, z warmth (0 = the game's own light)
     vec4 spot;       // spotlight of the world viewport (spec 7.1): centre as view slopes (x / -z, y / -z), 1 / radii
     vec4 spot_color; // its light colour (0 = none); w: distance where it starts
@@ -53,6 +54,14 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // The sun drawn in the drawn skies and its light shafts: direction in view
     // space, unit length (R3DRenderer::step_sky_sun)
     vec4 sky_sun;
+    // The weather (r3d_weather.h, r3d_rain.h; all 0 when off):
+    vec4 rain;       // x: how much it rains, 0..1: drops in the air, the world wet
+    vec4 wind;       // R3DRain::wind: direction across the ground (world x, z), gust 0..1, distance carried
+    vec4 bolt;       // lightning channel: x brightness (0 = none), y segments, z its azimuth in the world frame
+                     // (radians), w segments of the main channel (the rest are branches)
+    vec4 bolt_light; // xyz: direction the lightning lights the world from (view space; 0 = none)
+    vec4 bolt_seg[24];   // segments: azimuth (from bolt.z) and elevation of both ends, radians (R3DRenderer::BOLT_SEGMENTS)
+    vec4 weather;    // x how much the backdrop turns to a cloud grey, yzw that grey
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 
@@ -107,21 +116,70 @@ float atm_noise(vec3 x) {
                    mix(atm_hash(i + vec3(0, 1, 1)), atm_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
+// The lightning channel (r3d_renderer.cpp) seen in a world direction d: a
+// thin white core with a glow around it, the branches fainter. It shows in
+// the light of the fog (lightning_glow), so scenery in front hides it.
+float lightning_channel(vec3 d) {
+    if (atm.bolt.x <= 0.0) return 0.0;
+    float el = asin(clamp(d.y, -1.0, 1.0));
+    float a = atan(d.z, d.x) - atm.bolt.z;
+    a = mod(a + 3.14159265, 6.2831853) - 3.14159265;
+    float squeeze = cos(el);   // azimuth spans less of the view higher up
+    vec2 p = vec2(a * squeeze, el);
+    float core = 0.0, glow = 0.0;
+    int count = int(atm.bolt.y), main = int(atm.bolt.w);
+    for (int i = 0; i < count; i++) {
+        vec4 s = atm.bolt_seg[i];
+        vec2 p0 = vec2(s.x * squeeze, s.y), p1 = vec2(s.z * squeeze, s.w);
+        vec2 e = p1 - p0;
+        float t = clamp(dot(p - p0, e) / max(dot(e, e), 1e-8), 0.0, 1.0);
+        float dist = length(p - p0 - e * t);
+        float weight = i < main ? 1.0 : 0.45;
+        core = max(core, weight * exp(-dist * dist / 0.0000008));
+        glow += weight * exp(-dist / 0.006);
+    }
+    // Brighter towards the clouds it comes from
+    float above = smoothstep(-0.02, 0.2, el);
+    return atm.bolt.x * above * (30.0 * core + 1.2 * min(glow, 2.0));
+}
+
 // Light in the game's own fog (not in the original): instead of one flat
 // colour it gets brighter upwards, where the light comes in between the
 // treetops, with big banks drifting slowly. It depends on the view direction
 // only, so a fogged surface and the fogged sky behind it always match and
 // scenery the fog hides stays hidden. Multiplies the fog colour.
 vec3 mist_light(vec3 dir_view) {
-    if (atm.mist.x <= 0.0) return vec3(1.0);
+    if (atm.mist.x <= 0.0 && atm.mist.w <= 0.0) return vec3(1.0);
     vec3 d = vec3(dot(atm.axes[0].xyz, dir_view), dot(atm.axes[1].xyz, dir_view), dot(atm.axes[2].xyz, dir_view));
     d /= max(length(d), 1e-6);
     float up = smoothstep(-0.2, 0.75, d.y);
-    // The banks drift slowly
-    vec3 drift = vec3(1.0, 0.15, 0.6) * atm.camera.w * 0.012;
+    // The banks drift, faster with the wind when it rains
+    vec3 drift = vec3(1.0, 0.15, 0.6) * atm.camera.w * 0.012 + vec3(atm.wind.x, 0.0, atm.wind.y) * atm.wind.w * 0.004 * atm.rain.x;
     float n = 0.65 * atm_noise(d * 2.5 + drift) + 0.35 * atm_noise(d * 6.0 - drift * 1.7 + vec3(3.1, 7.7, 1.3));
     float m = 1.0 + atm.mist.y * (up - 0.2) + atm.mist.z * (n - 0.5) * 2.0;
-    return vec3(mix(1.0, max(m, 0.0), atm.mist.x));
+    // Rain: tall curtains, lighter and darker, sweep across the far fog
+    if (atm.rain.x > 0.0) {
+        float c = atm_noise(vec3(atan(d.z, d.x) * 7.0 - atm.wind.w * 0.012, d.y * 1.2, atm.wind.w * 0.004));
+        m *= 1.0 + atm.rain.x * 0.35 * (c - 0.5) * (1.0 - smoothstep(0.05, 0.6, d.y));
+    }
+    vec3 light = vec3(mix(1.0, max(m, 0.0), atm.mist.x));
+    // Lightning: the whole fog lights up, most of all overhead and towards
+    // the strike, cold white; its channel shows through the fog
+    float toward = 0.0;
+    if (atm.bolt.y > 0.0) {
+        float a = atan(d.z, d.x) - atm.bolt.z;
+        a = mod(a + 3.14159265, 6.2831853) - 3.14159265;
+        toward = exp(-a * a / 0.35) * smoothstep(-0.1, 0.4, d.y);
+    }
+    return light + atm.mist.w * (1.5 + 2.0 * up + 1.5 * toward) * (0.8 + 0.4 * n) * vec3(0.9, 0.96, 1.1);
+}
+
+// The lightning channel in a view direction, as light added to mist_light()
+// where nothing but the fog stands in front of it
+vec3 lightning_glow(vec3 dir_view) {
+    if (atm.bolt.x <= 0.0) return vec3(0.0);
+    vec3 d = vec3(dot(atm.axes[0].xyz, dir_view), dot(atm.axes[1].xyz, dir_view), dot(atm.axes[2].xyz, dir_view));
+    return lightning_channel(d / max(length(d), 1e-6)) * vec3(0.85, 0.9, 1.15);
 }
 
 // Aerial perspective for a world surface at a view-space point, with its

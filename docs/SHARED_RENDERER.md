@@ -56,7 +56,12 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    under Sun, which goes with the clouds by the scroll of their rows (`step_sky_sun`, from the skies'
    picture of each frame).
 6. **The weather:** rain, the roof, lightning, the weather's light and fog, given by the game as values
-   (no game's name), with what the sound needs back.
+   (no game's name), with what the sound needs back. *The renderer's side is done:* `render/r3d_rain.*`,
+   `r3d_shelter.*`, `r3d_weather.h`, and the Effects page's **Weather** (the game's own, Sunny, Cloudy, Fog,
+   Rain, Storm), **Rain** (off, light, heavy) and **Lightning**. A game marks its own rain's streaks with the
+   hook `game::rain` (`Material::Rain`, `NICO_MAT_RAIN`): The Lost World's T-Rex forest. Still owed: the
+   weather given by the game itself (its own Weather setting) and the sound told back (`own_rain`,
+   `strikes`, through `nico::Live`).
 7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's
    own program gives its own.
 

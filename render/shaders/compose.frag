@@ -485,6 +485,14 @@ void main() {
             if (sky_layer(qb, sky_dx, sky_dy, back) && pc.sky.z > 0.5) back.rgb = sky_sun(back.rgb, p);
             else if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
                 back = vec4(sky_night(p) * atm.looks.z, 1.0);
+            // The weather's cloud grey over the sky (r3d_weather.h), lit by its lightning
+            if (atm.weather.x > 0.0 && atm.view.x != 0.0 && atm.view.y != 0.0) {
+                vec2 ndc = p * 2.0 - 1.0;
+                vec3 dir = vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0);
+                float l = dot(back.rgb, vec3(0.2126, 0.7152, 0.0722));
+                vec3 grey = atm.weather.yzw * (0.4 * back.a + 0.6 * l) * mist_light(dir);
+                back.rgb = mix(back.rgb, grey, atm.weather.x) + lightning_glow(dir) * 0.5 * atm.weather.x * back.a;
+            }
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area
@@ -536,7 +544,7 @@ void main() {
         // The original's scroll fog veils the 2D layers behind the 3D image
         vec2 ndc_view = p * 2.0 - 1.0;
         vec3 dir_view = vec3((ndc_view.x + atm.view.z) / atm.view.x, (ndc_view.y + atm.view.w) / atm.view.y, -1.0);
-        back.rgb = scroll_fog(back.rgb, p, atm.view.x != 0.0 && atm.view.y != 0.0 ? mist_light(dir_view)
+        back.rgb = scroll_fog(back.rgb, p, atm.view.x != 0.0 && atm.view.y != 0.0 ? mist_light(dir_view) + lightning_glow(dir_view)
                                                                                : vec3(1.0));
         // The sky behind a game world gets the same exposure as the 3D image
         // in front of it, or fully fogged scenery (the same fog colour as the

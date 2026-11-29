@@ -65,6 +65,7 @@ struct AtmosphereUniform {
     float car_probe[4];
     float car_box[48];
     float car_shadow[4];
+    float looks[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -1375,6 +1376,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // SUN: more contrast in clear outdoor scenes (r3d_sun_gains)
     if (w) u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1]);
     u.mirror[3] = reflections_ ? 1.0f : 0.0f;   // r3d.frag: ray traced reflections on the cars
+    // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
+    u.looks[0] = w && rim_ ? 0.6f : 0.0f;
+    u.looks[1] = modern_torch_ ? 1.0f : 0.0f;
     // The world viewport's spotlight (spec 7.1), applied to the game world
     if (w && w->spot_radius[0] > 0 && w->spot_radius[1] > 0) {
         u.spot[0] = w->spot_center[0];

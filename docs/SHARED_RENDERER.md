@@ -44,7 +44,8 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
 1. **The plumbing, nothing seen:** settings changed while running, uploads that wait for the next frame,
    the repeated image, dynamic resolution.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
-3. **The world's light:** rim light, the modern torch.
+3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
+   `fx_rim` and `fx_torch` on the Effects page.
 4. **The sky:** the night sky, the back layers between frames, the drifting clouds.
 5. **Light shafts, diffusion and the adapting exposure.**
 6. **The weather:** rain, the roof, lightning, the weather's light and fog, given by the game as values

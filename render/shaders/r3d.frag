@@ -618,6 +618,17 @@ void main() {
             light = s * vp.sun.w * atm.sunlight.x * vec3(1.0, 1.0 - 0.05 * w, 1.0 - 0.14 * w) +
                     ambient * atm.sunlight.y * vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w);
         }
+        // Rim light (not in the original; RIM LIGHT): creatures, people and
+        // vehicles of the world get a soft edge of light along their
+        // silhouette, cool from the sky above and warm towards the sun, which
+        // lifts them off what is behind them as on a film set
+        if (atm.looks.x > 0.0 && (flags & (ACTOR | WORLD)) == (ACTOR | WORLD) && length(n) > 0.0) {
+            vec3 nn = normalize(n);
+            float rim = pow(1.0 - clamp(dot(nn, normalize(-view_pos)), 0.0, 1.0), 4.0);
+            float sky = 0.45 + 0.55 * max(dot(nn, atm.axes[1].xyz), 0.0);
+            float sunward = max(dot(nn, vp.sun.xyz), 0.0) * clamp(vp.sun.w, 0.0, 1.0);
+            light += rim * atm.looks.x * (vec3(0.62, 0.72, 0.9) * sky + vec3(1.0, 0.82, 0.58) * sunward);
+        }
         // Global illumination: the ambient light in the colour of the sky
         if (atm.gi.y > 0.0 && atm.sunlight.z > 0.0) {
             bool clear = (flags & WORLD) != 0u;
@@ -679,9 +690,23 @@ void main() {
             // of it, car_shadow.y; at 0.35 the car came out darker than that ground)
             light += vec3(1.0, 0.92, 0.80) * world_sun * fill * (0.6 + 0.4 * down) * mix(atm.car_shadow.y, 1.0, probe.x) * probe.y;
         }
-        // The spotlight: a flat lobe, as in the original
-        if ((flags & WORLD) != 0u && atm.spot.z > 0.0) light += atm.spot_color.rgb * spotlight().x;
+        // The spotlight: in the original a flat lobe. The modern torch (not in
+        // the original; MODERN TORCH) comes from the eye, so it shades the
+        // surfaces it meets (faces turned away get less), is warm, and glints
+        // on what it hits head-on
+        float glint = 0.0;
+        if ((flags & WORLD) != 0u && atm.spot.z > 0.0) {
+            float lobe = spotlight().x;
+            if (atm.looks.y > 0.5 && lobe > 0.0) {
+                float ndl = length(n) > 0.0 ? max(dot(normalize(n), normalize(-view_pos)), 0.0) : 1.0;
+                light += atm.spot_color.rgb * TORCH_TINT * lobe * (0.25 + 1.3 * ndl);
+                glint = lobe * pow(ndl, 48.0) * (0.12 + ((flags & SPECULAR) != 0u ? 0.6 * params.z : 0.0));
+            } else {
+                light += atm.spot_color.rgb * lobe;
+            }
+        }
         c.rgb *= light;
+        c.rgb += glint * atm.spot_color.rgb * TORCH_TINT;
         if ((flags & SPECULAR) != 0u) {
             uint shin = (flags >> 10) & 3u;
             float powers[4] = float[](8.0, 16.0, 32.0, 64.0);
@@ -772,6 +797,8 @@ void main() {
     vec3 fog_color = vp.fog_color.rgb * vp.fog_color.a;
     if ((flags & WORLD) != 0u && fog > 0.0) fog_color = fog_color * mist_light(view_pos) + atm.spot_fog.rgb * spotlight().y;
     c.rgb = mix(c.rgb, fog_color, fog);
+    // The modern torch's beam in the air between the eye and this surface
+    if ((flags & WORLD) != 0u && -view_pos.z > 0.0) c.rgb += torch_air(view_pos.xy / -view_pos.z, length(view_pos));
     // Optional distance haze
     if ((flags & WORLD) != 0u && atm.haze.a > 0.0)
         c.rgb = distance_haze(c.rgb, view_pos, fog);

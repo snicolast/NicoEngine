@@ -47,7 +47,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // w the share of its sun it takes back as sky light there
     vec4 car_shadow;
     // x: rim light on the world's creatures, people and vehicles (ACTOR; 0 = off);
-    // y: 1 = the spotlight (spec 7.1) as a modern torch: shaded, soft, glowing in the air
+    // y: 1 = the spotlight (spec 7.1) as a modern torch: shaded, soft, glowing in the air;
+    // z: how much of the night sky shows behind the world, 0..1 (compose.frag, sky_night)
     vec4 looks;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)

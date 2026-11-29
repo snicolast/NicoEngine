@@ -212,6 +212,26 @@ void sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
     back = vec4(clamp(s.rgb + offset, 0.0, 1.0) * s.a, s.a);
 }
 
+// The night sky (NIGHT SKY, not in the original) where the game leaves a
+// black backdrop behind a dark world (The Lost World's T-Rex at the
+// trailer): the drawn skies' clouds, faintly moonlit on a deep blue, laid
+// around the camera by the world's own directions since there is no layer
+// scroll to follow. p: position in the 3D image
+vec3 sky_night(vec2 p) {
+    vec2 ndc = p * 2.0 - 1.0;
+    vec3 dir = normalize(vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0));
+    vec3 d = normalize(vec3(dot(atm.axes[0].xyz, dir), dot(atm.axes[1].xyz, dir), dot(atm.axes[2].xyz, dir)));
+    float el = asin(clamp(d.y, -1.0, 1.0));
+    float t = clamp((el - 0.03) / 1.5, 0.0, 1.0);   // as in sky_procedural
+    vec2 at = vec2(fract(atan(d.z, d.x) / 6.2831853) * 512.0, 500.0 - 1012.0 * t);
+    // The day sky's clouds in dark colours: made at a third of the
+    // brightness, from colours three times as bright
+    const float DIM = 0.33;
+    vec3 sky = mix(vec3(0.050, 0.070, 0.130), vec3(0.012, 0.020, 0.050), smoothstep(0.0, 0.6, t)) / DIM;
+    vec3 lit = vec3(0.17, 0.19, 0.25) / DIM;
+    return min(sky_procedural(at, pc.sky.x, sky, lit) * DIM, vec3(1.0));
+}
+
 // ---- High-resolution text ----------------------------------------------------
 // Cells that hold known letters were left out of the foreground layer; the
 // letter is drawn here from the vector-font atlas with the game's colours.
@@ -444,6 +464,8 @@ void main() {
         if (pc.hud.w > 0.5 || inside_43) {
             back = layer(layer2d_back, qb, SIZE_BACK);
             sky_layer(qb, sky_dx, sky_dy, back);
+            if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
+                back = vec4(sky_night(p) * atm.looks.z, 1.0);
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area

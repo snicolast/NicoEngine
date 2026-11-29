@@ -970,6 +970,16 @@ void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
         }
         back_luma_ = n > 0 ? float(l / n) : 0.0f;
     }
+    // Nothing but black (or nothing at all) behind the 3D image in the 4:3
+    // area: where the night sky may show (The Lost World's night at the trailer)
+    bool black = true;
+    for (int y = 0; y < SCREEN_H && black; y++)
+        for (int x = BACK_MARGIN; x < BACK_MARGIN + SCREEN_W; x++)
+            if (back[y * BACK_W + x] & 0xFFFFFF) {
+                black = false;
+                break;
+            }
+    back_black_ = black;
 }
 
 void R3DRenderer::set_text_cells(const uint32_t* cells) {
@@ -1379,6 +1389,13 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
     u.looks[0] = w && rim_ ? 0.6f : 0.0f;
     u.looks[1] = modern_torch_ ? 1.0f : 0.0f;
+    // The night sky: a dim world on a black backdrop gets one. It comes and
+    // goes gradually, so a frame or two of another backdrop (a fade, a flash)
+    // cannot make it blink
+    const bool night = w && night_sky_ && back_black_ && w->sun_intensity < 0.25f && w->ambient < 0.25f;
+    night_level_ += 0.06f * ((night ? 1.0f : 0.0f) - night_level_);
+    if (!night_sky_) night_level_ = 0;
+    u.looks[2] = night_level_;
     // The world viewport's spotlight (spec 7.1), applied to the game world
     if (w && w->spot_radius[0] > 0 && w->spot_radius[1] > 0) {
         u.spot[0] = w->spot_center[0];

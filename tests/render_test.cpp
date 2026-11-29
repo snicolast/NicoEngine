@@ -326,11 +326,11 @@ static void test_extras() {
     const ExtraLevels off = levels_of(none);
     CHECK(off == ExtraLevels{});
     CHECK(off.haze == 0 && off.bloom == 0 && off.occlusion == 0 && off.shadows == 0 && off.sharpen == 0 && off.saturation == 1 && off.gamma == 1);
-    CHECK(off.ray_tracing == 0 && off.bounced == 0 && off.sun == 0 && !off.soft && !off.hdr && !off.reflections && !off.fxaa && !off.car_probes && !off.car_shadows && !off.rim && !off.torch);
+    CHECK(off.ray_tracing == 0 && off.bounced == 0 && off.sun == 0 && !off.soft && !off.hdr && !off.reflections && !off.fxaa && !off.car_probes && !off.car_shadows && !off.rim && !off.torch && !off.night_sky);
     // All of them, at the strengths the game's own program gives them
     const ExtraLevels on = levels_of(all);
     CHECK(on.haze == 1 && on.bloom == 1 && on.occlusion == 1 && on.shadows == 1 && on.sharpen == 0.5f && on.saturation == 1 && on.gamma == 1);
-    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun == 1 && on.soft && on.hdr && on.reflections && !on.fxaa && on.car_probes && on.car_shadows && !on.rim && !on.torch);
+    CHECK(on.ray_tracing == 2 && on.bounced == 1 && on.sun == 1 && on.soft && on.hdr && on.reflections && !on.fxaa && on.car_probes && on.car_shadows && !on.rim && !on.torch && !on.night_sky);
     // Each one by itself: its setting sets it and nothing else, and the
     // renderer is told of it and of nothing else
     {
@@ -364,6 +364,7 @@ static void test_extras() {
             {"fx_soft_particles", 1, ex([](Extras& x) { x.soft = true; }), lv([](ExtraLevels& l) { l.soft = true; })},
             {"fx_rim", 1, ex([](Extras& x) { x.rim = true; }), lv([](ExtraLevels& l) { l.rim = true; })},
             {"fx_torch", 1, ex([](Extras& x) { x.torch = true; }), lv([](ExtraLevels& l) { l.torch = true; })},
+            {"fx_night_sky", 1, ex([](Extras& x) { x.night_sky = true; }), lv([](ExtraLevels& l) { l.night_sky = true; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -401,12 +402,12 @@ static void test_extras() {
     // (all of them on: FXAA, the rim light and the modern torch are not among
     // what the game starts with)
     Extras most = all;
-    most.fxaa = most.rim = most.torch = true;
-    CHECK(!all.fxaa && !all.rim && !all.torch);
+    most.fxaa = most.rim = most.torch = most.night_sky = true;
+    CHECK(!all.fxaa && !all.rim && !all.torch && !all.night_sky);
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 18);
+    CHECK(page.size() == 19);
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);

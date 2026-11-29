@@ -333,6 +333,11 @@ void Menu::set(int setting, int value) {
     if ((s.kind == Setting::Kind::Switch || s.kind == Setting::Kind::Choice || s.kind == Setting::Kind::Level) && s.takes(value)) change(setting, value);
 }
 
+void Menu::refresh(const std::string& id, int value) {
+    for (Setting& s : settings_)
+        if (s.id == id && s.takes(value)) s.value = value;
+}
+
 void Menu::choose_row(int row) {
     if (!open_ || prompt_.on || own() < 0 || row < 0 || row >= int(rows_.size())) return;
     note_.clear();

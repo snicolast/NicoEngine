@@ -168,6 +168,10 @@ public:
     void choose(int setting);
     void set(int setting, int value);
     void choose_row(int row);
+    // A setting changed elsewhere while the menu is open (a key of the
+    // program's, the editor): its value shown as it is now, not a change of
+    // the menu's (take_changed does not list it)
+    void refresh(const std::string& id, int value);
     // Whether the chosen setting waits for a key or for a pad's input
     bool listening() const { return listening_; }
     // What was pressed while it listened: a key's code or a pad's input. One

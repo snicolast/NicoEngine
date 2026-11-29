@@ -6,7 +6,7 @@ rem Usage: build_engine.bat [folder of a game] [folder of another game] ...
 rem A game not given is looked for in SR2_DIR / SWT_DIR / LW_DIR, then next to
 rem this folder (..\SegaRally2Native, ..\StarWarsTrilogyNative,
 rem ..\LostWorldNative), then in every folder inside NICO_GAMES, the folder the
-rem games are kept in (D:\Emus unless it is set), whatever their folders are
+rem games are kept in (if it is set: setx NICO_GAMES D:\Games, once), whatever their folders are
 rem called.
 rem The renderer is the engine's own (render\). What reads a game's snapshot
 rem is still compiled from that game's sources, so the game has to be there,
@@ -41,8 +41,7 @@ if not defined SR2 call :which_game "%~dp0..\SegaRally2Native"
 if not defined SWT call :which_game "%~dp0..\StarWarsTrilogyNative"
 if not defined LW call :which_game "%~dp0..\LostWorldNative"
 rem (each folder in there is asked which game it is; one that is none is passed over)
-if not defined NICO_GAMES set "NICO_GAMES=D:\Emus"
-if exist "%NICO_GAMES%\" for /d %%d in ("%NICO_GAMES%\*") do call :which_game "%%~fd"
+if defined NICO_GAMES if exist "%NICO_GAMES%\" for /d %%d in ("%NICO_GAMES%\*") do call :which_game "%%~fd"
 if not defined SR2 if not defined SWT if not defined LW goto no_game
 if defined SR2 echo Sega Rally 2:      "%SR2%"
 if not defined SR2 echo Sega Rally 2:      not found, the viewer is built without it

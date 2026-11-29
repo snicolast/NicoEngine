@@ -253,8 +253,8 @@ five seconds.
 
 The effects are on from the first, as in the game's own program, but for
 **FXAA**: the game gives it to a card without DLSS in the place of MSAA, and
-the engine draws with MSAA (`--msaa`). Started with `--msaa 1`, FXAA takes
-its place, far cheaper on an older card. A switch changes the picture under
+the engine draws with MSAA (**Antialiasing** on the Picture page, or `--msaa`).
+With it off, FXAA takes its place, far cheaper on an older card. A switch changes the picture under
 the menu at once, which is the way to see what each one does. **Ray
 tracing**, **RT reflections** and **Global illumination** need a graphics
 card that traces rays fast enough (NVIDIA RTX 30, AMD RX 7000 or newer, Intel

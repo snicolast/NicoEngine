@@ -51,6 +51,14 @@ public:
     // Texture pack images the GPU can hold at once (at most TEXTURE_SLOTS)
     uint32_t texture_slots() const { return texture_slots_; }
     int msaa_samples() const { return int(samples_); }
+    // Changed while running, from the next picture on:
+    // MSAA samples per pixel (1 = off; nothing while DLAA is on): the
+    // pipelines and the targets are made again
+    void set_msaa(int samples) { pending_msaa_ = samples < 1 ? 1 : (samples > 8 ? 8 : samples); }
+    // Anisotropic taps of the texture filtering (0 = no mipmaps, the original look)
+    void set_aniso(int taps) { aniso_ = float(taps < 0 ? 0 : (taps > 16 ? 16 : taps)); }
+    // Internal 3D resolution: this factor times the window's (the targets are made again)
+    void set_supersample(float factor) { supersample_ = factor < 0.5f ? 0.5f : (factor > 4.0f ? 4.0f : factor); }
     bool dlaa_active() const { return dlaa_.ready(); }
     bool dlss_upscaling() const { return dlaa_.ready() && upscale_ > 1.0f; }
 
@@ -204,6 +212,9 @@ private:
     void transition(VkCommandBuffer cmd, Image& img, VkImageLayout to,
                     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
     bool create_pipelines();
+    void destroy_pipelines();
+    VkSampleCountFlagBits msaa_level(int samples) const;   // the highest the GPU has, not above `samples`
+    void apply_pending();   // set_msaa: pipelines and targets again, at the start of a picture
     // What a pipeline differs in; the rest (triangle list, no culling, reverse
     // Z, dynamic viewport and scissor) is the same for all
     struct PipelineDesc {
@@ -232,6 +243,21 @@ private:
     void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                      const std::vector<uint8_t>& rgba,
                      bool replace = false);   // replace: the slot's previous picture is freed
+    // The pictures upload_slot has waiting: their copies go at the start of
+    // the next picture's commands, and their slots are filled then
+    struct Upload {
+        Image img;
+        Buffer staging;
+        uint32_t mips;
+        VkDescriptorSet set;
+        uint32_t binding, slot;
+        VkSampler sampler;
+        bool replace;
+    };
+    void record_pending_uploads(VkCommandBuffer cmd);
+    void bind_pending_uploads(bool idle);   // idle: the GPU has nothing in flight
+    void flush_uploads(VkCommandBuffer cmd);
+    void free_spent();
 
     // record(), pass by pass. Frame: what they all need; ComposePush: the
     // push constants of compose.frag (both defined in r3d_renderer.cpp)
@@ -256,6 +282,7 @@ private:
     VkDevice dev_ = VK_NULL_HANDLE;
     float supersample_ = 1.0f;
     VkSampleCountFlagBits samples_ = VK_SAMPLE_COUNT_1_BIT;
+    int msaa_wanted_ = 1, pending_msaa_ = 0;   // init's / set_msaa's; pending_msaa_: set_msaa not applied yet
     float aniso_ = 0.0f;
     uint32_t texture_slots_ = 0;   // texture pack images the GPU can hold at once (init)
     const R3DScene* scene_ = nullptr;
@@ -407,6 +434,10 @@ private:
 
     std::vector<Image> replacements_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // 2D replacement and backdrop pictures by slot
+    std::vector<Upload> uploads_;
+    size_t upload_bytes_ = 0;             // staging bytes in uploads_
+    std::vector<Image> spent_images_;     // replaced pictures the picture in flight may still read
+    std::vector<Buffer> spent_staging_;   // staging of the uploads in the picture in flight
     VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE, replace_sampler_ = VK_NULL_HANDLE,
               overlay_sampler_ = VK_NULL_HANDLE;
     float overlay_brightness_ = 0;

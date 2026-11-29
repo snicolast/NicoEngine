@@ -42,7 +42,13 @@ Part 1 is the engine's alone, a pull request each. With each new effect off, Seg
 Trilogy's frames are drawn as before; with it on, The Lost World run with F5 looks as its own program does.
 
 1. **The plumbing, nothing seen:** settings changed while running, uploads that wait for the next frame,
-   the repeated image, dynamic resolution.
+   the repeated image, dynamic resolution. *The settings and the uploads are done:* `set_msaa`, `set_aniso`
+   and `set_supersample` take effect from the next picture (the Picture page's **Antialiasing**, **Texture
+   filtering** and **Render scale**), and `upload_slot` no longer stops the graphics card for each
+   picture: the copies go at the start of the next picture's commands, what they replace freed one picture
+   later. The repeated image waits for the pictures between game frames (Motion Smooth, which the engine
+   does not draw yet: until then each refresh of the screen draws the game frame in hand again, in full).
+   Dynamic resolution goes with step 2: it shrinks the 3D only where DLSS brings it back to full size.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
    `fx_rim` and `fx_torch` on the Effects page.

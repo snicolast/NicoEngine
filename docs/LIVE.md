@@ -77,7 +77,7 @@ program in `build\gen` and the ROM's files in `data`). If it was, the viewer
 is built able to run it; if it was not, the viewer is built as before, and
 CMake says so:
 
-    -- Game sr2 running in the engine: with the program of D:/Emus/SegaRally2Native/build/gen (... files)
+    -- Game sr2 running in the engine: with the program of D:/Games/SegaRally2Native/build/gen (... files)
     -- Game swt running in the engine: not built (the game itself was never built in ...)
 
 Each game by itself: the viewer runs the ones that were built in their

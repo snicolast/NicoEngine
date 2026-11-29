@@ -246,7 +246,7 @@ private:
     bool object_marks_ = true;   // J: where they are, over the picture
     int object_picked_ = -1;     // the one picked in the Objects panel (-1: none)
     bool reset_layout_ = false;
-    float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in window pixels
+    float scene_[4] = {0, 0, 0, 0};   // the hole the editor's panels leave, in ImGui's coordinates (the desktop's with panels out of the window)
     float area_[4] = {0, 0, 0, 0};    // where the picture is drawn (0 wide: the whole window)
     std::vector<std::pair<std::string, bool>> console_;   // what was said, and whether as a warning
     bool console_scroll_ = false;

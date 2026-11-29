@@ -372,7 +372,12 @@ writes as large as the scale asks.
 
 The panels can be moved, resized, closed (Window brings them back) and docked
 elsewhere; where they are left is kept in `NicoEngine-editor.ini` beside the
-program, and Window > Reset layout puts them back. Every change goes to the
+program, and Window > Reset layout puts them back. A panel, or the options
+(F1), dragged out of the window becomes a window of its own, which can go to
+another monitor (Dear ImGui's multi-viewport); dragged back over the window it
+docks or floats there again. The engine's keys (F1, F2, F5...) are read by the
+main window: with one of those windows in front, click the main one first.
+Every change goes to the
 Mod and its file at once, as with the keys. While a field is typed in, the
 keys are its own; a click or the wheel over a panel is not the picture's.
 

@@ -174,6 +174,11 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     // the desktop's, the main window's at GetMainViewport()->Pos
     io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
     io.ConfigViewportsNoTaskBarIcon = true;
+    // (owned by the main window, as Windows has it: they come to the front
+    // with the program when it is clicked or chosen again, and go with it
+    // when it is minimised. ImGui's default, top-level windows, stayed behind
+    // whatever else had been put over them)
+    io.ConfigViewportsNoDefaultParent = false;
     settings_ = settings;
     io.IniFilename = settings_.c_str();
     theme();

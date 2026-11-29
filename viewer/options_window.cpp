@@ -2,6 +2,8 @@
 // the page in hand, and the game's own window over them
 #include "viewer.h"
 
+#include <algorithm>
+
 // The options (F1), as a window of the editor's over the picture (which
 // stays in sight around it: what a switch does to it shows at once). The
 // pages down the left, the page in hand's settings at the right, a row each
@@ -13,15 +15,22 @@ void Viewer::draw_options() {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float fs = ImGui::GetFontSize();
     const ImVec2 size{std::min(vp->Size.x - 32, fs * 62), std::min(vp->Size.y - 32, fs * 40)};
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+    // In the middle the first time; dragged by any empty part of it, it stays
+    // where it was put (for the run), kept inside the window
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Once, {0.5f, 0.5f});
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::SetNextWindowFocus();
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0x1A, 0x1C, 0x20, 246));
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove |
-                                   ImGuiWindowFlags_NoNav;
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav;
     const bool shown = ImGui::Begin("##options", nullptr, flags);
+    {
+        const ImVec2 at = ImGui::GetWindowPos();
+        const ImVec2 lo = vp->Pos, hi{vp->Pos.x + vp->Size.x - size.x, vp->Pos.y + vp->Size.y - size.y};
+        const ImVec2 in{std::clamp(at.x, lo.x, std::max(lo.x, hi.x)), std::clamp(at.y, lo.y, std::max(lo.y, hi.y))};
+        if (in.x != at.x || in.y != at.y) ImGui::SetWindowPos(in);
+    }
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
     if (!shown) return ImGui::End();

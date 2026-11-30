@@ -141,6 +141,9 @@ public:
     void set_global_illumination(int level) { gi_ = level ? 1 : 0; }   // the sun's light bounced once off the world (with ray tracing): 0 off, 1 on
     // The slowest image on the GPU since the last call, pass by pass (out/slow.log)
     std::string worst_gpu_frame();
+    // The images of late on the GPU, pass by pass (each pass's time eased over
+    // the last twenty or so images): Motion Smooth's check (F9)
+    std::string recent_gpu();
     // Contrast adaptive sharpening of the 3D image: 0 = off, 1 = strongest
     void set_sharpen(float amount) { sharpen_ = amount; }
     // FXAA over the finished 3D image (compose.frag): cheap edge smoothing for cards without DLAA
@@ -355,6 +358,8 @@ private:
     };
     VkQueryPool gpu_times_ = VK_NULL_HANDLE;
     float timestamp_period_ = 1;
+    double gpu_recent_[GPU_MARKS] = {};
+    uint32_t recent_w_ = 0, recent_h_ = 0;   // ms of the pass that ends at each mark ([0]: the whole image), eased
     double gpu_sum_[GPU_MARKS] = {};   // ms of the pass that ends at each mark, summed
     int gpu_frames_ = 0;
     bool gpu_pending_ = false;

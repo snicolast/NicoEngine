@@ -513,7 +513,9 @@ or pictures. `frame/model_log.h`.
   **F9** checks it on the frame in hand: the report says how many of its
   vertices are drawn from a place where no vertex of the frame before was
   (by model: those are the ones drawn from the wrong place between frames),
-  and the pictures at 0, 50 and 100% between the two frames show it.
+  and the pictures at 0, 50 and 100% between the two frames show it. It also has the
+  last images' time on the GPU pass by pass, and each picture's time in the viewer,
+  waiting for the GPU, recording and presenting.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells
   it, but for DLAA, which the engine has not (the edges are MSAA's, so the

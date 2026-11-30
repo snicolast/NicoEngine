@@ -3002,6 +3002,11 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
         fprintf(each, "%llu %.2f %.2f %.2f %.2f %.2f %zu\n", (unsigned long long)(scene_ ? scene_->frame : 0), total,
                 ms(GPU_UPLOADS, GPU_RT), ms(GPU_SHADOWS, GPU_AO_FROM) + ms(GPU_AO_TO, GPU_WORLD), ms(GPU_AO_FROM, GPU_AO_TO),
                 ms(GPU_WORLD, GPU_DLAA), scene_ ? scene_->polygons : size_t(0));
+    for (uint32_t i = 0; i < GPU_MARKS; i++) {
+        const double pass = i ? ms(i - 1, i) : total;
+        gpu_recent_[i] = gpu_recent_[i] == 0 ? pass : gpu_recent_[i] * 0.95 + pass * 0.05;
+    }
+    recent_w_ = out_w, recent_h_ = out_h;
     static const bool print = nico::env("NICO_GPU_TIME");
     if (!print) return;
     for (uint32_t i = 1; i < GPU_MARKS; i++) gpu_sum_[i] += ms(i - 1, i);
@@ -3018,6 +3023,17 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
     fflush(stdout);
     std::fill(std::begin(gpu_sum_), std::end(gpu_sum_), 0.0);
     gpu_frames_ = 0;
+}
+
+std::string R3DRenderer::recent_gpu() {
+    const double* g = gpu_recent_;
+    char text[400];
+    snprintf(text, sizeof(text),
+             "gpu ms/image %ux%u: total %.2f | uploads %.2f  rt build %.2f  shadows %.2f  3D %.2f  AO %.2f  DLAA %.2f  "
+             "bloom %.2f  diffusion %.2f  exposure %.2f  compose %.2f  (%zu traced triangles)",
+             recent_w_, recent_h_, g[0], g[GPU_UPLOADS], g[GPU_RT], g[GPU_SHADOWS], g[GPU_AO_FROM] + g[GPU_WORLD], g[GPU_AO_TO],
+             g[GPU_DLAA], g[GPU_BLOOM], g[GPU_DIFFUSION], g[GPU_EXPOSURE], g[GPU_COMPOSE], rt_frame_ ? rt_.triangles() : size_t(0));
+    return text;
 }
 
 std::string R3DRenderer::worst_gpu_frame() {

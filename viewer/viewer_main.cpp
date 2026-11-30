@@ -865,12 +865,14 @@ void Viewer::smooth_check() {
         }
         fprintf(f, "; one at %.3f, %.3f, %.3f drawn from %.3f, %.3f, %.3f\n", m.pos[0], m.pos[1], m.pos[2], m.from[0], m.from[1], m.from[2]);
     }
-    fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then\n");
+    fprintf(f, "\n%s\n", renderer_.recent_gpu().c_str());
+    fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then;\n"
+               "  then the picture before's ms: in the viewer, waiting for the GPU and a swapchain image, recording, presenting\n");
     const size_t n = std::min(pace_logged_, pace_log_.size());
     for (size_t i = pace_logged_ - n; i < pace_logged_; i++) {
         const PaceLog& l = pace_log_[i % pace_log_.size()];
-        fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s\n", l.dt, l.clock, (unsigned long long)l.from, (unsigned long long)l.to, l.t,
-                (unsigned long long)l.number, l.took ? " *" : "");
+        fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s | %.1f %.1f %.1f %.1f\n", l.dt, l.clock, (unsigned long long)l.from,
+                (unsigned long long)l.to, l.t, (unsigned long long)l.number, l.took ? " *" : "", l.work, l.wait, l.record, l.present);
     }
     fclose(f);
     // The pictures: the game held first (its frame stays as it is)
@@ -1264,11 +1266,16 @@ int Viewer::run(const Args& args) {
         editor_.end();
         place_picture();
 
-        if (session_.playing() && check_step_ < 0) {
-            PaceLog& l = pace_log_[pace_logged_++ % pace_log_.size()];
-            l = {dt, between(), pace_.clock, pace_.from, pace_.to, base_.number, took_now_};
+        {
+            const VkPresenter::Timing tm = presenter_.take_timing();
+            if (session_.playing() && check_step_ < 0) {
+                PaceLog& l = pace_log_[pace_logged_++ % pace_log_.size()];
+                l = {dt, between(), work_ms_, float(tm.gpu_wait * 1000), float(tm.record * 1000), float(tm.present * 1000),
+                     pace_.clock, pace_.from, pace_.to, base_.number, took_now_};
+            }
         }
         took_now_ = false;
+        work_ms_ = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - now).count();
         step_check();
         renderer_.set_between(between());
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {

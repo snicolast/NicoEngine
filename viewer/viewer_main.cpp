@@ -866,6 +866,7 @@ void Viewer::smooth_check() {
         fprintf(f, "; one at %.3f, %.3f, %.3f drawn from %.3f, %.3f, %.3f\n", m.pos[0], m.pos[1], m.pos[2], m.from[0], m.from[1], m.from[2]);
     }
     fprintf(f, "\n%s\n", renderer_.recent_gpu().c_str());
+    if (nico::Live* live = session_.live()) fprintf(f, "%s\n", live->times().c_str());
     fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then;\n"
                "  then the picture before's ms in the viewer (devices and controls, the frame taken, the scene made, the editor and\n"
                "  the HUD's windows made, drawn and the other windows presented), waiting for the GPU and a swapchain image, recording, presenting\n");

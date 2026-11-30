@@ -352,7 +352,8 @@ private:
     uint64_t before_number_ = 0;
     struct PaceLog {
         float dt = 0, t = 1;
-        float work = 0, wait = 0, record = 0, present = 0;   // ms of the picture before: the viewer's, waiting for the GPU, recording, presenting
+        float wait = 0, record = 0, present = 0;   // ms of the picture before: waiting for the GPU, recording, presenting
+        float work[5] = {};   // ... and in the viewer: devices and controls, the frame taken, the scene made, the editor made, drawn
         double clock = 0;
         uint64_t from = 0, to = 0, number = 0;
         bool took = false;
@@ -360,7 +361,7 @@ private:
     std::array<PaceLog, 300> pace_log_{};   // the last pictures' (a ring)
     size_t pace_logged_ = 0;
     bool took_now_ = false;        // this picture's frame was taken now
-    float work_ms_ = 0;            // the last picture's time in the viewer before it was drawn
+    float work_ms_[5] = {};        // the last picture's time in the viewer before it was drawn (PaceLog::work)
     int check_step_ = -1;          // which of the check's pictures is next (-1: none)
     std::string check_name_;       // out/smooth_<frame>, without the ending
     float forced_between_ = -1;    // where the check's picture is drawn between the two frames (-1: as the clock says)

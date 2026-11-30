@@ -621,7 +621,7 @@ bool Viewer::take_live_frame() {
     for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
     if (!session_.frame(pack_, lighting(), whole_, base_, images)) return false;
     if (base_.number != before) before_.swap(spare_), before_number_ = before;
-    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number), took_now_ = true;
+    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number, base_.number_before), took_now_ = true;
     log_models();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
@@ -841,8 +841,8 @@ void Viewer::smooth_check() {
         say("Cannot write " + check_name_ + ".txt", true);
         return;
     }
-    fprintf(f, "Motion Smooth check: %s, frame %llu (the frame before: %llu)\n", game_ ? game_->name : "?",
-            (unsigned long long)base_.number, (unsigned long long)before_number_);
+    fprintf(f, "Motion Smooth check: %s, frame %llu (moved from frame %llu; the one taken before it: %llu)\n", game_ ? game_->name : "?",
+            (unsigned long long)base_.number, (unsigned long long)base_.number_before, (unsigned long long)before_number_);
     fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second\n", smooth_ ? "on" : "off",
             client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_);
     fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s\n\n", pace_.clock, (unsigned long long)pace_.from,

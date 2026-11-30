@@ -117,6 +117,12 @@ static void test_basics() {
     CHECK(std::fabs(p.between() - 0.5f) < 1e-6f);
     p.took(103);   // the same again (a game started anew): from the frame before
     CHECK(p.from == 102 && p.to == 103);
+    p.step(1.0, 1.0);
+    p.took(106, 105);   // 104 and 105 made but never taken: its vertices moved from 105
+    CHECK(p.from == 105 && p.to == 106 && p.between() == 0.0f);
+    p.step(0.5, 1.0);
+    p.took(107, 0);     // not said: from the one taken before it
+    CHECK(p.from == 106 && p.to == 107);
     p.stop();
     CHECK(!p.on && p.between() == 1.0f && p.due());
 }

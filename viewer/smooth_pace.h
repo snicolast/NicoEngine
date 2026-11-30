@@ -22,6 +22,7 @@ struct SmoothPace {
     bool waited = false;   // it was at the frame in hand and none new came
     double clock = 0;      // the game's frame the picture is at
     uint64_t from = 0, to = 0;   // the frame in hand goes from the one before it to itself
+    static constexpr double BEHIND = 3.0;   // frames behind the one taken that the clock may be
 
     // Whether the next frame is to be taken now
     bool due() const { return !on || clock >= double(to); }
@@ -42,6 +43,12 @@ struct SmoothPace {
         } else {
             from = to, to = number;
             if (waited || clock < double(from) || clock > double(to)) clock = double(from);
+            // Fallen behind the game (a picture that took long, whose time
+            // the clock was not given in full): to just before the frame
+            // taken, or every frame after would be drawn from one this far
+            // back, with what moved too far in between not drawn between
+            // them at all (the picture doubled, The Lost World 2026-11-30)
+            if (double(number) - clock > BEHIND) clock = double(number) - 1.0;
         }
         waited = false;
     }

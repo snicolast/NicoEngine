@@ -506,7 +506,7 @@ or pictures. `frame/model_log.h`.
   behind the game, by a clock of their own that runs at the game's rate
   (`viewer/smooth_pace.h`): a frame is taken when the pictures have got to the
   one before, so none is shown twice whenever the screen's refresh happens to
-  see it. The culled faces move with the rest (the second build that finds
+  see it; after a picture that took long the clock catches up with the game at the next frame (else every picture after went from a frame many frames back, and the picture doubled). The culled faces move with the rest (the second build that finds
   them keeps its builder from frame to frame), as they cast the world's
   shadows, and new 2D layers alone do not build the 3D again. The back layers go along where they are drawn skies (a
   pack's backdrops); the game's own tile skies still move a frame at a time.

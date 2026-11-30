@@ -20,6 +20,7 @@
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -164,7 +165,25 @@ public:
     std::vector<nico::Menu::Key> in_menu(bool in_front) override { return stopped_ ? std::vector<nico::Menu::Key>{} : game::live_in_menu(in_front); }
 #endif
 
+    std::string times() const override {
+        const double* t = times_;
+        char text[300];
+        snprintf(text, sizeof(text),
+                 "making a frame, ms (eased): 2D layers %.2f, texture memory %.2f, 3D built %.2f, culled faces %.2f, "
+                 "into the engine's frame %.2f, the rest %.2f",
+                 t[0], t[1], t[2], t[3], t[4], t[5]);
+        return text;
+    }
+
     bool frame(nico::PackUse use, nico::Frame& out) override {
+        // (where the time goes: times())
+        double parts[6] = {};
+        auto last = std::chrono::steady_clock::now();
+        auto mark = [&](int part) {
+            const auto t = std::chrono::steady_clock::now();
+            parts[part] += std::chrono::duration<double, std::milli>(t - last).count();
+            last = t;
+        };
 #ifdef NICO_GAME_TABLE
         if (!started_ || !table_.shown()) return false;
 #else
@@ -194,18 +213,21 @@ public:
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
         // (... and when a player has the game's skies drawn anew, or no longer)
         const bool sharp = use.screen && screen_.active(), skies = game::live_skies();
+        mark(5);
         if ((new_layers || sharp != sharp_ || skies != skies_) && vram_.size() >= TILEGEN_SIZE) {
             screen_.compose(vram_.data(), sharp, layers_, skies);
             composed_ = true;
             sharp_ = sharp;
             skies_ = skies;
         }
+        mark(0);
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
             texels->w = texels->h = 2048;
             g_texture_ram.copy_all(texels->data);
             texels_ = std::move(texels);
         }
+        mark(1);
 
         out.clear();
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
@@ -226,7 +248,9 @@ public:
             built_ = whole_ ? whole_world(state, discarded_) : state;
             builder_.build(*built_, scene_);
             game::live_after_build(scene_);
+            mark(2);
             view_find_backs(*built_, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
+            mark(3);
         }
         if (state && built_) {
             real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
@@ -234,6 +258,8 @@ public:
         }
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
+        mark(4);
+        for (int i = 0; i < 6; i++) times_[i] = times_[i] == 0 ? parts[i] : times_[i] * 0.9 + parts[i] * 0.1;
         made_wide_ = wide_;
         made_lit_ = lit_;
         made_whole_ = whole_, made_discarded_ = discarded_;
@@ -280,7 +306,8 @@ private:
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;
-    std::shared_ptr<const R3DFrameState> built_;   // what scene_ was built from (the whole course's, with it)
+    std::shared_ptr<const R3DFrameState> built_;
+    double times_[6] = {};   // ms of the parts of frame() (times())   // what scene_ was built from (the whole course's, with it)
     ViewBacks backs_;
     std::shared_ptr<const R3DFrameState> state_;   // the one the last frame was made from
     uint64_t vblank_ = 0;                          // ... and the vblank its 2D layers are of

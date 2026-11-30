@@ -155,6 +155,9 @@ public:
     // frame in hand was made from, as text, the game's own numbers (its
     // memory's words, its tables). A game held. Empty: nothing to tell
     virtual std::string report() const { return {}; }
+    // Where the time of making a frame goes, part by part (eased over the
+    // last frames): Motion Smooth's check (F9). Empty: not told
+    virtual std::string times() const { return {}; }
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // What a player may set of the game (settings.h), with the values they

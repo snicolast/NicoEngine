@@ -288,6 +288,8 @@ std::vector<nico::Setting> Viewer::own_settings() const {
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
     Setting& widest = add("widest_picture", "Widest picture", Setting::Kind::Choice, width, 1, "How wide the picture may get in a wide window. 4:3 is the game's own screen");
     for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
+    add("motion_smooth", "Motion Smooth", Setting::Kind::Switch, smooth_, 1,
+        "The pictures between the game's frames drawn as things move, at the screen's own rate (the picture a frame behind the game)");
     Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, msaa_, MSAA_FIRST,
                         "MSAA: the edges of the 3D smoothed, the more samples the smoother and the slower");
     for (const Step& m : MSAA_STEPS) msaa.choices.push_back(m.name);
@@ -326,7 +328,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "texture_filtering" || id == "render_scale") {
+    if (id == "msaa" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth") {
         set_quality(id, value);
         return true;
     }
@@ -339,6 +341,15 @@ bool Viewer::set_own(const std::string& id, int value) {
     return false;
 }
 
+// Motion Smooth: from 0 when the frame came (the picture where things were
+// in the frame before) to 1 a frame's time later (where they are). Held, or
+// with it off, the frame as it is
+float Viewer::between() const {
+    if (!smooth_ || !session_.playing()) return 1.0f;
+    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - frame_at_).count();
+    return float(std::clamp(since / frame_period_, 0.0, 1.0));
+}
+
 // The picture's quality (the Picture page), from the next picture on
 void Viewer::set_quality(const std::string& id, int value) {
     if (id == "msaa" && value >= 0 && value < int(std::size(MSAA_STEPS))) {
@@ -347,6 +358,8 @@ void Viewer::set_quality(const std::string& id, int value) {
     } else if (id == "texture_filtering" && value >= 0 && value < int(std::size(FILTER_STEPS))) {
         filtering_ = value;
         renderer_.set_filtering(FILTER_STEPS[value].value);
+    } else if (id == "motion_smooth") {
+        smooth_ = value != 0;
     } else if (id == "render_scale") {
         render_scale_ = std::clamp(value, SCALE_LEAST, SCALE_MOST);
         renderer_.set_render_scale(float(render_scale_) / 100.0f);
@@ -367,7 +380,7 @@ void Viewer::load_settings() {
         if (s.id == "hd_textures") pack_.textures = it->second != 0;
         else if (s.id == "msaa") {
             if (!args_.msaa_given) set_quality(s.id, it->second);
-        } else if (s.id == "texture_filtering" || s.id == "render_scale") set_quality(s.id, it->second);
+        } else if (s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
@@ -599,6 +612,12 @@ void Viewer::log_models() {
 void Viewer::take_live_frame() {
     std::vector<nico::Image> images;
     if (!session_.frame(pack_, lighting(), whole_, base_, images)) return;
+    {   // (when it came, and how long after the one before: the time a picture takes to go from one to the other)
+        const auto now = std::chrono::steady_clock::now();
+        const double since = std::chrono::duration<double>(now - frame_at_).count();
+        if (since > 0.004 && since < 0.1) frame_period_ += 0.1 * (since - frame_period_);
+        frame_at_ = now;
+    }
     log_models();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
@@ -1169,6 +1188,7 @@ int Viewer::run(const Args& args) {
         editor_.end();
         place_picture();
 
+        renderer_.set_between(between());
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);

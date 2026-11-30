@@ -111,6 +111,12 @@ struct Vertex {
     // as it was made), which stays through the copies the tools make: what a
     // vertex of a frame that is shown was. NO_INDEX: made by a tool
     uint32_t source = NO_INDEX;
+    // How far it went since the frame before, in this frame's view space: a
+    // renderer draws pictures between the two frames from it (Motion Smooth),
+    // the vertex at pos - moved, then on to pos. 0: it stood still, or nobody
+    // knows (what a tool makes). Whatever moves a vertex moves this the same
+    // way, but for where it goes (a turn turns it, a step leaves it)
+    float moved[3] = {0, 0, 0};
 };
 
 // The colour things take with distance

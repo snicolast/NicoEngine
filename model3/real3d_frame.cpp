@@ -95,6 +95,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
             const R3DVertex& x = list[i];
             nico::Vertex& v = out.vertices[at + i];
             memcpy(v.pos, x.pos, sizeof(v.pos));
+            for (int k = 0; k < 3; k++) v.moved[k] = x.pos[k] - x.prev[k];
             memcpy(v.normal, x.nrm, sizeof(v.normal));
             memcpy(v.uv, x.uv, sizeof(v.uv));
             v.color = x.color;
@@ -115,8 +116,9 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         const float pixel = 2.0f / (lens * float(SCREEN_W));
         for (size_t i = first; i < size_t(first) + count && i < list.size(); i++)
             if (const int side = game::side(list[i])) {
-                float* pos = out.vertices[at + i].pos;
-                pos[0] += float(side) * sides * pixel * -pos[2];
+                nico::Vertex& v = out.vertices[at + i];
+                v.pos[0] += float(side) * sides * pixel * -v.pos[2];
+                v.moved[0] += float(side) * sides * pixel * -v.moved[2];   // (where it was went out by its own depth)
             }
     };
 

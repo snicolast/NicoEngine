@@ -88,10 +88,14 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         x.fog = m.fog;
         x.spec = m.specular;
         x.replace = m.replacement;
-        memcpy(x.prev, v.pos, sizeof(x.prev));
+        for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
     };
     out.vertices.resize(frame.vertices.size());
-    for (size_t i = 0; i < frame.vertices.size(); i++) put(frame.vertices[i], out.vertices[i]);
+    for (size_t i = 0; i < frame.vertices.size(); i++) {
+        put(frame.vertices[i], out.vertices[i]);
+        const float* m = frame.vertices[i].moved;
+        out.moving += m[0] != 0 || m[1] != 0 || m[2] != 0;
+    }
 
     int splits[3], rows[3];
     const bool sides = bands_to_splits(frame, splits, rows);

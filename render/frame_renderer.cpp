@@ -146,8 +146,12 @@ void Renderer::show(const Frame& frame) {
             sky_pictures_[k] = image;
             new_skies = true;
         }
-    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_ || new_skies) {
+    // (a new frame of the game: the skies' step since the one before is
+    // worked out again, if only to be none)
+    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_ || new_skies ||
+        frame.number != layers_number_) {
         behind_ = frame.behind, over_ = frame.over;
+        layers_number_ = frame.number;
         if (new_skies) {
             skies_ = frame.skies;
             fit_skies(skies_.get(), [&](int k) { return sky_pictures_[k] == skies_->skies[size_t(k)].image; }, sky_coords_);

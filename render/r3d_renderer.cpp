@@ -1083,6 +1083,14 @@ void R3DRenderer::set_sky_coords(const uint32_t* coords) {
     }
     sky_prev_.assign(coords, coords + n);
     sky_serial_++;
+    // ... which is also how far the back layers go back towards where they
+    // were in a picture between game frames (set_back_shift, compose.frag):
+    // the last row, one texel per row of the screen, R and G the step from
+    // 128, B set where it is known
+    uint32_t* motion = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 +
+                                                   TEXT_CELLS_BYTES) + size_t(SCREEN_H + 1) * SKY_COORDS_W;
+    for (int y = 0; y < SCREEN_H; y++)
+        motion[y] = sky_step_known_[y] ? 0xFF0000FFu | uint32_t(sky_step_[y][0] + 128) << 16 | uint32_t(sky_step_[y][1] + 128) << 8 : 0u;
 }
 
 void R3DRenderer::set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba) {

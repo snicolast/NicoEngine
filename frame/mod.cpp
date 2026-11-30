@@ -183,6 +183,12 @@ void shape(Frame& frame, const Model& m, const Edit& e) {
                                 float(r[6] * l[0] + r[7] * l[1] + r[8] * l[2])};
             axes.out(t, out);
             for (int c = 0; c < 3; c++) v.pos[c] = m.origin[c] + out[c];
+            // (how far it went since the frame before: turned and scaled alike)
+            axes.in(v.moved, l);
+            for (int c = 0; c < 3; c++) l[c] *= e.scale[c];
+            const float w[3] = {float(r[0] * l[0] + r[1] * l[1] + r[2] * l[2]), float(r[3] * l[0] + r[4] * l[1] + r[5] * l[2]),
+                                float(r[6] * l[0] + r[7] * l[1] + r[8] * l[2])};
+            axes.out(w, v.moved);
             // (a normal: the scale's inverse, so it stays square to the surface)
             const float length = std::sqrt(v.normal[0] * v.normal[0] + v.normal[1] * v.normal[1] + v.normal[2] * v.normal[2]);
             if (!(length > 0)) continue;
@@ -427,7 +433,10 @@ size_t apply(const Mod& mod, Frame& frame, Hidden hidden, std::vector<int>* own)
             if (gone) {
                 float at[3];
                 memcpy(at, frame.vertices[r.first].pos, sizeof(at));
-                for (size_t i = r.first; i < end; i++) memcpy(frame.vertices[i].pos, at, sizeof(at));
+                for (size_t i = r.first; i < end; i++) {   // (a point, still: not opened out between frames)
+                    memcpy(frame.vertices[i].pos, at, sizeof(at));
+                    memset(frame.vertices[i].moved, 0, sizeof(frame.vertices[i].moved));
+                }
             } else {
                 for (size_t i = r.first; i < end; i++)
                     for (int c = 0; c < 3; c++) frame.vertices[i].pos[c] += step[c];

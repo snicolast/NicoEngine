@@ -111,8 +111,9 @@ public:
     // Position between the previous (0) and the current (1) game frame
     void set_interpolation(float t) { interp_ = t; }
     // Fraction of their scroll since the previous game frame (the second extra
-    // row of the sky coordinates) by which the back layers are drawn back
-    // towards where they were: 1 - interpolation, 0 = as composed
+    // row of the sky coordinates: the drawn skies' step of each row,
+    // set_sky_coords) by which the back layers are drawn back towards where
+    // they were: 1 - interpolation, 0 = as composed
     void set_back_shift(float f) { back_shift_ = f; }
     // Distance haze (not in the original): the scenery takes the colour of the
     // horizon with distance and fades into the 2D backdrop before it stops

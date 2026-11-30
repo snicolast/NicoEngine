@@ -867,12 +867,14 @@ void Viewer::smooth_check() {
     }
     fprintf(f, "\n%s\n", renderer_.recent_gpu().c_str());
     fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then;\n"
-               "  then the picture before's ms: in the viewer, waiting for the GPU and a swapchain image, recording, presenting\n");
+               "  then the picture before's ms in the viewer (devices and controls, the frame taken, the scene made, the editor and\n"
+               "  the HUD's windows made, drawn and the other windows presented), waiting for the GPU and a swapchain image, recording, presenting\n");
     const size_t n = std::min(pace_logged_, pace_log_.size());
     for (size_t i = pace_logged_ - n; i < pace_logged_; i++) {
         const PaceLog& l = pace_log_[i % pace_log_.size()];
-        fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s | %.1f %.1f %.1f %.1f\n", l.dt, l.clock, (unsigned long long)l.from,
-                (unsigned long long)l.to, l.t, (unsigned long long)l.number, l.took ? " *" : "", l.work, l.wait, l.record, l.present);
+        fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s | %.1f %.1f %.1f %.1f %.1f | %.1f %.1f %.1f\n", l.dt, l.clock,
+                (unsigned long long)l.from, (unsigned long long)l.to, l.t, (unsigned long long)l.number, l.took ? " *" : "", l.work[0],
+                l.work[1], l.work[2], l.work[3], l.work[4], l.wait, l.record, l.present);
     }
     fclose(f);
     // The pictures: the game held first (its frame stays as it is)
@@ -1247,12 +1249,22 @@ int Viewer::run(const Args& args) {
                 session_.running()->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
             session_.running()->controls(in_front ? &held : nullptr);
         }
+        // (where this picture's time in the viewer goes, for F9's report: PaceLog)
+        float parts[5] = {};
+        auto mark = [&, last = now](float& into) mutable {
+            const auto t = std::chrono::steady_clock::now();
+            into = std::chrono::duration<float, std::milli>(t - last).count();
+            last = t;
+        };
+        mark(parts[0]);
         if (session_.on_frame()) {
             if (smoothing()) step_pace(dt);
             else pace_.stop(), take_live_frame();
         }
+        mark(parts[1]);
         if (!session_.playing() && !menu_has_keys()) poll(dt);
         if (scene_dirty_) refresh();
+        mark(parts[2]);
         // The editor: made anew every picture (not while the game goes; under
         // the menu as it is, answering nothing), and the picture in its hole
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
@@ -1263,19 +1275,22 @@ int Viewer::run(const Args& args) {
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
         if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!sights);
+        mark(parts[3]);
         editor_.end();
         place_picture();
+        mark(parts[4]);
 
         {
             const VkPresenter::Timing tm = presenter_.take_timing();
             if (session_.playing() && check_step_ < 0) {
                 PaceLog& l = pace_log_[pace_logged_++ % pace_log_.size()];
-                l = {dt, between(), work_ms_, float(tm.gpu_wait * 1000), float(tm.record * 1000), float(tm.present * 1000),
+                l = {dt, between(), float(tm.gpu_wait * 1000), float(tm.record * 1000), float(tm.present * 1000), {},
                      pace_.clock, pace_.from, pace_.to, base_.number, took_now_};
+                memcpy(l.work, work_ms_, sizeof(l.work));
             }
         }
         took_now_ = false;
-        work_ms_ = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - now).count();
+        memcpy(work_ms_, parts, sizeof(work_ms_));
         step_check();
         renderer_.set_between(between());
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {

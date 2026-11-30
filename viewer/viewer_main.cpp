@@ -621,7 +621,12 @@ bool Viewer::take_live_frame() {
     for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
     if (!session_.frame(pack_, lighting(), whole_, base_, images)) return false;
     if (base_.number != before) before_.swap(spare_), before_number_ = before;
-    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number, base_.number_before), took_now_ = true;
+    if (smoothing() && (!pace_.on || base_.number != before)) {
+        // (how long it was ready before it was taken: SmoothPace::lead)
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        pace_.took(base_.number, base_.number_before, base_.ready > 0 ? std::max(0.0, now - base_.ready) : -1.0);
+        took_now_ = true;
+    }
     log_models();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
@@ -845,8 +850,9 @@ void Viewer::smooth_check() {
             (unsigned long long)base_.number, (unsigned long long)base_.number_before, (unsigned long long)before_number_);
     fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second\n", smooth_ ? "on" : "off",
             client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_);
-    fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s\n\n", pace_.clock, (unsigned long long)pace_.from,
-            (unsigned long long)pace_.to, pace_.between(), pace_.waited ? " (waited for a frame)" : "");
+    fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s; frames kept ready %.2f of a frame before the clock needs them\n\n",
+            pace_.clock, (unsigned long long)pace_.from, (unsigned long long)pace_.to, pace_.between(),
+            pace_.waited ? " (waited for a frame)" : "", pace_.aim());
     const viewer::MotionCheck c = viewer::check_motion(base_, before_);
     fprintf(f, "Vertices: %u, %u said to have moved, %u of them from a place no vertex of the frame before was, %u moved more than a tenth of their distance\n",
             c.vertices, c.moving, c.lost, c.jumped);
@@ -867,14 +873,16 @@ void Viewer::smooth_check() {
     }
     fprintf(f, "\n%s\n", renderer_.recent_gpu().c_str());
     if (nico::Live* live = session_.live()) fprintf(f, "%s\n", live->times().c_str());
-    fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then;\n"
+    fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then\n"
+               "  (and how long before the clock needed it it was ready, in frames: below 0, late);\n"
                "  then the picture before's ms in the viewer (devices and controls, the frame taken, the scene made, the editor and\n"
                "  the HUD's windows made, drawn and the other windows presented), waiting for the GPU and a swapchain image, recording, presenting\n");
     const size_t n = std::min(pace_logged_, pace_log_.size());
     for (size_t i = pace_logged_ - n; i < pace_logged_; i++) {
         const PaceLog& l = pace_log_[i % pace_log_.size()];
+        const std::string taken = l.took ? strf(" * (%.2f)", l.lead) : "";
         fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s | %.1f %.1f %.1f %.1f %.1f | %.1f %.1f %.1f\n", l.dt, l.clock,
-                (unsigned long long)l.from, (unsigned long long)l.to, l.t, (unsigned long long)l.number, l.took ? " *" : "", l.work[0],
+                (unsigned long long)l.from, (unsigned long long)l.to, l.t, (unsigned long long)l.number, taken.c_str(), l.work[0],
                 l.work[1], l.work[2], l.work[3], l.work[4], l.wait, l.record, l.present);
     }
     fclose(f);
@@ -1286,7 +1294,7 @@ int Viewer::run(const Args& args) {
             if (session_.playing() && check_step_ < 0) {
                 PaceLog& l = pace_log_[pace_logged_++ % pace_log_.size()];
                 l = {dt, between(), float(tm.gpu_wait * 1000), float(tm.record * 1000), float(tm.present * 1000), {},
-                     pace_.clock, pace_.from, pace_.to, base_.number, took_now_};
+                     pace_.clock, pace_.from, pace_.to, base_.number, took_now_, float(pace_.lead)};
                 memcpy(l.work, work_ms_, sizeof(l.work));
             }
         }

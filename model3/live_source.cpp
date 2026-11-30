@@ -286,6 +286,8 @@ private:
             made_.notify_all();
             return;
         }
+        // (when: how long it waits for the viewer keeps Motion Smooth's clock in step)
+        spare_.ready = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         std::lock_guard<std::mutex> lock(mutex_);
         std::swap(ready_, spare_);
         ready_serial_++;

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "r3d_scene.h"   // the game's this is compiled with
@@ -24,6 +25,12 @@ struct ViewBacks {
     // Each model's, as R3DInstance::opaque: first and end in its viewport's
     // range. [R3DViewport::build_index][its place in R3DSceneBuilder::instances()]
     std::vector<std::vector<std::array<uint32_t, 2>>> models;
+    // The second build's builder (view_find_backs), kept from frame to frame
+    // as the game keeps its own: it pairs each face with its place in the
+    // frame before (R3DVertex::prev), so the culled faces move between frames
+    // with the rest (Motion Smooth: they cast the world's shadows, and a far
+    // side a frame ahead of its near side shadowed it). clear() keeps it
+    std::shared_ptr<R3DSceneBuilder> builder;
 
     Range viewport(size_t i) const { return i < viewports.size() ? viewports[i] : Range{}; }
     const uint32_t* model(uint32_t build_index, size_t instance) const {

@@ -209,18 +209,28 @@ public:
 
         out.clear();
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
-        if (state) {
+        // The 3D is built again only for a frame of it that is new, or what
+        // it is built with changed. Not for new 2D layers or texture memory
+        // alone (the game gives them apart from its 3D): the builder would
+        // find each vertex where it was a build before, and the frame would
+        // say nothing moved since the one before (Vertex::moved), which the
+        // pictures between frames go by
+        const bool rebuild = !made_ || state != state_ || use != use_ || wide_ != made_wide_ || lit_ != made_lit_ ||
+                             whole_ != made_whole_ || discarded_ != made_discarded_;
+        if (state && rebuild) {
             TexturePack* pack = game::pack_for(pack_, use.textures, lit_.shadows);
             use_pack(builder_, pack, &g_texture_ram);
             game::set_wide(builder_, wide_);
             game::live_before_build(builder_, wide_, lit_);
             // (the whole course: every node of the memory told not to cull)
-            const std::shared_ptr<const R3DFrameState> built = whole_ ? whole_world(state, discarded_) : state;
-            builder_.build(*built, scene_);
+            built_ = whole_ ? whole_world(state, discarded_) : state;
+            builder_.build(*built_, scene_);
             game::live_after_build(scene_);
-            view_find_backs(*built, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
+            view_find_backs(*built_, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
+        }
+        if (state && built_) {
             real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
-            frame_game_space(*built, scene_, out);
+            frame_game_space(*built_, scene_, out);
         }
         out.texels = texels_;
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
@@ -270,6 +280,7 @@ private:
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;
+    std::shared_ptr<const R3DFrameState> built_;   // what scene_ was built from (the whole course's, with it)
     ViewBacks backs_;
     std::shared_ptr<const R3DFrameState> state_;   // the one the last frame was made from
     uint64_t vblank_ = 0;                          // ... and the vblank its 2D layers are of

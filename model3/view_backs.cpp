@@ -120,7 +120,8 @@ void second_build(const R3DFrameState& state, std::vector<uint8_t>& vrom, Textur
     TwoSided memory(state, vrom);
     for (const auto& list : instances)
         for (const R3DInstance& in : list) memory.model(in.start);
-    auto builder = std::make_unique<R3DSceneBuilder>();
+    if (!out.builder) out.builder = std::make_shared<R3DSceneBuilder>();
+    R3DSceneBuilder* builder = out.builder.get();
     game::setup_builder(*builder);
     builder->set_vrom(vrom.data(), vrom.size());
     use_pack(*builder, pack, &ram);

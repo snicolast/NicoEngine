@@ -49,6 +49,7 @@
 #include "real3d_textures.h"
 #include "sdl_devices.h"
 #include "settings.h"
+#include "smooth_pace.h"
 #include "source.h"
 #include "vk_presenter.h"
 #include "widgets.h"
@@ -76,6 +77,9 @@ inline constexpr Step MSAA_STEPS[] = {{1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"
 inline constexpr Step FILTER_STEPS[] = {{0, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {16, "16x"}};
 inline constexpr int MSAA_FIRST = 2, FILTER_FIRST = 3;   // 4x, 8x where nothing was ever set
 inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %
+// How long a game's frame takes: the Model 3's, 57.524 a second (every game
+// the engine runs so far; its program keeps to it by the clock)
+inline constexpr double GAME_FRAME_SECONDS = 1.0 / 57.524;
 
 struct Args {
     std::string capture;
@@ -170,7 +174,7 @@ private:
     bool use_game(const std::string& folder);
     void build_scene();
     void play();
-    void take_live_frame();
+    bool take_live_frame();   // false: the game had none new
     void set_title();
     void refresh();
     nico::Layout layout() const;
@@ -333,12 +337,13 @@ private:
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
     // Motion Smooth (the Picture page): while the game plays, the pictures
     // between its frames are drawn from where things were in the frame before
-    // towards where they are, over the time a frame takes: the picture runs a
-    // frame behind the game, and moves at the screen's own rate
+    // towards where they are, at the screen's own rate, a frame behind the
+    // game, by a clock of their own (smooth_pace.h)
     bool smooth_ = true;
-    std::chrono::steady_clock::time_point frame_at_{};   // when the frame shown came
-    double frame_period_ = 1.0 / 57.5;                   // the time between the game's frames, as they come
-    float between() const;                               // where the picture is between the frame before and this one
+    viewer::SmoothPace pace_;
+    bool smoothing() const { return smooth_ && session_.playing(); }
+    void step_pace(float dt);   // the clock on by dt, and the next frame taken when it is there
+    float between() const { return smoothing() ? pace_.between() : 1.0f; }
     void set_quality(const std::string& id, int value);   // one of them, given to the renderer too
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
 

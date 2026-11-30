@@ -244,7 +244,10 @@ const nico::Model* Viewer::selected() const {
 // The snapshot's frame, made by the game's adapter, with the pictures of the
 // texture pack it names
 void Viewer::build_scene() {
-    if (session_.on_frame()) return take_live_frame();   // (the frame the game is held on, made again)
+    if (session_.on_frame()) {   // (the frame the game is held on, made again)
+        take_live_frame();
+        return;
+    }
     // (the skies as the game has them set, there in a snapshot too)
     if (nico::Live* live = session_.live()) source_->skies(live->skies());
     // (a texture with a shadow painted in drawn without it, where the renderer casts the sun's)
@@ -341,13 +344,13 @@ bool Viewer::set_own(const std::string& id, int value) {
     return false;
 }
 
-// Motion Smooth: from 0 when the frame came (the picture where things were
-// in the frame before) to 1 a frame's time later (where they are). Held, or
-// with it off, the frame as it is
-float Viewer::between() const {
-    if (!smooth_ || !session_.playing()) return 1.0f;
-    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - frame_at_).count();
-    return float(std::clamp(since / frame_period_, 0.0, 1.0));
+// Motion Smooth's clock (smooth_pace.h): on by the time since the last
+// picture, and the game's next frame taken once it is at the one in hand
+void Viewer::step_pace(float dt) {
+    pace_.step(dt, GAME_FRAME_SECONDS);
+    if (!pace_.due()) return;
+    const uint64_t before = base_.number;
+    if (!take_live_frame() || (pace_.on && base_.number == before)) pace_.missed();
 }
 
 // The picture's quality (the Picture page), from the next picture on
@@ -609,15 +612,11 @@ void Viewer::log_models() {
 }
 
 // The newest frame of the running game, if it made one, in the place of the one in hand
-void Viewer::take_live_frame() {
+bool Viewer::take_live_frame() {
     std::vector<nico::Image> images;
-    if (!session_.frame(pack_, lighting(), whole_, base_, images)) return;
-    {   // (when it came, and how long after the one before: the time a picture takes to go from one to the other)
-        const auto now = std::chrono::steady_clock::now();
-        const double since = std::chrono::duration<double>(now - frame_at_).count();
-        if (since > 0.004 && since < 0.1) frame_period_ += 0.1 * (since - frame_period_);
-        frame_at_ = now;
-    }
+    const uint64_t before = base_.number;
+    if (!session_.frame(pack_, lighting(), whole_, base_, images)) return false;
+    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number);
     log_models();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
@@ -626,6 +625,7 @@ void Viewer::take_live_frame() {
         objects_ = session_.running()->objects();
         if (object_picked_ >= int(objects_.size())) object_picked_ = -1;
     }
+    return true;
 }
 
 // F5: the game starts (the first time), or is held, or goes on. Going, it is
@@ -1172,7 +1172,10 @@ int Viewer::run(const Args& args) {
                 session_.running()->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
             session_.running()->controls(in_front ? &held : nullptr);
         }
-        if (session_.on_frame()) take_live_frame();
+        if (session_.on_frame()) {
+            if (smoothing()) step_pace(dt);
+            else pace_.stop(), take_live_frame();
+        }
         if (!session_.playing() && !menu_has_keys()) poll(dt);
         if (scene_dirty_) refresh();
         // The editor: made anew every picture (not while the game goes; under

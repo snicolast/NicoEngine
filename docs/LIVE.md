@@ -502,7 +502,12 @@ or pictures. `frame/model_log.h`.
   and faster picture is the engine's own **Motion Smooth** (the options'
   Picture page, on from the first): the cabinet's game makes 57.5 frames a
   second, and the pictures between them are drawn as things move, a frame
-  behind the game. The back layers go along where they are drawn skies (a
+  behind the game, by a clock of their own that runs at the game's rate
+  (`viewer/smooth_pace.h`): a frame is taken when the pictures have got to the
+  one before, so none is shown twice whenever the screen's refresh happens to
+  see it. The culled faces move with the rest (the second build that finds
+  them keeps its builder from frame to frame), as they cast the world's
+  shadows, and new 2D layers alone do not build the 3D again. The back layers go along where they are drawn skies (a
   pack's backdrops); the game's own tile skies still move a frame at a time.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells

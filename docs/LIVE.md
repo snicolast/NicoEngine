@@ -123,6 +123,7 @@ speed: the window shows nothing new for a few seconds, then the SEGA logo.
 | T | all of the game's pack on, and off: HD textures, sharp texts and HUD (the card in the corner says which; the options have a switch for each) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the card in the corner says which) |
 | Tab, F11, F12 | the card of the controls in the corner, full screen, screenshot |
+| F9 | Motion Smooth's check: the game held, a report of its last two frames and of the last pictures' clock (`out\smooth_<frame>.txt`), and three pictures between the two frames (`_0`, `_50`, `_100.bmp`) |
 
 Those are the keys and the buttons as they start: the options give each
 control another (below).
@@ -509,6 +510,10 @@ or pictures. `frame/model_log.h`.
   them keeps its builder from frame to frame), as they cast the world's
   shadows, and new 2D layers alone do not build the 3D again. The back layers go along where they are drawn skies (a
   pack's backdrops); the game's own tile skies still move a frame at a time.
+  **F9** checks it on the frame in hand: the report says how many of its
+  vertices are drawn from a place where no vertex of the frame before was
+  (by model: those are the ones drawn from the wrong place between frames),
+  and the pictures at 0, 50 and 100% between the two frames show it.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells
   it, but for DLAA, which the engine has not (the edges are MSAA's, so the

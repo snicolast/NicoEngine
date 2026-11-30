@@ -161,6 +161,7 @@ belong in this repository.
 | Tab | while the game plays: the card of its controls, on or off |
 | F2 | the editor (menus, panels about the picture) on or off: off, the picture alone |
 | F12 | screenshot (`out\viewer_<frame>_<n>.bmp`) |
+| F9 | while the game plays: Motion Smooth's check, the game held ([LIVE.md](LIVE.md)) |
 | F7 | how wide the picture may get: 4:3, 16:9, 21:9, 32:9 (the View menu says which) |
 | F11 | full screen |
 | Esc | let go of the selection; with nothing selected, close |

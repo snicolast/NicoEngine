@@ -2,8 +2,10 @@
 // and a screen sees them, and where each picture is drawn
 #include <cmath>
 #include <cstdio>
+#include <array>
 #include <vector>
 
+#include "smooth_check.h"
 #include "smooth_pace.h"
 
 static int g_failed = 0;
@@ -89,14 +91,42 @@ static void test_basics() {
     CHECK(!p.on && p.between() == 1.0f && p.due());
 }
 
+// F9's check (viewer/smooth_check.h): each moving vertex drawn from where a
+// vertex of the frame before was, or not, by model
+static void test_check() {
+    const std::vector<std::array<float, 3>> before = {{0, 0, -10}, {1, 0, -10}, {0, 1, -10}, {500.25f, -3, -800}};
+    nico::Frame now;
+    auto add = [&](float x, float y, float z, float mx, float my, float mz) {
+        nico::Vertex& v = now.vertices.emplace_back();
+        v.pos[0] = x, v.pos[1] = y, v.pos[2] = z;
+        v.moved[0] = mx, v.moved[1] = my, v.moved[2] = mz;
+    };
+    add(0.5f, 0, -10, 0.5f, 0, 0);            // from the first: found
+    add(1.25f, 0.5f, -9, 0.25f, 0.5f, 1);     // from the second: found (and far for its distance)
+    add(0, 1, -10, 0, 0, 0);                  // still
+    add(500.5f, -3, -801, 0.25f, 0, -1);      // from the fourth, far away: found despite the rounding
+    add(3, 3, -10, 0.5f, 0.5f, 0);            // from nowhere
+    add(0, 0, -2, 0, 0, 0.5f);                // from nowhere, and far for its distance
+    now.models.resize(2);
+    now.models[0].opaque = {0, 3};
+    now.models[1].opaque = {3, 3};
+    const viewer::MotionCheck c = viewer::check_motion(now, before);
+    CHECK(c.vertices == 6 && c.moving == 5 && c.lost == 2 && c.jumped == 2);
+    CHECK(c.worst.size() == 1 && c.worst[0].model == 1 && c.worst[0].lost == 2 && c.worst[0].moving == 3);
+    CHECK(c.worst[0].pos[0] == 3 && c.worst[0].from[0] == 2.5f);
+    // Nothing before (the first frame): every moving vertex from nowhere
+    CHECK(viewer::check_motion(now, {}).lost == 5);
+}
+
 int main() {
     test_basics();
     test_steady();
     test_late();
+    test_check();
     if (g_failed) {
         printf("pace: %d failed\n", g_failed);
         return 1;
     }
-    printf("pace: steady at 60 to 240 Hz, a frame late now and then, the clock's rules all as expected\n");
+    printf("pace: steady at 60 to 240 Hz, a frame late now and then, the clock's rules and F9's check all as expected\n");
     return 0;
 }

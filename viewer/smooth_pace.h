@@ -35,13 +35,17 @@ struct SmoothPace {
     // A frame of the game with this number is in hand. Where the clock waited
     // for it, or is not about there (the first, a jump), it starts at the
     // frame before: the picture where it got to
-    void took(uint64_t number) {
+    // `before`: the frame its vertices moved from (Frame::number_before), when
+    // that is not the one taken before it (frames made that were never
+    // taken); 0: the one taken before it
+    void took(uint64_t number, uint64_t before = 0) {
+        const bool said = before && before < number && number - before <= 30;
         if (!on || number <= to || number - to > 30) {
-            from = number - 1, to = number;
+            from = said ? before : number - 1, to = number;
             clock = double(from);
             on = true;
         } else {
-            from = to, to = number;
+            from = said ? before : to, to = number;
             if (waited || clock < double(from) || clock > double(to)) clock = double(from);
             // Fallen behind the game (a picture that took long, whose time
             // the clock was not given in full): to just before the frame

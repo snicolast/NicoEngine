@@ -8,7 +8,12 @@
 // texture memory goes into the frame as it is.
 //
 // The frames are taken as the game makes them, one for each of its own (57.5
-// a second), with nothing in between: no motion made up for a faster screen.
+// a second); the viewer draws the pictures between them (Motion Smooth).
+// While the game plays they are made ahead on a thread of this source's own
+// (ahead()), as the game's own program makes them on its preparation thread:
+// making one (its 2D layers, beside its 3D; the culled faces' second build)
+// takes longer than the viewer may spend on a picture. Held, each is made
+// when asked for, before frame() answers.
 //
 // A game that gives its table (api/nico_game_api.h, version 2 on:
 // NICO_GAME_TABLE) is started, held, given its controls and its settings
@@ -20,7 +25,11 @@
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).
 #include <chrono>
+#include <atomic>
+#include <condition_variable>
 #include <cstdio>
+#include <future>
+#include <thread>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -54,7 +63,10 @@ namespace {
 
 class LiveSource final : public nico::Live {
 public:
+    ~LiveSource() override { end_worker(); }
+
     bool set_texture_pack(const std::string& dir, uint32_t slots) override {
+        std::lock_guard<std::mutex> making(make_mutex_);
         pack_dir_ = dir;
         game::setup_pack(pack_, dir, slots);
         const bool screen = screen_.init(dir);
@@ -107,9 +119,25 @@ public:
         pointed_ = false;   // (said anew each time, or the mouse is nowhere)
     }
 
-    void wide(float by) override { wide_ = by; }
-    void lighting(nico::Lighting lit) override { lit_ = lit; }
-    void whole(bool on, bool discarded) override { whole_ = on, discarded_ = discarded; }
+    void wide(float by) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ask_.wide = by;
+    }
+    void lighting(nico::Lighting lit) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ask_.lit = lit;
+    }
+    void whole(bool on, bool discarded) override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ask_.whole = on, ask_.discarded = discarded;
+    }
+    // While the game plays: the frames made ahead on a thread of their own
+    void ahead(bool on) override {
+        if (on && !worker_.joinable() && started_ && !stopped_) worker_ = std::thread([this] { work(); });
+        std::lock_guard<std::mutex> lock(mutex_);
+        ahead_ = on;
+        wake_.notify_all();
+    }
     bool skies() const override { return game::live_skies(); }
     std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
 #ifdef NICO_GAME_TABLE
@@ -120,6 +148,7 @@ public:
     // (the game's tables, then the memory the frame in hand was made from, as the game wrote it)
     std::string report() const override {
         if (!started_ || stopped_) return {};
+        std::lock_guard<std::mutex> making(make_mutex_);
         // (what the nodes below the world's camera point to: where the game keeps that)
         std::vector<uint32_t> find;
         if (state_ && game::CAMERA_ROOT) {
@@ -142,8 +171,10 @@ public:
     std::vector<std::string> keys() const override { return table_.keys(); }
     std::vector<nico::Setting> settings() const override { return table_.settings(); }
     bool set(const std::string& id, int value) override {
+        std::lock_guard<std::mutex> making(make_mutex_);   // (never while a frame is made)
         if (!table_.set(id, value)) return false;
-        made_ = false;
+        std::lock_guard<std::mutex> lock(mutex_);
+        again_ = true;
         return true;
     }
     // (a menu's pages of a game's own: not in the table yet)
@@ -154,8 +185,10 @@ public:
     // remakes: the frame in hand is made again, for whoever looks at it with
     // the game held)
     bool set(const std::string& id, int value) override {
+        std::lock_guard<std::mutex> making(make_mutex_);   // (never while a frame is made)
         if (!game::live_set(id, value)) return false;
-        made_ = false;
+        std::lock_guard<std::mutex> lock(mutex_);
+        again_ = true;
         return true;
     }
     std::vector<std::string> pages() const override { return game::live_pages(); }
@@ -166,7 +199,11 @@ public:
 #endif
 
     std::string times() const override {
-        const double* t = times_;
+        double t[6];
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            memcpy(t, times_, sizeof(t));
+        }
         char text[300];
         snprintf(text, sizeof(text),
                  "making a frame, ms (eased): 2D layers %.2f, texture memory %.2f, 3D built %.2f, culled faces %.2f, "
@@ -175,9 +212,132 @@ public:
         return text;
     }
 
+    // The newest frame made, if the viewer has not had it. Held, it is made
+    // now; going, the thread makes it, and this waits only for one made as
+    // asked when what is asked changed (the pack, the light, the width...)
     bool frame(nico::PackUse use, nico::Frame& out) override {
-        // (where the time goes: times())
+        if (!started_) return false;
+        bool ahead;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ask_.use = use;
+            ahead = ahead_;
+        }
+        if (!ahead) {
+            std::lock_guard<std::mutex> making(make_mutex_);
+            make_once();
+        }
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (ahead && (again_ || !(made_ask_ == ask_))) {
+            wake_.notify_all();
+            made_.wait_for(lock, std::chrono::seconds(2), [&] { return !again_ && made_ask_ == ask_; });
+        }
+        if (ready_serial_ == given_serial_) return false;
+        std::swap(out, ready_);
+        given_serial_ = ready_serial_;
+        return true;
+    }
+
+    std::vector<nico::Image> take_images() override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<nico::Image> out = std::move(images_);
+        images_.clear();
+        return out;
+    }
+
+    void stop() override {
+        if (!started_ || stopped_) return;
+        end_worker();
+        stopped_ = true;
+#ifdef NICO_GAME_TABLE
+        table_.stop();
+#else
+        game::live_stop();
+#endif
+    }
+
+private:
+    // What the viewer asks the frames to be made with
+    struct Ask {
+        nico::PackUse use;
+        nico::Lighting lit;
+        float wide = 1;
+        bool whole = false, discarded = false;
+        bool operator==(const Ask&) const = default;
+    };
+
+    // One frame made, as asked now, if anything is new (make_mutex_ held):
+    // in the place of the one ready, which the viewer had or never will
+    void make_once() {
+        Ask ask;
+        bool again;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ask = ask_;
+            again = again_;
+            again_ = false;
+        }
+        std::vector<nico::Image> images;
         double parts[6] = {};
+        if (!make(ask, again, spare_, images, parts)) {
+            // (made as asked already: frame() waits for nothing)
+            std::lock_guard<std::mutex> lock(mutex_);
+            made_ask_ = ask;
+            made_.notify_all();
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::swap(ready_, spare_);
+        ready_serial_++;
+        made_ask_ = ask;
+        for (nico::Image& image : images) images_.push_back(std::move(image));
+        for (int i = 0; i < 6; i++) times_[i] = times_[i] == 0 ? parts[i] : times_[i] * 0.9 + parts[i] * 0.1;
+        made_.notify_all();
+    }
+
+    // The thread that makes them ahead: as soon as the game has something new
+    void work() {
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                if (quit_) return;
+                if (!ahead_) {
+                    wake_.wait(lock, [&] { return quit_ || ahead_; });
+                    continue;
+                }
+            }
+            uint64_t serial;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                serial = ready_serial_;
+            }
+            {
+                std::lock_guard<std::mutex> making(make_mutex_);
+                make_once();
+            }
+            std::unique_lock<std::mutex> lock(mutex_);
+            // (nothing new: a look again in a millisecond, or at once when asked)
+            if (ready_serial_ == serial) wake_.wait_for(lock, std::chrono::milliseconds(1), [&] { return quit_ || again_ || !(made_ask_ == ask_); });
+        }
+    }
+
+    void end_worker() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            quit_ = true;
+            ahead_ = false;
+            wake_.notify_all();
+        }
+        if (worker_.joinable()) worker_.join();
+    }
+
+    // The frame of what the game has now, made as asked, in `out`, and the
+    // pictures it needs that were not given yet; false: nothing new since
+    // the last one made as this asks
+    bool make(const Ask& ask, bool again, nico::Frame& out, std::vector<nico::Image>& images, double parts[6]) {
+        const nico::PackUse use = ask.use;
+        if (again) made_ok_ = false;
+        // (where the time goes: times())
         auto last = std::chrono::steady_clock::now();
         auto mark = [&](int part) {
             const auto t = std::chrono::steady_clock::now();
@@ -207,20 +367,26 @@ public:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ && state == state_ && use == use_ && wide_ == made_wide_ && lit_ == made_lit_ &&
-            whole_ == made_whole_ && discarded_ == made_discarded_)
+        if (!new_layers && !new_texels && made_ok_ && state == state_ && use == use_ && ask.wide == made_wide_ && ask.lit == made_lit_ &&
+            ask.whole == made_whole_ && ask.discarded == made_discarded_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
         // (... and when a player has the game's skies drawn anew, or no longer)
         const bool sharp = use.screen && screen_.active(), skies = game::live_skies();
         mark(5);
+        // (the 2D layers composed beside the rest: the game's tile generator
+        // touches nothing of the 3D's)
+        std::future<double> composing;
         if ((new_layers || sharp != sharp_ || skies != skies_) && vram_.size() >= TILEGEN_SIZE) {
-            screen_.compose(vram_.data(), sharp, layers_, skies);
+            composing = std::async(std::launch::async, [this, sharp, skies] {
+                const auto from = std::chrono::steady_clock::now();
+                screen_.compose(vram_.data(), sharp, layers_, skies);
+                return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+            });
             composed_ = true;
             sharp_ = sharp;
             skies_ = skies;
         }
-        mark(0);
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
             texels->w = texels->h = 2048;
@@ -237,77 +403,86 @@ public:
         // find each vertex where it was a build before, and the frame would
         // say nothing moved since the one before (Vertex::moved), which the
         // pictures between frames go by
-        const bool rebuild = !made_ || state != state_ || use != use_ || wide_ != made_wide_ || lit_ != made_lit_ ||
-                             whole_ != made_whole_ || discarded_ != made_discarded_;
+        const bool rebuild = !made_ok_ || state != state_ || use != use_ || ask.wide != made_wide_ || ask.lit != made_lit_ ||
+                             ask.whole != made_whole_ || ask.discarded != made_discarded_;
         if (state && rebuild) {
-            TexturePack* pack = game::pack_for(pack_, use.textures, lit_.shadows);
+            TexturePack* pack = game::pack_for(pack_, use.textures, ask.lit.shadows);
             use_pack(builder_, pack, &g_texture_ram);
-            game::set_wide(builder_, wide_);
-            game::live_before_build(builder_, wide_, lit_);
+            game::set_wide(builder_, ask.wide);
+            game::live_before_build(builder_, ask.wide, ask.lit);
             // (the whole course: every node of the memory told not to cull)
-            built_ = whole_ ? whole_world(state, discarded_) : state;
+            built_ = ask.whole ? whole_world(state, ask.discarded) : state;
             builder_.build(*built_, scene_);
             game::live_after_build(scene_);
             mark(2);
             view_find_backs(*built_, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             mark(3);
+            // (the frame its vertices moved from: the one built before it)
+            number_before_ = built_number_;
+            built_number_ = scene_.frame;
         }
         if (state && built_) {
-            real3d_to_frame(scene_, backs_, builder_.instances(), out, wide_);
+            real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide);
             frame_game_space(*built_, scene_, out);
         }
+        out.number_before = number_before_;
         out.texels = texels_;
+        mark(4);
+        if (composing.valid()) parts[0] = composing.get();   // (its own time, beside the rest)
+        mark(5);
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
         mark(4);
-        for (int i = 0; i < 6; i++) times_[i] = times_[i] == 0 ? parts[i] : times_[i] * 0.9 + parts[i] * 0.1;
-        made_wide_ = wide_;
-        made_lit_ = lit_;
-        made_whole_ = whole_, made_discarded_ = discarded_;
-        state_ = std::move(state);
-        use_ = use;
-        made_ = true;
-        return true;
-    }
-
-    std::vector<nico::Image> take_images() override {
-        std::vector<nico::Image> out;
         for (RgbaImage& src : pack_.take_new_images()) {
-            nico::Image& image = out.emplace_back();
+            nico::Image& image = images.emplace_back();
             image.slot = src.slot;
             image.w = src.w, image.h = src.h;
             image.rgba = std::move(src.rgba);
         }
-        for (nico::Image& image : screen_.take_images()) out.push_back(std::move(image));
-        return out;
+        for (nico::Image& image : screen_.take_images()) images.push_back(std::move(image));
+        made_wide_ = ask.wide;
+        made_lit_ = ask.lit;
+        made_whole_ = ask.whole, made_discarded_ = ask.discarded;
+        state_ = std::move(state);
+        use_ = use;
+        made_ok_ = true;
+        return true;
     }
 
-    void stop() override {
-        if (!started_ || stopped_) return;
-        stopped_ = true;
-#ifdef NICO_GAME_TABLE
-        table_.stop();
-#else
-        game::live_stop();
-#endif
-    }
-
-private:
 #ifdef NICO_GAME_TABLE
     nico::GameTable table_{nico_game_entry()};
 #endif
     std::string pack_dir_;   // the art packs' folder, as the viewer gave it
-    bool started_ = false, stopped_ = false, made_ = false;
+    std::atomic<bool> started_ = false, stopped_ = false;
     float pointer_[2] = {0, 0};   // where the mouse points, said since the controls were last given
     bool pointed_ = false;
+
+    // Between the viewer and the thread that makes the frames ahead
+    mutable std::mutex mutex_;
+    std::condition_variable wake_, made_;   // (the thread: something to do; frame(): one made)
+    Ask ask_, made_ask_;                     // what is asked, and what the last frame was made as
+    bool again_ = false;                     // made again, though nothing changed (a game's setting)
+    bool ahead_ = false, quit_ = false;
+    nico::Frame ready_;                      // the last one made...
+    uint64_t ready_serial_ = 0, given_serial_ = 0;   // ... its count, and that of the last the viewer had
+    std::vector<nico::Image> images_;        // the pictures those need, not given yet
+    double times_[6] = {};                   // ms of the parts of making one, eased (times())
+    std::thread worker_;
+    // (held while one is made: by the thread, or by frame() while held, or
+    // by whoever changes what it is made from)
+    mutable std::mutex make_mutex_;
+
+    // What making them goes by (make_mutex_ held)
+    nico::Frame spare_;   // (one to make into: the viewer's last, given back)
+    bool made_ok_ = false;
     nico::PackUse use_;
-    nico::Lighting lit_, made_lit_;   // what the renderer adds to the light: asked for, and the last frame's
-    float wide_ = 1, made_wide_ = 1;   // the picture's width over the game's screen: asked for, and the last frame's
-    bool whole_ = false, discarded_ = false, made_whole_ = false, made_discarded_ = false;   // Source::whole: asked for, and the last frame's
+    nico::Lighting made_lit_;
+    float made_wide_ = 1;
+    bool made_whole_ = false, made_discarded_ = false;
+    uint64_t built_number_ = 0, number_before_ = 0;   // the number of the 3D built last, and of the one before it
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;
-    std::shared_ptr<const R3DFrameState> built_;
-    double times_[6] = {};   // ms of the parts of frame() (times())   // what scene_ was built from (the whole course's, with it)
+    std::shared_ptr<const R3DFrameState> built_;   // what scene_ was built from (the whole course's, with it)
     ViewBacks backs_;
     std::shared_ptr<const R3DFrameState> state_;   // the one the last frame was made from
     uint64_t vblank_ = 0;                          // ... and the vblank its 2D layers are of

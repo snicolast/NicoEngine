@@ -158,6 +158,10 @@ public:
     // Where the time of making a frame goes, part by part (eased over the
     // last frames): Motion Smooth's check (F9). Empty: not told
     virtual std::string times() const { return {}; }
+    // While the game plays: whether its frames are made ahead, on a thread
+    // of their own, frame() giving the newest made (and waiting only for one
+    // made as asked, when what is asked changed); off, made when asked for
+    virtual void ahead(bool on) { (void)on; }
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // What a player may set of the game (settings.h), with the values they

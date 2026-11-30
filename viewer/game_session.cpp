@@ -37,6 +37,7 @@ void GameSession::go(bool on) {
     if (!live_) return;
     playing_ = on;
     live_->hold(!on);
+    live_->ahead(on);   // (going, its frames made on a thread of their own; held, when asked for)
     if (on) on_frame_ = true;
     else live_->controls(nullptr);
 }

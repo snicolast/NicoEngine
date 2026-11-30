@@ -508,7 +508,7 @@ or pictures. `frame/model_log.h`.
   one before, so none is shown twice whenever the screen's refresh happens to
   see it; after a picture that took long the clock catches up with the game at the next frame (else every picture after went from a frame many frames back, and the picture doubled). The culled faces move with the rest (the second build that finds
   them keeps its builder from frame to frame), as they cast the world's
-  shadows, and new 2D layers alone do not build the 3D again. The back layers go along where they are drawn skies (a
+  shadows, and new 2D layers alone do not build the 3D again. While the game plays its frames are made ahead on a thread of their own (`model3/live_source.cpp`, as the game's own program does on its preparation thread), the 2D layers beside the 3D: making one of The Lost World's took 21 ms on the thread that draws, which held the pictures to some 35 a second. Held, each is made when asked for, as before. The back layers go along where they are drawn skies (a
   pack's backdrops); the game's own tile skies still move a frame at a time.
   **F9** checks it on the frame in hand: the report says how many of its
   vertices are drawn from a place where no vertex of the frame before was

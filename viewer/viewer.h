@@ -65,6 +65,17 @@ struct Width {
     const char* name;
 };
 inline constexpr Width WIDTHS[] = {{4.0f / 3.0f, "4:3"}, {16.0f / 9.0f, "16:9"}, {21.0f / 9.0f, "21:9"}, {32.0f / 9.0f, "32:9"}};
+// The picture's quality on the Picture page, changed while it is drawn:
+// MSAA's samples per pixel, the texture filtering's anisotropic taps (0: no
+// mipmaps, the board's own sharp look) and the 3D's size against the window's
+struct Step {
+    int value;
+    const char* name;
+};
+inline constexpr Step MSAA_STEPS[] = {{1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}};
+inline constexpr Step FILTER_STEPS[] = {{0, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {16, "16x"}};
+inline constexpr int MSAA_FIRST = 2, FILTER_FIRST = 3;   // 4x, 8x where nothing was ever set
+inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %
 
 struct Args {
     std::string capture;
@@ -74,6 +85,7 @@ struct Args {
     std::string log_models;               // a file the running game's models are written to, frame by frame (empty: none)
     std::vector<uint32_t> log_ids;        // only these models (none: all)
     int msaa = 4;
+    bool msaa_given = false;              // --msaa said so: what the menu last set does not win
     float aspect = 16.0f / 9.0f;          // how wide the picture may get in a wide window
     bool aspect_given = false;            // --aspect said so: what the menu last set does not win
     bool play = false;                    // run the game at once
@@ -318,6 +330,8 @@ private:
     bool scene_dirty_ = true, show_card_ = true;
     int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
+    int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
+    void set_quality(const std::string& id, int value);   // one of them, given to the renderer too
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
 
     std::vector<nico::real3d::TextureUse> textures_;   // of the selected model

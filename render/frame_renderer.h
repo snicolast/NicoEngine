@@ -62,6 +62,14 @@ public:
     Layout layout(float win_w, float win_h) const;
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record(cmd, target, extent); }
 
+    // The picture's quality, changed while it is drawn (from the next picture on):
+    // MSAA's samples per pixel (1 off, 2, 4, 8: the most the card has, not above it),
+    void set_msaa(int samples) { r3d_.set_msaa(samples); }
+    // the texture filtering's anisotropic taps (0 no mipmaps, the board's own look; up to 16),
+    void set_filtering(int taps) { r3d_.set_aniso(taps); }
+    // and the 3D's size against the window's, each way (0.5 to 4)
+    void set_render_scale(float scale) { r3d_.set_supersample(scale); }
+
 private:
     R3DRenderer r3d_;
     R3DScene scene_;

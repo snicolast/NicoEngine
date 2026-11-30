@@ -50,7 +50,7 @@ std::string usage() {
            "  --textures DIR  the pack to look replacements up in (default: the game's textures)\n"
            "  --mod FILE      the Mod laid over the frames and changed by the edits (default:\n"
            "                  mods\\<game>.txt beside the program)\n"
-           "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)\n"
+           "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default: the options' Antialiasing, 4)\n"
            "  --aspect A:B    how wide the picture may get in a wide window: 16:9 (default), 21:9,\n"
            "                  32:9, or 4:3 for the game's own screen. F7 goes round them\n"
            "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
@@ -288,6 +288,15 @@ std::vector<nico::Setting> Viewer::own_settings() const {
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
     Setting& widest = add("widest_picture", "Widest picture", Setting::Kind::Choice, width, 1, "How wide the picture may get in a wide window. 4:3 is the game's own screen");
     for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
+    Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, msaa_, MSAA_FIRST,
+                        "MSAA: the edges of the 3D smoothed, the more samples the smoother and the slower");
+    for (const Step& m : MSAA_STEPS) msaa.choices.push_back(m.name);
+    Setting& filtering = add("texture_filtering", "Texture filtering", Setting::Kind::Choice, filtering_, FILTER_FIRST,
+                             "Textures seen at a slant kept sharp (anisotropic). Off: no mipmaps, the board's own sharp, shimmering look");
+    for (const Step& f : FILTER_STEPS) filtering.choices.push_back(f.name);
+    Setting& scale = add("render_scale", "Render scale", Setting::Kind::Level, render_scale_, 100,
+                         "The 3D drawn at this share of the window's size each way: more is sharper and slower");
+    scale.least = SCALE_LEAST, scale.most = SCALE_MOST, scale.step = SCALE_STEP, scale.unit = "%";
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
@@ -317,6 +326,10 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
+    if (id == "msaa" || id == "texture_filtering" || id == "render_scale") {
+        set_quality(id, value);
+        return true;
+    }
     if (nico::set_extra(extras_, id, value)) {
         scene_dirty_ = true;   // (the renderer has them with the next picture: refresh)
         // (the sun and its shadows: a game's builder may light its world to fit, and its textures with shadows painted in)
@@ -324,6 +337,20 @@ bool Viewer::set_own(const std::string& id, int value) {
         return true;
     }
     return false;
+}
+
+// The picture's quality (the Picture page), from the next picture on
+void Viewer::set_quality(const std::string& id, int value) {
+    if (id == "msaa" && value >= 0 && value < int(std::size(MSAA_STEPS))) {
+        msaa_ = value;
+        renderer_.set_msaa(MSAA_STEPS[value].value);
+    } else if (id == "texture_filtering" && value >= 0 && value < int(std::size(FILTER_STEPS))) {
+        filtering_ = value;
+        renderer_.set_filtering(FILTER_STEPS[value].value);
+    } else if (id == "render_scale") {
+        render_scale_ = std::clamp(value, SCALE_LEAST, SCALE_MOST);
+        renderer_.set_render_scale(float(render_scale_) / 100.0f);
+    }
 }
 
 // The settings file of the game in hand: what it has is given to the program
@@ -338,6 +365,9 @@ void Viewer::load_settings() {
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
         // (set as they are: the game's frame is made after this, by whoever asked for the game)
         if (s.id == "hd_textures") pack_.textures = it->second != 0;
+        else if (s.id == "msaa") {
+            if (!args_.msaa_given) set_quality(s.id, it->second);
+        } else if (s.id == "texture_filtering" || s.id == "render_scale") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
@@ -1020,7 +1050,9 @@ int Viewer::run(const Args& args) {
     g_window_proc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrA(presenter_.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(alt_filter)));
     aspect_ = args.aspect;
-    if (!renderer_.init(presenter_, args.msaa, aspect_)) {
+    for (int i = 0; i < int(std::size(MSAA_STEPS)); i++)   // (--msaa 3 is 2x: the most samples not above it)
+        if (MSAA_STEPS[i].value <= args.msaa) msaa_ = i;
+    if (!renderer_.init(presenter_, MSAA_STEPS[msaa_].value, aspect_)) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
     }
@@ -1196,6 +1228,7 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             std::string n;
             if (!value(n)) return false;
             args.msaa = std::clamp(atoi(n.c_str()), 1, 8);
+            args.msaa_given = true;
         } else if (a == "--aspect") {
             std::string v;
             if (!value(v)) return false;

@@ -106,7 +106,7 @@ NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
   --textures DIR  the pack to look replacements up in (default: the game's textures)
   --mod FILE      the Mod laid over the frames and changed by the edits
                   (default: mods\<game>.txt beside the program; MODS.md)
-  --msaa N        samples per pixel: 1, 2, 4 or 8 (default 4)
+  --msaa N        samples per pixel: 1, 2, 4 or 8 (default: the options' Antialiasing, 4)
   --aspect A:B    how wide the picture may get in a wide window: 16:9 (default),
                   21:9, 32:9, or 4:3 for the game's own screen. F7 goes round them
   --log-models FILE  while the game runs, where its models are, frame by frame,
@@ -147,7 +147,7 @@ belong in this repository.
 | L | the whole course: every model the frame's memory holds, near or far, at its nearest detail; again: with what the game turned off too; again: as the game draws it (not while the game goes) |
 | J | where the game's own objects are (the Objects panel's), as dots over the picture: bright in the scene now, pale away; the one picked in the panel ringed and named, the one under the pointer named. A running game held, of a game whose world numbers the frame has (Sega Rally 2) |
 | T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
-| F1 | the options: a switch for each half of the pack, how wide the picture may get, and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini`. With the game held it stays open beside the editor: the picture, its camera and the panels go on working, and the keys are the options' only while their window is in front (clicked); while the game plays it holds the game as before |
+| F1 | the options: a switch for each half of the pack, how wide the picture may get, its quality (**Antialiasing**: MSAA off to 8x; **Texture filtering**: anisotropic off to 16x, off being the board's look without mipmaps; **Render scale**: the 3D at 50 to 200% of the window's size, each changed while the picture is drawn), and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini`. With the game held it stays open beside the editor: the picture, its camera and the panels go on working, and the keys are the options' only while their window is in front (clicked); while the game plays it holds the game as before |
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
 | Arrows, PgUp, PgDn | move the selected model |

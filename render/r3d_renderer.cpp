@@ -218,14 +218,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
                100.0f / upscale_, char('A' + dlss_preset_ - 1), dlss_model ? "chosen" : "auto", fp8 ? "yes" : "no",
                jitter_phases_);
     }
-    // Highest supported MSAA level not above the requested one
+    msaa_wanted_ = msaa;
+    samples_ = msaa_level(msaa);
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(vk.gpu(), &props);
-    VkSampleCountFlags counts = props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts &
-                                 props.limits.framebufferStencilSampleCounts;
-    samples_ = VK_SAMPLE_COUNT_1_BIT;
-    for (int s = 2; s <= std::min(msaa, 8); s *= 2)
-        if (counts & s) samples_ = VkSampleCountFlagBits(s);
 
     const VkImageUsageFlags sampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_image(texture_ram_, 2048, 2048, VK_FORMAT_R16_UINT, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
@@ -765,6 +761,42 @@ bool R3DRenderer::create_pipelines() {
     return opaque_ && translucent_ && blob_ && trans_depth_ && shadow_ && compose_measure_ && compose_ && bloom_ && ao_pass_ && ao_apply_ && ao_apply_glow_ && alpha_taa_ && car_probe_pass_;
 }
 
+void R3DRenderer::destroy_pipelines() {
+    for (VkPipeline* p : {&opaque_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
+                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &alpha_taa_, &car_probe_pass_})
+        if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
+}
+
+// The highest MSAA level the GPU has (for colour, depth and stencil), not above `samples`
+VkSampleCountFlagBits R3DRenderer::msaa_level(int samples) const {
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(vk_->gpu(), &props);
+    VkSampleCountFlags counts = props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts &
+                                props.limits.framebufferStencilSampleCounts;
+    VkSampleCountFlagBits level = VK_SAMPLE_COUNT_1_BIT;
+    for (int s = 2; s <= std::min(samples, 8); s *= 2)
+        if (counts & s) level = VkSampleCountFlagBits(s);
+    return level;
+}
+
+// MSAA changed while running: the world's pipelines and its targets depend on
+// the sample count, so both are made again (between pictures: nothing in flight)
+void R3DRenderer::apply_pending() {
+    if (!pending_msaa_) return;
+    const int wanted = pending_msaa_;
+    pending_msaa_ = 0;
+    if (dlaa_.ready() || wanted == msaa_wanted_) return;
+    msaa_wanted_ = wanted;
+    const VkSampleCountFlagBits level = msaa_level(wanted);
+    if (level == samples_) return;
+    vkDeviceWaitIdle(dev_);
+    samples_ = level;
+    destroy_pipelines();
+    if (!create_pipelines()) fprintf(stderr, "[vulkan] could not make the pipelines again (MSAA %dx)\n", int(samples_));
+    destroy_image(color_);   // ensure_targets makes every target again
+    printf("[video] antialiasing MSAA %dx\n", int(samples_));
+}
+
 // w, h: the 3D image as drawn; up_w, up_h: as DLSS hands it on (the same but with DLSS upscaling)
 void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h) {
     if (color_.image && color_.w == w && color_.h == h && (!dlaa_out_.image || (dlaa_out_.w == up_w && dlaa_out_.h == up_h)))
@@ -1069,101 +1101,145 @@ void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0,
     }
 }
 
+// A picture into a slot of a descriptor set (a pack's texture, a picture
+// placed on the screen, a drawn sky). Its image is made now; its copy, mip
+// chain and the slot itself wait for the start of the next picture's commands
+// (flush_uploads), when the picture before is over, rather than the GPU
+// stopping for each one. A batch that grows past UPLOAD_BATCH (a whole pack at
+// once) goes out right away in one submit instead, rather than holding that
+// much staging memory.
+constexpr size_t UPLOAD_BATCH = 64 << 20;
+
 void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                               const std::vector<uint8_t>& rgba, bool replace) {
-    {
-        uint32_t mips = 1;
-        while ((std::max(w, h) >> mips) > 0) mips++;
-        Image img;
-        VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        ii.imageType = VK_IMAGE_TYPE_2D;
-        ii.format = VK_FORMAT_R8G8B8A8_UNORM;
-        ii.extent = {uint32_t(w), uint32_t(h), 1};
-        ii.mipLevels = mips;
-        ii.arrayLayers = 1;
-        ii.samples = VK_SAMPLE_COUNT_1_BIT;
-        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (vkCreateImage(dev_, &ii, nullptr, &img.image) != VK_SUCCESS) return;
-        VkMemoryRequirements req;
-        vkGetImageMemoryRequirements(dev_, img.image, &req);
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (vkAllocateMemory(dev_, &ai, nullptr, &img.memory) != VK_SUCCESS) {
-            vkDestroyImage(dev_, img.image, nullptr);
-            return;
+    uint32_t mips = 1;
+    while ((std::max(w, h) >> mips) > 0) mips++;
+    Image img;
+    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.extent = {uint32_t(w), uint32_t(h), 1};
+    ii.mipLevels = mips;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (vkCreateImage(dev_, &ii, nullptr, &img.image) != VK_SUCCESS) return;
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(dev_, img.image, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(dev_, &ai, nullptr, &img.memory) != VK_SUCCESS) {
+        vkDestroyImage(dev_, img.image, nullptr);
+        return;
+    }
+    vkBindImageMemory(dev_, img.image, img.memory, 0);
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = img.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = ii.format;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
+    vkCreateImageView(dev_, &vi, nullptr, &img.view);
+    img.w = uint32_t(w);
+    img.h = uint32_t(h);
+
+    Upload u{.img = img, .staging = {}, .mips = mips, .set = set, .binding = binding, .slot = slot, .sampler = sampler,
+             .replace = replace};
+    if (!create_buffer(u.staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+        destroy_image(u.img);
+        return;
+    }
+    memcpy(u.staging.mapped, rgba.data(), rgba.size());
+    uploads_.push_back(u);
+    upload_bytes_ += rgba.size();
+    if (upload_bytes_ >= UPLOAD_BATCH) {
+        vk_->run_once([&](VkCommandBuffer cmd) { record_pending_uploads(cmd); });   // (it waits for the queue)
+        bind_pending_uploads(true);
+    }
+}
+
+// The copies of the waiting pictures and their mip chains (each level a
+// filtered blit of the previous one), ready to be sampled
+void R3DRenderer::record_pending_uploads(VkCommandBuffer cmd) {
+    for (Upload& u : uploads_) {
+        Image& img = u.img;
+        auto barrier = [&](uint32_t level, VkImageLayout from, VkImageLayout to) {
+            VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+            b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            b.oldLayout = from;
+            b.newLayout = to;
+            b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = img.image;
+            b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1};
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
+                                 nullptr, 0, nullptr, 1, &b);
+        };
+        barrier(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkBufferImageCopy c{};
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        c.imageExtent = {img.w, img.h, 1};
+        vkCmdCopyBufferToImage(cmd, u.staging.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        for (uint32_t l = 1; l < u.mips; l++) {
+            barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            barrier(l, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkImageBlit blit{};
+            blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1};
+            blit.srcOffsets[1] = {int32_t(std::max(1u, img.w >> (l - 1))), int32_t(std::max(1u, img.h >> (l - 1))), 1};
+            blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
+            blit.dstOffsets[1] = {int32_t(std::max(1u, img.w >> l)), int32_t(std::max(1u, img.h >> l)), 1};
+            vkCmdBlitImage(cmd, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+            barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
-        vkBindImageMemory(dev_, img.image, img.memory, 0);
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        vi.image = img.image;
-        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        vi.format = ii.format;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
-        vkCreateImageView(dev_, &vi, nullptr, &img.view);
-        img.w = uint32_t(w);
-        img.h = uint32_t(h);
-
-        Buffer staging;
-        if (!create_buffer(staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return;
-        memcpy(staging.mapped, rgba.data(), rgba.size());
-        vk_->run_once([&](VkCommandBuffer cmd) {
-            auto barrier = [&](uint32_t level, VkImageLayout from, VkImageLayout to) {
-                VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-                b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
-                b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-                b.oldLayout = from;
-                b.newLayout = to;
-                b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-                b.image = img.image;
-                b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1};
-                vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
-                                     nullptr, 0, nullptr, 1, &b);
-            };
-            barrier(0, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-            VkBufferImageCopy c{};
-            c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            c.imageExtent = {img.w, img.h, 1};
-            vkCmdCopyBufferToImage(cmd, staging.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-            // Mip chain: each level is a filtered blit of the previous one
-            for (uint32_t l = 1; l < mips; l++) {
-                barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                barrier(l, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-                VkImageBlit blit{};
-                blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1};
-                blit.srcOffsets[1] = {int32_t(std::max(1u, img.w >> (l - 1))), int32_t(std::max(1u, img.h >> (l - 1))), 1};
-                blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
-                blit.dstOffsets[1] = {int32_t(std::max(1u, img.w >> l)), int32_t(std::max(1u, img.h >> l)), 1};
-                vkCmdBlitImage(cmd, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img.image,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-                barrier(l - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            }
-            barrier(mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        });
-        destroy_buffer(staging);
+        barrier(u.mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         img.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+}
 
-        VkDescriptorImageInfo info{sampler, img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+// Their slots, once the commands that copy them are recorded or done. What
+// they replace (and their staging) may still be in use by the picture in
+// flight unless the GPU is idle: freed at the next picture
+void R3DRenderer::bind_pending_uploads(bool idle) {
+    for (Upload& u : uploads_) {
+        VkDescriptorImageInfo info{u.sampler, u.img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        wr.dstSet = set;
-        wr.dstBinding = binding;
-        wr.dstArrayElement = slot;
+        wr.dstSet = u.set;
+        wr.dstBinding = u.binding;
+        wr.dstArrayElement = u.slot;
         wr.descriptorCount = 1;
         wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         wr.pImageInfo = &info;
-        if (replace) {   // the slot's previous picture is no longer needed
-            auto old = overlay_images_.find(slot);
-            if (old != overlay_images_.end()) {
-                vkDeviceWaitIdle(dev_);   // frames in flight may still read it
-                destroy_image(old->second);
-            }
-            vkUpdateDescriptorSets(dev_, 1, &wr, 0, nullptr);
-            overlay_images_[slot] = img;
-            return;
-        }
         vkUpdateDescriptorSets(dev_, 1, &wr, 0, nullptr);
-        replacements_.push_back(img);
+        if (u.replace) {
+            auto old = overlay_images_.find(u.slot);
+            if (old != overlay_images_.end()) spent_images_.push_back(old->second);
+            overlay_images_[u.slot] = u.img;
+        } else {
+            replacements_.push_back(u.img);
+        }
+        spent_staging_.push_back(u.staging);
     }
+    uploads_.clear();
+    upload_bytes_ = 0;
+    if (idle) free_spent();
+}
+
+void R3DRenderer::free_spent() {
+    for (Image& img : spent_images_) destroy_image(img);
+    for (Buffer& b : spent_staging_) destroy_buffer(b);
+    spent_images_.clear();
+    spent_staging_.clear();
+}
+
+// At the start of a picture's commands the one before is over (one picture
+// in flight): what it left spent is freed, and the waiting pictures go out
+void R3DRenderer::flush_uploads(VkCommandBuffer cmd) {
+    free_spent();
+    if (uploads_.empty()) return;
+    record_pending_uploads(cmd);
+    bind_pending_uploads(false);
 }
 
 void R3DRenderer::add_replacements(const std::vector<RgbaImage>& images) {
@@ -2771,6 +2847,7 @@ void R3DRenderer::record_compose(const Frame& f, const ComposePush& pc, VkImageV
 
 // A frame, pass by pass (each one in its own function above)
 void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) {
+    apply_pending();
     // Placement in the window (widescreen or 4:3) and internal 3D resolution
     Frame f{};
     f.cmd = cmd;
@@ -2822,6 +2899,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                 float time = (float(scene_->frame % 100000) + interp_) / 57.5f;
                 rain_.build(v, time, 2.0f / (std::fabs(v.proj[5]) * float(f.out_h)), rain_vertices_);
             }
+    flush_uploads(cmd);
     record_uploads(f);
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
@@ -2949,8 +3027,10 @@ void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
-    for (auto p : {opaque_, translucent_, blob_, trans_depth_, shadow_, compose_measure_, compose_, bloom_, rays_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_, alpha_taa_, car_probe_pass_})
-        if (p) vkDestroyPipeline(dev_, p, nullptr);
+    destroy_pipelines();
+    for (Upload& u : uploads_) destroy_image(u.img), destroy_buffer(u.staging);
+    uploads_.clear();
+    free_spent();
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);

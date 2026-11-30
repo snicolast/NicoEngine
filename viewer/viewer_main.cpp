@@ -32,6 +32,7 @@
 // a file of the engine's own (mods/<game>.txt beside the program) and the
 // game goes on with it. docs/MODS.md.
 #include "viewer.h"
+#include "smooth_check.h"
 
 std::string usage() {
     std::string games;
@@ -615,8 +616,12 @@ void Viewer::log_models() {
 bool Viewer::take_live_frame() {
     std::vector<nico::Image> images;
     const uint64_t before = base_.number;
+    // (where the vertices were, for F9's check of the next frame: smooth_check)
+    spare_.resize(base_.vertices.size());
+    for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
     if (!session_.frame(pack_, lighting(), whole_, base_, images)) return false;
-    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number);
+    if (base_.number != before) before_.swap(spare_), before_number_ = before;
+    if (smoothing() && (!pace_.on || base_.number != before)) pace_.took(base_.number), took_now_ = true;
     log_models();
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
@@ -820,6 +825,73 @@ void Viewer::shot() {
     if (!session_.playing()) say("Screenshot saved to " + path);
 }
 
+// F9 while the game plays: Motion Smooth's check. The game is held on the
+// frame in hand, which still knows where each vertex was in the frame before
+// it (Vertex::moved): a report of the two (out/smooth_<frame>.txt: which
+// vertices come from a place no vertex of the frame before was, by model;
+// the clock of the last pictures) and three pictures between them
+// (out/smooth_<frame>_0.bmp, _50, _100: at the frame before, halfway, at
+// the frame in hand), the window as it is
+void Viewer::smooth_check() {
+    if (check_step_ >= 0) return;
+    CreateDirectoryA("out", nullptr);
+    check_name_ = strf("out/smooth_%llu", (unsigned long long)base_.number);
+    FILE* f = fopen((check_name_ + ".txt").c_str(), "w");
+    if (!f) {
+        say("Cannot write " + check_name_ + ".txt", true);
+        return;
+    }
+    fprintf(f, "Motion Smooth check: %s, frame %llu (the frame before: %llu)\n", game_ ? game_->name : "?",
+            (unsigned long long)base_.number, (unsigned long long)before_number_);
+    fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second\n", smooth_ ? "on" : "off",
+            client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_);
+    fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s\n\n", pace_.clock, (unsigned long long)pace_.from,
+            (unsigned long long)pace_.to, pace_.between(), pace_.waited ? " (waited for a frame)" : "");
+    const viewer::MotionCheck c = viewer::check_motion(base_, before_);
+    fprintf(f, "Vertices: %u, %u said to have moved, %u of them from a place no vertex of the frame before was, %u moved more than a tenth of their distance\n",
+            c.vertices, c.moving, c.lost, c.jumped);
+    for (size_t v = 0; v < base_.views.size(); v++) {
+        const nico::View& view = base_.views[v];
+        fprintf(f, "  view %zu: layer %d, %s, %u + %u triangles, %u culled\n", v, view.layer, role_name(view.role), view.opaque.count / 3,
+                view.translucent.count / 3, view.culled.count / 3);
+    }
+    if (!c.worst.empty()) fprintf(f, "\nModels with vertices from nowhere (the most first):\n");
+    for (const viewer::MotionCheck::Model& m : c.worst) {
+        if (m.model < base_.models.size()) {
+            const nico::Model& x = base_.models[m.model];
+            fprintf(f, "  model %u (0x%06X, copy %08X, view %u): %u of %u moving", m.model, x.id, x.key, x.view, m.lost, m.moving);
+        } else {
+            fprintf(f, "  no model: %u of %u moving", m.lost, m.moving);
+        }
+        fprintf(f, "; one at %.3f, %.3f, %.3f drawn from %.3f, %.3f, %.3f\n", m.pos[0], m.pos[1], m.pos[2], m.from[0], m.from[1], m.from[2]);
+    }
+    fprintf(f, "\nThe last pictures (oldest first): seconds since the one before, the clock, the frames it goes between, where it is between them, the frame in hand, * taken then\n");
+    const size_t n = std::min(pace_logged_, pace_log_.size());
+    for (size_t i = pace_logged_ - n; i < pace_logged_; i++) {
+        const PaceLog& l = pace_log_[i % pace_log_.size()];
+        fprintf(f, "  %.4f %10.3f %llu-%llu %.3f %llu%s\n", l.dt, l.clock, (unsigned long long)l.from, (unsigned long long)l.to, l.t,
+                (unsigned long long)l.number, l.took ? " *" : "");
+    }
+    fclose(f);
+    // The pictures: the game held first (its frame stays as it is)
+    play();
+    check_step_ = 0;
+}
+
+void Viewer::step_check() {
+    if (check_step_ < 0) return;
+    static constexpr int AT[] = {0, 50, 100};
+    if (check_step_ < int(std::size(AT))) {
+        forced_between_ = float(AT[check_step_]) / 100.0f;
+        presenter_.capture_next(strf("%s_%d.bmp", check_name_.c_str(), AT[check_step_]));
+        check_step_++;
+        return;
+    }
+    forced_between_ = -1;
+    check_step_ = -1;
+    say("Motion Smooth check: " + check_name_ + ".txt and three pictures (_0, _50, _100.bmp). F5 goes on");
+}
+
 // What each command does, whether its key, a menu, a chip or a button runs
 // it. true: it was done (false: Esc with nothing selected, which closes the
 // window; Q W E without the editor, which fly)
@@ -834,6 +906,7 @@ bool Viewer::run(viewer::Cmd cmd) {
         case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = true; break;
         case Cmd::Pack: toggle_pack(); break;
         case Cmd::Shot: shot(); break;
+        case Cmd::SmoothCheck: smooth_check(); break;
         default: return false;
         }
         return true;
@@ -1191,6 +1264,12 @@ int Viewer::run(const Args& args) {
         editor_.end();
         place_picture();
 
+        if (session_.playing() && check_step_ < 0) {
+            PaceLog& l = pace_log_[pace_logged_++ % pace_log_.size()];
+            l = {dt, between(), pace_.clock, pace_.from, pace_.to, base_.number, took_now_};
+        }
+        took_now_ = false;
+        step_check();
         renderer_.set_between(between());
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             renderer_.record(cmd, view, extent);

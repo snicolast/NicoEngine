@@ -50,6 +50,8 @@ const Command COMMANDS[] = {
     {Cmd::Width, "F7", {{VK_F7}}, F | G, "View", "how wide the picture may get", "sets the picture's width"},
     {Cmd::FullScreen, "F11", {{VK_F11}}, F | G | Window, "View", "full screen", "is full screen"},
     {Cmd::Shot, "F12", {{VK_F12}}, F | G, "View", "a picture of the window", "takes a shot"},
+    {Cmd::SmoothCheck, "F9", {{VK_F9}}, G, "View", "Motion Smooth's check: the game held, pictures between its last two frames and a report",
+     "holds the game and checks Motion Smooth"},
 
     {Cmd::Play, "F5", {{VK_F5}}, F | G, "Program", "run the game, hold it, go on", "holds the game"},
     {Cmd::Hold, "Esc", {{VK_ESCAPE}}, G, "Program", "while the game plays: hold it", "holds the game"},

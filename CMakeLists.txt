@@ -789,7 +789,7 @@ if(NICO_TESTS)
     add_test(NAME camera_control COMMAND camera_control_test)
     # Motion Smooth's clock (viewer/smooth_pace.h): frames and refreshes made up by the test
     add_executable(pace_test tests/pace_test.cpp)
-    target_include_directories(pace_test PRIVATE viewer)
+    target_include_directories(pace_test PRIVATE viewer frame)
     add_test(NAME pace COMMAND pace_test)
     # The engine's host of a game's table (host/game_table.h): a game made up by the test, no window, no board
     add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp frame/settings.cpp)

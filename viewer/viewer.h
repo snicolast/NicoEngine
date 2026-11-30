@@ -5,6 +5,7 @@
 // panel_scene.cpp, panel_inspector.cpp, picture_overlays.cpp,
 // options_window.cpp).
 #pragma once
+#include <array>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -343,7 +344,26 @@ private:
     viewer::SmoothPace pace_;
     bool smoothing() const { return smooth_ && session_.playing(); }
     void step_pace(float dt);   // the clock on by dt, and the next frame taken when it is there
-    float between() const { return smoothing() ? pace_.between() : 1.0f; }
+    float between() const { return forced_between_ >= 0 ? forced_between_ : smoothing() ? pace_.between() : 1.0f; }
+    // F9, Motion Smooth's check (smooth_check.h): the game held, the pictures
+    // between its last two frames saved at three places, and a report of the
+    // pair and of the last pictures' clock (out/smooth_<frame>.txt)
+    std::vector<std::array<float, 3>> before_, spare_;   // the vertices of the frame before the one in hand
+    uint64_t before_number_ = 0;
+    struct PaceLog {
+        float dt = 0, t = 1;
+        double clock = 0;
+        uint64_t from = 0, to = 0, number = 0;
+        bool took = false;
+    };
+    std::array<PaceLog, 300> pace_log_{};   // the last pictures' (a ring)
+    size_t pace_logged_ = 0;
+    bool took_now_ = false;        // this picture's frame was taken now
+    int check_step_ = -1;          // which of the check's pictures is next (-1: none)
+    std::string check_name_;       // out/smooth_<frame>, without the ending
+    float forced_between_ = -1;    // where the check's picture is drawn between the two frames (-1: as the clock says)
+    void smooth_check();
+    void step_check();             // before each picture: the check's next one
     void set_quality(const std::string& id, int value);   // one of them, given to the renderer too
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
 

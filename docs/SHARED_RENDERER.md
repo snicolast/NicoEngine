@@ -46,15 +46,20 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    and `set_supersample` take effect from the next picture (the Picture page's **Antialiasing**, **Texture
    filtering** and **Render scale**), and `upload_slot` no longer stops the graphics card for each
    picture: the copies go at the start of the next picture's commands, what they replace freed one picture
-   later. The repeated image waits for the pictures between game frames (Motion Smooth, which the engine
-   does not draw yet: until then each refresh of the screen draws the game frame in hand again, in full).
+   later. The pictures between game frames (Motion Smooth) came next: each vertex of a frame says how far
+   it went since the frame before (`Vertex::moved`), the viewer draws every refresh between the two by the
+   time since the frame came (`Renderer::set_between`), and the drawn skies go along by each row's step.
+   The repeated image (a fast monitor drawing every other refresh anew) is still to come.
    Dynamic resolution goes with step 2: it shrinks the 3D only where DLSS brings it back to full size.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
    `fx_rim` and `fx_torch` on the Effects page.
 4. **The sky:** the night sky, the back layers between frames, the drifting clouds. *The night sky is done:*
-   `fx_night_sky` on the Effects page. The back layers between frames wait for step 1: the engine draws one
-   picture per game frame, so there is nothing between them to move yet. The drifting clouds' own pass
+   `fx_night_sky` on the Effects page. The back layers between frames: the drawn skies go back towards
+   where they were by the step of each row since the frame before (worked out by the renderer from their
+   coordinates), as the engine's renderer did for Sega Rally 2; The Lost World's own program moves them on
+   by their speed and with the camera's turn instead (`SkyMotion`), and moves the game's tile skies too,
+   which the engine does not yet. The drifting clouds' own pass
    (`sky_fields.frag`) only saves time: the engine works them out for each pixel, as the game's program did
    before it, and they look the same.
 5. **Light shafts, diffusion and the adapting exposure.** *The diffusion and the exposure were already in the

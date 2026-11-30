@@ -1904,6 +1904,48 @@ static void test_moved_along() {
 }
 
 // Turned and scaled: an Entity's Transform beyond a move
+// Motion Smooth: how far each vertex went since the frame before
+// (Vertex::moved) goes with it where the tools move it
+static void test_motion() {
+    Frame base = test_frame();
+    for (Vertex& v : base.vertices) v.moved[0] = 1, v.moved[1] = 0, v.moved[2] = 0;
+    const float up[3] = {0, 1, 0};
+    // Seen from the game's own camera: as it was. From another: the world
+    // still (it went through the game's camera, not this one), the HUD as it was
+    Frame seen;
+    seen_from(base, Camera{}, seen);
+    for (const Vertex& v : seen.vertices) CHECK(v.moved[0] == 1 && v.moved[1] == 0 && v.moved[2] == 0);
+    Camera aside;
+    aside.move(up, 6, 0, 0);
+    seen_from(base, aside, seen);
+    for (uint32_t i : {A_QUAD, B_QUAD, B_BACK, STAR_AT}) CHECK(seen.vertices[i].moved[0] == 0);
+    CHECK(seen.vertices[GAUGE].moved[0] == 1);
+
+    // A Mod's step leaves it; its scale and its turn do to it what they do to the model
+    const uint32_t MODEL = 0x400;
+    const float none[3] = {0, 0, 0}, unit[3] = {1, 1, 1}, twice[3] = {2, 2, 2}, quarter_y[3] = {0, 90, 0}, step[3] = {0, 3, 0};
+    Mod mod;
+    mod.place(MODEL, step, none, unit);
+    {
+        Frame f = base;
+        apply(mod, f);
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++) CHECK(f.vertices[i].moved[0] == 1 && f.vertices[i].moved[1] == 0);
+    }
+    mod.place(MODEL, none, none, twice);
+    {
+        Frame f = base;
+        apply(mod, f);
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++) CHECK(close_to(f.vertices[i].moved[0], 2, 1e-5f));
+    }
+    mod.place(MODEL, none, quarter_y, unit);   // (x to -z)
+    {
+        Frame f = base;
+        apply(mod, f);
+        for (uint32_t i = B_QUAD; i < B_QUAD + 6; i++)
+            CHECK(close_to(f.vertices[i].moved[0], 0, 1e-5f) && close_to(f.vertices[i].moved[2], -1, 1e-5f));
+    }
+}
+
 static void test_shapes() {
     Frame base = test_frame();
     for (Vertex& v : base.vertices) v.normal[0] = 0, v.normal[1] = 0, v.normal[2] = 2;
@@ -2240,6 +2282,7 @@ int main() {
     test_mod();
     test_one_copy();
     test_shapes();
+    test_motion();
     test_gizmo();
     test_model_log();
     test_moved_along();

@@ -24,7 +24,7 @@ A frame is a list of triangles, grouped twice over.
 | **View** | One of the pictures the board drew one over the other, each with its own lens and place on the screen: the world, the player's car, each gauge of the HUD. Its **role** says what a camera that leaves the game's does with it: `World`, `WithWorld` (moves with the world), `Backdrop` (infinitely far away: it turns, never nearer or farther) or `Overlay` (stays where the game drew it). A view has its own light (direction, strength, ambient), its fog and its lamp (a spotlight: headlights). |
 | **Model** | A thing placed in a view: a run of that view's triangles, what it is (`id`), which copy (`key`), where it is and how it is turned, and how far a tool has moved it (`moved`). |
 | **Material** | The texture of a surface and how it is lit: textured, cut out, see-through, mirrored, self-lit, shaded by the game, shiny (and how much), how much fog it takes, and what it is part of where the adapter knows (the world, a car's bodywork, an actor). Every vertex names one. |
-| **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material and its `source`. |
+| **Vertex** | Position, normal, texture coordinates, colour, the game's own shade, its material, its `source` and how far it `moved` since the frame before. |
 | **Pictures** | What the board drew that is not triangles: one picture **behind** the views and one **over** them (the Model 3's tile layers: backdrops, text, the 2D of a HUD). |
 | **Letters, placed pictures** | What a game's pack draws sharp in the place of parts of those two pictures, where the frame was asked for with the pack. A **letter** is a cell of the screen where the picture over the views had a letter the pack has a drawing of: the cell is left empty in the picture, and the frame names the drawing (its place in the pack's sheet of letters) and the colours the game gives it, for the renderer to draw as sharp as the window is. A **placed picture** is a picture of the pack over a rectangle of the screen (a dial, a sign, a title), behind the views or over them; what the game changes on top of it stays in the board's picture. `fade` is what the board adds to the colours of its 2D at that moment, which the placed pictures take too. |
 | **Bands** | What of the screen belongs to its sides: a band of rows whose left end and right end go out with the sides in a picture wider than the game's, what is between them staying in the middle (a race's times at the top left, its position at the top right). What the picture over the views has in an end goes out, and so do the views that are in it. Which bands, if any, is the game's rule, told by its adapter. |
@@ -96,6 +96,16 @@ engine's own: textures as pictures, a material naming one.
 Each vertex remembers the one it was made from (`Vertex::source`). Nothing
 needs it to draw any more; it is how a tool, or a test, follows a vertex
 through a copy of the frame.
+
+Each vertex also says how far it went since the frame before (`Vertex::moved`,
+in this frame's view space; the Model 3 adapter takes it from the game's scene
+builder, which pairs each vertex with its place in the frame before). The
+renderer draws the pictures between two frames from it (**Motion Smooth**):
+the vertex at `pos - moved`, then on to `pos`. Whatever moves a vertex moves
+it the same way, but for where it goes: a Mod's step leaves it, a turn or a
+scale turns or scales it, a model hidden as a point keeps none. A camera other
+than the game's (the free camera) sets it to nothing, as it is the game
+camera's view of the motion; a tool's own vertices (lines, marks) have none.
 
 The marks a game's scene builder puts on its vertices for its own renderer
 alone reach a frame only where the engine has a word for them: Sega Rally 2's

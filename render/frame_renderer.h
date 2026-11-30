@@ -62,6 +62,18 @@ public:
     Layout layout(float win_w, float win_h) const;
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record(cmd, target, extent); }
 
+    // Motion Smooth: how far the picture is drawn from the frame before
+    // towards the frame shown, by how far each vertex went between them
+    // (Vertex::moved): 0 where it was in the frame before, 1 the frame as it
+    // is (as after init). For pictures between a game's frames
+    // The drawn skies go back towards where they were alike, by how far each
+    // row of them scrolled since the frame before (none where there are none)
+    void set_between(float t) {
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        r3d_.set_interpolation(t);
+        r3d_.set_back_shift(1.0f - t);
+    }
+
     // The picture's quality, changed while it is drawn (from the next picture on):
     // MSAA's samples per pixel (1 off, 2, 4, 8: the most the card has, not above it),
     void set_msaa(int samples) { r3d_.set_msaa(samples); }
@@ -82,6 +94,7 @@ private:
     uint32_t sky_pictures_[SKY_SLOTS] = {};   // the picture (Image::slot) the card has in each sky's slot; 0: none
     std::shared_ptr<const Texels> texels_;
     bool layers_sent_ = false;
+    uint64_t layers_number_ = 0;   // the frame (Frame::number) the 2D layers were last sent for
     std::vector<uint32_t> back_, front_, text_cells_, sky_coords_, cells_;
     // The pictures a frame can place, by their number, and where the
     // graphics card has them

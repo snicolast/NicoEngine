@@ -331,6 +331,14 @@ private:
     int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
+    // Motion Smooth (the Picture page): while the game plays, the pictures
+    // between its frames are drawn from where things were in the frame before
+    // towards where they are, over the time a frame takes: the picture runs a
+    // frame behind the game, and moves at the screen's own rate
+    bool smooth_ = true;
+    std::chrono::steady_clock::time_point frame_at_{};   // when the frame shown came
+    double frame_period_ = 1.0 / 57.5;                   // the time between the game's frames, as they come
+    float between() const;                               // where the picture is between the frame before and this one
     void set_quality(const std::string& id, int value);   // one of them, given to the renderer too
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told
 

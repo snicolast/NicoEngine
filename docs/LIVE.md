@@ -498,15 +498,16 @@ or pictures. `frame/model_log.h`.
   makes up and the wheel's with a wheel SDL makes up, which has no motor: the
   force feedback and its test in WHEEL SETUP are the game's code, not run here.
 - **None of the rest of what the game's own program adds for the PC**: its
-  menus and saved settings, the smooth
-  60 Hz and faster picture (the
-  cabinet's game makes 57.5 frames a second, and each is shown as it comes),
-  the records and achievements.
+  menus and saved settings, the records and achievements. The smooth 60 Hz
+  and faster picture is the engine's own **Motion Smooth** (the options'
+  Picture page, on from the first): the cabinet's game makes 57.5 frames a
+  second, and the pictures between them are drawn as things move, a frame
+  behind the game. The back layers go along where they are drawn skies (a
+  pack's backdrops); the game's own tile skies still move a frame at a time.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells
-  it, but for two things the engine has not: the smooth picture between
-  two frames, and DLAA (the edges are MSAA's, so the traced shadows' soft
-  edges are a little grainier than in the game with DLAA).
+  it, but for DLAA, which the engine has not (the edges are MSAA's, so the
+  traced shadows' soft edges are a little grainier than in the game with DLAA).
 - **The remade dust was not seen on a graphics card either.** Its particles
   are made by the game's own code and drawn by the game's own shader, and the
   tests check that each reaches the renderer as the game's own program gives

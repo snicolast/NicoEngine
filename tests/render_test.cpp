@@ -105,6 +105,16 @@ static void test_scene() {
         CHECK(memcmp(x.pos, v.pos, 12) == 0 && memcmp(x.prev, v.pos, 12) == 0 && memcmp(x.nrm, v.normal, 12) == 0);
         CHECK(memcmp(x.uv, v.uv, 8) == 0 && x.color == v.color && x.shade == v.shade);
     }
+    {   // Motion Smooth: where a vertex was in the frame before is where it is less how far it went
+        Frame g = f;
+        g.vertices[1].moved[0] = 2, g.vertices[1].moved[2] = -0.5f;
+        R3DScene t;
+        frame_to_scene(g, t);
+        CHECK(t.moving == 1 && t.vertices.size() == 15);
+        if (t.vertices.size() == 15)
+            CHECK(t.vertices[1].prev[0] == g.vertices[1].pos[0] - 2 && t.vertices[1].prev[1] == g.vertices[1].pos[1] &&
+                  t.vertices[1].prev[2] == g.vertices[1].pos[2] + 0.5f && memcmp(t.vertices[1].pos, g.vertices[1].pos, 12) == 0);
+    }
     const R3DVertex &rock = s.vertices[0], &glass = s.vertices[3], &lamp = s.vertices[9], &mark = s.vertices[12];
     CHECK(rock.flags == (R3D_TEXTURED | R3D_MIRROR_U | R3D_SPECULAR | R3D_SMOOTH_V | R3D_WORLD | R3D_ACTOR | 3u << R3D_SHININESS_SHIFT));
     CHECK(rock.tex == 0x12345678 && rock.replace == (9 | 4u << 16) && rock.fog == 0.5f && rock.spec == 0.25f);

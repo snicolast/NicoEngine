@@ -365,6 +365,10 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade;
     out.skies = base.skies;
     const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
+    // How far each vertex went since the frame before is the game camera's
+    // view of it: another camera sees the world still where the game's turned
+    // through it, so nothing is drawn between frames but from the game's own
+    const bool own_camera = !cam.moved();
     for (View& v : out.views) {
         if (!v.follows()) continue;
         // (around: what only turns with the camera stays around it, wherever it goes)
@@ -380,6 +384,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
                 if (around) cam.rotate(x.pos, x.pos);
                 else cam.to_view(x.pos, x.pos);
                 cam.rotate(x.normal, x.normal);
+                if (!own_camera) memset(x.moved, 0, sizeof(x.moved));
             }
         }
         // Where the game's camera was (what only turns stays seen from the same place)
@@ -486,8 +491,10 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         auto list = [&](Range all, Range Model::* part, const std::vector<Range>& hidden) {
             size_t at = append(out.vertices, seen.vertices, all);
             for (Range r : hidden)
-                for (size_t k = at + (r.first - all.first), from = k, end = std::min(out.vertices.size(), k + r.count); k < end; k++)
+                for (size_t k = at + (r.first - all.first), from = k, end = std::min(out.vertices.size(), k + r.count); k < end; k++) {
                     memcpy(out.vertices[k].pos, out.vertices[from].pos, sizeof(out.vertices[k].pos));
+                    memcpy(out.vertices[k].moved, out.vertices[from].moved, sizeof(out.vertices[k].moved));   // (a point between frames too)
+                }
             auto tint = [&](const Model& m, uint32_t color) {
                 Range r = clip(m.*part, all);
                 for (size_t k = at + (r.first - all.first), end = std::min(out.vertices.size(), k + r.count); r.count && k < end; k++) {
@@ -516,8 +523,10 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
                 const uint32_t alpha = tri[0].color >> 24;   // (0: none said, as solid)
                 if (shown && (alpha == 0 || alpha == 0xFF)) continue;
                 if (shown) seen_through.insert(seen_through.end(), tri, tri + 3);
-                memcpy(tri[1].pos, tri[0].pos, sizeof(tri[0].pos));
-                memcpy(tri[2].pos, tri[0].pos, sizeof(tri[0].pos));
+                for (Vertex* x : {tri + 1, tri + 2}) {
+                    memcpy(x->pos, tri[0].pos, sizeof(tri[0].pos));
+                    memcpy(x->moved, tri[0].moved, sizeof(tri[0].moved));
+                }
             }
         }
         traces();

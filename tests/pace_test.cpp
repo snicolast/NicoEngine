@@ -67,6 +67,36 @@ static void test_late() {
     CHECK(moved > 500);
 }
 
+static void test_hitch() {
+    // A picture that took 0.3 seconds, of which the clock was told 0.1 (the
+    // viewer's longest step): the game went 17 frames on meanwhile. The
+    // clock catches up at the next frame taken, and after it each picture
+    // goes from a frame to the next one or two, as before
+    const double frame = 1.0 / 57.524, refresh = 1.0 / 120.0;
+    SmoothPace p;
+    double now = 0;
+    uint64_t taken = 0;
+    int wide = 0, behind = 0;
+    for (int i = 0; i < 600; i++) {
+        const double dt = i == 200 ? 0.3 : refresh;
+        now += dt;
+        p.step(std::min(dt, 0.1), frame);
+        const uint64_t made = uint64_t(now / frame) + 1;
+        if (p.due()) {
+            if (made != taken) {
+                taken = made, p.took(made);
+                if (i > 210) wide += p.to - p.from > 2;
+            } else {
+                p.missed();
+            }
+        }
+        if (i > 210) behind += double(made) - p.clock > 3.0;
+    }
+    CHECK(wide == 0);
+    CHECK(behind == 0);
+    if (wide || behind) printf("  after the hitch: %d frames taken far apart, %d pictures far behind\n", wide, behind);
+}
+
 static void test_basics() {
     SmoothPace p;
     CHECK(p.due() && p.between() == 1.0f);
@@ -122,11 +152,12 @@ int main() {
     test_basics();
     test_steady();
     test_late();
+    test_hitch();
     test_check();
     if (g_failed) {
         printf("pace: %d failed\n", g_failed);
         return 1;
     }
-    printf("pace: steady at 60 to 240 Hz, a frame late now and then, the clock's rules and F9's check all as expected\n");
+    printf("pace: steady at 60 to 240 Hz, a frame late now and then, a long picture caught up, the clock's rules and F9's check all as expected\n");
     return 0;
 }

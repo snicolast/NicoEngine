@@ -732,6 +732,7 @@ add_executable(NicoEngine
     render/r3d_raytrace.cpp
     render/r3d_rain.cpp
     render/r3d_shelter.cpp
+    render/sky_motion.cpp
     input/sdl_devices.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )
@@ -835,7 +836,12 @@ if(NICO_TESTS)
     add_executable(render_test tests/render_test.cpp render/extras.cpp render/frame_scene.cpp render/real3d_textures.cpp render/switches.cpp frame/settings.cpp)
     target_include_directories(render_test PRIVATE frame render)
     add_test(NAME render COMMAND render_test)
+    # How the picture behind moves between the game's frames, row by row: scrolls made up by the test
+    add_executable(sky_motion_test tests/sky_motion_test.cpp render/sky_motion.cpp)
+    target_include_directories(sky_motion_test PRIVATE render)
+    add_test(NAME sky_motion COMMAND sky_motion_test)
     if(MSVC)
+        target_compile_options(sky_motion_test PRIVATE /W4 /utf-8)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
         target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_options(render_test PRIVATE /W4 /utf-8)

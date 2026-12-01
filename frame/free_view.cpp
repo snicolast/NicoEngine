@@ -364,6 +364,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.bands = base.bands;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade;
     out.skies = base.skies;
+    out.behind_scroll = base.behind_scroll, out.behind_moves = base.behind_moves, out.behind_turn = base.behind_turn;
     const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
     // How far each vertex went since the frame before is the game camera's
     // view of it: another camera sees the world still where the game's turned
@@ -422,6 +423,8 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.models.clear();
     out.behind = opt.behind ? seen.behind : nullptr;
     out.skies = opt.behind ? seen.skies : nullptr;   // (the skies drawn anew are of the picture behind)
+    out.behind_scroll = opt.behind ? seen.behind_scroll : nullptr;   // (... and how it scrolled)
+    out.behind_moves = seen.behind_moves, out.behind_turn = seen.behind_turn;
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
     out.bands = seen.bands;

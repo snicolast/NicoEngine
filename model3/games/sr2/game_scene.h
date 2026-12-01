@@ -33,6 +33,10 @@ constexpr const char* EXE = "SegaRally2.exe";      // the game's program, which 
 // (view_backs.h; `out` comes with its lists already as long as the scene's)
 constexpr bool KEEPS_BACKS = true;
 
+// How far its picture behind the 3D scrolls as the world's camera turns,
+// in pixels per radian (Frame::behind_turn): not known
+constexpr float BEHIND_TURN = 0;
+
 // Its world viewport hangs from one node whose matrix is the camera; the
 // scenery and the course objects below it are in the game's world numbers,
 // those of its object table (seen in a report of a race in Desert): the

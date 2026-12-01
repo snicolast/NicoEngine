@@ -74,8 +74,12 @@ bool ScreenPack::init(const std::string&) {
 }
 #endif
 
-void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skies) {
+void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skies, uint64_t number) {
     auto behind = std::make_shared<nico::Picture>(), over = std::make_shared<nico::Picture>();
+    // (how the picture behind scrolled, row by row: Motion Smooth moves it on between frames)
+    auto scroll = std::make_shared<nico::Scroll>();
+    scroll->number = number;
+    scroll->rows.assign(size_t(SCREEN_H) * 3, -1);
     behind->w = BACK_W, over->w = SCREEN_W;
     behind->h = over->h = SCREEN_H;
     behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
@@ -100,15 +104,21 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
                       .back_raw_top = back ? back_raw_top_.data() : nullptr,
                       .back_under = back ? back_under_.data() : nullptr,
                       .text_cells = cells_.data(),
-                      .sky_coords = drawn ? sky_coords_.data() : nullptr},
+                      .sky_coords = drawn ? sky_coords_.data() : nullptr,
+                      .back_rows = scroll->rows.data()},
                      text ? &text_ : nullptr, drawn ? &sky_ : nullptr);
 #else
     (void)sharp;
-    TileGen::compose(vram, {.back = behind->pixels.data(), .front = over->pixels.data(), .sky_coords = drawn ? sky_coords_.data() : nullptr},
+    TileGen::compose(vram,
+                     {.back = behind->pixels.data(),
+                      .front = over->pixels.data(),
+                      .sky_coords = drawn ? sky_coords_.data() : nullptr,
+                      .back_rows = scroll->rows.data()},
                      drawn ? &sky_ : nullptr);
 #endif
     // The skies it drew anew: where, and the game's own picture of each
     // (which the finder hands over once, the first time it meets it)
+    out.scroll = std::move(scroll);
     out.skies = nullptr;
     if (drawn) {
         for (RgbaImage& src : sky_.take_new_images()) {

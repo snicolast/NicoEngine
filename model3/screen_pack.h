@@ -42,6 +42,7 @@ struct Layers {
     std::vector<nico::Placed> placed;
     float fade = 0;   // (Frame::fade)
     std::shared_ptr<const nico::Skies> skies;   // (Frame::skies)
+    std::shared_ptr<const nico::Scroll> scroll;   // (Frame::behind_scroll)
 };
 
 class ScreenPack {
@@ -59,7 +60,8 @@ public:
     // skies: with the game's skies drawn anew, where the game's own code
     // does that (game::DRAWN_SKIES): it finds the layers that are skies and
     // draws each again into the picture behind, and the frame says where
-    void compose(const uint8_t* vram, bool sharp, Layers& out, bool skies = false);
+    // `number`: the game's frame (vblank) the layers are of (Scroll::number)
+    void compose(const uint8_t* vram, bool sharp, Layers& out, bool skies = false, uint64_t number = 0);
     // The pack's pictures the layers composed since the last call need
     std::vector<nico::Image> take_images();
 

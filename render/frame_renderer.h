@@ -67,12 +67,13 @@ public:
     // towards the frame shown, by how far each vertex went between them
     // (Vertex::moved): 0 where it was in the frame before, 1 the frame as it
     // is (as after init). For pictures between a game's frames
-    // The drawn skies go back towards where they were alike, by how far each
-    // row of them scrolled since the frame before (none where there are none)
+    // The picture behind (the sky) goes on alike from where its frame put it,
+    // as far as the 3D has gone towards the frame shown, where its frames are
+    // those of the 3D frames the picture goes between (Frame::behind_moves)
     void set_between(float t) {
         t = t < 0 ? 0 : (t > 1 ? 1 : t);
         r3d_.set_interpolation(t);
-        r3d_.set_back_shift(1.0f - t);
+        r3d_.set_back_shift(t * behind_moves_, behind_moves_ > 0);
     }
 
     // The picture's quality, changed while it is drawn (from the next picture on):
@@ -92,6 +93,8 @@ private:
     // What the graphics card has now
     std::shared_ptr<const Picture> behind_, over_;
     std::shared_ptr<const Skies> skies_;
+    std::shared_ptr<const Scroll> scroll_;   // the last fed to the renderer (show)
+    float behind_moves_ = 0;                 // the frame shown's (set_between)
     uint32_t sky_pictures_[SKY_SLOTS] = {};   // the picture (Image::slot) the card has in each sky's slot; 0: none
     std::shared_ptr<const Texels> texels_;
     bool layers_sent_ = false;

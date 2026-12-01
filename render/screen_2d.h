@@ -21,9 +21,10 @@ constexpr int BACK_MARGIN = 440, BACK_W = SCREEN_W + 2 * BACK_MARGIN;
 constexpr int TEXT_CELLS_X = 62, TEXT_CELLS_Y = 48, TEXT_CELL_TEXELS = 4;
 constexpr int TEXT_ROWS = TEXT_CELLS_Y + 1, TEXT_ROW_TEXELS = TEXT_CELLS_X * TEXT_CELL_TEXELS;
 // Which sky and which point of it each back pixel shows (a frame's drawn
-// skies: frame_scene.h, fit_skies), and two more rows: the skies' colours,
-// and one the renderer keeps for itself
-constexpr int SKY_COORDS_W = BACK_W, SKY_COORDS_H = SCREEN_H + 2;
+// skies: frame_scene.h, fit_skies), and three more rows: the skies' colours,
+// and two the renderer keeps for itself (how the back layers move between
+// game frames, x then y: sky_motion.h)
+constexpr int SKY_COORDS_W = BACK_W, SKY_COORDS_H = SCREEN_H + 3;
 
 constexpr uint32_t TEXTURE_SLOTS = 4096;   // texture pack images on the GPU (slot 0 = none)
 constexpr uint32_t PICTURE_SLOTS = 64;     // 2D replacement pictures on the GPU (slot 0 = none)

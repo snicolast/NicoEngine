@@ -94,6 +94,12 @@ public:
     // (dynamic resolution); drawn_share: how much of it each way, 1 all
     void set_gpu_budget(float ms) { r3d_.set_gpu_budget(ms); }
     float drawn_share() const { return r3d_.drawn_share(); }
+    // The weather a game asks for (NicoWeather), shown where the Effects
+    // page's Weather is the game's own (0); and what of it is heard
+    void set_game_weather(int weather);
+    float own_rain() const { return r3d_.own_rain(); }
+    int strikes() const { return r3d_.strikes(); }
+    int last_strike() const { return r3d_.last_strike(); }
     // the texture filtering's anisotropic taps (0 no mipmaps, the board's own look; up to 16),
     void set_filtering(int taps) { r3d_.set_aniso(taps); }
     // and the 3D's size against the window's, each way (0.5 to 4)
@@ -105,6 +111,7 @@ private:
     float max_aspect_ = 4.0f / 3.0f;
     Extras extras_;
     Look look_;
+    int game_weather_ = -1;   // set_game_weather
     // What the graphics card has now
     std::shared_ptr<const Picture> behind_, over_;
     std::shared_ptr<const Skies> skies_;

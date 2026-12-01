@@ -44,6 +44,10 @@ public:
     std::vector<Setting> settings() const;
     bool set(const std::string& id, int value);
     std::vector<Sight> sights() const;
+    // The weather the game asks for (NicoWeather; NICO_WEATHER_OWN: a game
+    // before version 3, or one that asks for none), and what it hears of it
+    int weather() const;
+    void weather_heard(float rain, int strikes, int last_strike);
 
     // The game's debugging switches, as its table lists them, and one set by name
     struct Switch {

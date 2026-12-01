@@ -1358,11 +1358,18 @@ int Viewer::run(const Args& args) {
         // (no game playing) is the same picture each time: always all of it
         if (--hz_check_ <= 0) screen_hz_ = screen_hz(presenter_.hwnd()), hz_check_ = 120;   // (the window may change screens)
         renderer_.set_gpu_budget(session_.playing() && screen_hz_ > 0 ? 1000.0f * float(every) / screen_hz_ : 0.0f);
+        // The weather the game asks for (where the Effects page leaves it to
+        // the game), and after the picture what the game hears of it: the
+        // renderer's rain and lightning, for its own sound
+        renderer_.set_game_weather(session_.started() ? session_.running()->weather() : -1);
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             if (repeat) renderer_.record_repeat(cmd, view, extent);
             else renderer_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);
         });
+        if (session_.started() && !repeat)
+            session_.running()->weather_heard(session_.playing() ? renderer_.own_rain() : 0.0f, renderer_.strikes(),
+                                              renderer_.last_strike());
         // DLAA or DLSS asked for on a card without them (or without
         // nvngx_dlss.dll beside the program): MSAA, and the options say so
         if (aa_check_ && !renderer_.antialiasing_pending()) {

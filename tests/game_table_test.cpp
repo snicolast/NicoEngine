@@ -41,6 +41,8 @@ struct Made {
     bool space_down = false;   // what the host said of the space bar, in controls
     bool hit = false;          // player 1 is hit at the next controls
     int fast = 0;              // a switch
+    int weather = NICO_WEATHER_RAIN;   // the one it asks for
+    NicoWeatherHeard heard{};          // what it heard of it
 } g;
 
 const NicoGameInfo INFO = {NICO_GAME_API_VERSION, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
@@ -99,9 +101,17 @@ int made_get_switch(size_t i, NicoSwitch* out) {
     return 1;
 }
 int made_set_switch(const char* name, int value) { return !strcmp(name, "MADE_FAST") ? (g.fast = value, 1) : 0; }
+int made_weather(void) { return g.weather; }
+void made_weather_heard(const NicoWeatherHeard* now) { g.heard = *now; }
 
 const NicoGame GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
-                       made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr};
+                       made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                       made_weather,  made_weather_heard};
+// The same game written for version 2: its table ends before the weather
+const NicoGameInfo OLD_INFO = {2, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+const NicoGame OLD_GAME = {&OLD_INFO,     made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                           made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                           made_weather,  made_weather_heard};
 
 // ---- The devices: pads made up by hand, and what shook ---------------------
 class Pads final : public nico::Devices {
@@ -252,13 +262,29 @@ void test_controls() {
     t.stop();
 }
 
+// The weather it asks for and hears (version 3); none from a game of version 2
+void test_weather() {
+    GameTable t(&GAME);
+    CHECK(t.weather() == NICO_WEATHER_RAIN);
+    g.weather = 9;   // (no such weather: its own light)
+    CHECK(t.weather() == NICO_WEATHER_OWN);
+    g.weather = NICO_WEATHER_RAIN;
+    t.weather_heard(0.5f, 3, 7);
+    CHECK(g.heard.rain == 0.5f && g.heard.strikes == 3 && g.heard.last_strike == 7);
+    GameTable old(&OLD_GAME);
+    g.heard = NicoWeatherHeard{};
+    old.weather_heard(1.0f, 1, 1);
+    CHECK(old.weather() == NICO_WEATHER_OWN && g.heard.strikes == 0);
+}
+
 }   // namespace
 
 int main() {
     test_life();
     test_settings();
     test_controls();
+    test_weather();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears: all as expected\n");
     return 0;
 }

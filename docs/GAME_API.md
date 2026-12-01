@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 2: what a game gives, which game gives it today, and how each piece
+version 3: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -61,6 +61,7 @@ it for the game today · **–** = not for that game.
 | 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds` | engine + the game's wheel | engine | game, with the engine's gun module (`modules/light_guns.h`) |
 | 11 | Settings | `NicoSetting`, set by id | engine | engine | game |
 | 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h` | game | game | game |
+| 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
 
 **game (C++)**: the game gives it from its `src/engine/`, through the engine's
 own classes (the Model 3 adapter's `game_scene.h` and its moments around a
@@ -86,6 +87,26 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 3 adds: the weather
+
+The renderer lays a weather over a game's light outdoors (the Effects page's
+Weather, Rain and Lightning). Two members at the end of `NicoGame`, read
+only from a game whose `NicoGameInfo::api_version` is 3 or more (a table of
+version 2 ends before them), either one `NULL` where the game has none:
+
+- `weather`: the kind of weather the game asks for now (`NicoWeather`, the
+  renderer's presets: sunny, cloudy, fog, rain, storm; `NICO_WEATHER_OWN`:
+  its own light). Shown where the player leaves the Effects page's Weather
+  to the game.
+- `weather_heard`: after each picture, what of the renderer's weather the
+  game hears (`NicoWeatherHeard`): how much of its rain falls, the
+  lightning strikes begun so far and the last one's id, for the game's own
+  rain and thunder.
+
+The Lost World hears it (its PC edition's rain loop and thunder, its
+setting Weather sound); it asks for no weather, as its cabinet's game has
+none.
 
 ## What version 2 closed (The Lost World's audit)
 

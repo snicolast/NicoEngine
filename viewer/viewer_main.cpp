@@ -303,6 +303,9 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     Setting& scale = add("render_scale", "Render scale", Setting::Kind::Level, render_scale_, 100,
                          "The 3D drawn at this share of the window's size each way: more is sharper and slower");
     scale.least = SCALE_LEAST, scale.most = SCALE_MOST, scale.step = SCALE_STEP, scale.unit = "%";
+    Setting& fps = add("max_fps", "Max FPS", Setting::Kind::Choice, max_fps_, 0,
+                       "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
+    for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
@@ -332,7 +335,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth") {
+    if (id == "msaa" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
         set_quality(id, value);
         return true;
     }
@@ -364,6 +367,8 @@ void Viewer::set_quality(const std::string& id, int value) {
         renderer_.set_filtering(FILTER_STEPS[value].value);
     } else if (id == "motion_smooth") {
         smooth_ = value != 0;
+    } else if (id == "max_fps" && value >= 0 && value < int(std::size(MAX_FPS_STEPS))) {
+        max_fps_ = value;
     } else if (id == "render_scale") {
         render_scale_ = std::clamp(value, SCALE_LEAST, SCALE_MOST);
         renderer_.set_render_scale(float(render_scale_) / 100.0f);
@@ -384,7 +389,7 @@ void Viewer::load_settings() {
         if (s.id == "hd_textures") pack_.textures = it->second != 0;
         else if (s.id == "msaa") {
             if (!args_.msaa_given) set_quality(s.id, it->second);
-        } else if (s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth") set_quality(s.id, it->second);
+        } else if (s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
@@ -848,8 +853,8 @@ void Viewer::smooth_check() {
     }
     fprintf(f, "Motion Smooth check: %s, frame %llu (moved from frame %llu; the one taken before it: %llu)\n", game_ ? game_->name : "?",
             (unsigned long long)base_.number, (unsigned long long)base_.number_before, (unsigned long long)before_number_);
-    fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second\n", smooth_ ? "on" : "off",
-            client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_);
+    fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second; Max FPS %s\n", smooth_ ? "on" : "off",
+            client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_, MAX_FPS_STEPS[max_fps_].name);
     fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s; frames kept ready %.2f of a frame before the clock needs them\n\n",
             pace_.clock, (unsigned long long)pace_.from, (unsigned long long)pace_.to, pace_.between(),
             pace_.waited ? " (waited for a frame)" : "", pace_.aim());
@@ -1301,9 +1306,18 @@ int Viewer::run(const Args& args) {
         took_now_ = false;
         memcpy(work_ms_, parts, sizeof(work_ms_));
         step_check();
-        renderer_.set_between(between());
+        // Max FPS below the screen's rate, while Motion Smooth runs: in whole
+        // refreshes, the ones in between show the picture before again (the
+        // editor's windows and the sights drawn anew on it)
+        int every = 1;
+        if (MAX_FPS_STEPS[max_fps_].value > 0 && smoothing() && pace_.on && check_step_ < 0 && fps_ > 0)
+            every = std::max(1, int(std::lround(fps_ / float(MAX_FPS_STEPS[max_fps_].value))));
+        repeat_count_ = every > 1 ? (repeat_count_ + 1) % every : 0;
+        const bool repeat = repeat_count_ != 0;
+        if (!repeat) renderer_.set_between(between());
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
-            renderer_.record(cmd, view, extent);
+            if (repeat) renderer_.record_repeat(cmd, view, extent);
+            else renderer_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);
         });
     }

@@ -2996,6 +2996,21 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         gpu_time_mark(cmd, GPU_COMPOSE);
         gpu_pending_ = true;
     }
+    repeat_frame_ = std::make_shared<Frame>(f);
+    repeat_push_ = std::make_shared<ComposePush>(pc);
+}
+
+void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) {
+    if (!repeat_frame_ || !repeat_push_ || extent.width != repeat_frame_->extent.width || extent.height != repeat_frame_->extent.height) {
+        record(cmd, target, extent);
+        return;
+    }
+    // Everything the composition reads is as the last record() left it,
+    // with the pictures uploaded since
+    flush_uploads(cmd);
+    Frame f = *repeat_frame_;
+    f.cmd = cmd;
+    record_compose(f, *repeat_push_, target);
 }
 
 // The previous frame is done (one frame in flight): its times are added up

@@ -78,6 +78,10 @@ inline constexpr Step MSAA_STEPS[] = {{1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"
 inline constexpr Step FILTER_STEPS[] = {{0, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {16, "16x"}};
 inline constexpr int MSAA_FIRST = 2, FILTER_FIRST = 3;   // 4x, 8x where nothing was ever set
 inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %
+// Max FPS: pictures drawn a second at most while Motion Smooth runs (0: one
+// every refresh of the screen); the refreshes in between show the picture
+// before again (Renderer::record_repeat), less work for the graphics card
+inline constexpr Step MAX_FPS_STEPS[] = {{0, "Screen"}, {120, "120"}, {90, "90"}, {60, "60"}};
 // How long a game's frame takes: the Model 3's, 57.524 a second (every game
 // the engine runs so far; its program keeps to it by the clock)
 inline constexpr double GAME_FRAME_SECONDS = 1.0 / 57.524;
@@ -336,6 +340,8 @@ private:
     int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
+    int max_fps_ = 0;     // MAX_FPS_STEPS
+    int repeat_count_ = 0;   // refreshes since the last picture drawn (Max FPS)
     // Motion Smooth (the Picture page): while the game plays, the pictures
     // between its frames are drawn from where things were in the frame before
     // towards where they are, at the screen's own rate, a frame behind the

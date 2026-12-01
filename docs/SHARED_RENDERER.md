@@ -49,7 +49,9 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    later. The pictures between game frames (Motion Smooth) came next: each vertex of a frame says how far
    it went since the frame before (`Vertex::moved`), the viewer draws every refresh between the two by the
    time since the frame came (`Renderer::set_between`), and the picture behind goes along (step 4).
-   The repeated image (a fast monitor drawing every other refresh anew) is still to come.
+   *The repeated image is done:* **Max FPS** on the Picture page (Screen, 120, 90, 60) draws a picture
+   anew every few refreshes while Motion Smooth runs, and the ones in between compose the last one again
+   (`record_repeat`), the editor's windows and the sights drawn anew on it.
    Dynamic resolution goes with step 2: it shrinks the 3D only where DLSS brings it back to full size.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*

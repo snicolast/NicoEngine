@@ -61,6 +61,8 @@ public:
     // size: then the part's corner is to be added to ox, oy)
     Layout layout(float win_w, float win_h) const;
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record(cmd, target, extent); }
+    // The picture before composed again, nothing else drawn (a refresh between two pictures drawn: Max FPS)
+    void record_repeat(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) { r3d_.record_repeat(cmd, target, extent); }
     std::string recent_gpu() { return r3d_.recent_gpu(); }   // the last images' time on the GPU, pass by pass
 
     // Motion Smooth: how far the picture is drawn from the frame before

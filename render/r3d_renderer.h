@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <unordered_map>
+#include <memory>
 #include <vector>
 #include <string>
 #include <mutex>
@@ -105,6 +106,11 @@ public:
     void set_back_turn(float px_per_radian) { back_turn_ = px_per_radian; }
 
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
+    // The picture of the last record() composed again and nothing else drawn
+    // (Max FPS below the screen's rate: the refreshes in between, as The Lost
+    // World's own program does); a full record() if there is none to repeat
+    // or the window changed size
+    void record_repeat(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
     // The part of the window the picture goes in (an editor's panels around
     // it), in window pixels; a width or height of 0: the whole window
@@ -292,6 +298,8 @@ private:
     void record_diffusion(const Frame& f, const ComposePush& pc);
     void record_exposure(const Frame& f, const ComposePush& pc);
     void record_compose(const Frame& f, const ComposePush& pc, VkImageView target);
+    std::shared_ptr<Frame> repeat_frame_;          // the last record()'s, for record_repeat()
+    std::shared_ptr<ComposePush> repeat_push_;
 
     VkPresenter* vk_ = nullptr;
     VkDevice dev_ = VK_NULL_HANDLE;

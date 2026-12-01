@@ -34,7 +34,9 @@ void main() {
         return;
     }
     float z = AO_NEAR / d;
-    ivec2 size = textureSize(ao_tex, 0), full = textureSize(depth_tex, 0);
+    // (only the part drawn this image: dynamic resolution)
+    ivec2 full = min(textureSize(depth_tex, 0), ivec2(ao.light.yz));
+    ivec2 size = min(textureSize(ao_tex, 0), (full + 1) / 2);
     ivec2 centre = ivec2(frag) / 2;
     float sum = 0.0, weight = 0.0;
     bool gi = ao.gi.x != 0.0;

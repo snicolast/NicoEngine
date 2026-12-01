@@ -88,6 +88,12 @@ public:
     void set_antialiasing(int msaa, int dlss, int dlss_model) { r3d_.set_antialiasing(msaa, dlss, dlss_model); }
     bool antialiasing_pending() const { return r3d_.antialiasing_pending(); }
     bool dlss_active() const { return r3d_.dlaa_active(); }
+    // With DLAA or DLSS: the graphics card's time a picture should stay
+    // within (ms; 0: none). Where one takes nearly all of it the 3D is drawn
+    // a little smaller for a while and DLSS brings it to the full size
+    // (dynamic resolution); drawn_share: how much of it each way, 1 all
+    void set_gpu_budget(float ms) { r3d_.set_gpu_budget(ms); }
+    float drawn_share() const { return r3d_.drawn_share(); }
     // the texture filtering's anisotropic taps (0 no mipmaps, the board's own look; up to 16),
     void set_filtering(int taps) { r3d_.set_aniso(taps); }
     // and the 3D's size against the window's, each way (0.5 to 4)

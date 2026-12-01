@@ -385,6 +385,17 @@ void Viewer::set_quality(const std::string& id, int value) {
     }
 }
 
+// The refresh rate of the screen a window is on, in Hz (0: unknown)
+static float screen_hz(HWND window) {
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mi)) return 0;
+    DEVMODEW dm{};
+    dm.dmSize = sizeof(dm);
+    if (!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) || dm.dmDisplayFrequency <= 1) return 0;
+    return float(dm.dmDisplayFrequency);
+}
+
 // Antialiasing as chosen (msaa_, dlss_model_), from the next picture on.
 // DLAA or DLSS is looked at once the renderer has tried it (aa_check_)
 void Viewer::apply_antialiasing() {
@@ -394,7 +405,9 @@ void Viewer::apply_antialiasing() {
 }
 
 std::string Viewer::antialiasing_name() const {
-    if (msaa_ >= AA_DLSS_FIRST) return strf("%s (model %s)", DLSS_STEPS[msaa_ - AA_DLSS_FIRST], DLSS_MODELS[dlss_model_]);
+    if (msaa_ >= AA_DLSS_FIRST)
+        return strf("%s (model %s, 3D drawn at %.0f%% each way)", DLSS_STEPS[msaa_ - AA_DLSS_FIRST], DLSS_MODELS[dlss_model_],
+                    100.0f * renderer_.drawn_share());
     return strf("MSAA %d", MSAA_STEPS[msaa_].value);
 }
 
@@ -1340,6 +1353,11 @@ int Viewer::run(const Args& args) {
         repeat_count_ = every > 1 ? (repeat_count_ + 1) % every : 0;
         const bool repeat = repeat_count_ != 0;
         if (!repeat) renderer_.set_between(between());
+        // Dynamic resolution (DLAA, DLSS): a picture's time on the graphics
+        // card is the refreshes until the next one is drawn. A frame held
+        // (no game playing) is the same picture each time: always all of it
+        if (--hz_check_ <= 0) screen_hz_ = screen_hz(presenter_.hwnd()), hz_check_ = 120;   // (the window may change screens)
+        renderer_.set_gpu_budget(session_.playing() && screen_hz_ > 0 ? 1000.0f * float(every) / screen_hz_ : 0.0f);
         presenter_.frame([&](VkCommandBuffer cmd, VkImageView view, VkExtent2D extent) {
             if (repeat) renderer_.record_repeat(cmd, view, extent);
             else renderer_.record(cmd, view, extent);

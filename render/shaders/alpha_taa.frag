@@ -13,21 +13,25 @@ layout(set = 0, binding = 1) uniform sampler2D motion;    // pixels to where eac
 layout(set = 0, binding = 2) uniform sampler2D history;   // last image's result
 
 layout(push_constant) uniform Taa {
-    vec4 p;   // xy: texel size of the 3D image; z: 1 = no history (start, resize); w: weight of the new value
+    vec4 p;       // xy: texel size of the 3D image's targets; z: 1 = no history (start, resize); w: weight of the new value
+    vec4 drawn;   // xy: the share of the targets drawn this image, from their top left corner (dynamic
+                  // resolution: less than 1 where the 3D was drawn smaller; what lies beyond is an older image's)
 } pc;
 
 void main() {
-    vec2 t = pc.p.xy;
-    float c = texture(current, uv).r;
+    vec2 t = pc.p.xy, share = pc.drawn.xy, last = share - 0.5 * t;
+    vec2 at = uv * share;   // (this pixel in the part drawn)
+    float c = texture(current, at).r;
     float lo = c, hi = c;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++) {
             if (x == 0 && y == 0) continue;
-            float s = texture(current, uv + t * vec2(x, y)).r;
+            float s = texture(current, min(at + t * vec2(x, y), last)).r;
             lo = min(lo, s);
             hi = max(hi, s);
         }
-    vec2 back = uv + texture(motion, uv).rg * t;
+    // (the motion in pixels of the image drawn: over its share of the targets)
+    vec2 back = uv + texture(motion, at).rg * t / share;
     if (pc.p.z > 0.5 || any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) {
         color = vec4(c);
         return;

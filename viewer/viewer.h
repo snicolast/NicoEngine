@@ -349,6 +349,8 @@ private:
     int max_fps_ = 0;     // MAX_FPS_STEPS
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
+    float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)
+    int hz_check_ = 0;        // pictures until it is looked at again
     void apply_antialiasing();
     std::string antialiasing_name() const;
     int repeat_count_ = 0;   // refreshes since the last picture drawn (Max FPS)

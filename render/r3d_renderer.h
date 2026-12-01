@@ -121,6 +121,14 @@ public:
     // World's own program does); a full record() if there is none to repeat
     // or the window changed size
     void record_repeat(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
+    // Dynamic resolution (DLAA and DLSS): the graphics card's time for an
+    // image, in ms, it should stay within (the time until the next picture
+    // drawn; 0: none, always the full size). Where an image takes nearly all
+    // of it the 3D is drawn a little smaller for a while, and DLSS brings it
+    // to the full size (The Lost World's, as its program has it)
+    void set_gpu_budget(float ms) { gpu_budget_ms_ = ms; }
+    // The share of the 3D's size drawn each way in the last image (1: all of it)
+    float drawn_share() const { return dyn_scale_; }
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
     // The part of the window the picture goes in (an editor's panels around
     // it), in window pixels; a width or height of 0: the whole window
@@ -405,6 +413,16 @@ private:
     bool gpu_ao_marked_ = false;       // this frame's ambient occlusion has its two marks
     void gpu_time_mark(VkCommandBuffer cmd, uint32_t index);
     void gpu_time_report(uint32_t out_w, uint32_t out_h);
+    // Dynamic resolution: the share of the full 3D size drawn each way (1:
+    // all of it), from the graphics card's time for the last images
+    bool dynamic_resolution() const;
+    void update_dynamic_scale(double gpu_ms);
+    float gpu_budget_ms_ = 0.0f;
+    float dyn_scale_ = 1.0f;
+    float dyn_min_ = 0.7f;        // the smallest share: 70%, or more where DLSS takes no less (record)
+    double dyn_fixed_ms_ = 2.0;   // the time that does not shrink with the size drawn (DLSS, composition)
+    int dyn_calm_ = 0;            // images in a row with room to spare
+    uint32_t drawn_w_ = 0, drawn_h_ = 0;   // the size the last image was drawn at (its time is read one image later)
     Image diff_a_, diff_b_;            // diffusion (BLOOM): the picture behind the HUD, blurred, quarter size
     VkDescriptorSet diff_sets_[2] = {};   // sources: diff_a_, diff_b_
     bool soft_particles_ = false;

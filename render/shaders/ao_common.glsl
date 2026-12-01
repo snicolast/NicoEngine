@@ -12,13 +12,16 @@ layout(push_constant) uniform AmbientOcclusion {
                    // w: 1 = traced on the left half only (NICO_RT_SPLIT)
     vec4 gi;       // global illumination (traced): x strength (0 = off; negative: shown alone, for looking at it),
                    // y rays per pixel, z their reach (view units), w a turn of the rays (0: the same in every image)
-    vec4 light;    // x: the world's ambient light
+    vec4 light;    // x: the world's ambient light; yz: the part of the targets drawn this image, from their
+                   // top left corner, in pixels (smaller than them with the dynamic resolution: what lies
+                   // beyond is an older image's)
 } ao;
 
 const float AO_NEAR = 1e-3;   // r3d_scene.cpp projection
 
 // View-space position of the surface at a target pixel; z >= 0: no surface
 vec3 ao_view_pos(vec2 frag) {
+    if (any(lessThan(frag, vec2(0.0))) || any(greaterThanEqual(frag, ao.light.yz))) return vec3(0.0, 0.0, 1.0);
     float d = texelFetch(depth_tex, ivec2(frag), 0).r;
     if (d <= 0.0) return vec3(0.0, 0.0, 1.0);
     float z = -AO_NEAR / d;

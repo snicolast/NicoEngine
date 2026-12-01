@@ -17,7 +17,6 @@ What The Lost World's renderer has and `render/` has not:
 | MSAA, anisotropic filtering and supersampling changed while running (`set_msaa`, `set_aniso`, `set_supersample`, `apply_pending`) | `r3d_renderer.*` | the video menu |
 | Texture uploads waiting for the next frame's commands, not the GPU idle (`Upload`, `record_pending_uploads`, `bind_pending_uploads`) | `r3d_renderer.*` | nothing |
 | The last image composed again on a fast monitor (`record_repeat`, HALF FRAME RATE) | `r3d_renderer.*` | the frame rate setting |
-| Dynamic resolution within a GPU budget (`set_gpu_budget`, `update_dynamic_scale`) | `r3d_renderer.*` | the time between images |
 | Rim light on the world's creatures, people and vehicles | `r3d.frag` | a switch |
 | The night stages' spotlight as a modern torch | `r3d.frag`, `atmosphere.glsl` | a switch |
 | A procedural night sky behind a black backdrop | `r3d_renderer.*`, `atmosphere.glsl` | a switch |
@@ -51,7 +50,7 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    *The repeated image is done:* **Max FPS** on the Picture page (Screen, 120, 90, 60) draws a picture
    anew every few refreshes while Motion Smooth runs, and the ones in between compose the last one again
    (`record_repeat`), the editor's windows and the sights drawn anew on it.
-   Dynamic resolution goes with step 2: it shrinks the 3D only where DLSS brings it back to full size.
+   Dynamic resolution went with step 2: it shrinks the 3D only where DLSS brings it back to full size.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
    *Done:* `render/dlss.cpp`, `dlss_loader.cpp` and `dlss_bridge.h` are The Lost World's, as they are.
    Built with MSVC (`build_engine.bat`), CMake downloads NVIDIA's NGX SDK from NVIDIA's own repository
@@ -62,7 +61,15 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    MSAA's, and **DLSS model** (Auto, K, M, L): they change while the picture is drawn
    (`set_antialiasing`: NGX is started again in the new mode and the pipelines and targets made again).
    The presenter always asks for the extensions NGX needs, where the card has them. On a card without
-   DLSS the choice goes back to MSAA 4x and the viewer says why. Dynamic resolution is still to come.
+   DLSS the choice goes back to MSAA 4x and the viewer says why.
+   *Dynamic resolution is done,* as The Lost World has it (`set_gpu_budget`, `update_dynamic_scale`): with
+   DLAA or DLSS on and a game playing, the viewer gives the renderer a budget, the time between two drawn
+   pictures (the screen's refresh rate and **Max FPS**). When the graphics card's time for a picture nears
+   it, the 3D is drawn smaller in the top-left corner of the targets, which keep their size, and DLSS brings
+   that part back to the full picture; when the card is calm again the share grows back a step at a time.
+   The share never goes below 70% each way, nor below half the picture (NGX refuses less). The alpha pass,
+   the bloom and the ambient occlusion read only the drawn part. The F9 file says how much is drawn.
+   `NICO_NO_DYNRES` turns it off and `NICO_DYNRES_SCALE=0.75` holds the share fixed, to look at it.
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
    `fx_rim` and `fx_torch` on the Effects page.
 4. **The sky:** the night sky, the back layers between frames, the drifting clouds. *The night sky is done:*

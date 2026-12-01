@@ -508,8 +508,11 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     pli.pSetLayouts = &bloom_set_layout_;
     pli.pPushConstantRanges = &bpr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &bloom_layout_);
-    pli.pSetLayouts = &alpha_set_layout_;   // same 16 bytes of push constants
+    pli.pSetLayouts = &alpha_set_layout_;
+    VkPushConstantRange tpr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};   // (its texel size and the share drawn)
+    pli.pPushConstantRanges = &tpr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &alpha_layout_);
+    pli.pPushConstantRanges = &bpr;
     VkPushConstantRange apr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 96};
     // Traced, the ambient occlusion also sees the 3D pass's set (the world's rays)
     VkDescriptorSetLayout ao_sets[2] = {ao_set_layout_, r3d_set_layout_};
@@ -775,6 +778,8 @@ bool R3DRenderer::start_dlaa(int dlss_mode, int dlss_model) {
     vkGetPhysicalDeviceProperties(vk_->gpu(), &gpu);
     const bool fp8 = dlss::has_fp8(gpu.deviceName);
     dlss_preset_ = dlss::preset_for(mode, dlss_model, fp8);
+    // (dynamic_resolution(); before configure: dlss_bridge.dll. NICO_NO_DYNRES: debugging aid, never)
+    dlaa_.set_dynamic(nico::env("NICO_NO_DYNRES") == nullptr);
     dlaa_.configure(mode, dlss_preset_);
     dlss_mode_ = mode, dlss_model_ = dlss_model;
     printf("[dlaa] mode %d (3D %.0f%% of the size), preset %c (%s, FP8 %s), %u jitter phases\n", mode,
@@ -1913,8 +1918,10 @@ struct R3DRenderer::Frame {
     VkCommandBuffer cmd;
     VkExtent2D extent;       // the window
     ScreenLayout lay;        // placement of the game screen in it
-    uint32_t out_w, out_h;   // internal 3D resolution
-    uint32_t up_w, up_h;     // ... and what DLSS makes of it (the same, but with DLSS upscaling)
+    uint32_t out_w, out_h;   // internal 3D resolution: what is drawn this image
+    uint32_t full_w, full_h; // ... and the targets' size: the same, or larger with dynamic resolution
+                             // (the image in their top left corner)
+    uint32_t up_w, up_h;     // what DLSS makes of it (the same as full, but with DLSS upscaling)
     size_t vcount;           // vertices of the scene
     float before;            // motion vectors: how far back the previously displayed image was
     float jitter_x, jitter_y, alpha_seed;   // DLAA: sub-pixel shift and alpha-test noise seed
@@ -2419,7 +2426,8 @@ void R3DRenderer::record_world(const Frame& f) {
                     pc.params[3] = before;
                     pc.quality[0] = pass == 0 ? float(samples_) + alpha_seed : -float(samples_);
                     pc.quality[1] = aniso_;
-                    pc.quality[2] = 1.0f / upscale_;   // DLSS upscaling: textures as sharp as the picture shown needs
+                    // DLSS upscaling (and dynamic resolution): textures as sharp as the picture shown needs
+                    pc.quality[2] = float(out_w) / float(std::max(f.up_w, 1u));
                     pc.quality[3] = interp_;
                     // Translucent surfaces that are not effects (a whole model made
                     // see-through, like the Carnotaurus' camouflage): only the
@@ -2531,7 +2539,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
                     ao_radius, std::min(ao_strength_, 1.0f) * 0.85f * ao_gain, ao_fog, w.fog_start,
                     alpha_seed, 0.12f * float(out_h), rt_ao_ ? ao_rays : 0.0f, rt_split ? 1.0f : 0.0f,
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
-                    ao_ambient * light_gain_, 0.0f, 0.0f, 0.0f};
+                    ao_ambient * light_gain_, float(out_w), float(out_h), 0.0f};
     auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;
@@ -2596,8 +2604,10 @@ void R3DRenderer::record_alpha(const Frame& f) {
     vkCmdSetViewport(cmd, 0, 1, &v);
     VkRect2D sc{{0, 0}, {alpha_out_.w, alpha_out_.h}};
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    // The new value weighs a tenth: about ten images of history
-    float p[4] = {1.0f / float(f.out_w), 1.0f / float(f.out_h), alpha_history_valid_ ? 0.0f : 1.0f, 0.1f};
+    // The new value weighs a tenth: about ten images of history. (The 3D
+    // image in the top left part of its targets: dynamic resolution)
+    float p[8] = {1.0f / float(f.full_w), 1.0f / float(f.full_h), alpha_history_valid_ ? 0.0f : 1.0f, 0.1f,
+                  float(f.out_w) / float(f.full_w), float(f.out_h) / float(f.full_h), 0.0f, 0.0f};
     vkCmdPushConstants(cmd, alpha_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), p);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
@@ -2626,8 +2636,8 @@ void R3DRenderer::record_dlaa(const Frame& f) {
         bool ok = dlaa_.evaluate(cmd, {color_.image, color_.view, VK_FORMAT_R16G16B16A16_SFLOAT},
                                  {depth_.image, depth_.view, DEPTH_STENCIL},
                                  {motion_.image, motion_.view, VK_FORMAT_R16G16_SFLOAT},
-                                 {dlaa_out_.image, dlaa_out_.view, VK_FORMAT_R16G16B16A16_SFLOAT}, out_w, out_h, f.up_w,
-                                 f.up_h, jitter_x, jitter_y, false);
+                                 {dlaa_out_.image, dlaa_out_.view, VK_FORMAT_R16G16B16A16_SFLOAT}, f.full_w, f.full_h,
+                                 f.up_w, f.up_h, jitter_x, jitter_y, false, 0, out_w, out_h);
         transition(cmd, dlaa_out_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         // Its alpha separately: where the 3D image is partly transparent the
         // 2D background shows through, and a jittered alpha would make every
@@ -2767,7 +2777,9 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
             vkCmdSetViewport(cmd, 0, 1, &bv);
             VkRect2D br{{0, 0}, {st.to->w, st.to->h}};
             vkCmdSetScissor(cmd, 0, 1, &br);
-            float bp[4] = {1.0f / float(st.from->w), 1.0f / float(st.from->h), st.mode, st.spread};
+            // (the glow: its top left part drawn, with dynamic resolution)
+            const float spread = st.from == &glow_ ? float(f.out_w) / float(f.full_w) : st.spread;
+            float bp[4] = {1.0f / float(st.from->w), 1.0f / float(st.from->h), st.mode, spread};
             vkCmdPushConstants(cmd, bloom_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), bp);
             vkCmdDraw(cmd, 3, 1, 0, 0);
             if (st.mode == 0 && sky_glow > 0) {
@@ -2923,16 +2935,16 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     f.up_w = std::max(1u, uint32_t(f.lay.view_w * f.lay.scale * f.lay.px_aspect * supersample_));
     f.up_h = std::max(1u, uint32_t(SCREEN_H * f.lay.scale * supersample_));
-    f.out_w = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_w) / upscale_ + 0.5f)) : f.up_w;
-    f.out_h = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_h) / upscale_ + 0.5f)) : f.up_h;
+    f.full_w = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_w) / upscale_ + 0.5f)) : f.up_w;
+    f.full_h = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_h) / upscale_ + 0.5f)) : f.up_h;
     {   // (once per size: the 3D's own resolution, RENDER SCALE / --scale)
         static uint32_t logged_w = 0, logged_h = 0;
-        if (f.out_w != logged_w || f.out_h != logged_h) {
-            logged_w = f.out_w, logged_h = f.out_h;
-            printf("[video] 3D drawn at %ux%u (scale %.2f)\n", f.out_w, f.out_h, supersample_);
+        if (f.full_w != logged_w || f.full_h != logged_h) {
+            logged_w = f.full_w, logged_h = f.full_h;
+            printf("[video] 3D drawn at %ux%u (scale %.2f)\n", f.full_w, f.full_h, supersample_);
         }
     }
-    ensure_targets(f.out_w, f.out_h, f.up_w, f.up_h);
+    ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h);
     // Always timed: out/slow.log notes the slowest image of a slow second
     // (worst_gpu_frame); NICO_GPU_TIME also prints the averages
     if (!gpu_times_) {
@@ -2944,7 +2956,30 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         vkGetPhysicalDeviceProperties(vk_->gpu(), &props);
         timestamp_period_ = props.limits.timestampPeriod;
     }
-    gpu_time_report(f.out_w, f.out_h);
+    // (the image before: its time decides the size of this one)
+    gpu_time_report(drawn_w_ ? drawn_w_ : f.full_w, drawn_h_ ? drawn_h_ : f.full_h);
+    // Dynamic resolution: this image drawn in the top left part of the
+    // targets. (The height from the width's share: the same shape, for the
+    // passes that take one share for both.) Never below what DLSS takes:
+    // half of its output each way (NGX's dynamic minimum, the same for DLAA
+    // made as QUALITY; a smaller part is refused, 0xBAD00005, and DLSS stops
+    // for good), nor below 70% of the full size. DLSS PERFORMANCE and ULTRA
+    // PERFORMANCE are there already: always the full size
+    {
+        const uint32_t min_w = std::min(f.full_w, (f.up_w + 1) / 2), min_h = std::min(f.full_h, (f.up_h + 1) / 2);
+        dyn_min_ = std::max(float(min_w) / float(f.full_w), 0.7f);
+        dyn_fixed_ms_ = std::max(1.0, 2.0 * double(f.up_w) * double(f.up_h) / (2560.0 * 1440.0));
+        // (NICO_DYNRES_SCALE=F: debugging aid, always that share, to look at a smaller image)
+        static const float forced = nico::env("NICO_DYNRES_SCALE") ? float(atof(nico::env("NICO_DYNRES_SCALE"))) : 0.0f;
+        static const bool off = nico::env("NICO_NO_DYNRES") != nullptr;
+        if (forced > 0.0f && !off && dlaa_.dynamic_resolution() && motion_pass_)
+            dyn_scale_ = std::clamp(forced, float(min_w) / float(f.full_w), 1.0f);   // (down to DLSS's own minimum)
+        else if (!dynamic_resolution()) dyn_scale_ = 1.0f;
+        else dyn_scale_ = std::clamp(dyn_scale_, dyn_min_, 1.0f);
+        f.out_w = std::clamp(uint32_t(float(f.full_w) * dyn_scale_ + 0.5f), min_w, f.full_w);
+        f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
+        drawn_w_ = f.out_w, drawn_h_ = f.out_h;
+    }
     gpu_ao_marked_ = false;
     if (gpu_times_) {
         vkCmdResetQueryPool(cmd, gpu_times_, 0, GPU_MARKS);
@@ -3050,6 +3085,7 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
         return;
     auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
     double total = ms(GPU_START, GPU_COMPOSE);
+    update_dynamic_scale(total);
     if (total > gpu_worst_ms_ && total < 1000.0) {
         char text[320];
         snprintf(text, sizeof(text),
@@ -3090,6 +3126,47 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
     fflush(stdout);
     std::fill(std::begin(gpu_sum_), std::end(gpu_sum_), 0.0);
     gpu_frames_ = 0;
+}
+
+// Dynamic resolution: with DLAA / DLSS and a time between images to keep
+// to. NICO_NO_DYNRES: debugging aid, always the full size
+bool R3DRenderer::dynamic_resolution() const {
+    static const bool off = nico::env("NICO_NO_DYNRES") != nullptr;
+    return !off && gpu_budget_ms_ > 0.0f && dlaa_.dynamic_resolution() && motion_pass_;
+}
+
+// The share of the 3D drawn next, from the time the graphics card took for
+// the last image (The Lost World's own, as it is). Near the end of the time
+// there is (90% of it) down towards what should take 80%, at most 8% a step
+// (a single slow image, the graphics card busy with something else for a
+// moment, would otherwise send it straight to the smallest size for a dozen
+// images); back up a step at a time once there is room, never to where the
+// estimate is over 85%. The estimate: what does not change with the size
+// (DLAA's own share, the traced structure, the composition: some 2 ms at
+// 1440p, more as the picture shown grows: dyn_fixed_ms_) plus the rest as
+// the pixels drawn. Never below 70% each way (half the pixels), nor below
+// what DLSS takes (dyn_min_, record)
+void R3DRenderer::update_dynamic_scale(double gpu_ms) {
+    if (nico::env("NICO_DYNRES_SCALE")) return;   // (fixed: record)
+    if (!dynamic_resolution() || gpu_ms <= 0.0 || gpu_ms > 200.0) return;
+    const double budget = gpu_budget_ms_, fixed = dyn_fixed_ms_;
+    const float MIN_SCALE = dyn_min_;
+    double per_pixel = std::max(gpu_ms - fixed, 0.5) / (double(dyn_scale_) * dyn_scale_);   // at the full size
+    auto estimate = [&](float s) { return fixed + per_pixel * s * s; };
+    if (gpu_ms > 0.9 * budget) {
+        float s = float(std::sqrt(std::max(0.8 * budget - fixed, 0.1) / per_pixel));
+        dyn_scale_ = std::clamp(std::clamp(s, dyn_scale_ - 0.08f, dyn_scale_ - 0.02f), MIN_SCALE, 1.0f);
+        dyn_calm_ = 0;
+        return;
+    }
+    if (gpu_ms > 0.8 * budget) {
+        dyn_calm_ = 0;
+        return;
+    }
+    if (dyn_scale_ < 1.0f && ++dyn_calm_ >= 15) {
+        float s = std::min(dyn_scale_ + 0.01f, 1.0f);
+        if (estimate(s) < 0.85 * budget) dyn_scale_ = s;
+    }
 }
 
 std::string R3DRenderer::recent_gpu() {

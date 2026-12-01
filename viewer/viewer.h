@@ -77,6 +77,12 @@ struct Step {
 inline constexpr Step MSAA_STEPS[] = {{1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}};
 inline constexpr Step FILTER_STEPS[] = {{0, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {16, "16x"}};
 inline constexpr int MSAA_FIRST = 2, FILTER_FIRST = 3;   // 4x, 8x where nothing was ever set
+// Antialiasing's choices after MSAA's: NVIDIA's DLAA, and DLSS, which draws the
+// 3D smaller and upscales it (R3DRenderer::set_antialiasing's dlss 0 to 4)
+inline constexpr const char* DLSS_STEPS[] = {"DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance", "DLSS Ultra Performance"};
+inline constexpr int AA_DLSS_FIRST = int(std::size(MSAA_STEPS)), AA_COUNT = AA_DLSS_FIRST + int(std::size(DLSS_STEPS));
+// DLSS's model (dlss::preset_for): Auto picks it by the mode and the card
+inline constexpr const char* DLSS_MODELS[] = {"Auto", "K", "M", "L"};
 inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %
 // Max FPS: pictures drawn a second at most while Motion Smooth runs (0: one
 // every refresh of the screen); the refreshes in between show the picture
@@ -341,6 +347,10 @@ private:
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
     int max_fps_ = 0;     // MAX_FPS_STEPS
+    int dlss_model_ = 0;   // DLSS_MODELS
+    bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
+    void apply_antialiasing();
+    std::string antialiasing_name() const;
     int repeat_count_ = 0;   // refreshes since the last picture drawn (Max FPS)
     // Motion Smooth (the Picture page): while the game plays, the pictures
     // between its frames are drawn from where things were in the frame before

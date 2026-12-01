@@ -204,20 +204,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     supersample_ = std::clamp(supersample, 0.5f, 4.0f);
     aniso_ = float(std::clamp(aniso, 0, 16));
     // DLAA does the anti-aliasing itself from aliased single-sample input
-    if (dlaa && dlaa_.init(vk.instance(), vk.gpu(), dev_)) {
-        msaa = 1;
-        int mode = std::clamp(dlss_mode, 0, dlss::MODE_COUNT - 1);
-        upscale_ = dlss::MODE_SCALE[mode];   // QUALITY two thirds of the size each way ... ULTRA PERFORMANCE a third
-        jitter_phases_ = uint32_t(8.0f * upscale_ * upscale_ + 0.5f);
-        VkPhysicalDeviceProperties gpu;
-        vkGetPhysicalDeviceProperties(vk.gpu(), &gpu);
-        bool fp8 = dlss::has_fp8(gpu.deviceName);
-        dlss_preset_ = dlss::preset_for(mode, dlss_model, fp8);
-        dlaa_.configure(mode, dlss_preset_);
-        printf("[dlaa] mode %d (3D %.0f%% of the size), preset %c (%s, FP8 %s), %u jitter phases\n", mode,
-               100.0f / upscale_, char('A' + dlss_preset_ - 1), dlss_model ? "chosen" : "auto", fp8 ? "yes" : "no",
-               jitter_phases_);
-    }
+    if (dlaa && start_dlaa(dlss_mode, dlss_model)) msaa = 1;
     msaa_wanted_ = msaa;
     samples_ = msaa_level(msaa);
     VkPhysicalDeviceProperties props;
@@ -779,22 +766,64 @@ VkSampleCountFlagBits R3DRenderer::msaa_level(int samples) const {
     return level;
 }
 
-// MSAA changed while running: the world's pipelines and its targets depend on
-// the sample count, so both are made again (between pictures: nothing in flight)
+bool R3DRenderer::start_dlaa(int dlss_mode, int dlss_model) {
+    if (!dlaa_.init(vk_->instance(), vk_->gpu(), dev_)) return false;
+    const int mode = std::clamp(dlss_mode, 0, dlss::MODE_COUNT - 1);
+    upscale_ = dlss::MODE_SCALE[mode];   // QUALITY two thirds of the size each way ... ULTRA PERFORMANCE a third
+    jitter_phases_ = uint32_t(8.0f * upscale_ * upscale_ + 0.5f);
+    VkPhysicalDeviceProperties gpu;
+    vkGetPhysicalDeviceProperties(vk_->gpu(), &gpu);
+    const bool fp8 = dlss::has_fp8(gpu.deviceName);
+    dlss_preset_ = dlss::preset_for(mode, dlss_model, fp8);
+    dlaa_.configure(mode, dlss_preset_);
+    dlss_mode_ = mode, dlss_model_ = dlss_model;
+    printf("[dlaa] mode %d (3D %.0f%% of the size), preset %c (%s, FP8 %s), %u jitter phases\n", mode,
+           100.0f / upscale_, char('A' + dlss_preset_ - 1), dlss_model ? "chosen" : "auto", fp8 ? "yes" : "no",
+           jitter_phases_);
+    return true;
+}
+
+// The antialiasing changed while running: the world's pipelines and its
+// targets depend on the sample count and on whether DLAA takes motion
+// vectors, so both are made again (between pictures: nothing in flight)
 void R3DRenderer::apply_pending() {
-    if (!pending_msaa_) return;
-    const int wanted = pending_msaa_;
-    pending_msaa_ = 0;
-    if (dlaa_.ready() || wanted == msaa_wanted_) return;
-    msaa_wanted_ = wanted;
-    const VkSampleCountFlagBits level = msaa_level(wanted);
-    if (level == samples_) return;
+    if (!pending_aa_.on) return;
+    const PendingAa want = pending_aa_;
+    pending_aa_.on = false;
+    const bool dlss_on = dlss_mode_ >= 0;
+    if (want.dlss < 0 && !dlss_on) {   // MSAA to MSAA: only if its samples change
+        if (want.msaa == msaa_wanted_) return;
+        msaa_wanted_ = want.msaa;
+        if (msaa_level(want.msaa) == samples_) return;
+    } else if (want.dlss >= 0 && dlss_on && want.dlss == dlss_mode_ && want.model == dlss_model_) {
+        msaa_wanted_ = want.msaa;   // (DLSS as it is: for when it is left)
+        return;
+    } else {
+        // DLSS on, off, or in another mode or model: NGX's feature is made
+        // for one size and one model, so it is started again
+        vkDeviceWaitIdle(dev_);
+        dlaa_.shutdown();
+        upscale_ = 1.0f, jitter_phases_ = 8, dlss_preset_ = 0, dlss_mode_ = -1;
+        if (want.dlss >= 0 && !start_dlaa(want.dlss, want.model))
+            printf("[video] DLAA/DLSS not available on %s: MSAA\n", vk_->device_name().c_str());
+        msaa_wanted_ = want.msaa;
+        jitter_index_ = 0;
+    }
     vkDeviceWaitIdle(dev_);
-    samples_ = level;
+    samples_ = dlaa_.ready() ? VK_SAMPLE_COUNT_1_BIT : msaa_level(msaa_wanted_);
     destroy_pipelines();
     if (!create_pipelines()) fprintf(stderr, "[vulkan] could not make the pipelines again (MSAA %dx)\n", int(samples_));
     destroy_image(color_);   // ensure_targets makes every target again
-    printf("[video] antialiasing MSAA %dx\n", int(samples_));
+    repeat_frame_.reset();   // (record_repeat: nothing of the old targets to compose again)
+    repeat_push_.reset();
+    if (dlaa_.ready())
+        printf("[video] antialiasing NVIDIA %s\n", dlss_mode_ == 0   ? "DLAA"
+                                                   : dlss_mode_ == 1 ? "DLSS QUALITY"
+                                                   : dlss_mode_ == 2 ? "DLSS BALANCED"
+                                                   : dlss_mode_ == 3 ? "DLSS PERFORMANCE"
+                                                                     : "DLSS ULTRA PERFORMANCE");
+    else
+        printf("[video] antialiasing MSAA %dx\n", int(samples_));
 }
 
 // w, h: the 3D image as drawn; up_w, up_h: as DLSS hands it on (the same but with DLSS upscaling)

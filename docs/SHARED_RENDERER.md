@@ -18,7 +18,6 @@ What The Lost World's renderer has and `render/` has not:
 | Texture uploads waiting for the next frame's commands, not the GPU idle (`Upload`, `record_pending_uploads`, `bind_pending_uploads`) | `r3d_renderer.*` | nothing |
 | The last image composed again on a fast monitor (`record_repeat`, HALF FRAME RATE) | `r3d_renderer.*` | the frame rate setting |
 | Dynamic resolution within a GPU budget (`set_gpu_budget`, `update_dynamic_scale`) | `r3d_renderer.*` | the time between images |
-| NVIDIA DLAA and DLSS (`dlss.cpp`, `dlss_bridge.*`, `dlss_loader.cpp`) | `src/video`, `third_party/ngx` | mode and model |
 | Rim light on the world's creatures, people and vehicles | `r3d.frag` | a switch |
 | The night stages' spotlight as a modern torch | `r3d.frag`, `atmosphere.glsl` | a switch |
 | A procedural night sky behind a black backdrop | `r3d_renderer.*`, `atmosphere.glsl` | a switch |
@@ -54,6 +53,16 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    (`record_repeat`), the editor's windows and the sights drawn anew on it.
    Dynamic resolution goes with step 2: it shrinks the 3D only where DLSS brings it back to full size.
 2. **DLAA and DLSS**, as the games load them (the launcher's `dlss_bridge.dll`). Sega Rally 2 has them too.
+   *Done:* `render/dlss.cpp`, `dlss_loader.cpp` and `dlss_bridge.h` are The Lost World's, as they are.
+   Built with MSVC (`build_engine.bat`), CMake downloads NVIDIA's NGX SDK from NVIDIA's own repository
+   into the build folder, each file checked against its SHA-256, and `nvngx_dlss.dll` goes next to
+   `NicoEngine.exe`; none of it is kept in the repository (`-DNICO_DLSS=OFF` leaves it out). Built with
+   another compiler the engine loads the game's `dlss_bridge.dll` from beside it instead. The Picture
+   page's **Antialiasing** has DLAA and DLSS Quality, Balanced, Performance and Ultra Performance after
+   MSAA's, and **DLSS model** (Auto, K, M, L): they change while the picture is drawn
+   (`set_antialiasing`: NGX is started again in the new mode and the pipelines and targets made again).
+   The presenter always asks for the extensions NGX needs, where the card has them. On a card without
+   DLSS the choice goes back to MSAA 4x and the viewer says why. Dynamic resolution is still to come.
 3. **The world's light:** rim light, the modern torch. *Done first, as they are seen at once with F5:*
    `fx_rim` and `fx_torch` on the Effects page.
 4. **The sky:** the night sky, the back layers between frames, the drifting clouds. *The night sky is done:*

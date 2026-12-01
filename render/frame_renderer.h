@@ -81,6 +81,13 @@ public:
     // The picture's quality, changed while it is drawn (from the next picture on):
     // MSAA's samples per pixel (1 off, 2, 4, 8: the most the card has, not above it),
     void set_msaa(int samples) { r3d_.set_msaa(samples); }
+    // or NVIDIA's DLAA / DLSS instead (R3DRenderer::set_antialiasing: dlss -1
+    // MSAA, 0 DLAA, 1 to 4 DLSS Quality to Ultra Performance; dlss_model
+    // 0 auto, 1 K, 2 M, 3 L). Where it cannot start, MSAA: dlss_active() says
+    // which once antialiasing_pending() is false,
+    void set_antialiasing(int msaa, int dlss, int dlss_model) { r3d_.set_antialiasing(msaa, dlss, dlss_model); }
+    bool antialiasing_pending() const { return r3d_.antialiasing_pending(); }
+    bool dlss_active() const { return r3d_.dlaa_active(); }
     // the texture filtering's anisotropic taps (0 no mipmaps, the board's own look; up to 16),
     void set_filtering(int taps) { r3d_.set_aniso(taps); }
     // and the 3D's size against the window's, each way (0.5 to 4)

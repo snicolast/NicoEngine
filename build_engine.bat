@@ -83,6 +83,9 @@ rem (a game that was not found is given as an empty folder: CMake leaves it out)
 "%CMAKE%" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DSR2_DIR=%SR2%" "-DSWT_DIR=%SWT%" "-DLW_DIR=%LW%" || goto fail
 "%CMAKE%" --build build --target NicoEngine || goto fail
 copy /y build\NicoEngine.exe NicoEngine.exe >nul || goto fail
+rem NVIDIA's DLSS next to the program, where CMake could download it: the options'
+rem DLAA and DLSS (NVIDIA's own file, never kept in this repository)
+if exist build\nvngx_dlss.dll copy /y build\nvngx_dlss.dll nvngx_dlss.dll >nul
 rem (the program was called NicoViewer.exe before: an old one left here would be run by mistake)
 if exist NicoViewer.exe del NicoViewer.exe
 rem Where each game is, for the viewer: it works in the folder of the game a

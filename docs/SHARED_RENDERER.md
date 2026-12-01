@@ -25,7 +25,6 @@ What The Lost World's renderer has and `render/` has not:
 | Light shafts from the sun (`rays.frag`) | `r3d_renderer.*` | a level |
 | Diffusion behind the HUD and an exposure that adapts (`record_diffusion`, `record_exposure`) | `r3d_renderer.*`, `compose.frag` | bloom, HDR |
 | Weather: rain, a roof over the camera, lightning, the weather's light and fog (`r3d_rain.*`, `r3d_shelter.*`, `r3d_weather.h`) | `src/video`, `atmosphere.glsl` | the weather asked for; the renderer tells the sound how much rain falls and when lightning strikes |
-| The guns' crosshairs, a player's own picture too (`set_crosshair`, `set_crosshair_picture`) | `compose.frag` | where each gun points |
 
 What `render/` has and The Lost World's renderer has not: global illumination and reflections (ray traced),
 a picture in part of the window (`set_area`, the editor), the HUD to the corners and split screens, Sega
@@ -94,7 +93,11 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    weather given by the game itself (its own Weather setting) and the sound told back (`own_rain`,
    `strikes`, through `nico::Live`).
 7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's
-   own program gives its own.
+   own program gives its own. *Done:* the Crosshair page's **Own picture** draws each player's own picture
+   centred on the gun, as The Lost World does: `crosshair.png` (player 1, and player 2 without one of
+   their own) and `crosshair_p2.png`, in the game's folder or beside `NicoEngine.exe`, its pixels those of
+   a 1080-line screen. A picture dropped there while the game plays is taken within a second; without one
+   the ring and cross are drawn.
 
 Part 2: where a public game takes the renderer from (it is not decided: a public repository of the renderer
 alone, NicoEngine made public, or a copy in each game).

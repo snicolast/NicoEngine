@@ -1,5 +1,6 @@
 #include "editor.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -239,7 +240,7 @@ void Editor::shutdown() {
         ImGui_ImplWin32_Shutdown();
     }
     if (started_) ImGui::DestroyContext();
-    for (std::vector<ImTextureData*>* list : {&pictures_, &dropped_, &dying_}) {
+    for (std::vector<ImTextureData*>* list : {&pictures_, &dropped_, &dying_, &kept_}) {
         for (ImTextureData* t : *list) IM_DELETE(t);
         list->clear();
     }
@@ -261,6 +262,22 @@ ImTextureRef Editor::picture(const uint8_t* rgba, int w, int h) {
 void Editor::drop_pictures() {
     dropped_.insert(dropped_.end(), pictures_.begin(), pictures_.end());
     pictures_.clear();
+}
+
+ImTextureRef Editor::kept_picture(const uint8_t* rgba, int w, int h) {
+    ImTextureRef ref = picture(rgba, w, h);
+    if (ref._TexData) {
+        pictures_.pop_back();
+        kept_.push_back(ref._TexData);
+    }
+    return ref;
+}
+
+void Editor::drop_picture(ImTextureRef picture) {
+    auto it = std::find(kept_.begin(), kept_.end(), picture._TexData);
+    if (it == kept_.end()) return;
+    dropped_.push_back(*it);
+    kept_.erase(it);
 }
 
 bool Editor::message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

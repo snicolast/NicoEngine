@@ -243,6 +243,7 @@ private:
     void draw_gizmo();
     void draw_object_marks();
     bool draw_sights();
+    void load_sight_pictures();
     void draw_console();
     void draw_help();
     void draw_look();   // Game > Calibrate the effects
@@ -351,6 +352,17 @@ private:
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
     float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)
     int hz_check_ = 0;        // pictures until it is looked at again
+    // The players' own sights (nico::Sight::Picture): the file, when it was
+    // written (looked at again now and then: a new one is taken at once) and
+    // its picture for ImGui
+    struct SightPicture {
+        std::string path;
+        uint64_t written = 0;
+        int w = 0, h = 0;
+        ImTextureRef picture;
+    };
+    SightPicture sight_pictures_[2];
+    int sight_check_ = 0;
     void apply_antialiasing();
     std::string antialiasing_name() const;
     int repeat_count_ = 0;   // refreshes since the last picture drawn (Max FPS)

@@ -57,6 +57,10 @@ public:
     // Every picture made so far, no longer drawn: let go of from the next
     // frame on, once the card is done with them
     void drop_pictures();
+    // One kept apart from drop_pictures (the guns' own sights): until
+    // drop_picture of it
+    ImTextureRef kept_picture(const uint8_t* rgba, int w, int h);
+    void drop_picture(ImTextureRef picture);
 
     // The colours of the editor, for what the panels draw themselves
     struct Colors {
@@ -74,5 +78,5 @@ private:
     int image_count_ = 2;
     // The pictures: in use, let go of (from the next frame on) and waiting
     // for the back end to take them off the card
-    std::vector<ImTextureData*> pictures_, dropped_, dying_;
+    std::vector<ImTextureData*> pictures_, dropped_, dying_, kept_;
 };

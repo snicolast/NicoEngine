@@ -39,6 +39,7 @@ enum : uint32_t {
     R3D_SHININESS_SHIFT = 10,   // 2 bits
     R3D_INVERT_RGB = 1 << 12,
     R3D_TRANSLATOR = 1 << 13,
+    R3D_LAYERED = 1 << 14,     // a decal on another surface: drawn a little in front of it (Material::Layered)
     R3D_WORLD = 1 << 16,       // part of the game world (the atmosphere applies)
     R3D_CAR = 1 << 17,         // a car drawn in a viewport of its own: the player's, the rivals near it (clear coat, glass)
     R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people

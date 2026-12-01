@@ -120,4 +120,8 @@ texture's: a renderer that knows them draws it, and a camera elsewhere finds
 it turned to itself); The Lost World's own rain, a few dozen streaks in its
 T-Rex forest, is `Material::Rain` (the hook `game::rain`), which a renderer
 with rain of its own fades out where its drops fall; Star Wars Trilogy's
-explosions and sand have none yet.
+explosions and sand have none yet. The board's decals, the polygons with
+Real3D's "layered" bit (a shadow or a mark lying on the ground), are
+`Material::Layered`: a renderer draws them a little in front of what they lie
+on (the engine's moves their depth 0.2% nearer, as Supermodel does), so the
+two do not fight for the pixel. The Lost World's builder marks them so far.

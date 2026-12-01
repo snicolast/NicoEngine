@@ -8,6 +8,7 @@
 // this only projects them with the viewport's reverse-Z frustum. Built with
 // RAY_TRACING it also traces the light of the dust (dust_light), once for
 // each corner of a puff, not for each of its pixels.
+#include "r3d_texture.glsl"   // (the polygon flags)
 layout(location = 0) in vec3 in_pos;
 layout(location = 1) in vec3 in_nrm;
 layout(location = 2) in vec2 in_uv;
@@ -105,6 +106,12 @@ void main() {
     vec4 before = vp.proj * vec4(mix(in_prev, in_pos, vp.params.w), 1.0);
     clip_now = gl_Position;
     clip_before = before;
+    // A decal (Real3D's layered polygons: a shadow, a mark on the ground) in
+    // front of the surface it lies on, whatever the order they come in: its
+    // depth a little nearer (reverse Z, nearer is larger). Its corners may
+    // be a 128th of a unit off that surface, which at a grazing angle is
+    // about 0.1% of the depth; 0.2% covers it (as Supermodel draws them)
+    if ((in_flags & LAYERED) != 0u) gl_Position.z *= 1.0 + 1.0 / 512.0;
     dust_light = vec4(0.0, 0.0, 0.0, 1.0);
 #ifdef RAY_TRACING
     // (in the translucent pass, where it is drawn: not in its depth pre-pass)

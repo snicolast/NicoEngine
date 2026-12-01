@@ -66,6 +66,7 @@ enum {
     NICO_MAT_SMOOTH_V = 1u << 10,
     NICO_MAT_NEGATIVE = 1u << 11,
     NICO_MAT_BRIGHT = 1u << 12,
+    NICO_MAT_LAYERED = 1u << 13,          /* a decal lying on another surface: drawn in front of it */
     NICO_MAT_IN_WORLD = 1u << 16,
     NICO_MAT_BODYWORK = 1u << 17,
     NICO_MAT_ACTOR = 1u << 18,

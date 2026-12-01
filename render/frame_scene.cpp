@@ -16,6 +16,7 @@ constexpr struct {
     {Material::MirrorU, R3D_MIRROR_U},   {Material::MirrorV, R3D_MIRROR_V},   {Material::SelfLit, R3D_LUMINOUS},
     {Material::OwnShade, R3D_FIXED_SHADE}, {Material::Shiny, R3D_SPECULAR},   {Material::SmoothU, R3D_SMOOTH_U},
     {Material::SmoothV, R3D_SMOOTH_V},   {Material::Negative, R3D_INVERT_RGB}, {Material::Bright, R3D_TRANSLATOR},
+    {Material::Layered, R3D_LAYERED},
     {Material::InWorld, R3D_WORLD},      {Material::Bodywork, R3D_CAR},       {Material::Actor, R3D_ACTOR},
     {Material::NoShadow, R3D_NO_SHADOW}, {Material::Particle, R3D_DUST},   // (the one kind of particle it draws: r3d.frag's dust())
     {Material::CastsNoShadow, R3D_CASTS_NO_SHADOW}, {Material::Rain, R3D_GAME_RAIN},

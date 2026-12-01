@@ -59,6 +59,11 @@ struct Material {
         SmoothV = 1 << 10,     // ...and down
         Negative = 1 << 11,    // the texture's colours are inverted
         Bright = 1 << 12,      // the vertex colours are 16 times as bright as written (Real3D: the translator map)
+        // Laid on another surface (a decal: a painted mark, a shadow on the
+        // ground) and lying on it, or nearly: a renderer draws it in front of
+        // what it lies on, so the two do not fight for the same depth
+        // (Real3D: the polygon's "layered" bit)
+        Layered = 1 << 13,
         // What the surface is part of, where the adapter knows: a renderer
         // may treat each its own way
         InWorld = 1 << 16,     // the game world: its weather is on it, the world's lamp lights it

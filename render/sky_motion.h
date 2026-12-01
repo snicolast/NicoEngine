@@ -16,10 +16,14 @@
 //   change that no velocity explains (a cut) starts the history again.
 // - The velocity drawn in between is the world camera's turn in this frame
 //   (R3DRenderer's pose, in the game's own pixels per radian: the frame's
-//   behind_turn) when it lies within the corridor's range plus a tolerance;
-//   otherwise, or when the game's scale is not known, the middle of the
+//   behind_turn) when it lies within the corridor's range plus a tolerance,
+//   or when it stops (a turn under 1.5 pixels after the sky was moving) or
+//   turns far more than the sky did (13 pixels a frame): the game's scroll
+//   shows the camera a frame late, so it cannot tell a stop or a start yet.
+//   Otherwise, or when the game's scale is not known, the middle of the
 //   range. The camera moves the scenery, so the sky follows exactly what it
-//   will be next to; its single frame blips fall outside the corridor and
+//   will be next to; its single frame blips (The Lost World's world
+//   tracker's, up to some 12 pixels a frame) fall outside the corridor and
 //   are ignored.
 // - The position at the frame goes on from where the sky was drawn at the end
 //   of the previous one when the scroll seen allows it (no jump at all), else

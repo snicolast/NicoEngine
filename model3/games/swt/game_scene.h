@@ -27,6 +27,10 @@ constexpr const char* EXE = "StarWarsTrilogy.exe";
 // (view_backs.h)
 constexpr bool KEEPS_BACKS = false;
 
+// How far its picture behind the 3D scrolls as the world's camera turns,
+// in pixels per radian (Frame::behind_turn): not known
+constexpr float BEHIND_TURN = 0;
+
 // Whether its world viewport hangs from a node whose matrix is the camera
 // (model3/game_space.h): not known
 constexpr bool CAMERA_ROOT = false;

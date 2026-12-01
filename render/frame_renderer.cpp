@@ -39,7 +39,7 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     r3d_.set_hud_band(false);
     set_extras(Extras{});
     r3d_.set_interpolation(1.0f);
-    r3d_.set_back_shift(0.0f);
+    r3d_.set_back_shift(0.0f, false);
     // (no drawn skies yet)
     text_cells_.assign(size_t(TEXT_ROW_TEXELS) * TEXT_ROWS, 0u);
     sky_coords_.assign(size_t(SKY_COORDS_W) * SKY_COORDS_H, 0u);
@@ -106,6 +106,16 @@ void Renderer::show(const Frame& frame) {
     int splits[3], rows[3];
     r3d_.set_hud_band(bands_to_splits(frame, splits, rows));
     r3d_.set_hud_splits(splits, rows);
+    // How the picture behind scrolled, once per frame of it, for its motion
+    // between frames (set_between); a frame that does not say: nothing moves
+    if (frame.behind_scroll != scroll_) {
+        scroll_ = frame.behind_scroll;
+        static const std::vector<int32_t> none(size_t(SCREEN_H) * 3, -1);
+        const bool rows = scroll_ && scroll_->rows.size() >= size_t(SCREEN_H) * 3;
+        r3d_.set_sky_rows(rows ? scroll_->number : 0, rows ? scroll_->rows.data() : none.data());
+    }
+    behind_moves_ = frame.behind_scroll ? frame.behind_moves : 0.0f;
+    r3d_.set_back_turn(frame.behind_turn);
     if (frame.texels != texels_) {
         texels_ = frame.texels;
         if (texels_ && texels_->w == TEXTURE_SIDE && texels_->h == TEXTURE_SIDE &&

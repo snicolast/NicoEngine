@@ -217,6 +217,16 @@ struct Picture {
     std::vector<uint32_t> pixels;
 };
 
+// How the board scrolled the picture behind the views (Model 3: its tile
+// layers), row by row, for Motion Smooth to move it on between frames as the
+// 3D goes: on each row of the screen the layer that shows most of it (-1:
+// none), and where that layer's own picture is at the screen's left edge
+// (x, 0 to 1023; y, 0 to 511). Its pictures are scrolled in whole pixels
+struct Scroll {
+    uint64_t number = 0;          // the game's frame (vblank) the picture behind is of
+    std::vector<int32_t> rows;    // layer, x, y of each row, as tall as the screen
+};
+
 // A sky that is drawn anew in the place of the game's own picture of it: a
 // gradient with soft clouds that drift, sharp at any size, in the colours of
 // the picture it stands for (The Lost World's skies, as its own program
@@ -354,6 +364,13 @@ struct Frame {
     // made from this one. Either may be missing
     std::shared_ptr<const Picture> behind, over;
     std::shared_ptr<const Skies> skies;     // what of `behind` is a sky drawn anew; nullptr: nothing
+    // Motion Smooth: how `behind` scrolled (nullptr: not said); how many of
+    // the game's frames it goes on by while the pictures go from the frame
+    // before to this one (0: it stays as it is: its frames are not those of
+    // the two 3D frames); and how far it scrolls as the world's camera turns,
+    // in pixels per radian (0: not known)
+    std::shared_ptr<const Scroll> behind_scroll;
+    float behind_moves = 0, behind_turn = 0;
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
     std::vector<Band> bands;                // no row is in two of them
     // What a pack draws sharp in the place of parts of those pictures, where

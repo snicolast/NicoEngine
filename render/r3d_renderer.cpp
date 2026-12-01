@@ -1056,41 +1056,49 @@ void R3DRenderer::set_text_cells(const uint32_t* cells) {
 void R3DRenderer::set_sky_coords(const uint32_t* coords) {
     memcpy(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES, coords,
            SKY_COORDS_BYTES);
-    // How far each row of the drawn skies scrolled since the previous picture
-    // (step_sky_sun): at a few columns of the screen, the first that shows
-    // the same sky in both (its index, fade, upper and drawn bits: B above
-    // its two ninth bits, fit_skies). A step beyond 40 pixels is a cut
-    const size_t n = size_t(BACK_W) * SCREEN_H;
-    const bool before = sky_prev_.size() == n;
-    for (int y = 0; y < SCREEN_H; y++) {
-        sky_step_known_[y] = false;
-        if (!before) continue;
-        const uint32_t* a = &sky_prev_[size_t(y) * BACK_W];
-        const uint32_t* b = coords + size_t(y) * BACK_W;
-        for (int k = 0; k < 9 && !sky_step_known_[y]; k++) {
-            const int x = BACK_MARGIN + SCREEN_W / 2 + (k % 2 ? 1 : -1) * ((k + 1) / 2) * (SCREEN_W / 10);
-            const uint32_t p = a[x], q = b[x];
-            if (!(p >> 24) || !(q >> 24) || (p & 0xFCu) != (q & 0xFCu)) continue;
-            auto px = [](uint32_t t) { return int((t >> 16) & 0xFFu) | int(t & 1u) << 8; };
-            auto py = [](uint32_t t) { return int((t >> 8) & 0xFFu) | int((t >> 1) & 1u) << 8; };
-            auto wrap = [](int d) { return ((d + 256) & 511) - 256; };
-            const int dx = wrap(px(q) - px(p)), dy = wrap(py(q) - py(p));
-            if (std::abs(dx) > 40 || std::abs(dy) > 40) break;
-            sky_step_[y][0] = int16_t(dx);
-            sky_step_[y][1] = int16_t(dy);
-            sky_step_known_[y] = true;
-        }
+}
+
+// (the motion is solved here, once the frame's layers, scene and shift are
+// all in)
+void R3DRenderer::set_back_shift(float frames, bool camera) {
+    back_shift_ = frames;
+    back_shift_camera_ = camera;
+    solve_sky_motion();
+}
+
+// The motion of the back layers for the frame fed last (SkyMotion), with the
+// world camera's turn from the previous 3D frame when the one drawn is of
+// the same frame and the game's scale is known; its texels go to the sky
+// coordinates' last two rows (update_sky_motion)
+void R3DRenderer::solve_sky_motion() {
+    if (!sky_motion_.pending()) return;
+    const R3DViewport* w = nullptr;
+    if (scene_)
+        for (const R3DViewport& v : scene_->viewports)
+            if (v.world) w = &v;
+    refresh_pose(w);
+    const bool camera = back_shift_camera_ && back_turn_ > 0 && !pose_cut_ && pose_now_.valid && pose_prev_.valid;
+    float turn[2] = {0, 0};
+    if (camera) {   // yaw and pitch of the camera's forward axis (the world's -z in view space)
+        auto yaw = [](const float* a) { return std::atan2(-a[2], -a[8]); };
+        auto pitch = [](const float* a) { return std::asin(std::clamp(-a[5], -1.0f, 1.0f)); };
+        const float dyaw = std::remainder(yaw(pose_now_.axes) - yaw(pose_prev_.axes), 6.2831853f);
+        turn[0] = back_turn_ * dyaw;
+        turn[1] = -back_turn_ * (pitch(pose_now_.axes) - pitch(pose_prev_.axes));
     }
-    sky_prev_.assign(coords, coords + n);
-    sky_serial_++;
-    // ... which is also how far the back layers go back towards where they
-    // were in a picture between game frames (set_back_shift, compose.frag):
-    // the last row, one texel per row of the screen, R and G the step from
-    // 128, B set where it is known
-    uint32_t* motion = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 +
-                                                   TEXT_CELLS_BYTES) + size_t(SCREEN_H + 1) * SKY_COORDS_W;
-    for (int y = 0; y < SCREEN_H; y++)
-        motion[y] = sky_step_known_[y] ? 0xFF0000FFu | uint32_t(sky_step_[y][0] + 128) << 16 | uint32_t(sky_step_[y][1] + 128) << 8 : 0u;
+    sky_motion_.solve(camera, turn[0], turn[1]);
+    sky_motion_serial_++;
+    layers_dirty_ = true;
+}
+
+// x on the sky coordinates' row SCREEN_H + 1, y on the next (compose.frag)
+void R3DRenderer::update_sky_motion() {
+    solve_sky_motion();
+    if (!layers_dirty_) return;
+    uint8_t* rows = static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES;
+    for (int axis = 0; axis < 2; axis++)
+        memcpy(rows + size_t(SCREEN_H + 1 + axis) * SKY_COORDS_W * 4, sky_motion_.texels() + axis * SkyMotion::ROWS,
+               size_t(SkyMotion::ROWS) * 4);
 }
 
 void R3DRenderer::set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba) {
@@ -1293,10 +1301,10 @@ static const R3DViewport* scroll_fog_viewport(const std::vector<R3DViewport>& vp
     return nullptr;
 }
 
-// The world viewport's camera between the previous game frame and the latest
-// one, as the scenery is drawn (the interpolation); as in the latest frame
-// after a cut (a jump of the camera, a sudden turn)
-R3DRenderer::WorldPose R3DRenderer::world_pose(const R3DViewport* w) {
+// The world viewport's camera in the latest game frame and the one before,
+// once per scene given; whether it cut to another shot between them (a jump
+// of the camera, a sudden turn)
+void R3DRenderer::refresh_pose(const R3DViewport* w) {
     if (pose_serial_ != scene_serial_) {
         pose_serial_ = scene_serial_;
         pose_prev_ = pose_now_;
@@ -1307,12 +1315,20 @@ R3DRenderer::WorldPose R3DRenderer::world_pose(const R3DViewport* w) {
             float sl = std::sqrt(w->sun[0] * w->sun[0] + w->sun[1] * w->sun[1] + w->sun[2] * w->sun[2]);
             for (int i = 0; i < 3; i++) pose_now_.sun[i] = sl > 0 ? w->sun[i] / sl : 0;
         }
+        const WorldPose &a = pose_prev_, &b = pose_now_;
+        auto dot = [](const float* p, const float* q) { return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; };
+        float d[3] = {b.camera[0] - a.camera[0], b.camera[1] - a.camera[1], b.camera[2] - a.camera[2]};
+        pose_cut_ = !a.valid || !b.valid || dot(d, d) > 10.0f * 10.0f || dot(a.axes + 6, b.axes + 6) < 0.9f ||
+                    dot(a.axes + 3, b.axes + 3) < 0.9f;
     }
+}
+
+// ... and between them, as the scenery is drawn (the interpolation); as in
+// the latest frame after a cut
+R3DRenderer::WorldPose R3DRenderer::world_pose(const R3DViewport* w) {
+    refresh_pose(w);
     const WorldPose &a = pose_prev_, &b = pose_now_;
     auto dot = [](const float* p, const float* q) { return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; };
-    float d[3] = {b.camera[0] - a.camera[0], b.camera[1] - a.camera[1], b.camera[2] - a.camera[2]};
-    pose_cut_ = !a.valid || !b.valid || dot(d, d) > 10.0f * 10.0f || dot(a.axes + 6, b.axes + 6) < 0.9f ||
-                dot(a.axes + 3, b.axes + 3) < 0.9f;
     if (pose_cut_ || interp_ >= 1.0f) return b;
     WorldPose p = b;
     float t = interp_;
@@ -1333,7 +1349,7 @@ R3DRenderer::WorldPose R3DRenderer::world_pose(const R3DViewport* w) {
 // at the brachiosaurs the clouds swing from side to side while the game's
 // light, high above, hardly moves). So the sun starts where the game's light
 // comes from and then goes with the clouds, by the scroll of the row it is on
-// (set_sky_coords); back to the game's light after a cut, where there is no
+// (sky_motion.h); back to the game's light after a cut, where there is no
 // drawn sky, or once it has gone well outside the picture
 void R3DRenderer::step_sky_sun(const WorldPose& pose, const float view[4], float view_w, float out[3]) {
     const float* L = pose.sun;
@@ -1345,17 +1361,20 @@ void R3DRenderer::step_sky_sun(const WorldPose& pose, const float view[4], float
         light_uv[1] = (view[1] * L[1] / -L[2] - view[3]) * 0.5f + 0.5f;
     }
     if (pose_cut_) sky_sun_carried_ = false;
-    if (sky_sun_serial_ != sky_serial_) {   // once per picture of the skies
-        sky_sun_serial_ = sky_serial_;
+    if (sky_sun_serial_ != sky_motion_serial_) {   // once per frame of the skies
+        sky_sun_serial_ = sky_motion_serial_;
+        sky_sun_rate_[0] = sky_sun_rate_[1] = 0;
         if (sky_sun_carried_ && seen) {
             const int row = std::clamp(int(sky_sun_uv_[1] * SCREEN_H), 0, SCREEN_H - 1);
-            const bool known = sky_step_known_[row];
-            if (known) {   // the picture moves left as its scroll goes up
-                sky_sun_uv_[0] -= float(sky_step_[row][0]) / view_w;
-                sky_sun_uv_[1] -= float(sky_step_[row][1]) / float(SCREEN_H);
+            const SkyMotion::Row mx = sky_motion_.row(row, 0), my = sky_motion_.row(row, 1);
+            if (mx.known) {   // the picture moves left as its scroll goes up
+                sky_sun_uv_[0] -= mx.move / view_w;
+                sky_sun_uv_[1] -= my.move / float(SCREEN_H);
+                sky_sun_rate_[0] = -mx.velocity / view_w;
+                sky_sun_rate_[1] = -my.velocity / float(SCREEN_H);
             }
             float outside = std::max({-sky_sun_uv_[0], sky_sun_uv_[0] - 1.0f, -sky_sun_uv_[1], sky_sun_uv_[1] - 1.0f});
-            sky_sun_carried_ = known && outside < 0.5f;
+            sky_sun_carried_ = mx.known && outside < 0.5f;
         } else {
             sky_sun_carried_ = false;
         }
@@ -1369,7 +1388,10 @@ void R3DRenderer::step_sky_sun(const WorldPose& pose, const float view[4], float
         memcpy(out, L, sizeof(float) * 3);
         return;
     }
-    float d[3] = {(sky_sun_uv_[0] * 2.0f - 1.0f + view[2]) / view[0], (sky_sun_uv_[1] * 2.0f - 1.0f + view[3]) / view[1], -1.0f};
+    // Between frames moved on like the sky (set_back_shift)
+    const float x = (sky_sun_uv_[0] + sky_sun_rate_[0] * back_shift_) * 2.0f - 1.0f;
+    const float y = (sky_sun_uv_[1] + sky_sun_rate_[1] * back_shift_) * 2.0f - 1.0f;
+    float d[3] = {(x + view[2]) / view[0], (y + view[3]) / view[1], -1.0f};
     float l = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int i = 0; i < 3; i++) out[i] = d[i] / l;
 }
@@ -1885,6 +1907,7 @@ void R3DRenderer::record_uploads(const Frame& f) {
         transition(cmd, texture_ram_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         tex_y0_ = tex_y1_ = 0;
     }
+    update_sky_motion();
     if (layers_dirty_) {
         Image* imgs[2] = {&back_, &front_};
         for (int i = 0; i < 2; i++) {

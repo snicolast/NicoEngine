@@ -380,9 +380,10 @@ private:
         // touches nothing of the 3D's)
         std::future<double> composing;
         if ((new_layers || sharp != sharp_ || skies != skies_) && vram_.size() >= TILEGEN_SIZE) {
-            composing = std::async(std::launch::async, [this, sharp, skies] {
+            if (vblank_ != layers_vblank_) layers_before_ = layers_vblank_, layers_vblank_ = vblank_;
+            composing = std::async(std::launch::async, [this, sharp, skies, number = vblank_] {
                 const auto from = std::chrono::steady_clock::now();
-                screen_.compose(vram_.data(), sharp, layers_, skies);
+                screen_.compose(vram_.data(), sharp, layers_, skies, number);
                 return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
             });
             composed_ = true;
@@ -419,6 +420,8 @@ private:
             mark(2);
             view_find_backs(*built_, g_vrom, pack, g_texture_ram, scene_, builder_.instances(), backs_);
             mark(3);
+            // (the vblank it was finished in, and the one before it's: Frame::behind_moves)
+            if (scene_.frame != built_number_) built_before_ = built_vblank_, built_vblank_ = state->vblank;
             // (the frame its vertices moved from: the one built before it)
             number_before_ = built_number_;
             built_number_ = scene_.frame;
@@ -433,6 +436,14 @@ private:
         if (composing.valid()) parts[0] = composing.get();   // (its own time, beside the rest)
         mark(5);
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
+        // The picture behind goes on between frames with the 3D where its
+        // frames are those of the two 3D frames the pictures go between: the
+        // 2D of a vblank is what the game wrote in the frame before it, its
+        // sky scrolled as the camera of the 3D frame before (the game's own
+        // program's app.cpp, set_back_shift)
+        const bool paired = out.behind_scroll && built_before_ && layers_vblank_ == built_vblank_ && layers_before_ == built_before_;
+        out.behind_moves = paired ? float(built_vblank_ - built_before_) : 0.0f;
+        out.behind_turn = game::BEHIND_TURN;
         mark(4);
         for (RgbaImage& src : pack_.take_new_images()) {
             nico::Image& image = images.emplace_back();
@@ -481,6 +492,8 @@ private:
     float made_wide_ = 1;
     bool made_whole_ = false, made_discarded_ = false;
     uint64_t built_number_ = 0, number_before_ = 0;   // the number of the 3D built last, and of the one before it
+    uint64_t built_vblank_ = 0, built_before_ = 0;    // ... the vblanks they were finished in
+    uint64_t layers_vblank_ = 0, layers_before_ = 0;  // the vblanks of the 2D layers composed last, and of the ones before
     TexturePack pack_;
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;

@@ -21,6 +21,7 @@
 #include "r3d_weather.h"
 #include "image_io.h"
 #include "screen_2d.h"
+#include "sky_motion.h"
 #include "vk_presenter.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
@@ -95,6 +96,13 @@ public:
     // back layer pixel shows (SKY_COORDS_W x SKY_COORDS_H BGRA texels)
     void add_sky_pictures(const std::vector<RgbaImage>& images);
     void set_sky_coords(const uint32_t* coords);
+    // How the back layers scrolled in a game frame (nico::Scroll::rows: per
+    // screen row the layer, x and y), fed once per such frame for their
+    // motion between frames (sky_motion.h)
+    void set_sky_rows(uint64_t frame, const int32_t* rows) { sky_motion_.feed(frame, rows); }
+    // How far the back layers scroll as the world's camera turns, in their
+    // pixels per radian (0: not known: their motion goes by their scroll alone)
+    void set_back_turn(float px_per_radian) { back_turn_ = px_per_radian; }
 
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
@@ -110,11 +118,14 @@ public:
     void set_hud_band(bool hud) { hud_band_ = hud; }
     // Position between the previous (0) and the current (1) game frame
     void set_interpolation(float t) { interp_ = t; }
-    // Fraction of their scroll since the previous game frame (the second extra
-    // row of the sky coordinates: the drawn skies' step of each row,
-    // set_sky_coords) by which the back layers are drawn back towards where
-    // they were: 1 - interpolation, 0 = as composed
-    void set_back_shift(float f) { back_shift_ = f; }
+    // How many game frames the back layers go on by from where their last
+    // frame put them, by each row's velocity (sky_motion.h): the 2D of a
+    // frame is what the game wrote in the frame before it, so as far as the
+    // 3D has gone towards the frame built, in game frames; 0 = as composed.
+    // `camera`: their frames are those of the two 3D frames drawn between,
+    // so the world camera's turn between them leads their motion. The motion
+    // of the layers fed last is solved here
+    void set_back_shift(float frames, bool camera);
     // Distance haze (not in the original): the scenery takes the colour of the
     // horizon with distance and fades into the 2D backdrop before it stops
     // being drawn; 0 = off, 1 = default strength
@@ -507,16 +518,18 @@ private:
     WorldPose pose_now_, pose_prev_;
     uint64_t pose_serial_ = 0;
     bool pose_cut_ = false;   // the latest game frame cut to another shot
+    void refresh_pose(const R3DViewport* w);   // pose_now_ and pose_prev_ for the scene given last
     WorldPose world_pose(const R3DViewport* w);
-    float back_shift_ = 0.0f;
-    // The sun drawn in the drawn skies goes with their clouds (step_sky_sun):
-    // how far each row of them scrolled between the last two pictures given
-    // (set_sky_coords), in pixels of their picture, x then y
-    std::vector<uint32_t> sky_prev_;
-    int16_t sky_step_[SCREEN_H][2] = {};
-    bool sky_step_known_[SCREEN_H] = {};
-    uint64_t sky_serial_ = 0, sky_sun_serial_ = 0;
+    // The back layers between game frames (set_back_shift, sky_motion.h)
+    float back_shift_ = 0.0f, back_turn_ = 0.0f;
+    bool back_shift_camera_ = false;
+    SkyMotion sky_motion_;
+    uint64_t sky_motion_serial_ = 0, sky_sun_serial_ = 0;   // (one more for each motion solved)
+    void solve_sky_motion();
+    void update_sky_motion();   // ... and its texels into the sky coordinates' last two rows
+    // The sun drawn in the drawn skies goes with their clouds (step_sky_sun)
     bool sky_sun_carried_ = false;   // sky_sun_uv_ goes with the sky
     float sky_sun_uv_[2] = {};       // where the sky's sun is in the 3D image
+    float sky_sun_rate_[2] = {};     // how far it moves there with the sky per game frame (between frames)
     void step_sky_sun(const WorldPose& pose, const float view[4], float view_w, float out[3]);
 };

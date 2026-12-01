@@ -56,7 +56,17 @@ public:
     // Changed while running, from the next picture on:
     // MSAA samples per pixel (1 = off; nothing while DLAA is on): the
     // pipelines and the targets are made again
-    void set_msaa(int samples) { pending_msaa_ = samples < 1 ? 1 : (samples > 8 ? 8 : samples); }
+    void set_msaa(int samples) { set_antialiasing(samples, -1, 0); }
+    // The antialiasing itself: dlss -1 MSAA at msaa samples; 0 DLAA, 1 QUALITY,
+    // 2 BALANCED, 3 PERFORMANCE, 4 ULTRA PERFORMANCE (as init's dlss_mode, the
+    // presenter started with DLSS's extensions), dlss_model as init's. Where
+    // DLSS does not start (no RTX, no nvngx_dlss.dll) MSAA is kept:
+    // dlaa_active() says so once antialiasing_pending() is false
+    void set_antialiasing(int msaa, int dlss, int dlss_model) {
+        pending_aa_ = {true, msaa < 1 ? 1 : (msaa > 8 ? 8 : msaa), dlss < 0 ? -1 : (dlss > 4 ? 4 : dlss),
+                       dlss_model < 0 ? 0 : (dlss_model > 3 ? 3 : dlss_model)};
+    }
+    bool antialiasing_pending() const { return pending_aa_.on; }
     // Anisotropic taps of the texture filtering (0 = no mipmaps, the original look)
     void set_aniso(int taps) { aniso_ = float(taps < 0 ? 0 : (taps > 16 ? 16 : taps)); }
     // Internal 3D resolution: this factor times the window's (the targets are made again)
@@ -305,7 +315,14 @@ private:
     VkDevice dev_ = VK_NULL_HANDLE;
     float supersample_ = 1.0f;
     VkSampleCountFlagBits samples_ = VK_SAMPLE_COUNT_1_BIT;
-    int msaa_wanted_ = 1, pending_msaa_ = 0;   // init's / set_msaa's; pending_msaa_: set_msaa not applied yet
+    int msaa_wanted_ = 1;   // init's / set_antialiasing's
+    struct PendingAa {
+        bool on = false;   // set_antialiasing not applied yet
+        int msaa = 1, dlss = -1, model = 0;
+    } pending_aa_;
+    int dlss_mode_ = -1, dlss_model_ = 0;   // DLSS as it was started (start_dlaa); -1: MSAA
+    // DLAA / DLSS started in that mode with that model (init's dlss_mode, dlss_model): false where it cannot
+    bool start_dlaa(int mode, int model);
     float aniso_ = 0.0f;
     uint32_t texture_slots_ = 0;   // texture pack images the GPU can hold at once (init)
     const R3DScene* scene_ = nullptr;

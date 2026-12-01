@@ -254,7 +254,7 @@ five seconds.
 
 The effects are on from the first, as in the game's own program, but for
 **FXAA**: the game gives it to a card without DLSS in the place of MSAA, and
-the engine draws with MSAA (**Antialiasing** on the Picture page, or `--msaa`).
+the engine draws with MSAA, DLAA or DLSS (**Antialiasing** on the Picture page, or `--msaa`).
 With it off, FXAA takes its place, far cheaper on an older card. A switch changes the picture under
 the menu at once, which is the way to see what each one does. **Ray
 tracing**, **RT reflections** and **Global illumination** need a graphics
@@ -518,8 +518,8 @@ or pictures. `frame/model_log.h`.
   waiting for the GPU, recording and presenting.
 - **The effects were not seen on a graphics card when they were written.**
   They are the game's own renderer's, told what the game's own program tells
-  it, but for DLAA, which the engine has not (the edges are MSAA's, so the
-  traced shadows' soft edges are a little grainier than in the game with DLAA).
+  it. DLAA and DLSS are the Picture page's **Antialiasing** choices, as in
+  the games (MSAA by default).
 - **The remade dust was not seen on a graphics card either.** Its particles
   are made by the game's own code and drawn by the game's own shader, and the
   tests check that each reaches the renderer as the game's own program gives

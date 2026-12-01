@@ -1,5 +1,8 @@
 build/
 *.exe
+# NVIDIA's DLSS (downloaded by CMake, copied by build_engine.bat): its license
+# does not allow redistributing it with the source
+*.dll
 # Where each game is, written by build_engine.bat for the engine
 viewer_game*.txt
 # Anything taken from a game's ROM stays in that game's own folder (data/,

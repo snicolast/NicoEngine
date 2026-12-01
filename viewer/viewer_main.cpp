@@ -295,8 +295,15 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     add("motion_smooth", "Motion Smooth", Setting::Kind::Switch, smooth_, 1,
         "The pictures between the game's frames drawn as things move, at the screen's own rate (the picture a frame behind the game)");
     Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, msaa_, MSAA_FIRST,
-                        "MSAA: the edges of the 3D smoothed, the more samples the smoother and the slower");
-    for (const Step& m : MSAA_STEPS) msaa.choices.push_back(m.name);
+                        "The edges of the 3D smoothed. MSAA: the more samples the smoother and the slower. DLAA and DLSS: NVIDIA's "
+                        "(an RTX card); DLSS draws the 3D smaller and upscales it, for more speed");
+    for (const Step& m : MSAA_STEPS) msaa.choices.push_back(std::string("MSAA ") + m.name);
+    msaa.choices[0] = "Off";
+    for (const char* d : DLSS_STEPS) msaa.choices.push_back(d);
+    Setting& model = add("dlss_model", "DLSS model", Setting::Kind::Choice, dlss_model_, 0,
+                         "The model DLAA and DLSS use. Auto: K for DLAA, Quality and Balanced, M for Performance, L for Ultra "
+                         "Performance (K for all on an RTX 20 or 30)");
+    for (const char* m : DLSS_MODELS) model.choices.push_back(m);
     Setting& filtering = add("texture_filtering", "Texture filtering", Setting::Kind::Choice, filtering_, FILTER_FIRST,
                              "Textures seen at a slant kept sharp (anisotropic). Off: no mipmaps, the board's own sharp, shimmering look");
     for (const Step& f : FILTER_STEPS) filtering.choices.push_back(f.name);
@@ -335,7 +342,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
+    if (id == "msaa" || id == "dlss_model" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
         set_quality(id, value);
         return true;
     }
@@ -359,9 +366,12 @@ void Viewer::step_pace(float dt) {
 
 // The picture's quality (the Picture page), from the next picture on
 void Viewer::set_quality(const std::string& id, int value) {
-    if (id == "msaa" && value >= 0 && value < int(std::size(MSAA_STEPS))) {
+    if (id == "msaa" && value >= 0 && value < AA_COUNT) {
         msaa_ = value;
-        renderer_.set_msaa(MSAA_STEPS[value].value);
+        apply_antialiasing();
+    } else if (id == "dlss_model" && value >= 0 && value < int(std::size(DLSS_MODELS))) {
+        dlss_model_ = value;
+        if (msaa_ >= AA_DLSS_FIRST) apply_antialiasing();
     } else if (id == "texture_filtering" && value >= 0 && value < int(std::size(FILTER_STEPS))) {
         filtering_ = value;
         renderer_.set_filtering(FILTER_STEPS[value].value);
@@ -373,6 +383,19 @@ void Viewer::set_quality(const std::string& id, int value) {
         render_scale_ = std::clamp(value, SCALE_LEAST, SCALE_MOST);
         renderer_.set_render_scale(float(render_scale_) / 100.0f);
     }
+}
+
+// Antialiasing as chosen (msaa_, dlss_model_), from the next picture on.
+// DLAA or DLSS is looked at once the renderer has tried it (aa_check_)
+void Viewer::apply_antialiasing() {
+    const bool dlss = msaa_ >= AA_DLSS_FIRST;
+    renderer_.set_antialiasing(MSAA_STEPS[dlss ? MSAA_FIRST : msaa_].value, dlss ? msaa_ - AA_DLSS_FIRST : -1, dlss_model_);
+    aa_check_ = dlss;
+}
+
+std::string Viewer::antialiasing_name() const {
+    if (msaa_ >= AA_DLSS_FIRST) return strf("%s (model %s)", DLSS_STEPS[msaa_ - AA_DLSS_FIRST], DLSS_MODELS[dlss_model_]);
+    return strf("MSAA %d", MSAA_STEPS[msaa_].value);
 }
 
 // The settings file of the game in hand: what it has is given to the program
@@ -389,7 +412,7 @@ void Viewer::load_settings() {
         if (s.id == "hd_textures") pack_.textures = it->second != 0;
         else if (s.id == "msaa") {
             if (!args_.msaa_given) set_quality(s.id, it->second);
-        } else if (s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
+        } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
@@ -853,8 +876,8 @@ void Viewer::smooth_check() {
     }
     fprintf(f, "Motion Smooth check: %s, frame %llu (moved from frame %llu; the one taken before it: %llu)\n", game_ ? game_->name : "?",
             (unsigned long long)base_.number, (unsigned long long)base_.number_before, (unsigned long long)before_number_);
-    fprintf(f, "Motion Smooth %s; window %dx%d; MSAA %d; render scale %d%%; %.1f pictures a second; Max FPS %s\n", smooth_ ? "on" : "off",
-            client_w_, client_h_, MSAA_STEPS[msaa_].value, render_scale_, fps_, MAX_FPS_STEPS[max_fps_].name);
+    fprintf(f, "Motion Smooth %s; window %dx%d; %s; render scale %d%%; %.1f pictures a second; Max FPS %s\n", smooth_ ? "on" : "off",
+            client_w_, client_h_, antialiasing_name().c_str(), render_scale_, fps_, MAX_FPS_STEPS[max_fps_].name);
     fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s; frames kept ready %.2f of a frame before the clock needs them\n\n",
             pace_.clock, (unsigned long long)pace_.from, (unsigned long long)pace_.to, pace_.between(),
             pace_.waited ? " (waited for a frame)" : "", pace_.aim());
@@ -1152,7 +1175,9 @@ int Viewer::run(const Args& args) {
         set(reinterpret_cast<HANDLE>(-4));   // (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
     // (no larger than most of the screen)
     const float scale = std::min({screen_scale(nullptr), 0.9f * float(GetSystemMetrics(SM_CXSCREEN)) / 1280.0f, 0.85f * float(GetSystemMetrics(SM_CYSCREEN)) / 720.0f});
-    if (!presenter_.init(APP_NAME, int(1280 * std::max(scale, 0.5f)), int(720 * std::max(scale, 0.5f)), false)) {
+    // (with the extensions NVIDIA's DLSS needs where the card has them: DLAA or
+    // DLSS may be chosen in the options while it runs)
+    if (!presenter_.init(APP_NAME, int(1280 * std::max(scale, 0.5f)), int(720 * std::max(scale, 0.5f)), true)) {
         report("Could not start Vulkan. Update the graphics driver: the viewer needs Vulkan 1.3, as the game does.", true);
         return 1;
     }
@@ -1320,6 +1345,17 @@ int Viewer::run(const Args& args) {
             else renderer_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);
         });
+        // DLAA or DLSS asked for on a card without them (or without
+        // nvngx_dlss.dll beside the program): MSAA, and the options say so
+        if (aa_check_ && !renderer_.antialiasing_pending()) {
+            aa_check_ = false;
+            if (msaa_ >= AA_DLSS_FIRST && !renderer_.dlss_active()) {
+                say("DLAA and DLSS need an NVIDIA RTX card, and nvngx_dlss.dll next to NicoEngine.exe: MSAA 4x instead", true);
+                msaa_ = MSAA_FIRST;
+                apply_antialiasing();
+                keep("msaa", msaa_);
+            }
+        }
     }
     // A game that ran is parked first: its sound stops, what it keeps is written
     const bool ran = session_.started();

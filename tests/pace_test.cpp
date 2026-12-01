@@ -97,6 +97,65 @@ static void test_hitch() {
     if (wide || behind) printf("  after the hitch: %d frames taken far apart, %d pictures far behind\n", wide, behind);
 }
 
+// A game whose frames reach the viewer `latency` seconds after it made them,
+// give or take up to `spread` of a frame, on a screen refreshing every
+// `refresh`: pictures held, frames skipped and pictures that went back.
+// `say_age`: the frames say how long ago they were ready (took's `age`)
+struct Jitter {
+    int same = 0, skipped = 0, back = 0;
+};
+static Jitter run_jitter(double rate, double refresh, double spread, bool say_age) {
+    const double frame = 1.0 / rate, latency = 0.009;
+    uint32_t seed = 12345;
+    auto random = [&] { return double((seed = seed * 1664525u + 1013904223u) >> 8) / double(1u << 24); };
+    std::vector<double> ready(4000);   // when each frame can be taken
+    for (size_t k = 0; k < ready.size(); k++) ready[k] = double(k) * frame + latency + spread / 57.524 * random();
+    SmoothPace p;
+    Jitter out;
+    double now = 0, last = 0;
+    uint64_t taken = 0;
+    for (int i = 0; i < 3000; i++) {
+        now += refresh;
+        p.step(refresh, 1.0 / 57.524);   // (the clock runs at the game's rate as said, whatever it really is)
+        uint64_t made = 0;               // the newest there is by now
+        while (made + 1 < ready.size() && ready[made + 1] <= now) made++;
+        if (p.due()) {
+            if (made != taken) {
+                // (the frame before it, made but never taken: its vertices moved from there)
+                p.took(made, made - 1, say_age ? now - ready[made] : -1.0);
+                if (i > 200) out.skipped += taken && made - taken > 1;
+                taken = made;
+            } else {
+                p.missed();
+            }
+        }
+        const double shown = double(p.from) + p.between() * double(p.to - p.from);
+        if (i > 200) out.same += shown - last < 1e-6, out.back += shown < last - 1e-6;
+        last = shown;
+    }
+    return out;
+}
+
+static void test_jitter() {
+    // Frames made on a thread of their own (LiveSource::ahead) and ready up
+    // to 0.4 of a frame apart from where they would be, on a 111 Hz screen
+    // (The Lost World on Sergi's PC, 2026-11-30). Saying when each was ready,
+    // the clock keeps them about halfway between taken at the last moment (a
+    // picture held) and put aside for a newer (a frame skipped): a few of
+    // each in 2800 pictures, where without it there are about 80. Also with
+    // a game a little faster or slower than its rate. Never a picture back
+    const Jitter blind = run_jitter(57.524, 1.0 / 111.0, 0.4, false);
+    CHECK(blind.same > 40 && blind.skipped > 40);
+    for (double rate : {57.524, 57.2, 57.9})
+        for (double hz : {111.0, 144.0, 240.0}) {
+            const Jitter j = run_jitter(rate, 1.0 / hz, 0.4, true);
+            CHECK(j.same < 10 && j.skipped < 10 && j.back == 0);
+            if (j.same >= 10 || j.skipped >= 10 || j.back)
+                printf("  a game at %.2f Hz on a %.0f Hz screen: %d pictures held, %d frames skipped, %d back\n", rate, hz, j.same,
+                       j.skipped, j.back);
+        }
+}
+
 static void test_basics() {
     SmoothPace p;
     CHECK(p.due() && p.between() == 1.0f);
@@ -159,11 +218,12 @@ int main() {
     test_steady();
     test_late();
     test_hitch();
+    test_jitter();
     test_check();
     if (g_failed) {
         printf("pace: %d failed\n", g_failed);
         return 1;
     }
-    printf("pace: steady at 60 to 240 Hz, a frame late now and then, a long picture caught up, the clock's rules and F9's check all as expected\n");
+    printf("pace: steady at 60 to 240 Hz, a frame late now and then, a long picture caught up, frames ready unevenly kept in step, the clock's rules and F9's check all as expected\n");
     return 0;
 }

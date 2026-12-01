@@ -340,6 +340,7 @@ inline float sides_out(float screen_w, float screen_h, float picture_w) {
 struct Frame {
     uint64_t number = 0;                // the game's count of frames
     uint64_t number_before = 0;         // the frame its vertices moved from (Vertex::moved): the one built before it; 0: not said
+    double ready = 0;                   // when its source had it ready: seconds on std::chrono::steady_clock; 0: not said (Motion Smooth's clock)
     float screen_w = 0, screen_h = 0;   // the picture the views are placed in (Model 3: 496 x 384)
     size_t polygons = 0;                // drawn, as the game counts them
     std::vector<Vertex> vertices;

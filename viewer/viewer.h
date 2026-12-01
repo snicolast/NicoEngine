@@ -357,6 +357,7 @@ private:
         double clock = 0;
         uint64_t from = 0, to = 0, number = 0;
         bool took = false;
+        float lead = 0;   // taken now: SmoothPace::lead
     };
     std::array<PaceLog, 300> pace_log_{};   // the last pictures' (a ring)
     size_t pace_logged_ = 0;

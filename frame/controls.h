@@ -84,7 +84,9 @@ public:
 // gets it from there). Where it points is across and down the game's own
 // screen, 0..1 each (beyond: in the sides of a wider picture)
 struct Sight {
-    enum Look : uint8_t { Off, RingCross, Cross, Dot, Ring, LOOKS };
+    // Picture: the player's own picture (crosshair.png, crosshair_p2.png),
+    // drawn by whoever draws the sights; RingCross where there is none
+    enum Look : uint8_t { Off, RingCross, Cross, Dot, Ring, Picture, LOOKS };
     float x = 0.5f, y = 0.5f;
     int player = 0;          // 0: player 1's (yellow), 1: player 2's (cyan)
     Look look = RingCross;

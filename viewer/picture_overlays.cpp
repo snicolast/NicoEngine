@@ -3,6 +3,7 @@
 // gizmo on the selected model
 #include "viewer.h"
 
+#include "image_io.h"
 #include "imgui_internal.h"
 
 namespace {
@@ -90,10 +91,46 @@ void Viewer::draw_card() {
 // has none of its windows. Player 1's yellow, player 2's cyan, outlined dark
 // to be seen on anything. true: some were drawn (and then the mouse's arrow
 // is not, over the window)
+// The players' own sight pictures, as The Lost World has them:
+// crosshair.png (player 1, and player 2 without one of their own) and
+// crosshair_p2.png, in the game's folder or else beside NicoEngine.exe.
+// Looked for again about once a second: one dropped there is taken at once
+void Viewer::load_sight_pictures() {
+    if (--sight_check_ > 0) return;
+    sight_check_ = 60;
+    auto written = [](const std::string& path) -> uint64_t {
+        WIN32_FILE_ATTRIBUTE_DATA a;
+        if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            return 0;
+        return (uint64_t(a.ftLastWriteTime.dwHighDateTime) << 32 | a.ftLastWriteTime.dwLowDateTime) ^ a.nFileSizeLow;
+    };
+    const std::string folders[2] = {session_.dir().empty() ? std::string() : session_.dir() + "\\", exe_folder()};
+    for (int p = 0; p < 2; p++) {
+        SightPicture& sp = sight_pictures_[p];
+        std::string path;
+        uint64_t when = 0;
+        for (const char* name : {p ? "crosshair_p2.png" : "crosshair.png", p ? "crosshair.png" : nullptr}) {
+            for (const std::string& folder : folders)
+                if (name && !when && (when = written(folder + name)) != 0) path = folder + name;
+        }
+        if (path == sp.path && when == sp.written) continue;
+        if (sp.picture._TexData) editor_.drop_picture(sp.picture);
+        sp = SightPicture{path, when};
+        std::vector<uint8_t> rgba;
+        if (!path.empty() && png_load(path, sp.w, sp.h, rgba) && sp.w > 0 && sp.h > 0) {
+            sp.picture = editor_.kept_picture(rgba.data(), sp.w, sp.h);
+            printf("[video] player %d sight: %s, %dx%d\n", p + 1, path.c_str(), sp.w, sp.h);
+        } else if (!path.empty()) {
+            say("Cannot read " + path + " as a PNG picture", true);
+        }
+    }
+}
+
 bool Viewer::draw_sights() {
     if (!session_.started()) return false;
     const std::vector<nico::Sight> sights = session_.running()->sights();
     if (sights.empty()) return false;
+    if (sights[0].look == nico::Sight::Picture) load_sight_pictures();
     const nico::Layout lay = layout();
     const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
     if (lay.scale <= 0 || screen_w <= 0 || screen_h <= 0) return false;
@@ -101,25 +138,35 @@ bool Viewer::draw_sights() {
     const InWindowPixels moved(draw);
     for (const nico::Sight& s : sights) {
         const ImVec2 at{lay.ox + (s.x * screen_w + lay.game_x0) * lay.scale * lay.px_aspect, lay.oy + s.y * screen_h * lay.scale};
+        // The player's own picture, centred on the gun: its pixels are those
+        // of a 1080-line screen, so it keeps its size at any resolution
+        const SightPicture& sp = sight_pictures_[s.player & 1];
+        if (s.look == nico::Sight::Picture && sp.picture._TexData) {
+            const float k = screen_h * lay.scale / 1080.0f, hw = 0.5f * float(sp.w) * k, hh = 0.5f * float(sp.h) * k;
+            draw->AddImage(sp.picture, {at.x - hw, at.y - hh}, {at.x + hw, at.y + hh});
+            continue;
+        }
         const float r = std::max(4.0f, screen_h * lay.scale * (0.008f + 0.003f * float(s.size)));
         const float line = std::max(1.5f, r * 0.12f), edge = line + 2.0f;
         const ImU32 tint = s.player == 0 ? IM_COL32(255, 230, 40, 235) : IM_COL32(50, 230, 255, 235), dark = IM_COL32(0, 0, 0, 170);
-        const bool ring = s.look == nico::Sight::RingCross || s.look == nico::Sight::Ring;
-        const bool cross = s.look == nico::Sight::RingCross || s.look == nico::Sight::Cross;
+        // (Picture without one: the ring and cross)
+        const nico::Sight::Look look = s.look == nico::Sight::Picture ? nico::Sight::RingCross : s.look;
+        const bool ring = look == nico::Sight::RingCross || look == nico::Sight::Ring;
+        const bool cross = look == nico::Sight::RingCross || look == nico::Sight::Cross;
         // (each twice: dark and wider under, the tint over)
         for (int pass = 0; pass < 2; pass++) {
             const ImU32 c = pass ? tint : dark;
             const float w = pass ? line : edge;
             if (ring) draw->AddCircle(at, r * 0.7f, c, 32, w);
             if (cross) {
-                const float in = s.look == nico::Sight::Cross ? r * 0.25f : r * 0.35f, out = r;
+                const float in = look == nico::Sight::Cross ? r * 0.25f : r * 0.35f, out = r;
                 draw->AddLine({at.x - out, at.y}, {at.x - in, at.y}, c, w);
                 draw->AddLine({at.x + in, at.y}, {at.x + out, at.y}, c, w);
                 draw->AddLine({at.x, at.y - out}, {at.x, at.y - in}, c, w);
                 draw->AddLine({at.x, at.y + in}, {at.x, at.y + out}, c, w);
             }
-            const float dot = s.look == nico::Sight::Dot ? r * 0.25f : line * 0.9f;
-            if (s.look == nico::Sight::Dot || s.look == nico::Sight::RingCross || s.look == nico::Sight::Cross)
+            const float dot = look == nico::Sight::Dot ? r * 0.25f : line * 0.9f;
+            if (look == nico::Sight::Dot || look == nico::Sight::RingCross || look == nico::Sight::Cross)
                 draw->AddCircleFilled(at, pass ? dot : dot + 1.5f, c, 16);
         }
     }

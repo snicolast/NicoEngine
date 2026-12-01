@@ -31,7 +31,7 @@ constexpr struct {
     int key;
 } FIXED_KEYS[] = {{"key_coin_2", "Coin, player 2", '6'}, {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
-constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring"};
+constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
 constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
 
 // Every setting of the controls with where its value is kept (nullptr: one that is always the same)
@@ -70,7 +70,8 @@ void each_setting(C& c, const Controls& first, F&& f) {
     f(setting("pad_start", "Pad", "Join the game", Setting::Kind::PadInput, c.pad_start, first.pad_start), &c.pad_start);
     Setting sight = setting("sight", "Crosshair", "Crosshair", Setting::Kind::Choice, c.sight, first.sight);
     sight.choices.assign(std::begin(LOOKS), std::end(LOOKS));
-    sight.hint = "The sight drawn where each gun points: player 1's yellow, player 2's cyan";
+    sight.hint = "The sight drawn where each gun points: player 1's yellow, player 2's cyan. Own picture: "
+                 "crosshair.png (player 2: crosshair_p2.png) in the game's folder or beside NicoEngine.exe";
     f(std::move(sight), &c.sight);
     Setting size = setting("sight_size", "Crosshair", "Size", Setting::Kind::Level, c.sight_size, first.sight_size);
     size.least = 1, size.most = 10, size.step = 1;

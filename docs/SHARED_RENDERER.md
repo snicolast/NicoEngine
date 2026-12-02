@@ -129,11 +129,20 @@ smallest change. What does not match yet:
 | The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |
 | Traced shadows and occlusion | its own `raytrace.glsl` | Sega Rally 2's, grown since (the culled faces, the cut-outs' levels) |
 
-**The graphics card and the start.** Only The Lost World's has them: a Vulkan 1.2 driver with
-`VK_KHR_dynamic_rendering`; each feature asked for only where the card has it, and said where it has not; as
-many texture pack slots as the card's limits leave; the compiled pipelines kept between runs
-(`save/pipeline_cache.bin`); the vertices in the card's own memory; FXAA where DLSS does not start; a line in
-the console for each Vulkan call that fails.
+**The graphics card and the start.** They were only The Lost World's, and are here too:
+
+| What | Where |
+|---|---|
+| A Vulkan 1.2 driver with `VK_KHR_dynamic_rendering` (older cards whose drivers stopped at 1.2) | `VkPresenter::init`: `khr_dynamic_rendering()`, `api_version()`; the editor's library is told the card's own version |
+| Each feature asked for only where the card has it, and said where it has not | `VkPresenter::init` (one `[vulkan]` line with the card, its version and what it is without); `descriptor_indexing()`, `anisotropy()`, `limits()` |
+| As many texture pack slots as the card's limits leave | it was here already (`texture_slots`, by the update-after-bind limits where the card has them) |
+| The compiled pipelines kept between runs | `set_pipeline_cache_file` before `init`, `save_pipeline_cache` after the start (and at `shutdown`). The file is the owner's: `NicoEngine-pipelines.bin` beside the engine's program, `save/pipeline_cache.bin` in the game's |
+| The vertices in the card's own memory | `create_buffer(..., device_local)`, with a line that says where they went |
+| FXAA where DLSS does not start | `set_fxaa_without_dlss` before `init`: off here (FXAA is a switch of the Effects page, and MSAA stays as chosen), on in the game's program |
+| A line in the console for each Vulkan call that fails | buffers, images, shader modules, pipelines (each missing one by its name) |
+
+None of it was run on a card that needs it: the engine was only built, and a card with Vulkan 1.3
+takes the same path as before but for the vertices' memory and the pipelines' file.
 
 **The fit.**
 

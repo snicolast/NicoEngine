@@ -208,7 +208,11 @@ public:
     void set_sharpen(float amount) { sharpen_ = amount; }
     // FXAA over the finished 3D image (compose.frag): cheap edge smoothing for cards without DLAA
     void set_fxaa(bool on) { fxaa_ = on; }
-    bool fxaa() const { return fxaa_ && !dlaa_.ready(); }
+    bool fxaa() const { return (fxaa_ || fxaa_fallback_) && !dlaa_.ready(); }
+    // Before init(): where DLAA/DLSS is asked for and the GPU has none, FXAA
+    // over one sample instead of the MSAA asked for (an owner without an FXAA
+    // switch of its own)
+    void set_fxaa_without_dlss(bool on) { fxaa_without_dlss_ = on; }
     // Sun shadows (not in the original): the game world casts shadows along
     // the game's own light direction; 0 = off, 1 = default strength
     void set_shadows(float strength) { shadow_strength_ = strength; }
@@ -256,6 +260,7 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
         void* mapped = nullptr;
         size_t size = 0;
+        bool device_local = false;   // in the GPU's own memory (written through the BAR)
     };
     struct Image {
         VkImage image = VK_NULL_HANDLE;
@@ -268,7 +273,9 @@ private:
         uint32_t w = 0, h = 0;
     };
 
-    bool create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage);
+    // Host-visible, mapped. device_local: in memory the GPU reads at full speed
+    // when it has some the host can write (never read back: write-combined)
+    bool create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage, bool device_local = false);
     void destroy_buffer(Buffer& b);
     bool create_image(Image& img, uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage,
                       VkImageAspectFlags aspect, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
@@ -385,6 +392,7 @@ private:
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;
+    bool fxaa_without_dlss_ = false, fxaa_fallback_ = false;   // set_fxaa_without_dlss, and it happened
     Image shadow_map_;                 // depth seen from the sun
     float shadow_strength_ = 0;
     float shadow_matrix_[16] = {};     // view space -> shadow map, this frame

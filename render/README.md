@@ -29,7 +29,8 @@ changed:
   be seen that way, and the rays have nothing to meet in them.
 - `shaders/r3d.frag` draws a self-lit see-through sprite of the world (fire, an explosion) whole in the
   translucent pass, out of the ambient occlusion and the depth the soft particles fade against (Star Wars
-  Trilogy's explosions came out grainy with them).
+  Trilogy's explosions came out grainy with them); one carried by a model that moves too (the halo of a
+  vehicle's lamp).
 
 Since then the names that were a game's are the engine's: the environment switches below, and the HUD that goes
 to the corners of a wide window (`hud_to_corners`, `set_hud_over_picture`, `hud_between_screens`, where they were

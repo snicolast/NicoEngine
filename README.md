@@ -1,4 +1,8 @@
-# NicoEngine
+<p align="center">
+  <img src="docs/img/logo.png" alt="NicoEngine" width="220">
+</p>
+
+<h1 align="center">NicoEngine</h1>
 
 The engine behind snicolast's recompilations of Sega's Model 3 arcade games:
 [Sega Rally 2 Native](https://github.com/snicolast/SegaRally2Native),

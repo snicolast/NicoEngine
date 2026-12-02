@@ -136,6 +136,10 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
     l.shadow_depth = std::clamp(look.shadow_depth, 0.0f, 1.0f);
     l.shadow_range = std::clamp(look.shadow_range, 20.0f, 1000.0f);
+    l.ao_radius = std::clamp(look.ao_radius, 0.0f, 50.0f);
+    l.ao_high = std::max(look.ao_high, 0.0f);
+    l.ao_low = std::clamp(look.ao_low, 0.0f, l.ao_high);
+    l.ao_traced = std::clamp(look.ao_traced, 0.0f, 4.0f);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -167,8 +171,16 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float SHADOW_DEPTH = %.2ff;\n\n"
                "// SHADOW_RANGE: sun shadows: how far ahead of the camera they are drawn, in the world's units\n"
                "constexpr float SHADOW_RANGE = %.1ff;\n\n"
+               "// AO_RADIUS: ambient occlusion: its radius in the world's units (0: by the size of the world)\n"
+               "constexpr float AO_RADIUS = %.1ff;\n\n"
+               "// AO_LOW, AO_HIGH: ambient occlusion: it fades out between these heights above the ground (0: at no height)\n"
+               "constexpr float AO_LOW = %.1ff;\n"
+               "constexpr float AO_HIGH = %.1ff;\n\n"
+               "// AO_TRACED: ambient occlusion with ray tracing: how much the rays that meet something darken\n"
+               "constexpr float AO_TRACED = %.2ff;\n\n"
                "}   // namespace look\n",
-            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range);
+            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range,
+            look.ao_radius, look.ao_low, look.ao_high, look.ao_traced);
     return fclose(f) == 0;
 }
 

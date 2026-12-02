@@ -458,5 +458,12 @@ bright part, as The Lost World's own program has it), and the sun shadows'
 **Shadow depth** (`SHADOW_DEPTH`: how much of the sun's light a shadow cuts;
 1 all of it, 0.75 in The Lost World's) and **Shadow reach** (`SHADOW_RANGE`:
 how far ahead of the camera they are drawn, in the world's units; 100 here,
-220 in The Lost World's, whose map is spread thinner for it). A `look.h`
+220 in The Lost World's, whose map is spread thinner for it). The ambient
+occlusion has **Occlusion radius** (`AO_RADIUS`: its reach in the world's
+units; 0 leaves it to the size of the world, 6 at most and gentler in a
+small one; 12 in The Lost World's), **Occlusion up to** (`AO_LOW`,
+`AO_HIGH`: the heights above the ground between which it fades out; 0 at no
+height; 25 and 35 in The Lost World's, whose canopies are a flat ceiling)
+and **Occlusion traced** (`AO_TRACED`: with ray tracing, how much the rays
+that meet something darken; 1.3 here, 2 in The Lost World's). A `look.h`
 written before a value existed gets the engine's.

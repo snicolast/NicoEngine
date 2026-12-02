@@ -80,6 +80,10 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     // the walls.) A fractional part in misc.z: all of them always, as before,
     // for comparing
     bool probe = fract(ao.misc.z) == 0.0 && rays >= 9;
+    // Where the game's occlusion stops at a height (ao.tune.y), only what
+    // stands near the ground hides: not the canopies above (the tracer's
+    // high level, R3DRayTracer::prepare)
+    uint levels = ao.tune.y > 0.0 ? RT_LOW : RT_LOW | RT_HIGH;
     float hidden = 0.0;
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < rays; i++) {
@@ -91,9 +95,9 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
             float hit;
             vec3 colour = vec3(0.0);
             if (coloured) {
-                if (!rt_trace_surface(origin, dir, radius, RT_LOW | RT_HIGH, colour, hit)) hit = -1.0;
+                if (!rt_trace_surface(origin, dir, radius, levels, colour, hit)) hit = -1.0;
             } else {
-                hit = rt_trace(origin, dir, radius, RT_LOW | RT_HIGH, false);
+                hit = rt_trace(origin, dir, radius, levels, false);
             }
             if (hit >= 0.0) {
                 float w = (1.0 - hit / radius) * (1.0 - hit / radius);
@@ -103,9 +107,10 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
         }
         if (probe && hidden == 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
     }
-    // (Twice the hidden share was too dark next to the screen-space version:
-    // the foot of every board and the road under the stands)
-    return vec4(hidden > 0.0 ? tint / hidden : vec3(0.0), 1.0 - clamp(hidden / float(rays) * 1.3, 0.0, 1.0));
+    // (How much the hidden share darkens is the game's, ao.tune.z: 1.3 unless
+    // it says so. Twice was too dark next to the screen-space version: the
+    // foot of every board and the road under the stands)
+    return vec4(hidden > 0.0 ? tint / hidden : vec3(0.0), 1.0 - clamp(hidden / float(rays) * ao.tune.z, 0.0, 1.0));
 }
 #endif
 
@@ -114,7 +119,9 @@ layout(location = 0) out vec4 out_ao;
 void main() {
     vec2 frag = floor(gl_FragCoord.xy) * 2.0 + 0.5;   // in full-size pixels
     vec3 p = ao_view_pos(frag);
-    if (p.z >= 0.0) {   // no 3D here (2D backdrop)
+    // No 3D here (2D backdrop), or higher above the ground than the game's occlusion goes
+    float low = p.z < 0.0 ? ao_low(p) : 0.0;
+    if (low <= 0.0) {
         out_ao = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -138,8 +145,9 @@ void main() {
 
     // Rotated per pixel (and per frame with DLAA, which averages it out)
     float noise = fract(52.9829189 * fract(dot(frag, vec2(0.06711056, 0.00583715))) + ao.misc.x);
-    // Fogged surfaces lose their shading, so they lose the occlusion too
-    float fog = clamp(ao.params.w + (-p.z) * ao.params.z, 0.0, 1.0);
+    // Fogged surfaces lose their shading, so they lose the occlusion too;
+    // so do those fading out high up (ao_low)
+    float fog = 1.0 - (1.0 - clamp(ao.params.w + (-p.z) * ao.params.z, 0.0, 1.0)) * low;
     vec3 bounce = vec3(0.0);
 #ifdef RAY_TRACING
     if (ao.gi.y > 0.0) bounce = traced_bounce(p, n) * (1.0 - fog);
@@ -187,7 +195,7 @@ void main() {
             float d2 = dot(h, h);
             float elevation = dot(n, h) * inversesqrt(d2 + 1e-6);
             float falloff = clamp(1.0 - d2 / (radius * radius), 0.0, 1.0);
-            horizon = max(horizon, (elevation - 0.3) * falloff);
+            horizon = max(horizon, (elevation - 0.3) * falloff * ao_low(q));
         }
         occlusion += horizon;
     }

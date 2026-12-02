@@ -462,6 +462,20 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("How much of the sun a shadow cuts (1: all of it), and how far ahead they are drawn: farther is coarser");
     if (!extras_.shadows) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun shadows are off in the Options (Effects): turn them on to see it");
     ImGui::Separator();
+    float ao_radius = look_.ao_radius, ao_heights[2] = {look_.ao_low, look_.ao_high}, ao_traced = look_.ao_traced;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Occlusion radius", &ao_radius, 0.0f, 20.0f, ao_radius > 0 ? "%.1f" : "by the world's size"))
+        look_.ao_radius = ao_radius, scene_dirty_ = true;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat2("Occlusion up to", ao_heights, 0.0f, 100.0f, "%.0f")) {
+        look_.ao_high = ao_heights[1], look_.ao_low = std::min(ao_heights[0], ao_heights[1]);
+        scene_dirty_ = true;
+    }
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Occlusion traced", &ao_traced, 0.5f, 3.0f, "%.2f")) look_.ao_traced = ao_traced, scene_dirty_ = true;
+    ImGui::TextDisabled("Its reach; the heights above the ground it fades out between (0: none); how dark with ray tracing");
+    if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

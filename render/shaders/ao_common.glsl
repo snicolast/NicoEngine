@@ -15,9 +15,23 @@ layout(push_constant) uniform AmbientOcclusion {
     vec4 light;    // x: the world's ambient light; yz: the part of the targets drawn this image, from their
                    // top left corner, in pixels (smaller than them with the dynamic resolution: what lies
                    // beyond is an older image's)
+    vec4 up;       // world up in view space, camera height above the ground (0, 0, 0, 0: unknown)
+    vec4 tune;     // the game's (R3DRenderer::set_occlusion_look): xy: the heights above the ground between
+                   // which the occlusion fades out (y 0: at no height); z: how much the traced rays' hidden
+                   // share darkens
 } ao;
 
 const float AO_NEAR = 1e-3;   // r3d_scene.cpp projection
+
+// 1 where a point of the world (view space) may take part in the occlusion,
+// fading to 0 high up where the game says so (ao.tune.xy): high above the
+// ground its scenery is a stage set, a flat ceiling of foliage over a forest,
+// the tops of painted backdrop walls, and occlusion there (and from there)
+// only traces the corners where those planes meet
+float ao_low(vec3 p) {
+    if (ao.tune.y <= 0.0 || dot(ao.up.xyz, ao.up.xyz) < 0.5) return 1.0;
+    return 1.0 - smoothstep(ao.tune.x, ao.tune.y, dot(p, ao.up.xyz) + ao.up.w);
+}
 
 // View-space position of the surface at a target pixel; z >= 0: no surface
 vec3 ao_view_pos(vec2 frag) {

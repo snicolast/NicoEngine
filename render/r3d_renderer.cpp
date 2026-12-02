@@ -512,7 +512,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     pli.pPushConstantRanges = &tpr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &alpha_layout_);
     pli.pPushConstantRanges = &bpr;
-    VkPushConstantRange apr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 96};
+    VkPushConstantRange apr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 128};   // (ao_common.glsl: eight vec4)
     // Traced, the ambient occlusion also sees the 3D pass's set (the world's rays)
     VkDescriptorSetLayout ao_sets[2] = {ao_set_layout_, r3d_set_layout_};
     pli.setLayoutCount = rt_.ready() ? 2 : 1;
@@ -2531,18 +2531,22 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     // its few rays left them grainy
     float ao_radius = w.scenery_far > 0 ? std::clamp(0.01f * w.scenery_far, 1.5f, 6.0f) : 6.0f;
     float ao_gain = w.scenery_far > 0 ? std::clamp(w.scenery_far / 250.0f, 0.2f, 1.0f) : 1.0f;
+    // (A game that names its radius has it everywhere, at full strength: set_occlusion_look)
+    if (ao_look_radius_ > 0) ao_radius = ao_look_radius_, ao_gain = 1.0f;
     static const bool rt_split = nico::env("NICO_RT_SPLIT") != nullptr;   // debugging aid: traced left, shadow map right
     static const float ao_rays = nico::env("NICO_AO_ALL_RAYS") ? 20.5f : 20.0f;   // debugging aid: no probing rays first (ao.frag)
     const GiTune gi = gi_tune();
     // The occlusion fades with the fog actually drawn, the weather's included
     float ao_sun, ao_ambient, ao_fog, ao_fog_color[4];
     weather_light(w, ao_sun, ao_ambient, ao_fog, ao_fog_color);
-    float ap[24] = {w.proj[0] / (full ? widen : 1.0f), w.proj[5], w.proj[8] / (full ? widen : 1.0f),
+    float ap[32] = {w.proj[0] / (full ? widen : 1.0f), w.proj[5], w.proj[8] / (full ? widen : 1.0f),
                     w.proj[9], vx * sx + jitter_x, w.y * sy + jitter_y, vw * sx, w.h * sy,
                     ao_radius, std::min(ao_strength_, 1.0f) * 0.85f * ao_gain, ao_fog, w.fog_start,
                     alpha_seed, 0.12f * float(out_h), rt_ao_ ? ao_rays : 0.0f, rt_split ? 1.0f : 0.0f,
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
-                    ao_ambient * light_gain_, float(out_w), float(out_h), 0.0f};
+                    ao_ambient * light_gain_, float(out_w), float(out_h), 0.0f,
+                    shadow_up_[0], shadow_up_[1], shadow_up_[2], shadow_height_,
+                    ao_look_low_, ao_look_high_, ao_look_traced_, 0.0f};
     auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;

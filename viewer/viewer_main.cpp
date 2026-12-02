@@ -24,13 +24,13 @@
 // them, and the keyboard, a gamepad or a steering wheel is the cabinet's
 // (input/sdl_devices.h reads the pads). F5 again holds the game: the
 // frame it stopped on is then a frame like a snapshot's, for all the tools
-// above. docs/LIVE.md. The game, started or not, is kept by
+// above. The game, started or not, is kept by
 // viewer/game_session.h.
 //
 // A Mod (frame/mod.h) is laid over every frame before it is shown: the
 // selected model is hidden or moved with the keyboard, the change is kept in
 // a file of the engine's own (mods/<game>.txt beside the program) and the
-// game goes on with it. docs/MODS.md.
+// game goes on with it.
 #include "viewer.h"
 #include "smooth_check.h"
 
@@ -56,7 +56,7 @@ std::string usage() {
            "  --aspect A:B    how wide the picture may get in a wide window: 16:9 (default), 21:9,\n"
            "                  32:9, or 4:3 for the game's own screen. F7 goes round them\n"
            "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
-           "                  frame (text; docs\\LIVE.md). --log-ids 0x1A2B3C,0x4D5E6F: only those models\n"
+           "                  frame (text). --log-ids 0x1A2B3C,0x4D5E6F: only those models\n"
            "  --shot FILE     the snapshot's picture alone, without the editor, saved to FILE (.bmp)\n"
            "                  once --frames N pictures were drawn (60), and the program ends. Nothing\n"
            "                  is asked and no message stops it: for scripts that compare pictures.\n"
@@ -789,7 +789,7 @@ void Viewer::play() {
                                full_path("save/nico_engine"), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;
         case viewer::GameSession::Start::NoProgram:
-            say(strf("This build cannot run %s: it has no program of that game (docs/LIVE.md)", game_->name), true);
+            say(strf("This build cannot run %s: it has no program of that game", game_->name), true);
             return;
         case viewer::GameSession::Start::Failed:
             report(std::string("Cannot run ") + game_->name + ":\n" + error, true);

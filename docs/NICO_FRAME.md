@@ -53,10 +53,10 @@ click picks (`pick_at`).
 `frame/mod.h` is a Mod: the edits someone made to a game's models (one
 hidden, one moved; every copy of a model or one alone, told by what stands
 around it), laid over each frame (`apply`) so that they are there in every
-frame of the game. [MODS.md](MODS.md).
+frame of the game.
 
 `frame/model_log.h` writes where a frame's models are as text, a line a
-model: [LIVE.md](LIVE.md).
+model.
 
 A tool that changes how a frame looks does it in the frame: the wire frame is
 triangles of a material of the tools' own (`Material::Mark`: drawn in the

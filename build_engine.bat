@@ -1,5 +1,5 @@
 @echo off
-rem Builds NicoEngine.exe, the engine: its editor, viewer and host of the games (docs\VIEWER.md), with MSVC. It
+rem Builds NicoEngine.exe, the engine: its editor, viewer and host of the games, with MSVC. It
 rem is one program for every game that is found: Sega Rally 2, Star Wars
 rem Trilogy, The Lost World.
 rem Usage: build_engine.bat [folder of a game] [folder of another game] ...
@@ -14,7 +14,7 @@ rem built once with its own build.bat. The tools are the game's too (Visual
 rem Studio 2022 with the C++ tools: its install.bat), and so are the libraries
 rem (the first game's third_party).
 rem A game that was built in its folder (its build\gen, made from the ROM) can
-rem also be run by the viewer, F5: docs\LIVE.md. Its recompiled program is
+rem also be run by the viewer, F5. Its recompiled program is
 rem compiled again for that, the first time.
 setlocal
 cd /d "%~dp0"
@@ -103,7 +103,7 @@ if defined SWT echo   Star Wars Trilogy
 if defined LW echo   The Lost World
 echo Press F9 in a game to save a snapshot, then run NicoEngine.exe: it opens
 echo the newest one, of any of them. O opens another. F5 runs the game, where
-echo the viewer was built able to ^(docs\LIVE.md^).
+echo the viewer was built able to.
 if defined PAUSE_AT_END pause
 exit /b 0
 

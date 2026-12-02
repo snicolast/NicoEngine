@@ -35,7 +35,8 @@ struct ScreenLayout {
     float ox, oy;    // window position of the 3D view
     float game_x0;   // Model 3 x of the 4:3 area inside the 3D view
     float hud_x;     // how far the race HUD's corners move out of the 4:3 area: to the
-                     // view's edges, but no further than a 16:9 view's (ultrawide screens)
+                     // view's edges, but no further than a 16:9 view's (ultrawide screens;
+                     // R3DRenderer::set_sides_reach for another)
 };
 // max_aspect <= 4/3 keeps the original 4:3 picture
 ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px_aspect = 1.0f);
@@ -149,6 +150,10 @@ public:
     // The share of the 3D's size drawn each way in the last image (1: all of it)
     float drawn_share() const { return dyn_scale_; }
     void set_max_aspect(float aspect) { max_aspect_ = aspect; }
+    // How wide a picture a HUD's ends go out to its edges in (set_hud_edges):
+    // in a wider one they stay where that one's are. 16:9 unless the owner
+    // says (The Lost World's own program: 2.4)
+    void set_sides_reach(float aspect) { sides_reach_ = aspect; }
     // The part of the window the picture goes in (an editor's panels around
     // it), in window pixels; a width or height of 0: the whole window
     void set_area(float x, float y, float w, float h) { area_[0] = x, area_[1] = y, area_[2] = w, area_[3] = h; }
@@ -626,6 +631,7 @@ private:
     VkPipeline alpha_taa_ = VK_NULL_HANDLE;
     VkFormat compose_format_ = VK_FORMAT_UNDEFINED;
     float max_aspect_ = 16.0f / 9.0f;
+    float sides_reach_ = 16.0f / 9.0f;
     float area_[4] = {0, 0, 0, 0};   // set_area
     float px_aspect_ = 1.0f;
     bool smooth_2d_ = true;

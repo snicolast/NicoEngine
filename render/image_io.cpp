@@ -8,9 +8,22 @@
 
 namespace {
 
+// A path for the wide-character file APIs, read in the system's code page so
+// letters outside ASCII (a user's folder with an accent) survive
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_ACP, 0, s.data(), int(s.size()), nullptr, 0);
+    std::wstring w(size_t(n > 0 ? n : 0), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_ACP, 0, s.data(), int(s.size()), w.data(), n);
+    return w;
+}
+
+// One WIC factory for the process (packs, crosshairs, menus); COM is set up
+// on each thread that uses it (fine if the thread already has it)
 IWICImagingFactory* wic() {
+    thread_local const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    (void)com;
     static IWICImagingFactory* factory = [] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // fine if COM is already set up
         IWICImagingFactory* f = nullptr;
         CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f));
         return f;
@@ -18,28 +31,26 @@ IWICImagingFactory* wic() {
     return factory;
 }
 
-// Path for the Win32 wide-character file APIs (the project's paths are ASCII)
-std::wstring widen(const std::string& s) { return std::wstring(s.begin(), s.end()); }
-
-}  // namespace
-
-bool png_load(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgba) {
+// The first frame of a picture file in that pixel format, 4 bytes per pixel
+template <class T>
+bool decode(const std::wstring& path, const GUID& format, int& w, int& h, std::vector<T>& out) {
+    static_assert(4 % sizeof(T) == 0);
     IWICImagingFactory* f = wic();
     if (!f) return false;
     IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICBitmapSource* conv = nullptr;
     bool ok = false;
-    if (SUCCEEDED(f->CreateDecoderFromFilename(widen(path).c_str(), nullptr, GENERIC_READ,
-                                               WICDecodeMetadataCacheOnDemand, &dec)) &&
-        SUCCEEDED(dec->GetFrame(0, &frame)) &&
-        SUCCEEDED(WICConvertBitmapSource(GUID_WICPixelFormat32bppRGBA, frame, &conv))) {
+    if (SUCCEEDED(f->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
+                                               &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(WICConvertBitmapSource(format, frame, &conv))) {
         UINT uw = 0, uh = 0;
         conv->GetSize(&uw, &uh);
         w = int(uw);
         h = int(uh);
-        rgba.resize(size_t(uw) * uh * 4);
-        ok = w > 0 && h > 0 && SUCCEEDED(conv->CopyPixels(nullptr, uw * 4, UINT(rgba.size()), rgba.data()));
+        out.resize(size_t(uw) * uh * (4 / sizeof(T)));
+        ok = w > 0 && h > 0 &&
+             SUCCEEDED(conv->CopyPixels(nullptr, uw * 4, UINT(out.size() * sizeof(T)), reinterpret_cast<BYTE*>(out.data())));
     }
     if (conv) conv->Release();
     if (frame) frame->Release();
@@ -47,16 +58,15 @@ bool png_load(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgb
     return ok;
 }
 
-bool png_save(const std::string& path, int w, int h, const uint8_t* rgba) {
+// A PNG of BGRA bytes
+bool encode_png(const std::string& path, int w, int h, const uint8_t* bgra) {
     IWICImagingFactory* f = wic();
     if (!f) return false;
     IWICStream* stream = nullptr;
     IWICBitmapEncoder* enc = nullptr;
     IWICBitmapFrameEncode* frame = nullptr;
     bool ok = false;
-    // The PNG encoder takes BGRA
-    std::vector<uint8_t> bgra(rgba, rgba + size_t(w) * h * 4);
-    for (size_t i = 0; i < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+    UINT bytes = UINT(w) * UINT(h) * 4;
     WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppBGRA;
     if (SUCCEEDED(f->CreateStream(&stream)) &&
         SUCCEEDED(stream->InitializeFromFilename(widen(path).c_str(), GENERIC_WRITE)) &&
@@ -65,7 +75,7 @@ bool png_save(const std::string& path, int w, int h, const uint8_t* rgba) {
         SUCCEEDED(enc->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
         SUCCEEDED(frame->SetSize(UINT(w), UINT(h))) && SUCCEEDED(frame->SetPixelFormat(&fmt)) &&
         IsEqualGUID(fmt, GUID_WICPixelFormat32bppBGRA) &&
-        SUCCEEDED(frame->WritePixels(UINT(h), UINT(w) * 4, UINT(bgra.size()), bgra.data())) &&
+        SUCCEEDED(frame->WritePixels(UINT(h), UINT(w) * 4, bytes, const_cast<uint8_t*>(bgra))) &&
         SUCCEEDED(frame->Commit()) && SUCCEEDED(enc->Commit())) {
         ok = true;
     }
@@ -73,6 +83,44 @@ bool png_save(const std::string& path, int w, int h, const uint8_t* rgba) {
     if (enc) enc->Release();
     if (stream) stream->Release();
     return ok;
+}
+
+}  // namespace
+
+bool png_load(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgba) {
+    return decode(widen(path), GUID_WICPixelFormat32bppRGBA, w, h, rgba);
+}
+
+bool image_load_bgra(const std::wstring& path, int& w, int& h, std::vector<uint32_t>& px) {
+    return decode(path, GUID_WICPixelFormat32bppBGRA, w, h, px);
+}
+
+bool png_save(const std::string& path, int w, int h, const uint8_t* rgba) {
+    std::vector<uint8_t> bgra(rgba, rgba + size_t(w) * h * 4);   // the PNG encoder takes BGRA
+    for (size_t i = 0; i < bgra.size(); i += 4) std::swap(bgra[i], bgra[i + 2]);
+    return encode_png(path, w, h, bgra.data());
+}
+
+bool png_save_bgra(const std::string& path, int w, int h, const uint32_t* px) {
+    return encode_png(path, w, h, reinterpret_cast<const uint8_t*>(px));
+}
+
+bool bmp_save(const std::string& path, int w, int h, const void* bgra) {
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    BITMAPFILEHEADER fh{};
+    BITMAPINFOHEADER ih{};
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof(fh) + sizeof(ih);
+    fh.bfSize = fh.bfOffBits + DWORD(w) * DWORD(h) * 4;
+    ih.biSize = sizeof(ih);
+    ih.biWidth = w;
+    ih.biHeight = -h;   // top-down
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    bool ok = fwrite(&fh, sizeof(fh), 1, f) == 1 && fwrite(&ih, sizeof(ih), 1, f) == 1 &&
+              fwrite(bgra, 4, size_t(w) * h, f) == size_t(w) * h;
+    return fclose(f) == 0 && ok;
 }
 
 std::vector<std::string> list_files(const std::string& dir, const char* pattern) {

@@ -281,20 +281,21 @@ void Viewer::toggle_pack() {
     set_own("hd_screen", on);   // (and the frame in hand made again, once)
 }
 
+// The page of the options with what is the editor's own
+constexpr const char* EDITOR_PAGE = "Editor";
+
 // What the program itself lets a player set
 std::vector<nico::Setting> Viewer::own_settings() const {
     using nico::Setting;
     std::vector<Setting> out;
+    // (each on the page and under the heading said last)
+    const char* page = "Picture";
+    const char* section = "Display";
     auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int initial, const char* hint) -> Setting& {
         Setting& s = out.emplace_back();
-        s.id = id, s.group = "Picture", s.label = label, s.kind = kind, s.value = value, s.initial = initial, s.hint = hint;
+        s.id = id, s.group = page, s.section = section, s.label = label, s.kind = kind, s.value = value, s.initial = initial, s.hint = hint;
         return s;
     };
-    if (has_pack_) {
-        add("hd_textures", "HD textures", Setting::Kind::Switch, pack_.textures, 1,
-            "The pack's textures in the place of the game's (in Sega Rally 2, the cars' liveries)");
-        add("hd_screen", "HD HUD and texts", Setting::Kind::Switch, pack_.screen, 1, "The pack's sharp letters, and its pictures for the dials, the signs and the titles");
-    }
     int width = 0;
     for (int i = 0; i < int(std::size(WIDTHS)); i++)
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
@@ -302,6 +303,11 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
     add("motion_smooth", "Motion Smooth", Setting::Kind::Switch, smooth_, 1,
         "The pictures between the game's frames drawn as things move, at the screen's own rate (the picture a frame behind the game)");
+    Setting& fps = add("max_fps", "Max FPS", Setting::Kind::Choice, max_fps_, 0,
+                       "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
+    for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
+
+    section = "Quality";
     Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, msaa_, MSAA_FIRST,
                         "The edges of the 3D smoothed. MSAA: the more samples the smoother and the slower. DLAA and DLSS: NVIDIA's "
                         "(an RTX card); DLSS draws the 3D smaller and upscales it, for more speed");
@@ -318,17 +324,24 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     Setting& scale = add("render_scale", "Render scale", Setting::Kind::Level, render_scale_, 100,
                          "The 3D drawn at this share of the window's size each way: more is sharper and slower");
     scale.least = SCALE_LEAST, scale.most = SCALE_MOST, scale.step = SCALE_STEP, scale.unit = "%";
-    Setting& fps = add("max_fps", "Max FPS", Setting::Kind::Choice, max_fps_, 0,
-                       "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
-    for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
+
+    if (has_pack_) {
+        section = "HD pack";
+        add("hd_textures", "HD textures", Setting::Kind::Switch, pack_.textures, 1,
+            "The pack's textures in the place of the game's (in Sega Rally 2, the cars' liveries)");
+        add("hd_screen", "HD HUD and texts", Setting::Kind::Switch, pack_.screen, 1, "The pack's sharp letters, and its pictures for the dials, the signs and the titles");
+    }
+
+    // The editor's own, a page of theirs (the last of the settings' pages: all_settings)
+    page = EDITOR_PAGE, section = "";
     add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
         "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
-    Setting& font = add("editor_font", "Editor font", Setting::Kind::Choice, editor_font_, Editor::Inter,
+    Setting& font = add("editor_font", "Font", Setting::Kind::Choice, editor_font_, Editor::Inter,
                         "The editor's own letters. Inter: the program's own typeface. Windows: Segoe UI, as Windows' own programs");
     font.choices = {"Inter", "Windows"};
     if (Editor::text_looks()) {
-        Setting& text = add("editor_text", "Editor text", Setting::Kind::Choice, text_look_, Editor::Sharp,
-                            "The editor's own letters. Sharp: fitted to the screen's pixels both ways. Natural: in height only, "
+        Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Sharp,
+                            "How the letters are fitted to the screen's pixels. Sharp: both ways. Natural: in height only, "
                             "the shapes nearer the font's. Soft: not fitted");
         text.choices = {"Sharp", "Natural", "Soft"};
     }
@@ -345,6 +358,8 @@ std::vector<nico::Setting> Viewer::all_settings() {
     std::vector<nico::Setting> all = own_settings();
     if (nico::Live* live = session_.live())
         for (nico::Setting& s : live->settings()) all.push_back(std::move(s));
+    // (the editor's page after the game's: what is about the game comes first)
+    std::stable_partition(all.begin(), all.end(), [](const nico::Setting& s) { return s.group != EDITOR_PAGE; });
     return all;
 }
 

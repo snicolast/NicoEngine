@@ -99,16 +99,7 @@ void Viewer::draw_top_bar() {
         return;
     }
     const float h = ImGui::GetFrameHeight(), top = ImGui::GetCursorPosY();
-    {   // (the engine's mark and name)
-        const ImVec2 at = ImGui::GetCursorScreenPos();
-        ui::icon(ImGui::GetWindowDrawList(), ui::Icon::Cube, {at.x + h * 0.45f, at.y + h / 2}, ImGui::GetFontSize() * 1.25f, c.accent);
-        ImGui::Dummy({h * 0.9f, h});
-        ImGui::SameLine(0, 4);
-        ImGui::PushFont(editor_.bold(), 0.0f);
-        ImGui::TextUnformatted("Nico Engine");
-        ImGui::PopFont();
-        ImGui::SameLine(0, 18);
-    }
+    // (no mark or name of the engine's here: the window's own bar, just over this one, has them)
     const bool snapshot = !session_.on_frame();
     const bool playing = session_.playing();   // (in the editor: a frame's menus wait, as its panels do)
     ImGui::BeginDisabled(playing);

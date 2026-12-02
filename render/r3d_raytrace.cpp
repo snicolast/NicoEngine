@@ -192,7 +192,7 @@ void R3DRayTracer::shutdown() {
 }
 
 void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
-                           float camera_height, float max_height, bool high) {
+                           float camera_height, float max_height, bool high, bool actors_solid) {
     for (Level& l : levels_) {
         l.solid_pos.clear();
         l.cut_pos.clear();
@@ -253,9 +253,12 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             // Trilogy's laser bolts drew dark lines on Hoth's snow, its issue #112)
             uint32_t flags = v[0].flags | (car ? uint32_t(R3D_CAR) : 0u);
             bool actor = (flags & (R3D_ACTOR | R3D_CAR)) != 0;
+            // (the models that move: whole, from any height, a game of cars;
+            // or as the scenery, one whose doors and barriers are such models)
+            bool whole = actor && actors_solid;
             bool above = lowest > max_height || (flags & R3D_CASTS_NO_SHADOW);
-            if (above && !high && !actor) return;
-            Level& l = levels_[actor ? 2 : above ? 1 : 0];
+            if (above && !high && !whole) return;
+            Level& l = levels_[whole ? 2 : above ? 1 : actor ? 2 : 0];
             // The spectators (and the other flat figures that turn to face the
             // camera: self-lit, alpha tested pictures on an upright card) cast
             // the shadow of the card they are drawn on, a solid rectangle, and
@@ -318,7 +321,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             bool glow = (flags & glow_mask) == (glow_mask & ~uint32_t(R3D_SPECULAR));
             // Fading by LOD (R3D_LOD_FADE): partly solid, a cut-out (raytrace.glsl cutout_solid)
             bool fading = (flags & R3D_LOD_FADE) && !actor;
-            if (card || glow || fading || ((flags & R3D_TEXTURED) && (flags & (R3D_ALPHA_TEST | R3D_TEX_ALPHA)) && !actor)) {
+            if (card || glow || fading || ((flags & R3D_TEXTURED) && (flags & (R3D_ALPHA_TEST | R3D_TEX_ALPHA)) && !whole)) {
                 l.cut_pos.insert(l.cut_pos.end(), p, p + 9);
                 l.cut_data.push_back(c);
             } else {
@@ -337,7 +340,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             for (size_t i = first; i + 2 < end; i += 3) {
                 const R3DVertex* v = &scene.vertices[i];
                 if (pass) {
-                    bool glass = (v[0].flags & (R3D_ACTOR | R3D_CAR)) && (v[0].flags & R3D_TEXTURED);
+                    bool glass = actors_solid && (v[0].flags & (R3D_ACTOR | R3D_CAR)) && (v[0].flags & R3D_TEXTURED);
                     bool fading = lod_shadows && (v[0].flags & R3D_LOD_FADE) && !(v[0].flags & (R3D_ACTOR | R3D_CAR));
                     if (!glass && !fading) continue;
                 }

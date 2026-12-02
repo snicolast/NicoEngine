@@ -479,5 +479,11 @@ that meet something darken; 1.3 here, 2 in The Lost World's) and
 meet the models that move, so a creature shades its own belly and legs and
 the ground under it, as it does without ray tracing; off here, where the
 cars have their own probes and the spectators are flat; on in The Lost
-World's, whose own program traces its dinosaurs with the scenery). A
+World's, whose own program traces its dinosaurs with the scenery).
+**Moving models solid to the sun's rays** (`ACTORS_SOLID`: with ray
+tracing, the models that move stop the sun whole, the clear texels of their
+cut-outs and their glass too, from any height: a car's decals and windows;
+on here. Off in The Lost World's, where a door hanging open or a barrier is
+such a model as much as a dinosaur: they cast as the scenery does, cut-outs
+by their texture, nothing see-through, nothing high above the ground). A
 `look.h` written before a value existed gets the engine's.

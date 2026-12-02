@@ -130,6 +130,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
     l.bounced = e.bounced ? 1 : 0;
     l.sun = e.sun ? std::clamp(look.sun, 0.0f, 1.0f) : 0.0f;
+    l.self_lit = std::clamp(look.self_lit, 0.0f, 4.0f);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -149,8 +150,10 @@ bool save_look(const std::string& path, const Look& look) {
                "namespace look {\n\n"
                "// SUN: 1 the strongest (the sun +45%%, the shade 40%% darker), less keeps detail in the shade\n"
                "constexpr float SUN = %.2ff;\n\n"
+               "// SELF_LIT: how bright a self-lit polygon without a shade of its own is drawn: 1 as coloured\n"
+               "constexpr float SELF_LIT = %.2ff;\n\n"
                "}   // namespace look\n",
-            look.sun);
+            look.sun, look.self_lit);
     return fclose(f) == 0;
 }
 

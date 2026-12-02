@@ -26,8 +26,9 @@ uint32_t r3d_flags(const Material& m) {
     uint32_t r = uint32_t(m.shininess & 3) << R3D_SHININESS_SHIFT;
     for (const auto& f : FLAGS)
         if (m.flags & f.material) r |= f.r3d;
-    // A tool's mark is drawn self-lit and by the light's rules, not the game's shade
-    if (m.flags & Material::Mark) r = (r | R3D_LUMINOUS) & ~uint32_t(R3D_FIXED_SHADE);
+    // A tool's mark is drawn self-lit and as coloured: not by the game's shade,
+    // nor by how bright it draws its own self-lit polygons (R3D_MARK)
+    if (m.flags & Material::Mark) r = (r | R3D_LUMINOUS | R3D_MARK) & ~uint32_t(R3D_FIXED_SHADE);
     return r;
 }
 

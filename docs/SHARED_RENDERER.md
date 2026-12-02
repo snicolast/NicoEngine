@@ -119,7 +119,7 @@ smallest change. What does not match yet:
 
 | What | The Lost World | `render/` |
 |---|---|---|
-| Self-lit polygons (fire, lamps) | half again as bright unless their shade is fixed (`r3d.frag`) | as the game colours them |
+| Self-lit polygons (fire, lamps, drawn skies) | half again as bright unless their shade is fixed (`r3d.frag`) | as bright as the game says: `R3DRenderer::set_self_lit`, from its `look.h` (`SELF_LIT`, 1 where it has none) |
 | Ambient occlusion | nothing high above the ground: the canopies are a flat ceiling (`ao_common.glsl`, `AO_LOW`, `AO_HIGH`) | Sega Rally 2's, with its probing rays |
 | Scenery that just came into the distance | fades in with the haze (`R3D_FADE_IN_SHIFT`) | no frame says so yet (a material trait) |
 | The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |

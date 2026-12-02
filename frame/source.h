@@ -32,6 +32,11 @@ struct Look {
     // shade has, -40%: made for Sega Rally 2's bright desert), 0.4 the shade
     // keeps its detail
     float sun = 1.0f;
+    // Self-lit: how bright the game's own program draws a self-lit polygon
+    // that has no shade of its own (Material::SelfLit without OwnShade): 1 as
+    // coloured, 1.5 half as bright again. Not an effect: part of the game's
+    // picture, always on
+    float self_lit = 1.0f;
     bool operator==(const Look&) const = default;
 };
 

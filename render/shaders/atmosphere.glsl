@@ -49,7 +49,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 car_shadow;
     // x: rim light on the world's creatures, people and vehicles (ACTOR; 0 = off);
     // y: 1 = the spotlight (spec 7.1) as a modern torch: shaded, soft, glowing in the air;
-    // z: how much of the night sky shows behind the world, 0..1 (compose.frag, sky_night)
+    // z: how much of the night sky shows behind the world, 0..1 (compose.frag, sky_night);
+    // w: how bright a self-lit polygon without a fixed shade is drawn, 1 = as coloured
+    //    (R3DRenderer::set_self_lit)
     vec4 looks;
     // The sun drawn in the drawn skies and its light shafts: direction in view
     // space, unit length (R3DRenderer::step_sky_sun)

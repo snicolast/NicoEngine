@@ -126,7 +126,7 @@ smallest change. What does not match yet:
 | Sun shadows | three quarters of the sun cut, drawn 220 units ahead, in every scene with a sun; a 2048 map, an even 4x4 filter | the game's depth, reach and size of world that counts as indoors: `set_shadow_look`, from its `look.h` (`SHADOW_DEPTH`, `SHADOW_RANGE`, `SHADOW_INDOORS`; 1, 100 and 120 where it has none). The map (4096) and its filter stay this renderer's: finer edges, the same shadow |
 | Ambient occlusion | a radius of 12 units; nothing high above the ground: the canopies are a flat ceiling (`ao_common.glsl`, `AO_LOW`, `AO_HIGH`); traced, twice the hidden share, and the dinosaurs among what the rays meet (one level with the scenery) | the game's radius, heights and traced strength: `set_occlusion_look`, from its `look.h` (`AO_RADIUS`, `AO_LOW`, `AO_HIGH`, `AO_TRACED`, `AO_ACTORS`; by the world's size, no height, 1.3 and the scenery alone where it has none: the models that move are a level of their own here, which the occlusion's rays skipped). The rays (20, probing first) and the smoothing stay this renderer's |
 | Soft particles | every see-through polygon of the world fades where it nears what is behind it, the untextured ones and what lies flat on a surface too: decals, the patches of shade on the ground, leaves in layers come out thinner | the textured ones only, and not what lies along the surface behind it. Kept as this renderer has it (decided 2026-12-02): the game will look a little denser with the effect on, the one difference in the picture accepted as an improvement |
-| Scenery that just came into the distance | fades in with the haze (`R3D_FADE_IN_SHIFT`) | no frame says so yet (a material trait) |
+| Scenery that just came into the distance | fades in with the haze from the 2D layer behind it (`R3D_FADE_IN_SHIFT`, 8 bits) | the same for a scene that marks it: `R3D_APPEARS` and how much in the top 6 bits (`haze_appears`, `atmosphere.glsl`; the 3D pass has the 2D layer behind for it). The game's own builder marks it; no frame says so yet (a material trait) |
 | A pack's pictures for the backdrops (`textures/sky`, 42 of them) | in the place of the game's skies and backdrops, at their own size | the same, through the frame (`DrawnSky::picture`; `model3/screen_pack` gives the game's finder the pack's `sky/` folder). They were missing: the arcade's own sky showed, coarse and in 15-bit colours |
 | The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |
 | Traced shadows and occlusion | its own `raytrace.glsl` | Sega Rally 2's, grown since (the culled faces, the cut-outs' levels) |
@@ -157,16 +157,27 @@ takes the same path as before but for the vertices' memory and the pipelines' fi
 | The window's class | its name | `VkPresenter::set_window_class` before `init` (`NicoEngine` otherwise; it was a game's name). The icon is the program's resource 1 in both; `raw_input` (two mice for two guns) came with the graphics card's part |
 | The menu's picture, only the rows that changed | `UiOverlay::update_rows` | the same call: the rows alone are copied and uploaded once the image holds a picture |
 | A program's debugging aids | `sky_motion()`, `back_black()`, `night_level()` | the same |
+| A HUD's 3D at the sides of the screen (the ammunition), in a viewport that takes the whole screen | vertices marked for the left or the right edge, moved in the vertex shader | a viewport of their own with a `side`: a full-screen one with a side is drawn that far to it (it kept its place before; no frame gives one) |
+| How wide a picture the HUD's ends go out to | a 21:9 one's edges | `set_sides_reach` (16:9 otherwise) |
+| Pictures as BGRA words, any format Windows reads, and BMP files | `image_load_bgra`, `png_save_bgra`, `bmp_save` | the same, in `image_io` (the presenter's capture writes through `bmp_save`); a path's letters outside ASCII survive |
 
 Left for the game's program to call another way (one line each):
 
 - `set_sun`: a switch and `set_sun_strength` there, the strength alone here (0: off).
 - `replacement_slots()` there is `texture_slots()` here.
-- `set_back_shift`: in vblanks there, in frames here.
+- `set_back_shift`: in vblanks there, in frames here: the unit is that of the frame numbers `set_sky_rows`
+  is fed with, so a program that feeds vblanks keeps them. `set_back_turn` with the game's scale, which
+  its own renderer had built in.
 - `RgbaImage` there is the frame's `nico::Image` here.
+- `set_msaa` leaves DLSS for MSAA here (`set_antialiasing`), where the game's did nothing while DLAA ran.
 - The vertex's flags: the game marks a HUD's vertices for the left or the right edge (`R3D_HUD_LEFT`,
   `R3D_HUD_RIGHT`) where `render/` has a viewport's `side`; `R3D_LAYERED` and `R3D_RAIN` are other bits,
-  and the game's fade-in by LOD has the top byte that is `R3D_LOD_FADE` and its share here.
+  the game's own rain is marked (`R3D_GAME_RAIN`) where its renderer found it by itself, and its scenery
+  fading into the haze has the top byte there, `R3D_APPEARS` and the top 6 bits here.
+- The 2D HUD's halves (`set_hud_splits`: the top 32 rows parted at column 248), which its compose
+  shader had built in.
+- The game's calibration (`look.h`), setter by setter, and what `render/` has for another game off
+  (`set_global_illumination`, `set_reflections`, `set_car_light`).
 - The world's faces turned away from the camera (`R3DScene::backs`): the game's builder keeps them for
   the engine's adapter already; its own program hands them over too, so that they cast shadows.
 

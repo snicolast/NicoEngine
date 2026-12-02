@@ -44,6 +44,13 @@ enum : uint32_t {
     R3D_WORLD = 1 << 16,       // part of the game world (the atmosphere applies)
     R3D_CAR = 1 << 17,         // a car drawn in a viewport of its own: the player's, the rivals near it (clear coat, glass)
     R3D_ACTOR = 1 << 18,       // a model of the world turned its own way: the other cars, people
+    // Scenery that has just appeared in the distance, still dissolved into
+    // the picture behind it: how much in the top 6 bits (63: wholly), which
+    // it shares with R3D_LOD_FADE (one or the other). Drawn so while the
+    // distance haze is on (atmosphere.glsl, haze_appears); a game's own
+    // builder says it (The Lost World's), no frame does yet
+    R3D_APPEARS = 1 << 19,
+    R3D_APPEARS_SHIFT = 26,
     R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)
     R3D_CASTS_NO_SHADOW = 1 << 21,   // casts none: light, not a thing (Material::CastsNoShadow)
     R3D_RAIN = 1 << 22,        // a drop of the renderer's rain (r3d_rain.h), not the game's

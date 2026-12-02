@@ -34,8 +34,10 @@ layout(push_constant) uniform Viewport {
 layout(set = 1, binding = 0) uniform sampler2D shadow_map;     // sun shadows (depth seen from the sun)
 layout(set = 1, binding = 1) uniform sampler2D scene_depth;    // the opaque world's depth (soft particles)
 layout(set = 1, binding = 2) uniform sampler2D car_probes;     // the cars' light probes (car_probe.frag)
+layout(set = 1, binding = 3) uniform sampler2D layer2d_back;   // the 2D layer behind, for the haze (haze_appears)
 
 #define ATMOSPHERE_BINDING 2
+#define ATMOSPHERE_BACKDROP
 #include "atmosphere.glsl"
 
 layout(location = 0) out vec4 out_color;
@@ -882,8 +884,10 @@ void main() {
     // The modern torch's beam in the air between the eye and this surface
     if ((flags & WORLD) != 0u && -view_pos.z > 0.0) c.rgb += torch_air(view_pos.xy / -view_pos.z, length(view_pos));
     // Optional distance haze
-    if ((flags & WORLD) != 0u && atm.haze.a > 0.0)
+    if ((flags & WORLD) != 0u && atm.haze.a > 0.0) {
         c.rgb = distance_haze(c.rgb, view_pos, fog);
+        if ((flags & APPEARS) != 0u) c.rgb = haze_appears(c.rgb, view_pos, float(flags >> 26u) / 63.0);
+    }
     // Opaque pass: the colour written is always solid, since a filtered alpha
     // would let the 2D background show through. With MSAA, alpha-tested edges
     // become partial sample coverage instead (smooth foliage outlines).

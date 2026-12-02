@@ -419,7 +419,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     VkDescriptorSetLayoutBinding fxb[5];
     for (uint32_t i = 0; i < 5; i++)
         fxb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
-    li.bindingCount = 3;   // shadow map, world depth, the cars' light probes
+    li.bindingCount = 4;   // shadow map, world depth, the cars' light probes, the 2D layer behind
     li.pBindings = fxb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &r3d_aux_layout_);
     li.bindingCount = 5;   // bloom, exposure, diffusion, tight bloom, light shafts
@@ -436,7 +436,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 56 + texture_slots_ + PICTURE_SLOTS},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 60 + texture_slots_ + PICTURE_SLOTS},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
@@ -483,6 +483,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
             put(s, 0, nearest_, s == r3d_aux_shadow_set_ ? blank_depth_.view : shadow_map_.view);
             put(s, 1, nearest_, blank_depth_.view);
             put(s, 2, nearest_, s == r3d_aux_probe_set_ ? blank_color_.view : car_probe_.view);
+            put(s, 3, linear_, back_.view);   // (haze_appears)
         }
         for (VkDescriptorSet s : {compose_fx_set_, compose_fx_inner_set_, compose_fx_measure_set_}) {
             put(s, 0, linear_, blank_color_.view);
@@ -1754,6 +1755,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.range[1] = std::max(w->scenery_far, 50.0f);
         u.range[0] = 0.1f * u.range[1];   // the tint starts past the near scenery
         u.range[2] = 0.6f;          // desaturation
+        u.range[3] = back_layer_extended() ? 1.0f : 0.0f;   // (haze_appears: where the 2D layer behind is)
+        u.backdrop[2] = lay.game_x0 / lay.view_w;
+        u.backdrop[3] = SCREEN_W / lay.view_w;
 
         // World up and the camera's height above the ground: what may cast
         // sun shadows (the shadow map, the traced ones)
@@ -2479,8 +2483,11 @@ void R3DRenderer::record_world(const Frame& f) {
                     bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
                     float vx = full ? 0.0f : v.x + lay.game_x0, vw = full ? lay.view_w : v.w;
                     // A small viewport of the HUD (a rev counter's needle)
-                    // goes with its side of the 2D HUD
-                    if (!full && corners) vx += float(v.side) * lay.hud_x;
+                    // goes with its side of the 2D HUD. A full-screen one
+                    // with a side is drawn that far to it, whatever the 2D
+                    // shows (a HUD's 3D at the sides of the screen, which
+                    // its builder put in a viewport of its own)
+                    if (full ? hud_edges_ : corners) vx += float(v.side) * lay.hud_x;
                     VkViewport viewport{vx * sx + jitter_x, v.y * sy + jitter_y, vw * sx, v.h * sy, 0.0f, 1.0f};
                     vkCmdSetViewport(cmd, 0, 1, &viewport);
                     int32_t x0 = std::max(0, int32_t(vx * sx)), y0 = std::max(0, int32_t(v.y * sy));
@@ -3054,6 +3061,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         const float x = part ? std::clamp(area_[0], 0.0f, W - 1) : 0, y = part ? std::clamp(area_[1], 0.0f, H - 1) : 0;
         const float w = part ? std::clamp(area_[2], 1.0f, W - x) : W, h = part ? std::clamp(area_[3], 1.0f, H - y) : H;
         f.lay = compute_layout(w, h, max_aspect_, px_aspect_);
+        f.lay.hud_x = std::clamp((SCREEN_H * sides_reach_ - SCREEN_W) / 2, 0.0f, f.lay.game_x0);   // (set_sides_reach)
         f.lay.ox += x;
         f.lay.oy += y;
     }

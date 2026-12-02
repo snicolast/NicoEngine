@@ -13,8 +13,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 sun;        // direction towards the sun in view space; w = sun intensity
     vec4 view;       // projection of the world viewport: x and y scale, x and y offset
     vec4 haze;      // horizon colour; a = haze strength (0 = off)
-    vec4 range;      // haze: distance where the tint starts, distance of the farthest scenery, desaturation
-    vec4 backdrop;   // 3D target: 1 / width, 1 / height
+    vec4 range;      // haze: distance where the tint starts, distance of the farthest scenery, desaturation,
+                     // 1 = the 2D layer behind goes on beyond the 4:3 area (haze_appears)
+    vec4 backdrop;   // 3D target: 1 / width, 1 / height; 4:3 area: x offset and width (fractions)
     vec4 scroll_fog; // the original's scroll fog: colour, a = amount (0 = none)
     vec4 scroll_rect;// its rectangle in the 3D image: x0, y0, x1, y1 (fractions)
     mat4 shadow_matrix;  // sun shadows: view space -> shadow map (xy: -1..1, z: 0 far .. 1 near the sun)
@@ -213,3 +214,23 @@ vec3 distance_haze(vec3 c, vec3 view_point, float game_fog) {
     c = mix(c, atm.haze.rgb, k);
     return c;
 }
+
+#ifdef ATMOSPHERE_BACKDROP
+// Scenery that has just appeared in the distance (R3D_APPEARS; appear: 1
+// when it does, falling to 0) fades in from what the game drew behind it,
+// after distance_haze: the 2D layer there where there is one, the horizon's
+// colour elsewhere. (The Lost World's own program's, where models at the
+// horizon would pop in otherwise)
+vec3 haze_appears(vec3 c, vec3 view_point, float appear) {
+    float fade = min(atm.haze.a, 1.0) * appear * appear;
+    if (fade <= 0.0) return c;
+    vec2 p = gl_FragCoord.xy * atm.backdrop.xy;
+    float x = (p.x - atm.backdrop.z) / atm.backdrop.w;
+    bool inside = atm.range.w > 0.5 || (x >= 0.0 && x <= 1.0);
+    // The back layer is drawn 440 pixels wider on each side (screen_2d.h, BACK_MARGIN)
+    vec2 q = vec2((x * 496.0 + 440.0) / 1376.0, p.y);
+    vec4 b = inside && q.x > 0.0 && q.x < 1.0 ? texture(layer2d_back, q) : vec4(0.0);
+    vec3 behind = b.a > 0.5 ? scroll_fog(b.rgb / b.a, p, mist_light(view_point) + lightning_glow(view_point)) : atm.haze.rgb;
+    return mix(c, behind, fade);
+}
+#endif

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dlss.h"
+#include "image_io.h"
 #include "switches.h"
 
 namespace {
@@ -842,22 +843,7 @@ void VkPresenter::frame(const RecordFn& record) {
         vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX);
         void* data = nullptr;
         vkMapMemory(device_, capture_memory_, 0, VK_WHOLE_SIZE, 0, &data);
-        if (FILE* f = fopen(capture_path_.c_str(), "wb")) {
-            BITMAPFILEHEADER fh{};
-            BITMAPINFOHEADER ih{};
-            fh.bfType = 0x4D42;
-            fh.bfOffBits = sizeof(fh) + sizeof(ih);
-            fh.bfSize = fh.bfOffBits + extent_.width * extent_.height * 4;
-            ih.biSize = sizeof(ih);
-            ih.biWidth = LONG(extent_.width);
-            ih.biHeight = -LONG(extent_.height);   // top-down
-            ih.biPlanes = 1;
-            ih.biBitCount = 32;
-            fwrite(&fh, sizeof(fh), 1, f);
-            fwrite(&ih, sizeof(ih), 1, f);
-            fwrite(data, 4, size_t(extent_.width) * extent_.height, f);   // BGRA swapchain = BMP order
-            fclose(f);
-        }
+        bmp_save(capture_path_, int(extent_.width), int(extent_.height), data);   // BGRA swapchain = BMP order
         vkUnmapMemory(device_, capture_memory_);
         capture_path_.clear();
     }

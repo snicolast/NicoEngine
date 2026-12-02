@@ -10,6 +10,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef VK_USE_PLATFORM_WIN32_KHR
@@ -35,6 +36,16 @@ public:
     std::string device_name() const { return device_name_; }
     // The device has ray queries and acceleration structures (ray traced effects)
     bool ray_query() const { return ray_query_; }
+    // What else the GPU offers, asked before creating the device (the renderer
+    // adapts instead of failing): arrays of textures indexed per polygon
+    // (descriptor indexing: the texture pack and the 2D replacements),
+    // anisotropic samplers, its limits, and its Vulkan version (1.3, or 1.2
+    // with dynamic rendering as an extension: khr_dynamic_rendering())
+    bool descriptor_indexing() const { return descriptor_indexing_; }
+    bool anisotropy() const { return anisotropy_; }
+    const VkPhysicalDeviceLimits& limits() const { return limits_; }
+    uint32_t api_version() const { return api_version_; }
+    bool khr_dynamic_rendering() const { return khr_dynamic_rendering_; }
     // Sampled images can be bound with update-after-bind (higher descriptor limits)
     bool update_after_bind() const { return update_after_bind_; }
     bool independent_blend() const { return independent_blend_; }   // the device feature, on when the GPU has it
@@ -69,6 +80,15 @@ public:
     VkInstance instance() const { return instance_; }
     VkDevice device() const { return device_; }
     VkPhysicalDevice gpu() const { return gpu_; }
+    // WM_INPUT (raw input registered by the owner: two mice for two guns), with its HRAWINPUT
+    std::function<void(HRAWINPUT input)> raw_input;
+    // Compiled pipelines kept between runs, in the file the owner names
+    // before init() (none: kept for this run alone): every
+    // vkCreateGraphicsPipelines goes through it. save_pipeline_cache() writes
+    // the file if it grew (after start-up and from shutdown())
+    void set_pipeline_cache_file(std::string path) { pipeline_cache_file_ = std::move(path); }
+    VkPipelineCache pipeline_cache() const { return pipeline_cache_; }
+    void save_pipeline_cache();
     VkQueue queue() const { return queue_; }
     uint32_t queue_family() const { return queue_family_; }
     uint32_t image_count() const { return image_count_; }
@@ -154,7 +174,14 @@ private:
     Timing timing_;
     LastFrame last_;
     bool present_wait_ = false;
-    bool ray_query_ = false;
+    bool ray_query_ = false, descriptor_indexing_ = false, anisotropy_ = false;
+    bool khr_dynamic_rendering_ = false;   // a Vulkan 1.2 driver: dynamic rendering through the extension
+    uint32_t api_version_ = 0;
+    VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
+    std::string pipeline_cache_file_;
+    size_t pipeline_cache_saved_ = 0;   // bytes of the file as last loaded or written
+    VkPhysicalDeviceLimits limits_{};
+    VkPhysicalDeviceMemoryProperties memory_{};   // the GPU's memory types
     bool update_after_bind_ = false;
     bool independent_blend_ = false;
     uint64_t present_id_ = 0, swapchain_first_id_ = 1;   // the first id presented to the current swapchain

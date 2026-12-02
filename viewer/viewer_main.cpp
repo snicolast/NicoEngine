@@ -1301,8 +1301,10 @@ int Viewer::run(const Args& args) {
     // DLSS may be chosen in the options while it runs)
     // (--size: that many pixels inside, whatever the screen's scale)
     const int width = args.width > 0 ? args.width : int(1280 * std::max(scale, 0.5f)), height = args.height > 0 ? args.height : int(720 * std::max(scale, 0.5f));
+    // (the pipelines the GPU's driver compiles, kept beside the exe for the next run)
+    presenter_.set_pipeline_cache_file(exe_folder() + "NicoEngine-pipelines.bin");
     if (!presenter_.init(APP_NAME, width, height, true)) {
-        report("Could not start Vulkan. Update the graphics driver: the viewer needs Vulkan 1.3, as the game does.", true);
+        report("Could not start Vulkan. Update the graphics driver: the engine needs Vulkan 1.3, or 1.2 with VK_KHR_dynamic_rendering.", true);
         return 1;
     }
     printf("GPU: %s\n", presenter_.device_name().c_str());
@@ -1323,6 +1325,7 @@ int Viewer::run(const Args& args) {
     if (!file_exists(places) && file_exists(old_places)) CopyFileA(old_places.c_str(), places.c_str(), TRUE);
     if (editor_.init(presenter_, places)) g_editor = &editor_;
     else printf("The editor's panels could not be started: the picture alone, and what they would say in the console\n");
+    presenter_.save_pipeline_cache();   // what start-up compiled, kept even if the run ends without shutdown()
     presenter_.set_cursor_visible(true);
 
     if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;

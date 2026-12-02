@@ -247,7 +247,9 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     if (!ImGui_ImplWin32_Init(presenter.hwnd())) return false;
     ImGui::GetPlatformIO().Platform_CreateVkSurface = create_surface;
     ImGui_ImplVulkan_InitInfo info{};
-    info.ApiVersion = VK_API_VERSION_1_3;
+    // (the GPU's own version: on a 1.2 driver the back end takes dynamic
+    // rendering from the extension the presenter turned on)
+    info.ApiVersion = presenter.api_version();
     info.Instance = presenter.instance();
     info.PhysicalDevice = presenter.gpu();
     info.Device = presenter.device();
@@ -261,6 +263,7 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     info.ImageCount = presenter.image_count() > 2 ? presenter.image_count() : 2;
     image_count_ = int(info.ImageCount);
     info.UseDynamicRendering = true;
+    info.PipelineCache = presenter.pipeline_cache();
     static VkFormat format;   // (read by the back end when it makes its pipeline)
     format = presenter.swap_format();
     info.PipelineInfoMain.PipelineRenderingCreateInfo = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};

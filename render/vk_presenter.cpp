@@ -47,11 +47,42 @@ void vk_image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, Vk
                          nullptr, 0, nullptr, 1, &b);
 }
 
+// What vkGetPipelineCacheData wrote for this very GPU and driver (header
+// version one: size, version, vendor, device, cache UUID); anything else,
+// a file from another card or an older driver, is left out
+static bool cache_matches(const std::vector<uint8_t>& data, const VkPhysicalDeviceProperties& props) {
+    if (data.size() < 16 + VK_UUID_SIZE) return false;
+    uint32_t head[4];
+    memcpy(head, data.data(), sizeof(head));
+    return head[0] >= 16 + VK_UUID_SIZE && head[0] <= data.size() && head[1] == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+           head[2] == props.vendorID && head[3] == props.deviceID &&
+           !memcmp(data.data() + 16, props.pipelineCacheUUID, VK_UUID_SIZE);
+}
+
+void VkPresenter::save_pipeline_cache() {
+    if (!pipeline_cache_ || pipeline_cache_file_.empty()) return;
+    size_t size = 0;
+    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS || size == 0 ||
+        size == pipeline_cache_saved_)
+        return;   // nothing new compiled since it was loaded or written
+    std::vector<uint8_t> data(size);
+    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data()) != VK_SUCCESS) return;
+    // (its folder, if it is not there yet: one level, as a game's save/)
+    if (size_t slash = pipeline_cache_file_.find_last_of("/\\"); slash != std::string::npos)
+        CreateDirectoryA(pipeline_cache_file_.substr(0, slash).c_str(), nullptr);
+    // Written aside and then moved over: a run cut short leaves the old file whole
+    std::string tmp = pipeline_cache_file_ + ".tmp";
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return;
+    bool ok = fwrite(data.data(), 1, size, f) == size;
+    ok = fclose(f) == 0 && ok;
+    if (ok && MoveFileExA(tmp.c_str(), pipeline_cache_file_.c_str(), MOVEFILE_REPLACE_EXISTING)) pipeline_cache_saved_ = size;
+    else DeleteFileA(tmp.c_str());
+}
+
 uint32_t VkPresenter::find_memory(uint32_t type_bits, VkMemoryPropertyFlags flags) const {
-    VkPhysicalDeviceMemoryProperties props;
-    vkGetPhysicalDeviceMemoryProperties(gpu_, &props);
-    for (uint32_t i = 0; i < props.memoryTypeCount; i++)
-        if ((type_bits & (1u << i)) && (props.memoryTypes[i].propertyFlags & flags) == flags) return i;
+    for (uint32_t i = 0; i < memory_.memoryTypeCount; i++)
+        if ((type_bits & (1u << i)) && (memory_.memoryTypes[i].propertyFlags & flags) == flags) return i;
     return UINT32_MAX;
 }
 
@@ -65,6 +96,9 @@ LRESULT CALLBACK VkPresenter::wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
     }
     switch (msg) {
+    case WM_INPUT:
+        if (self && self->raw_input) self->raw_input(reinterpret_cast<HRAWINPUT>(lp));
+        break;   // DefWindowProc cleans up after it
     case WM_CLOSE:
         if (self) self->quit_ = true;
         return 0;
@@ -299,7 +333,24 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     sci.hwnd = hwnd_;
     if (!check(vkCreateWin32SurfaceKHR(instance_, &sci, nullptr, &surface_), "vkCreateWin32SurfaceKHR")) return false;
 
-    // GPU: prefer a discrete one with Vulkan 1.3 and a graphics queue that can present
+    // GPU: prefer a discrete one with a graphics queue that can present.
+    // Rendering without render passes is core in Vulkan 1.3 and the same
+    // calls with a KHR name in 1.2 drivers that offer VK_KHR_dynamic_rendering
+    // (older GPUs whose drivers stopped at 1.2: AMD GCN 1-3, NVIDIA Kepler)
+    auto extensions_of = [](VkPhysicalDevice g) {
+        uint32_t count = 0;
+        vkEnumerateDeviceExtensionProperties(g, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> exts(count);
+        vkEnumerateDeviceExtensionProperties(g, nullptr, &count, exts.data());
+        return exts;
+    };
+    auto dynamic_rendering = [&](VkPhysicalDevice g, uint32_t api) {
+        if (api >= VK_API_VERSION_1_3) return true;
+        if (api < VK_API_VERSION_1_2) return false;
+        for (const VkExtensionProperties& e : extensions_of(g))
+            if (!strcmp(e.extensionName, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) return true;
+        return false;
+    };
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(instance_, &n, nullptr);
     std::vector<VkPhysicalDevice> gpus(n);
@@ -308,7 +359,11 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     for (auto g : gpus) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(g, &p);
-        if (p.apiVersion < VK_API_VERSION_1_3) continue;
+        if (!dynamic_rendering(g, p.apiVersion)) {
+            printf("[vulkan] %s skipped: Vulkan %u.%u without dynamic rendering\n", p.deviceName,
+                   VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion));
+            continue;
+        }
         uint32_t qn = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(g, &qn, nullptr);
         std::vector<VkQueueFamilyProperties> qs(qn);
@@ -328,9 +383,14 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
         }
     }
     if (!gpu_) {
-        fprintf(stderr, "[vulkan] no GPU with Vulkan 1.3 that can present to the window\n");
+        fprintf(stderr, "[vulkan] no GPU with Vulkan 1.3 (or 1.2 with VK_KHR_dynamic_rendering) that can present to the window\n");
         return false;
     }
+    vkGetPhysicalDeviceMemoryProperties(gpu_, &memory_);   // for find_memory
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(gpu_, &props);
+    limits_ = props.limits;
+    api_version_ = props.apiVersion;
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -338,11 +398,12 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     qci.queueCount = 1;
     qci.pQueuePriorities = &prio;
     std::vector<std::string> dev_names = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    // A 1.2 driver: dynamic rendering is an extension (its dependencies,
+    // depth_stencil_resolve and get_physical_device_properties2, are core in 1.2)
+    khr_dynamic_rendering_ = props.apiVersion < VK_API_VERSION_1_3;
+    if (khr_dynamic_rendering_) dev_names.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
     if (with_ngx) {   // only the ones this GPU/driver actually offers
-        uint32_t count = 0;
-        vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &count, nullptr);
-        std::vector<VkExtensionProperties> avail(count);
-        vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &count, avail.data());
+        std::vector<VkExtensionProperties> avail = extensions_of(gpu_);
         for (const std::string& e : dlss::device_extensions(instance_, gpu_))
             for (auto& a : avail)
                 if (e == a.extensionName && std::find(dev_names.begin(), dev_names.end(), e) == dev_names.end())
@@ -433,54 +494,68 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     }
     std::vector<const char*> dev_ext;
     for (auto& e : dev_names) dev_ext.push_back(e.c_str());
+    // Only the features this GPU has are asked for (asking for one it lacks
+    // fails vkCreateDevice with no word of which): what is missing is said
+    // here and the renderer does without it
+    VkPhysicalDeviceVulkan12Features have12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceFeatures2 have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    have.pNext = &have12;
+    vkGetPhysicalDeviceFeatures2(gpu_, &have);
+    std::string missing;
+    auto want = [&](VkBool32 has, const char* name) {
+        if (!has) missing += std::string(missing.empty() ? "" : ", ") + name;
+        return has == VK_TRUE;
+    };
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    // Texture pack: an array of replacement images indexed per polygon
-    f12.descriptorBindingPartiallyBound = VK_TRUE;
-    f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
-    f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-    {
-        // Its size is set at run time (the GPU's limits, r3d_renderer.cpp), and
-        // with update-after-bind the much higher limits for that kind of binding
+    // Texture pack and 2D replacements: arrays of images indexed per polygon,
+    // filled while earlier frames may still use the set. Their size is set at
+    // run time (the GPU's limits, r3d_renderer.cpp)
+    bool partially = want(have12.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound");
+    bool pending = want(have12.descriptorBindingUpdateUnusedWhilePending, "descriptorBindingUpdateUnusedWhilePending");
+    bool nonuniform = want(have12.shaderSampledImageArrayNonUniformIndexing, "shaderSampledImageArrayNonUniformIndexing");
+    bool runtime_array = want(have12.runtimeDescriptorArray, "runtimeDescriptorArray");
+    descriptor_indexing_ = partially && pending && nonuniform && runtime_array;
+    if (descriptor_indexing_) {
+        f12.descriptorBindingPartiallyBound = VK_TRUE;
+        f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+        f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+        f12.runtimeDescriptorArray = VK_TRUE;
+        // With update-after-bind the much higher limits for that kind of binding
         // apply (Intel drivers allow few textures per shader without it)
-        VkPhysicalDeviceVulkan12Features have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-        query.pNext = &have;
-        vkGetPhysicalDeviceFeatures2(gpu_, &query);
-        f12.runtimeDescriptorArray = have.runtimeDescriptorArray;
-        if (!have.runtimeDescriptorArray) fprintf(stderr, "[vulkan] the driver has no runtimeDescriptorArray\n");
-        update_after_bind_ = have.descriptorBindingSampledImageUpdateAfterBind;
-        f12.descriptorBindingSampledImageUpdateAfterBind = have.descriptorBindingSampledImageUpdateAfterBind;
+        update_after_bind_ = have12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE;
+        f12.descriptorBindingSampledImageUpdateAfterBind = have12.descriptorBindingSampledImageUpdateAfterBind;
     }
-    if (with_ngx) {   // NGX reads its own buffers through device addresses
-        VkPhysicalDeviceVulkan12Features have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-        query.pNext = &have;
-        vkGetPhysicalDeviceFeatures2(gpu_, &query);
-        f12.bufferDeviceAddress = have.bufferDeviceAddress;
-    }
+    if (with_ngx) f12.bufferDeviceAddress = have12.bufferDeviceAddress;   // NGX reads its own buffers through device addresses
     if (ray_query_) f12.bufferDeviceAddress = VK_TRUE;   // acceleration structures are built from buffer addresses
-    VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-    f13.pNext = &f12;
-    f13.dynamicRendering = VK_TRUE;
-    if (present_wait_) {
-        fwait.pNext = f13.pNext;
-        f13.pNext = &fid;
-    }
-    if (ray_query_) {
-        frq.pNext = f13.pNext;
-        f13.pNext = &fas;
-    }
-    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-    features.pNext = &f13;
-    features.features.samplerAnisotropy = VK_TRUE;
+    anisotropy_ = want(have.features.samplerAnisotropy, "samplerAnisotropy");
     // DLAA: the translucent pass blends colour but leaves the motion vectors alone.
     // On wherever the GPU has it; without it every pipeline gives all its colour
     // attachments the same blend (R3DRenderer::make_pipeline: invalid otherwise, issue #158)
-    {
-        VkPhysicalDeviceFeatures have;
-        vkGetPhysicalDeviceFeatures(gpu_, &have);
-        independent_blend_ = have.independentBlend == VK_TRUE;
+    independent_blend_ = want(have.features.independentBlend, "independentBlend");
+    printf("[vulkan] %s: Vulkan %u.%u%s, %u sampled images per stage, %u bytes of push constants%s%s\n",
+           device_name_.c_str(), VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion),
+           khr_dynamic_rendering_ ? " (dynamic rendering through VK_KHR_dynamic_rendering)" : "",
+           limits_.maxPerStageDescriptorSampledImages, limits_.maxPushConstantsSize, missing.empty() ? "" : "; without ",
+           missing.c_str());
+    // Dynamic rendering: the 1.3 feature block or, on a 1.2 driver, the
+    // extension's own (the 1.3 block is not valid there)
+    VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    f13.dynamicRendering = VK_TRUE;
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR fdr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR};
+    fdr.dynamicRendering = VK_TRUE;
+    void** chain = khr_dynamic_rendering_ ? &fdr.pNext : &f13.pNext;
+    *chain = &f12;
+    if (present_wait_) {
+        fwait.pNext = *chain;
+        *chain = &fid;
     }
+    if (ray_query_) {
+        frq.pNext = *chain;
+        *chain = &fas;
+    }
+    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    features.pNext = khr_dynamic_rendering_ ? static_cast<void*>(&fdr) : static_cast<void*>(&f13);
+    features.features.samplerAnisotropy = anisotropy_ ? VK_TRUE : VK_FALSE;
     features.features.independentBlend = independent_blend_ ? VK_TRUE : VK_FALSE;
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.pNext = &features;
@@ -490,7 +565,46 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     dci.ppEnabledExtensionNames = dev_ext.data();
     if (!check(vkCreateDevice(gpu_, &dci, nullptr, &device_), "vkCreateDevice")) return false;
     volkLoadDevice(device_);
+    if (khr_dynamic_rendering_) {   // the core names (used everywhere) call the extension's entry points
+        vkCmdBeginRendering = vkCmdBeginRenderingKHR;
+        vkCmdEndRendering = vkCmdEndRenderingKHR;
+    }
+    if (!vkCmdBeginRendering || !vkCmdEndRendering) {
+        fprintf(stderr, "[vulkan] the driver gave no vkCmdBeginRendering/vkCmdEndRendering\n");
+        return false;
+    }
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
+
+    // Pipelines compiled in earlier runs (where the owner names a file for
+    // them, set_pipeline_cache_file): the drivers of NVIDIA and AMD keep
+    // their own disk cache, others do not and recompile every shader at start-up
+    {
+        std::vector<uint8_t> data;
+        if (FILE* f = pipeline_cache_file_.empty() ? nullptr : fopen(pipeline_cache_file_.c_str(), "rb")) {
+            fseek(f, 0, SEEK_END);
+            long size = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            if (size > 0) {
+                data.resize(size_t(size));
+                if (fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
+            }
+            fclose(f);
+        }
+        if (!data.empty() && !cache_matches(data, props)) {
+            printf("[vulkan] %s is from another GPU or driver: compiling the pipelines again\n", pipeline_cache_file_.c_str());
+            data.clear();
+        }
+        VkPipelineCacheCreateInfo cci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        cci.initialDataSize = data.size();
+        cci.pInitialData = data.empty() ? nullptr : data.data();
+        if (vkCreatePipelineCache(device_, &cci, nullptr, &pipeline_cache_) != VK_SUCCESS && !data.empty()) {
+            cci.initialDataSize = 0;   // the driver refused the file: an empty cache
+            cci.pInitialData = nullptr;
+            vkCreatePipelineCache(device_, &cci, nullptr, &pipeline_cache_);
+        } else {
+            pipeline_cache_saved_ = data.size();
+        }
+    }
 
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -768,6 +882,15 @@ void VkPresenter::shutdown() {
     if (device_) {
         vkDeviceWaitIdle(device_);
         destroy_swapchain();
+        for (VkSemaphore sem : rendered_)
+            if (sem) vkDestroySemaphore(device_, sem, nullptr);
+        if (acquired_) vkDestroySemaphore(device_, acquired_, nullptr);
+        if (fence_) vkDestroyFence(device_, fence_, nullptr);
+        if (pool_) vkDestroyCommandPool(device_, pool_, nullptr);   // (and cmd_)
+        if (capture_buffer_) vkDestroyBuffer(device_, capture_buffer_, nullptr);
+        if (capture_memory_) vkFreeMemory(device_, capture_memory_, nullptr);
+        save_pipeline_cache();
+        if (pipeline_cache_) vkDestroyPipelineCache(device_, pipeline_cache_, nullptr);
         vkDestroyDevice(device_, nullptr);
     }
     if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);

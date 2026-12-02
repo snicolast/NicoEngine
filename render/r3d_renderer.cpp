@@ -100,7 +100,8 @@ VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
     ci.codeSize = bytes;
     ci.pCode = code;
     VkShaderModule m = VK_NULL_HANDLE;
-    vkCreateShaderModule(dev, &ci, nullptr, &m);
+    if (VkResult r = vkCreateShaderModule(dev, &ci, nullptr, &m); r != VK_SUCCESS)
+        fprintf(stderr, "[vulkan] vkCreateShaderModule failed (%d)\n", int(r));
     return m;
 }
 
@@ -128,18 +129,41 @@ ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px
     return l;
 }
 
-bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage) {
+bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage, bool device_local) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
     bi.usage = usage;
-    if (vkCreateBuffer(dev_, &bi, nullptr, &b.buffer) != VK_SUCCESS) return false;
+    if (VkResult r = vkCreateBuffer(dev_, &bi, nullptr, &b.buffer); r != VK_SUCCESS) {
+        fprintf(stderr, "[vulkan] vkCreateBuffer of %zu bytes failed (%d)\n", size, int(r));
+        return false;
+    }
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(dev_, b.buffer, &req);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits,
-                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
+    const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    // The GPU's own memory the host can write (the BAR: 256 MB on most discrete
+    // GPUs, all of it with resizable BAR or on an integrated GPU) saves it a
+    // trip over the bus for every read of what is drawn from this buffer
+    VkResult r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (device_local) {
+        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (ai.memoryTypeIndex != UINT32_MAX) r = vkAllocateMemory(dev_, &ai, nullptr, &b.memory);
+        b.device_local = r == VK_SUCCESS;
+    }
+    if (r != VK_SUCCESS) {
+        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host);
+        if (ai.memoryTypeIndex == UINT32_MAX) {
+            fprintf(stderr, "[vulkan] no host-visible memory for a buffer of %zu bytes (types %x)\n", size,
+                    req.memoryTypeBits);
+            return false;
+        }
+        if (r = vkAllocateMemory(dev_, &ai, nullptr, &b.memory); r != VK_SUCCESS) {
+            fprintf(stderr, "[vulkan] vkAllocateMemory of %llu bytes for a buffer failed (%d)\n",
+                    (unsigned long long)req.size, int(r));
+            return false;
+        }
+    }
     vkBindBufferMemory(dev_, b.buffer, b.memory, 0);
     vkMapMemory(dev_, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped);
     b.size = size;
@@ -162,13 +186,26 @@ bool R3DRenderer::create_image(Image& img, uint32_t w, uint32_t h, VkFormat form
     ii.samples = samples;
     ii.tiling = VK_IMAGE_TILING_OPTIMAL;
     ii.usage = usage;
-    if (vkCreateImage(dev_, &ii, nullptr, &img.image) != VK_SUCCESS) return false;
+    if (VkResult r = vkCreateImage(dev_, &ii, nullptr, &img.image); r != VK_SUCCESS) {
+        fprintf(stderr, "[vulkan] vkCreateImage %ux%u format %d usage %x failed (%d)\n", w, h, int(format), usage,
+                int(r));
+        return false;
+    }
     VkMemoryRequirements req;
     vkGetImageMemoryRequirements(dev_, img.image, &req);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (vkAllocateMemory(dev_, &ai, nullptr, &img.memory) != VK_SUCCESS) return false;
+    if (ai.memoryTypeIndex == UINT32_MAX) {
+        fprintf(stderr, "[vulkan] no device-local memory for a %ux%u image format %d (types %x)\n", w, h,
+                int(format), req.memoryTypeBits);
+        return false;
+    }
+    if (VkResult r = vkAllocateMemory(dev_, &ai, nullptr, &img.memory); r != VK_SUCCESS) {
+        fprintf(stderr, "[vulkan] vkAllocateMemory of %llu bytes for a %ux%u image failed (%d)\n",
+                (unsigned long long)req.size, w, h, int(r));
+        return false;
+    }
     vkBindImageMemory(dev_, img.image, img.memory, 0);
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image = img.image;
@@ -204,10 +241,18 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     aniso_ = float(std::clamp(aniso, 0, 16));
     // DLAA does the anti-aliasing itself from aliased single-sample input
     if (dlaa && start_dlaa(dlss_mode, dlss_model)) msaa = 1;
+    // (no DLSS on this GPU, not an RTX or no NGX: MSAA as asked, or where the
+    // owner said so FXAA over one sample, far cheaper than MSAA on an old GPU)
+    else if (dlaa && fxaa_without_dlss_) msaa = 1, fxaa_fallback_ = true;
     msaa_wanted_ = msaa;
     samples_ = msaa_level(msaa);
-    VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(vk.gpu(), &props);
+    const VkPhysicalDeviceLimits& limits = vk.limits();
+    // The texture pack and the 2D replacements are arrays of images indexed
+    // per polygon: they need the descriptor indexing features
+    if (!vk.descriptor_indexing()) {
+        fprintf(stderr, "[vulkan] this GPU lacks the descriptor indexing features the renderer needs (see above)\n");
+        return false;
+    }
 
     const VkImageUsageFlags sampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_image(texture_ram_, 2048, 2048, VK_FORMAT_R16_UINT, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
@@ -223,9 +268,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_buffer(layer_staging_, (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
         return false;
-    if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return false;
-    if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)) return false;
+    // What the GPU reads every image (the vertices, several times a frame)
+    // goes to its own memory when there is some the host can write
+    if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true)) return false;
+    if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
+        return false;
     memset(atmosphere_uniform_.mapped, 0, sizeof(AtmosphereUniform));
+    printf("[vulkan] vertices in %s memory\n", vertices_.device_local ? "the GPU's own" : "system");
 
     // Clear the texture RAM and the 2D layers once
     if (!create_image(shadow_map_, SHADOW_SIZE, SHADOW_SIZE, VK_FORMAT_D32_SFLOAT,
@@ -279,8 +328,8 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     // Replacement textures: trilinear + anisotropic, repeating (mirroring is done in the shader)
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    si.anisotropyEnable = VK_TRUE;
-    si.maxAnisotropy = std::min(16.0f, props.limits.maxSamplerAnisotropy);
+    si.anisotropyEnable = vk.anisotropy() ? VK_TRUE : VK_FALSE;
+    si.maxAnisotropy = vk.anisotropy() ? std::min(16.0f, limits.maxSamplerAnisotropy) : 1.0f;
     si.maxLod = VK_LOD_CLAMP_NONE;
     vkCreateSampler(dev_, &si, nullptr, &replace_sampler_);
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -673,8 +722,8 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     gp.pDynamicState = &dy;
     gp.layout = d.layout;
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(dev_, VK_NULL_HANDLE, 1, &gp, nullptr, &p) != VK_SUCCESS)
-        fprintf(stderr, "[vulkan] could not create a pipeline\n");
+    if (VkResult r = vkCreateGraphicsPipelines(dev_, vk_->pipeline_cache(), 1, &gp, nullptr, &p); r != VK_SUCCESS)
+        fprintf(stderr, "[vulkan] vkCreateGraphicsPipelines failed (%d)\n", int(r));
     return p;
 }
 
@@ -747,7 +796,18 @@ bool R3DRenderer::create_pipelines() {
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
-    return opaque_ && translucent_ && blob_ && trans_depth_ && shadow_ && compose_measure_ && compose_ && bloom_ && ao_pass_ && ao_apply_ && ao_apply_glow_ && alpha_taa_ && car_probe_pass_;
+    // Name the ones missing, so a report says which pass this GPU could not build
+    bool ok = true;
+    for (auto [p, name] : {std::pair{opaque_, "opaque"}, {translucent_, "translucent"}, {blob_, "blob"},
+                           {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
+                           {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
+                           {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
+                           {alpha_taa_, "alpha_taa"}, {car_probe_pass_, "car_probe"}})
+        if (!p) {
+            fprintf(stderr, "[vulkan] no %s pipeline%s\n", name, rt_.ready() ? " (ray tracing on)" : "");
+            ok = false;
+        }
+    return ok;
 }
 
 void R3DRenderer::destroy_pipelines() {
@@ -758,10 +818,9 @@ void R3DRenderer::destroy_pipelines() {
 
 // The highest MSAA level the GPU has (for colour, depth and stencil), not above `samples`
 VkSampleCountFlagBits R3DRenderer::msaa_level(int samples) const {
-    VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(vk_->gpu(), &props);
-    VkSampleCountFlags counts = props.limits.framebufferColorSampleCounts & props.limits.framebufferDepthSampleCounts &
-                                props.limits.framebufferStencilSampleCounts;
+    const VkPhysicalDeviceLimits& l = vk_->limits();
+    VkSampleCountFlags counts = l.framebufferColorSampleCounts & l.framebufferDepthSampleCounts &
+                                l.framebufferStencilSampleCounts;
     VkSampleCountFlagBits level = VK_SAMPLE_COUNT_1_BIT;
     for (int s = 2; s <= std::min(samples, 8); s *= 2)
         if (counts & s) level = VkSampleCountFlagBits(s);
@@ -795,7 +854,7 @@ void R3DRenderer::apply_pending() {
     const PendingAa want = pending_aa_;
     pending_aa_.on = false;
     const bool dlss_on = dlss_mode_ >= 0;
-    if (want.dlss < 0 && !dlss_on) {   // MSAA to MSAA: only if its samples change
+    if (want.dlss < 0 && !dlss_on && !fxaa_fallback_) {   // MSAA to MSAA: only if its samples change
         if (want.msaa == msaa_wanted_) return;
         msaa_wanted_ = want.msaa;
         if (msaa_level(want.msaa) == samples_) return;
@@ -808,13 +867,15 @@ void R3DRenderer::apply_pending() {
         vkDeviceWaitIdle(dev_);
         dlaa_.shutdown();
         upscale_ = 1.0f, jitter_phases_ = 8, dlss_preset_ = 0, dlss_mode_ = -1;
-        if (want.dlss >= 0 && !start_dlaa(want.dlss, want.model))
-            printf("[video] DLAA/DLSS not available on %s: MSAA\n", vk_->device_name().c_str());
+        fxaa_fallback_ = want.dlss >= 0 && !start_dlaa(want.dlss, want.model) && fxaa_without_dlss_;
+        if (want.dlss >= 0 && !dlaa_.ready())
+            printf("[video] DLAA/DLSS not available on %s: %s\n", vk_->device_name().c_str(),
+                   fxaa_fallback_ ? "FXAA" : "MSAA");
         msaa_wanted_ = want.msaa;
         jitter_index_ = 0;
     }
     vkDeviceWaitIdle(dev_);
-    samples_ = dlaa_.ready() ? VK_SAMPLE_COUNT_1_BIT : msaa_level(msaa_wanted_);
+    samples_ = dlaa_.ready() || fxaa_fallback_ ? VK_SAMPLE_COUNT_1_BIT : msaa_level(msaa_wanted_);
     destroy_pipelines();
     if (!create_pipelines()) fprintf(stderr, "[vulkan] could not make the pipelines again (MSAA %dx)\n", int(samples_));
     destroy_image(color_);   // ensure_targets makes every target again
@@ -826,6 +887,8 @@ void R3DRenderer::apply_pending() {
                                                    : dlss_mode_ == 2 ? "DLSS BALANCED"
                                                    : dlss_mode_ == 3 ? "DLSS PERFORMANCE"
                                                                      : "DLSS ULTRA PERFORMANCE");
+    else if (fxaa_fallback_)
+        printf("[video] antialiasing FXAA\n");
     else
         printf("[video] antialiasing MSAA %dx\n", int(samples_));
 }
@@ -1978,7 +2041,7 @@ void R3DRenderer::record_uploads(const Frame& f) {
     if (total * sizeof(R3DVertex) > vertices_.size) {
         vkDeviceWaitIdle(dev_);
         destroy_buffer(vertices_);
-        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
     }
     if (vcount) memcpy(vertices_.mapped, scene_->vertices.data(), vcount * sizeof(R3DVertex));
     if (nbacks)

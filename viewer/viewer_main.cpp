@@ -323,6 +323,12 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
     add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
         "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
+    if (Editor::text_looks()) {
+        Setting& text = add("editor_text", "Editor text", Setting::Kind::Choice, text_look_, Editor::Sharp,
+                            "The editor's own letters. Sharp: fitted to the screen's pixels both ways. Natural: in height only, "
+                            "the shapes nearer the font's. Soft: not fitted");
+        text.choices = {"Sharp", "Natural", "Soft"};
+    }
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
@@ -358,6 +364,10 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (id == "play_in_editor") {
         play_in_editor_ = value != 0;   // (the picture's place follows with the next picture: place_picture)
+        return true;
+    }
+    if (id == "editor_text") {
+        if (value >= 0 && value < Editor::TEXTS) editor_.set_text(text_look_ = value);
         return true;
     }
     if (nico::set_extra(extras_, id, value)) {
@@ -442,6 +452,7 @@ void Viewer::load_settings() {
         } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "play_in_editor") play_in_editor_ = it->second != 0;
+        else if (s.id == "editor_text") editor_.set_text(text_look_ = it->second);
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
         } else if (nico::set_extra(extras_, s.id, it->second)) {

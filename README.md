@@ -29,7 +29,7 @@ What is here:
 | `input/` | The **devices**: gamepads and steering wheels through SDL3, the same for every game. |
 | `modules/` | The **control modules** a game is played with (`NICO_MODULE_*` in the API), the same for every game: the light guns so far. |
 | `tests/` | The tests, one program each: Nico Frame's and the renderer's need no game; each game's adapter is tested with that game's checkout. |
-| `third_party/` | What the engine keeps of others' code, unchanged: Dear ImGui. |
+| `third_party/` | What the engine keeps of others' code, unchanged: Dear ImGui (its letters are drawn by FreeType, which the build downloads). |
 | `api/` | The **game API**: what a game gives the engine, as plain C, so the engine names no game. Version 2; see [docs/GAME_API.md](docs/GAME_API.md). |
 | `host/` | The engine's **host of a game's table** (`nico::GameTable`): calls what a game gives through the API and runs the control modules it is played with. |
 

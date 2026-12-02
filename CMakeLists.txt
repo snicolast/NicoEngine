@@ -701,6 +701,30 @@ target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTY
                                         IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_link_libraries(imgui PUBLIC imm32 dwmapi)
 
+# FreeType draws the editor's letters, through Dear ImGui's own loader for it
+# (misc/freetype): fitted to the pixels (hinted), which ImGui's built-in
+# rasteriser does not do, and its letters come out soft. Downloaded once at
+# configure time and checked against its SHA-256, linked statically, with
+# none of the libraries it can use of others (it has no need of them for
+# TrueType). Off: the built-in rasteriser, as before
+option(NICO_FREETYPE "Draw the editor's letters with FreeType (downloaded at configure time)" ON)
+if(NICO_FREETYPE)
+    foreach(lib ZLIB BZIP2 PNG HARFBUZZ BROTLI)
+        set(FT_DISABLE_${lib} ON CACHE BOOL "" FORCE)
+    endforeach()
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(freetype
+        URL https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz
+            https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
+        URL_HASH SHA256=0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(freetype)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/misc/freetype/imgui_freetype.cpp)
+    target_compile_definitions(imgui PUBLIC IMGUI_ENABLE_FREETYPE)
+    target_link_libraries(imgui PUBLIC freetype)
+endif()
+
 # NVIDIA DLSS: the Antialiasing choices DLAA and DLSS (render/dlss.h). With
 # MSVC, NVIDIA's NGX library is linked in: its files are downloaded from
 # NVIDIA's own repository into the build folder, each checked against its

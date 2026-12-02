@@ -246,10 +246,16 @@ struct DrawnSky {
     // The game's own picture of it (an Image::Screen), whose dark bottom
     // rows are kept: the trees along the horizon. 0: none
     uint32_t image = 0;
+    // Not drawn anew: `image` is a picture made to stand for the game's (a
+    // pack's, sharper: 512 pixels a side or any multiple), shown as it is
+    // at the same points; `clear` and `lit` say nothing. Until the picture
+    // is to hand the picture behind shows, which has it as coarse as the game's
+    bool picture = false;
     bool operator==(const DrawnSky&) const = default;
 };
 
-// Where the picture behind the views shows drawn skies. That picture has
+// Where the picture behind the views shows drawn skies, and the pictures a
+// pack has for the game's backdrops (DrawnSky::picture). That picture has
 // them too, as flat as the game's own and with the clouds still: whoever
 // draws the frame without knowing of these shows that
 struct Skies {

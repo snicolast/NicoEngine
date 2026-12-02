@@ -12,6 +12,7 @@
 // innermost first), and that value is the engine's default
 namespace look_missing {
 constexpr float SELF_LIT = nico::Look{}.self_lit;
+constexpr float CONTRAST = nico::Look{}.contrast;
 constexpr float HDR_KNEE = nico::Look{}.hdr_knee;
 constexpr float HDR_LEAST = nico::Look{}.hdr_least;
 constexpr float SKY_GLOW = nico::Look{}.sky_glow;
@@ -27,6 +28,7 @@ constexpr bool AO_ACTORS = nico::Look{}.ao_actors;
 namespace look::as_read {
 using namespace look_missing;
 constexpr float self_lit = SELF_LIT;
+constexpr float contrast = CONTRAST;
 constexpr float hdr_knee = HDR_KNEE;
 constexpr float hdr_least = HDR_LEAST;
 constexpr float sky_glow = SKY_GLOW;
@@ -43,6 +45,7 @@ inline nico::Look game_look() {
     nico::Look l;
     l.sun = look::SUN;
     l.self_lit = look::as_read::self_lit;
+    l.contrast = look::as_read::contrast;
     l.hdr_knee = look::as_read::hdr_knee;
     l.hdr_least = look::as_read::hdr_least;
     l.sky_glow = look::as_read::sky_glow;

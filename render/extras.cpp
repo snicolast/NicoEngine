@@ -131,6 +131,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.bounced = e.bounced ? 1 : 0;
     l.sun = e.sun ? std::clamp(look.sun, 0.0f, 1.0f) : 0.0f;
     l.self_lit = std::clamp(look.self_lit, 0.0f, 4.0f);
+    l.contrast = std::clamp(look.contrast, 0.0f, 1.0f);
     l.hdr_knee = std::clamp(look.hdr_knee, 0.5f, 0.99f);
     l.hdr_least = std::clamp(look.hdr_least, 0.5f, 1.15f);
     l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
@@ -163,6 +164,8 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float SUN = %.2ff;\n\n"
                "// SELF_LIT: how bright a self-lit polygon without a shade of its own is drawn: 1 as coloured\n"
                "constexpr float SELF_LIT = %.2ff;\n\n"
+               "// CONTRAST: how much of a gentle S-curve about the mid-tones the world's picture takes (0: as drawn)\n"
+               "constexpr float CONTRAST = %.2ff;\n\n"
                "// HDR_KNEE: HDR lighting: where the highlights start to roll off towards white\n"
                "constexpr float HDR_KNEE = %.2ff;\n\n"
                "// HDR_LEAST: HDR lighting: the least exposure a bright scene is given (1: never darker than drawn)\n"
@@ -185,8 +188,8 @@ bool save_look(const std::string& path, const Look& look) {
                "// AO_ACTORS: ambient occlusion with ray tracing: the rays also meet the models that move\n"
                "constexpr bool AO_ACTORS = %s;\n\n"
                "}   // namespace look\n",
-            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range,
-            look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false");
+            look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
+            look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false");
     return fclose(f) == 0;
 }
 

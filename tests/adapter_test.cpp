@@ -1279,8 +1279,18 @@ static void test_skies() {
     auto texel = [](uint32_t x, uint32_t y, uint32_t slot, uint32_t pair, bool upper, bool drawn) {
         return 0xFF000000u | (x & 255) << 16 | (y & 255) << 8 | slot << 2 | pair << 5 | (upper ? 0x40u : 0u) | (drawn ? 0x80u : 0u) | (y >> 8) << 1 | x >> 8;
     };
-    coords[5] = texel(300, 20, 7, 0, false, false);   // (a pack's picture in the place of a backdrop: no frame has those yet)
-    CHECK(!coords_to_skies(coords.data(), ids));
+    // A pack's picture in the place of a backdrop: a sky that is that picture
+    coords[5] = texel(300, 20, 4, 1, false, false);
+    {
+        const uint32_t with_one[Skies::MOST] = {0, 0, 0, 0, 40, 0, 41, 42};
+        auto one = coords_to_skies(coords.data(), with_one);
+        CHECK(one && one->skies.size() == 1 && one->at.size() == PIXELS);
+        if (one && one->skies.size() == 1 && one->at.size() == PIXELS) {
+            CHECK(one->skies[0].picture && one->skies[0].image == 40 && !one->skies[0].upper && one->skies[0].clear[0] == 0);
+            CHECK(one->at[5] == Skies::point(300, 20, 0, 1) && one->at[4] == 0);
+        }
+    }
+    coords[5] = 0;
     coords[size_t(3) * BACK_W + 9] = texel(511, 300, 7, 1, false, true);
     coords[size_t(3) * BACK_W + 10] = texel(0, 301, 7, 0, false, true);
     coords[size_t(1) * BACK_W + 2] = texel(256, 511, 6, 1, true, true);   // (met first: the first of the frame's)
@@ -1338,6 +1348,52 @@ static void test_skies() {
     CHECK((BLUE_SHOWN >> 24) == 0xFF && ((BLUE_SHOWN >> 16) & 0xFF) / 8 == 8 && ((BLUE_SHOWN >> 8) & 0xFF) / 8 == 16 && (BLUE_SHOWN & 0xFF) / 8 == 28);
     CHECK(screen.take_images().empty());
     screen.compose(vram.data(), false, drawn, true);
+#if NICO_GAME_PACKS
+    // A pack with a picture for that backdrop (its sky/ folder, the file
+    // named after the backdrop's hash as the game's own finder names it): a
+    // sharp frame has a sky that is that picture, twice as fine and all of
+    // one colour here, at the layer's own points; a frame that is not sharp
+    // has nothing of it
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "nico_adapter_test_sky_pack";
+        std::error_code ignored;
+        fs::remove_all(dir, ignored);
+        fs::create_directories(dir / "sky");
+        std::vector<uint32_t> plane;
+        TileGen::layer_plane(vram.data(), 2, false, plane);   // (layer B, 8 bits a pixel)
+        char name[32];
+        snprintf(name, sizeof name, "%016llx.png", static_cast<unsigned long long>(fnv1a_words(plane.data(), plane.size())));
+        std::vector<uint8_t> paint(size_t(1024) * 1024 * 4);
+        for (size_t i = 0; i < paint.size(); i += 4) paint[i] = 200, paint[i + 1] = 100, paint[i + 2] = 50, paint[i + 3] = 255;
+        CHECK(png_save((dir / "sky" / name).string(), 1024, 1024, paint.data()));
+        ScreenPack with_sky;
+        CHECK(with_sky.init(dir.string()) && with_sky.active());
+        Layers sharp, flat;
+        with_sky.compose(vram.data(), true, sharp);
+        CHECK(sharp.skies && sharp.skies->skies.size() == 1 && sharp.skies->at.size() == PIXELS);
+        if (sharp.skies && sharp.skies->skies.size() == 1 && sharp.skies->at.size() == PIXELS) {
+            const nico::DrawnSky& made = sharp.skies->skies[0];
+            CHECK(made.picture && !made.upper && made.image != 0);
+            bool everywhere = true;
+            for (int y = 0; y < SCREEN_H; y += 7)
+                for (int x = 0; x < BACK_W; x += 5)
+                    everywhere = everywhere && sharp.skies->at[size_t(y) * BACK_W + size_t(x)] == Skies::point(uint32_t(x - BACK_MARGIN) & 511, uint32_t(y), 0, 1);
+            CHECK(everywhere);
+            std::vector<nico::Image> images = with_sky.take_images();
+            CHECK(images.size() == 1);
+            if (images.size() == 1)
+                CHECK(images[0].use == nico::Image::Use::Screen && images[0].slot == made.image && images[0].w == 1024 && images[0].h == 1024 &&
+                      images[0].rgba.size() == paint.size() && images[0].rgba[0] == 200 && images[0].rgba[1] == 100 && images[0].rgba[2] == 50);
+            // (the picture behind has it too, as coarse as the layer: whoever knows of no skies shows that)
+            const uint32_t c = sharp.behind->pixels[size_t(10) * BACK_W + BACK_MARGIN + 10];
+            CHECK(std::abs(int((c >> 16) & 0xFF) - 200) <= 2 && std::abs(int((c >> 8) & 0xFF) - 100) <= 2 && std::abs(int(c & 0xFF) - 50) <= 2);
+        }
+        with_sky.compose(vram.data(), false, flat);
+        CHECK(!flat.skies && flat.behind && plain.behind && flat.behind->pixels == plain.behind->pixels && with_sky.take_images().empty());
+        fs::remove_all(dir, ignored);
+    }
+#endif
     if (!game::DRAWN_SKIES) {
         // (a game whose own code draws no sky anew: as it was)
         CHECK(!drawn.skies && drawn.behind && plain.behind && drawn.behind->pixels == plain.behind->pixels && screen.take_images().empty());

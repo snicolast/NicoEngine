@@ -76,6 +76,7 @@ struct AtmosphereUniform {
     float bolt_light[4];
     float bolt_seg[R3DRenderer::BOLT_SEGMENTS * 4];
     float weather[4];
+    float tone[4];   // x: the contrast curve's share (set_contrast)
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -1918,6 +1919,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.looks[1] = modern_torch_ ? 1.0f : 0.0f;
     u.looks[3] = self_lit_;   // r3d.frag: self-lit polygons without a fixed shade
     u.sky_sun[3] = sky_glow_;   // compose.frag, glow mode: the sky's glow away from the sun
+    u.tone[0] = contrast_;
     // The night sky: a dim world on a black backdrop gets one. It comes and
     // goes gradually, so a frame or two of another backdrop (a fade, a flash)
     // cannot make it blink

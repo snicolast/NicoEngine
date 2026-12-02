@@ -440,6 +440,11 @@ void Viewer::draw_look() {
     if (ImGui::SliderFloat("Self-lit", &self_lit, 1.0f, 2.0f, "%.2f")) look_.self_lit = self_lit, scene_dirty_ = true;
     ImGui::TextDisabled("How bright lamps, fire, signs and drawn skies are: 1 as coloured, 1.5 half as bright again. Always on");
     ImGui::Separator();
+    float contrast = look_.contrast;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4);
+    if (ImGui::SliderFloat("Contrast", &contrast, 0.0f, 0.5f, "%.2f")) look_.contrast = contrast, scene_dirty_ = true;
+    ImGui::TextDisabled("A gentle curve over the world's picture: darker shadows, brighter lights. 0 as drawn. Always on");
+    ImGui::Separator();
     float knee = look_.hdr_knee, least = look_.hdr_least;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("HDR highlights from", &knee, 0.5f, 0.99f, "%.2f")) look_.hdr_knee = knee, scene_dirty_ = true;

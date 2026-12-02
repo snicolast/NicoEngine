@@ -52,6 +52,10 @@ struct Look {
     // (the map is spread over that reach: a longer one is coarser)
     float shadow_depth = 1.0f;
     float shadow_range = 100.0f;
+    // ... and the size of world (its farthest scenery, in its units) under
+    // which a scene is taken to be indoors, a small world under a roof, and
+    // gets none (0: every scene with a sun gets them)
+    float shadow_indoors = 120.0f;
     // Ambient occlusion: its radius in the world's units (0: by the size of
     // the world, 6 at most, and gentler in a small one); the heights above
     // the ground between which it fades out (high 0: at no height; a game

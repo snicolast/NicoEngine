@@ -497,6 +497,13 @@ void main() {
                 vec3 grey = atm.weather.yzw * (0.4 * back.a + 0.6 * l) * mist_light(dir);
                 back.rgb = mix(back.rgb, grey, atm.weather.x) + lightning_glow(dir) * 0.5 * atm.weather.x * back.a;
             }
+            // The modern torch's beam in the air in front of the sky (rays as
+            // long as the scenery's), as over the 3D world (r3d.frag)
+            if (atm.view.x != 0.0 && atm.view.y != 0.0) {
+                vec2 ndc = p * 2.0 - 1.0;
+                vec2 slope = vec2((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y);
+                back.rgb += torch_air(slope, atm.range.y) * back.a;
+            }
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area

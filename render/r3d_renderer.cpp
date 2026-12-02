@@ -1693,8 +1693,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         }
         // Sun shadows: an orthographic view from the sun covering what the
         // camera sees up to the shadows' reach (set_shadow_look), plus whatever stands between it and the sun
-        // (not indoors: a small world under a roof has no sun)
-        bool indoors = w->scenery_far > 0 && w->scenery_far < 120.0f;
+        // (not indoors: a small world under a roof has no sun. How small is
+        // the game's, set_shadow_look: 0, none is)
+        bool indoors = w->scenery_far > 0 && w->scenery_far < shadow_indoors_;
         shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors;
         if (shadow_frame_) {
             const float* L = u.sun;   // towards the sun (view space)

@@ -456,9 +456,12 @@ bright sky feeds the bloom away from the sun; 0.2 keeps the glow around the
 sun and lets go of it as the whole sky gets bright, 1 is all of the sky's
 bright part, as The Lost World's own program has it), and the sun shadows'
 **Shadow depth** (`SHADOW_DEPTH`: how much of the sun's light a shadow cuts;
-1 all of it, 0.75 in The Lost World's) and **Shadow reach** (`SHADOW_RANGE`:
+1 all of it, 0.75 in The Lost World's), **Shadow reach** (`SHADOW_RANGE`:
 how far ahead of the camera they are drawn, in the world's units; 100 here,
-220 in The Lost World's, whose map is spread thinner for it). The ambient
+220 in The Lost World's, whose map is spread thinner for it) and **Shadows
+indoors under** (`SHADOW_INDOORS`: a world smaller than this, by its
+farthest scenery, is taken to be indoors and gets none; 120 here, 0 in The
+Lost World's, which draws them in every scene with a sun). The ambient
 occlusion has **Occlusion radius** (`AO_RADIUS`: its reach in the world's
 units; 0 leaves it to the size of the world, 6 at most and gentler in a
 small one; 12 in The Lost World's), **Occlusion up to** (`AO_LOW`,

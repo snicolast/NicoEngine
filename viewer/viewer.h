@@ -229,7 +229,17 @@ private:
     void poll(float dt);
     // The editor (F2): menus, panels docked around the picture, a status line
     void draw_card();
-    bool editor_on() const { return show_editor_ && editor_.ok() && !session_.playing(); }
+    // The editor is drawn: over a frame that is held or a snapshot's, and
+    // around a game that plays where the player chose that (Play in the
+    // editor); else a game that plays has the whole window
+    bool editor_on() const { return show_editor_ && editor_.ok() && (!session_.playing() || play_in_editor_); }
+    // The game plays in the editor's picture: the panels around it answer nothing
+    bool playing_in_editor() const { return session_.playing() && editor_on(); }
+    // The mouse is on the picture (not on a panel or a window of the editor's):
+    // only there are its buttons the game's
+    bool mouse_on_picture() const;
+    // A panel of a frame's, while the game plays: a line in its place. true: nothing else goes in it
+    bool panel_waits() const;
     void draw_editor();
     void draw_top_bar();
     void draw_status_bar();
@@ -350,6 +360,7 @@ private:
     int max_fps_ = 0;     // MAX_FPS_STEPS
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
+    bool play_in_editor_ = false;   // a game plays in the editor's picture, not in the whole window
     float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)
     int hz_check_ = 0;        // pictures until it is looked at again
     // The players' own sights (nico::Sight::Picture): the file, when it was

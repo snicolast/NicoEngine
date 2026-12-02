@@ -238,6 +238,14 @@ nico::Layout Viewer::layout() const {
     return lay;
 }
 
+bool Viewer::mouse_on_picture() const {
+    POINT at{};
+    if (!GetCursorPos(&at) || !ScreenToClient(presenter_.hwnd(), &at)) return false;
+    if (area_[2] >= 1 && (float(at.x) < area_[0] || float(at.y) < area_[1] || float(at.x) >= area_[0] + area_[2] || float(at.y) >= area_[1] + area_[3]))
+        return false;
+    return !editor_.wants_mouse();   // (a window of the editor's over the picture)
+}
+
 const nico::Model* Viewer::selected() const {
     return opt_.selected >= 0 && size_t(opt_.selected) < base_.models.size() ? &base_.models[size_t(opt_.selected)] : nullptr;
 }
@@ -313,6 +321,8 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     Setting& fps = add("max_fps", "Max FPS", Setting::Kind::Choice, max_fps_, 0,
                        "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
     for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
+    add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
+        "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
@@ -344,6 +354,10 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (id == "msaa" || id == "dlss_model" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
         set_quality(id, value);
+        return true;
+    }
+    if (id == "play_in_editor") {
+        play_in_editor_ = value != 0;   // (the picture's place follows with the next picture: place_picture)
         return true;
     }
     if (nico::set_extra(extras_, id, value)) {
@@ -427,6 +441,7 @@ void Viewer::load_settings() {
             if (!args_.msaa_given) set_quality(s.id, it->second);
         } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
+        else if (s.id == "play_in_editor") play_in_editor_ = it->second != 0;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
         } else if (nico::set_extra(extras_, s.id, it->second)) {
@@ -714,6 +729,8 @@ void Viewer::play() {
         textures_.clear();
         if (camera_.let_go()) presenter_.set_cursor_visible(true);
         status_.clear();
+        // (in the editor: no field or button of it keeps the keys, they are the game's)
+        if (editor_.ok()) ImGui::ClearActiveID(), ImGui::SetWindowFocus(nullptr);
         printf("%s goes on\n", game_->name);
     } else {
         say(strf("%s held at frame %llu: F5 goes on", game_->name, (unsigned long long)base_.number));
@@ -1288,8 +1305,12 @@ int Viewer::run(const Args& args) {
         if (session_.playing() && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
             // (the mouse's buttons are among the keys, as the hand has them:
             // GetAsyncKeyState tells them as they are on the mouse)
+            // In the editor a click on a panel or on the bar is the editor's, not a shot
             const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
-            const std::function<bool(int)> held = [swapped](int vk) {
+            const bool buttons = !playing_in_editor() || mouse_on_picture();
+            const std::function<bool(int)> held = [swapped, buttons](int vk) {
+                const bool button = vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+                if (button && !buttons) return false;
                 if (swapped && (vk == VK_LBUTTON || vk == VK_RBUTTON)) vk = vk == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
                 return (GetAsyncKeyState(vk) & 0x8000) != 0;
             };
@@ -1326,7 +1347,8 @@ int Viewer::run(const Args& args) {
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
-        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!sights);
+        // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
+        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!(sights && (!playing_in_editor() || mouse_on_picture())));
         mark(parts[3]);
         editor_.end();
         place_picture();

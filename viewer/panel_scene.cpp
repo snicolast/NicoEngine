@@ -10,6 +10,7 @@
 void Viewer::draw_scene() {
     const Editor::Colors& c = Editor::colors();
     if (!ImGui::Begin("Scene", &show_scene_)) return ImGui::End();
+    if (panel_waits()) return ImGui::End();
     if (edits_.bad()) {
         ImGui::TextColored({1.0f, 0.45f, 0.38f, 1.0f}, "The Mod's file cannot be read: put it right or delete it");
         ImGui::TextDisabled("%s", edits_.path().c_str());
@@ -121,6 +122,7 @@ void Viewer::draw_scene() {
 void Viewer::draw_frame_models() {
     const Editor::Colors& c = Editor::colors();
     if (!ImGui::Begin("Frame", &show_frame_)) return ImGui::End();
+    if (panel_waits()) return ImGui::End();
     {   // (the filter, with a magnifying glass in front)
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float fh = ImGui::GetFrameHeight();
@@ -237,6 +239,7 @@ void Viewer::draw_frame_models() {
 void Viewer::draw_objects() {
     const Editor::Colors& c = Editor::colors();
     if (!ImGui::Begin("Objects", &show_objects_)) return ImGui::End();
+    if (panel_waits()) return ImGui::End();
     if (!session_.started() || !session_.seen()) {
         ImGui::TextWrapped("The objects a game places by itself are read from its memory: run the game (F5) and hold it.");
         return ImGui::End();

@@ -342,7 +342,10 @@ static void test_extras() {
         CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
         CHECK(text.find("constexpr float HDR_KNEE = 0.80f;") != std::string::npos && text.find("constexpr float HDR_LEAST = 0.90f;") != std::string::npos &&
               text.find("constexpr float SKY_GLOW = 1.00f;") != std::string::npos);
-        CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220f;") != std::string::npos);
+        CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220.0f;") != std::string::npos);
+        // (every value a float a compiler takes: "220f" is not one)
+        for (size_t at = text.find(" = "); at != std::string::npos; at = text.find(" = ", at + 1))
+            CHECK(text.find('.', at) < text.find("f;", at));
         remove(path);
     }
     // None of them: the picture as the board's

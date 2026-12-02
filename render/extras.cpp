@@ -166,7 +166,7 @@ bool save_look(const std::string& path, const Look& look) {
                "// SHADOW_DEPTH: sun shadows: how much of the sun's light a shadow cuts (1: all of it)\n"
                "constexpr float SHADOW_DEPTH = %.2ff;\n\n"
                "// SHADOW_RANGE: sun shadows: how far ahead of the camera they are drawn, in the world's units\n"
-               "constexpr float SHADOW_RANGE = %.0ff;\n\n"
+               "constexpr float SHADOW_RANGE = %.1ff;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range);
     return fclose(f) == 0;

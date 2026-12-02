@@ -57,9 +57,9 @@ public:
     void set_font(int font) { font_ = font; }
 
     // How the letters are fitted to the screen's pixels (FreeType's hinting):
-    // Natural in height only, their shapes and spacing the font's (as the
-    // program comes); Sharp both ways, the stems on whole pixels, which sets
-    // them a little wider; Soft not at all. Taken with the next
+    // Soft not at all, the font's own shapes (as the program comes); Natural
+    // in height only, their spacing the font's; Sharp both ways, the stems
+    // on whole pixels, which sets them a little wider. Taken with the next
     // frame. text_looks() false: built without FreeType, ImGui's own
     // rasteriser draws them and there is the one look, soft
     enum Text { Sharp, Natural, Soft, TEXTS };
@@ -99,7 +99,7 @@ private:
         bool hinted;
     };
     std::vector<Face> faces_;
-    int text_ = Natural, text_shown_ = Natural;
+    int text_ = Soft, text_shown_ = Soft;
     int font_ = Inter, shown_ = Inter;
     int image_count_ = 2;
     // The pictures: in use, let go of (from the next frame on) and waiting

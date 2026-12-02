@@ -367,7 +367,7 @@ private:
     int max_fps_ = 0;     // MAX_FPS_STEPS
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
-    int text_look_ = Editor::Natural;   // how the editor's letters are fitted to the pixels (Editor::Text)
+    int text_look_ = Editor::Soft;   // how the editor's letters are fitted to the pixels (Editor::Text)
     int text_size_ = TEXT_SIZE;   // how tall they are, in pixels of a screen at 100%
     int text_size_drawn_ = TEXT_SIZE;   // ...and as they are drawn now (the size set, once the mouse's button is up)
     int editor_font_ = Editor::Inter;   // their typeface (Editor::Font)

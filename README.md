@@ -1,5 +1,27 @@
-# NicoEngine
-A 3D Engine
+<p align="center">
+  <img src="docs/img/logo.png" alt="NicoEngine" width="220">
+</p>
+
+<h1 align="center">NicoEngine</h1>
+
+The engine behind snicolast's recompilations of Sega's Model 3 arcade games:
+[Sega Rally 2 Native](https://github.com/snicolast/SegaRally2Native),
+[Star Wars Trilogy Native](https://github.com/snicolast/StarWarsTrilogyNative) and
+[Lost World Native](https://github.com/snicolast/LostWorldNative). It is two
+things: the Vulkan **renderer** the games draw with (widescreen, ray-traced
+shadows, DLAA and DLSS, HD text), and an **editor** that opens a game's
+frames, runs the games in its window and changes what is seen.
+
+To play you neither download nor build this repository.
+[NicoLauncher](https://github.com/snicolast/NicoLauncher-Hub) builds each game
+on your PC, from the game's source and your own ROM, and the build of a game
+that draws with this renderer fetches it from here, at the commit that game
+fixes. Lost World Native is the first to move onto it
+([docs/SHARED_RENDERER.md](docs/SHARED_RENDERER.md)); the other two still draw
+with a renderer of their own.
+
+An unofficial fan project, not affiliated with SEGA. Nothing of a game is
+here: no ROM, nothing taken or made from one, and no compiled builds.
 
 ## Where it is
 

@@ -18,7 +18,7 @@ What The Lost World's renderer has and `render/` has not:
 | Texture uploads waiting for the next frame's commands, not the GPU idle (`Upload`, `record_pending_uploads`, `bind_pending_uploads`) | `r3d_renderer.*` | nothing |
 | The last image composed again on a fast monitor (`record_repeat`, HALF FRAME RATE) | `r3d_renderer.*` | the frame rate setting |
 | Rim light on the world's creatures, people and vehicles | `r3d.frag` | a switch |
-| The night stages' spotlight as a modern torch | `r3d.frag`, `atmosphere.glsl` | a switch |
+| The night stages' spotlight as a modern torch | `r3d.frag`, `atmosphere.glsl`; its beam in the air over the backdrop too (`compose.frag`) | a switch; the beam over the backdrop as well |
 | A procedural night sky behind a black backdrop | `r3d_renderer.*`, `atmosphere.glsl` | a switch |
 | The back layers moving between game frames (`SkyMotion`, `set_sky_rows`, `set_back_shift` with the camera) | `sky_motion.*`, `compose.frag` | each back row's layer and scroll |
 | Soft drifting clouds drawn in their own pass (`sky_fields.frag`) | `r3d_renderer.*` | the procedural skies |
@@ -122,7 +122,7 @@ smallest change. What does not match yet:
 | Self-lit polygons (fire, lamps, drawn skies) | half again as bright unless their shade is fixed (`r3d.frag`) | as bright as the game says: `R3DRenderer::set_self_lit`, from its `look.h` (`SELF_LIT`, 1 where it has none) |
 | HDR lighting | highlights roll off from 0.8, a bright scene closed down to 0.9 (`compose.frag`) | the game's: `set_hdr_tone`, from its `look.h` (`HDR_KNEE`, `HDR_LEAST`; 0.9 and 1 where it has none) |
 | Bloom from the sky | all of the sky's bright part glows (`compose.frag`, glow mode) | the game's: `set_sky_glow`, from its `look.h` (`SKY_GLOW`; 0.2, around the sun, where it has none) |
-| Sun shadows | three quarters of the sun cut, drawn 220 units ahead; a 2048 map, an even 4x4 filter | the game's depth and reach: `set_shadow_look`, from its `look.h` (`SHADOW_DEPTH`, `SHADOW_RANGE`; 1 and 100 where it has none). The map (4096) and its filter stay this renderer's: finer edges, the same shadow |
+| Sun shadows | three quarters of the sun cut, drawn 220 units ahead, in every scene with a sun; a 2048 map, an even 4x4 filter | the game's depth, reach and size of world that counts as indoors: `set_shadow_look`, from its `look.h` (`SHADOW_DEPTH`, `SHADOW_RANGE`, `SHADOW_INDOORS`; 1, 100 and 120 where it has none). The map (4096) and its filter stay this renderer's: finer edges, the same shadow |
 | Ambient occlusion | a radius of 12 units; nothing high above the ground: the canopies are a flat ceiling (`ao_common.glsl`, `AO_LOW`, `AO_HIGH`); traced, twice the hidden share, and the dinosaurs among what the rays meet (one level with the scenery) | the game's radius, heights and traced strength: `set_occlusion_look`, from its `look.h` (`AO_RADIUS`, `AO_LOW`, `AO_HIGH`, `AO_TRACED`, `AO_ACTORS`; by the world's size, no height, 1.3 and the scenery alone where it has none: the models that move are a level of their own here, which the occlusion's rays skipped). The rays (20, probing first) and the smoothing stay this renderer's |
 | Scenery that just came into the distance | fades in with the haze (`R3D_FADE_IN_SHIFT`) | no frame says so yet (a material trait) |
 | The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |

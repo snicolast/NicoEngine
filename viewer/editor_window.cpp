@@ -460,6 +460,11 @@ void Viewer::draw_look() {
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Shadow reach", &shadow_range, 50.0f, 400.0f, "%.0f")) look_.shadow_range = shadow_range, scene_dirty_ = true;
     ImGui::TextDisabled("How much of the sun a shadow cuts (1: all of it), and how far ahead they are drawn: farther is coarser");
+    float shadow_indoors = look_.shadow_indoors;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Shadows indoors under", &shadow_indoors, 0.0f, 300.0f, shadow_indoors > 0 ? "%.0f" : "never"))
+        look_.shadow_indoors = shadow_indoors, scene_dirty_ = true;
+    ImGui::TextDisabled("A world smaller than this is taken to be indoors and gets no sun shadows");
     if (!extras_.shadows) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun shadows are off in the Options (Effects): turn them on to see it");
     ImGui::Separator();
     float ao_radius = look_.ao_radius, ao_heights[2] = {look_.ao_low, look_.ao_high}, ao_traced = look_.ao_traced;

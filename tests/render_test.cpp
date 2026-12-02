@@ -322,7 +322,7 @@ static void test_extras() {
         soft.sun = 0.4f;
         soft.self_lit = 1.5f;
         soft.hdr_knee = 0.8f, soft.hdr_least = 0.9f, soft.sky_glow = 1.0f;
-        soft.shadow_depth = 0.75f, soft.shadow_range = 220.0f;
+        soft.shadow_depth = 0.75f, soft.shadow_range = 220.0f, soft.shadow_indoors = 0.0f;
         soft.ao_radius = 12.0f, soft.ao_low = 25.0f, soft.ao_high = 35.0f, soft.ao_traced = 2.0f;
         soft.ao_actors = true;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
@@ -330,8 +330,8 @@ static void test_extras() {
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
         CHECK(levels_of(none).hdr_knee == 0.9f && levels_of(none).hdr_least == 1.0f && levels_of(none).sky_glow == 0.2f);
         CHECK(levels_of(none, soft).hdr_knee == 0.8f && levels_of(none, soft).hdr_least == 0.9f && levels_of(none, soft).sky_glow == 1.0f);
-        CHECK(levels_of(none).shadow_depth == 1 && levels_of(none).shadow_range == 100);
-        CHECK(levels_of(none, soft).shadow_depth == 0.75f && levels_of(none, soft).shadow_range == 220);
+        CHECK(levels_of(none).shadow_depth == 1 && levels_of(none).shadow_range == 100 && levels_of(none).shadow_indoors == 120);
+        CHECK(levels_of(none, soft).shadow_depth == 0.75f && levels_of(none, soft).shadow_range == 220 && levels_of(none, soft).shadow_indoors == 0);
         CHECK(levels_of(none).ao_radius == 0 && levels_of(none).ao_high == 0 && levels_of(none).ao_traced == 1.3f);
         CHECK(levels_of(none, soft).ao_radius == 12 && levels_of(none, soft).ao_low == 25 && levels_of(none, soft).ao_high == 35 &&
               levels_of(none, soft).ao_traced == 2);
@@ -348,7 +348,8 @@ static void test_extras() {
         CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
         CHECK(text.find("constexpr float HDR_KNEE = 0.80f;") != std::string::npos && text.find("constexpr float HDR_LEAST = 0.90f;") != std::string::npos &&
               text.find("constexpr float SKY_GLOW = 1.00f;") != std::string::npos);
-        CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220.0f;") != std::string::npos);
+        CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220.0f;") != std::string::npos &&
+              text.find("constexpr float SHADOW_INDOORS = 0.0f;") != std::string::npos);
         CHECK(text.find("constexpr float AO_RADIUS = 12.0f;") != std::string::npos && text.find("constexpr float AO_LOW = 25.0f;") != std::string::npos &&
               text.find("constexpr float AO_HIGH = 35.0f;") != std::string::npos && text.find("constexpr float AO_TRACED = 2.00f;") != std::string::npos);
         CHECK(text.find("constexpr bool AO_ACTORS = true;") != std::string::npos);

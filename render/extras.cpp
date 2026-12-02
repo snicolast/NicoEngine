@@ -136,6 +136,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
     l.shadow_depth = std::clamp(look.shadow_depth, 0.0f, 1.0f);
     l.shadow_range = std::clamp(look.shadow_range, 20.0f, 1000.0f);
+    l.shadow_indoors = std::clamp(look.shadow_indoors, 0.0f, 1000.0f);
     l.ao_radius = std::clamp(look.ao_radius, 0.0f, 50.0f);
     l.ao_high = std::max(look.ao_high, 0.0f);
     l.ao_low = std::clamp(look.ao_low, 0.0f, l.ao_high);
@@ -172,6 +173,8 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float SHADOW_DEPTH = %.2ff;\n\n"
                "// SHADOW_RANGE: sun shadows: how far ahead of the camera they are drawn, in the world's units\n"
                "constexpr float SHADOW_RANGE = %.1ff;\n\n"
+               "// SHADOW_INDOORS: sun shadows: none in a world smaller than this, taken to be indoors (0: in every one)\n"
+               "constexpr float SHADOW_INDOORS = %.1ff;\n\n"
                "// AO_RADIUS: ambient occlusion: its radius in the world's units (0: by the size of the world)\n"
                "constexpr float AO_RADIUS = %.1ff;\n\n"
                "// AO_LOW, AO_HIGH: ambient occlusion: it fades out between these heights above the ground (0: at no height)\n"
@@ -183,7 +186,7 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr bool AO_ACTORS = %s;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range,
-            look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false");
+            look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false");
     return fclose(f) == 0;
 }
 

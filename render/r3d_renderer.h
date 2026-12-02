@@ -182,7 +182,9 @@ public:
     // Sun shadows as the game is calibrated: how much of the sun's light they
     // cut (1: all of it) and how far ahead of the camera they are drawn (view
     // units; the map is spread over that reach)
-    void set_shadow_look(float depth, float range) { shadow_depth_ = depth, shadow_range_ = range; }
+    void set_shadow_look(float depth, float range, float indoors) {
+        shadow_depth_ = depth, shadow_range_ = range, shadow_indoors_ = indoors;
+    }
     // Ambient occlusion as the game is calibrated: its radius in view units
     // (0: by the size of the world, and gentler in a small one); the heights
     // above the ground between which it fades out (high 0: at no height); and
@@ -377,7 +379,7 @@ private:
     float self_lit_ = 1;
     float hdr_knee_ = 0.9f, hdr_least_ = 1.0f;
     float sky_glow_ = 0.2f;
-    float shadow_depth_ = 1, shadow_range_ = 100;
+    float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;
     bool reflections_ = true;

@@ -623,10 +623,13 @@ void main() {
     // halo) goes whole to the translucent pass: its solid texels drawn opaque
     // took the ambient occlusion (a grain over Star Wars Trilogy's
     // explosions) and stood in the depth the soft particles fade against (a
-    // ragged rim where its solid and see-through texels meet). Not in the sun
-    // shadows' pass (fog_color.w < 0), which keeps its rules
+    // ragged rim where its solid and see-through texels meet). One carried by
+    // a model that moves (ACTOR) as well: the solid middle of the halo over a
+    // vehicle's lamp came out a grey grain in the middle of the light. Not
+    // the layers of the player's car (CAR), nor what shines (SPECULAR). Not
+    // in the sun shadows' pass (fog_color.w < 0), which keeps its rules
     bool effect = vp.fog_color.w >= 0.0 &&
-                  (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR | ACTOR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
+                  (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
     if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
     // Our rain (r3d_rain.cpp): a streak lit like the fog around it, brightest
     // along its middle and towards its head; lightning makes it flash

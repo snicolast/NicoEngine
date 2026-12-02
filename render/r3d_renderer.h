@@ -197,6 +197,9 @@ public:
         ao_look_radius_ = radius, ao_look_low_ = low, ao_look_high_ = high, ao_look_traced_ = traced;
         ao_look_actors_ = actors;
     }
+    // Ray tracing as the game is calibrated: whether the models that move
+    // stop the sun's rays whole (R3DRayTracer::prepare's actors_solid)
+    void set_actors_solid(bool on) { actors_solid_ = on; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -393,6 +396,7 @@ private:
     float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;
+    bool actors_solid_ = true;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

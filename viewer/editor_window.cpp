@@ -487,6 +487,9 @@ void Viewer::draw_look() {
     bool ao_actors = look_.ao_actors;
     if (ImGui::Checkbox("Occlusion traced from the moving models", &ao_actors)) look_.ao_actors = ao_actors, scene_dirty_ = true;
     ImGui::TextDisabled("With ray tracing, creatures shade themselves and the ground under them (not for cars)");
+    bool actors_solid = look_.actors_solid;
+    if (ImGui::Checkbox("Moving models solid to the sun's rays", &actors_solid)) look_.actors_solid = actors_solid, scene_dirty_ = true;
+    ImGui::TextDisabled("With ray tracing, their cut-outs and glass cast whole, at any height (cars); off: as the scenery (doors, barriers)");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
     const bool changed = !(look_ == look_saved_);

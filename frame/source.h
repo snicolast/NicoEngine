@@ -74,6 +74,14 @@ struct Look {
     float ao_low = 0.0f, ao_high = 0.0f;
     float ao_traced = 1.3f;
     bool ao_actors = false;
+    // Ray tracing: the models that move are solid to the sun's rays, whole:
+    // the clear texels of their cut-out textures and their glass stop them,
+    // and they cast from any height (a game of cars: their decals are cut-outs
+    // over the bodywork, holes in a car's shadow, and so were their windows).
+    // false: they cast as the scenery does, cut-outs by their texture, nothing
+    // see-through, nothing high above the ground (a game whose doors, fences
+    // and barriers are such models as much as its creatures)
+    bool actors_solid = true;
     bool operator==(const Look&) const = default;
 };
 

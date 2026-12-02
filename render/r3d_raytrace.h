@@ -52,9 +52,14 @@ public:
     // between the previous and the current game frame (interp). What stands up
     // to max_height above the ground (height of a view-space point:
     // dot(p, up) + camera_height) goes into the low level; with `high`, the
-    // rest goes into the high one, otherwise it is left out
+    // rest goes into the high one, otherwise it is left out. actors_solid:
+    // the models that move (R3D_ACTOR, R3D_CAR) stop the rays whole, in the
+    // level of their own at any height, their cut-outs and their textured
+    // see-through polygons (a car's glass) as solid as the rest; false: they
+    // are in that level as the scenery is in its own, up to max_height (the
+    // rest in the high one), cut-outs by their texture, nothing see-through
     void prepare(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
-                 float camera_height, float max_height, bool high);
+                 float camera_height, float max_height, bool high, bool actors_solid = true);
     // Builds the structures; afterwards fragment shaders can trace through them
     void record(VkCommandBuffer cmd);
 

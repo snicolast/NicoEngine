@@ -140,6 +140,7 @@ belong in this repository.
 | -, + | a narrower or a wider field of view than the game's |
 | R | back to the game's camera and its field of view |
 | 1, 2, 3 | textured, without textures, wire frame |
+| F6 | the next of those three; while the game plays too (1, 2 and 3 are the game's keys then) |
 | B | the faces the game's camera could not see, on or off |
 | H | the HUD (the 2D layer in front and the 3D gauges), on or off |
 | K | the 2D backdrop, on or off |
@@ -294,12 +295,17 @@ are the game's). F2 turns the editor off: the picture alone. Without it (if
 its panels could not be started) the options cannot be opened either, and
 what it would say is in the console.
 
-**Editor text** (the options' Picture page) is how the editor's own letters
-are fitted to the screen's pixels, which FreeType does (its hinting). Sharp,
-as the program comes: both ways, the stems of the letters on whole pixels.
-Natural: in height only, the shapes nearer the font's own, a little softer.
-Soft: not fitted at all, as the letters were before. It changes at once, to
-compare them.
+**Editor font** (the options' Picture page) is the typeface of the editor's
+own letters: Inter, which the program keeps inside itself (the typeface of
+many editors, Unity's among them), or Windows' own, Segoe UI. What is all as
+wide (ids, numbers, the console) is Consolas with either.
+
+**Editor text** (the same page) is how those letters are fitted to the
+screen's pixels, which FreeType does (its hinting). Sharp, as the program
+comes: both ways, the stems of the letters on whole pixels. Natural: in
+height only, the shapes nearer the font's own, a little softer. Soft: not
+fitted at all, as the letters were before. Both change at once, to compare
+them.
 
 **Play in the editor** (the Game menu, and the options' Picture page; off as
 the program comes) keeps the editor around a game that goes: the game plays in

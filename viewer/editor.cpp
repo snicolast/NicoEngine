@@ -14,6 +14,10 @@
 #include "misc/freetype/imgui_freetype.h"
 #endif
 
+// Inter, as the build keeps it in the program (cmake/embed.cmake)
+extern const unsigned char nico_inter_regular[], nico_inter_semibold[];
+extern const unsigned nico_inter_regular_size, nico_inter_semibold_size;
+
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
 namespace {
@@ -42,26 +46,38 @@ ImVec4 color(uint32_t hex, float alpha = 1.0f) {
     return {float((hex >> 16) & 0xFF) / 255.0f, float((hex >> 8) & 0xFF) / 255.0f, float(hex & 0xFF) / 255.0f, alpha};
 }
 
-// What the font loader is told for a look of the letters (Editor::Text)
-unsigned text_flags(int look) {
+// What the font loader is told for a look of the letters (Editor::Text).
+// `hinted`: the font has its own instructions for both ways (TrueType)
+unsigned text_flags(int look, bool hinted) {
 #ifdef IMGUI_ENABLE_FREETYPE
-    // (Sharp: the hinting meant for letters of one colour, which moves the
-    // stems onto whole pixels too, still drawn with smooth edges. Natural:
-    // the font's own, which as Windows' ClearType has it only fits heights)
-    if (look == Editor::Sharp) return ImGuiFreeTypeLoaderFlags_MonoHinting;
+    // (Sharp: the stems moved onto whole pixels too. A font with its own
+    // instructions does that when asked as for letters of one colour, still
+    // drawn with smooth edges; one without them, Inter, is fitted by
+    // FreeType itself. Natural: what the font has for it, heights only)
+    if (look == Editor::Sharp) return hinted ? ImGuiFreeTypeLoaderFlags_MonoHinting : ImGuiFreeTypeLoaderFlags_ForceAutoHint;
     if (look == Editor::Soft) return ImGuiFreeTypeLoaderFlags_NoHinting;
 #endif
-    (void)look;
+    (void)look, (void)hinted;
     return 0;
 }
 
 // A font of Windows' own, when it is there
-ImFont* windows_font(const char* file) {
+ImFont* windows_font(const char* file, unsigned flags) {
     char windows[MAX_PATH] = {};
     if (GetWindowsDirectoryA(windows, MAX_PATH) == 0) return nullptr;
     const std::string path = std::string(windows) + "\\Fonts\\" + file;
     if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
-    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 16.0f);
+    ImFontConfig cfg;
+    cfg.FontLoaderFlags = flags;
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), 16.0f, &cfg);
+}
+
+// A font the program keeps inside itself
+ImFont* kept_font(const unsigned char* bytes, unsigned size, unsigned flags) {
+    ImFontConfig cfg;
+    cfg.FontLoaderFlags = flags;
+    cfg.FontDataOwnedByAtlas = false;   // (the program's own bytes: not ImGui's to free)
+    return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(bytes), int(size), 16.0f, &cfg);
 }
 
 }  // namespace
@@ -200,13 +216,21 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     io.IniFilename = settings_.c_str();
     theme();
 
-    // Windows' own interface fonts when they are there (Segoe UI, its
-    // semibold and Consolas); ImGui's small built-in one otherwise
-    io.Fonts->FontLoaderFlags = text_flags(text_);
-    if (windows_font("segoeui.ttf")) {
-        bold_ = windows_font("seguisb.ttf");
-        mono_ = windows_font("consola.ttf");
-    }
+    // The letters: Inter and its semibold, kept in the program, and Windows'
+    // own interface fonts when they are there (Segoe UI and its semibold,
+    // for whoever would rather have them; Consolas for what is all as wide)
+    auto face = [&](ImFont* font, bool hinted) {
+        if (font) faces_.push_back({font, hinted});
+        return font;
+    };
+    plain_[Inter] = face(kept_font(nico_inter_regular, nico_inter_regular_size, text_flags(text_, false)), false);
+    bold_[Inter] = face(kept_font(nico_inter_semibold, nico_inter_semibold_size, text_flags(text_, false)), false);
+    plain_[Windows] = face(windows_font("segoeui.ttf", text_flags(text_, true)), true);
+    if (plain_[Windows]) bold_[Windows] = face(windows_font("seguisb.ttf", text_flags(text_, true)), true);
+    else plain_[Windows] = plain_[Inter], bold_[Windows] = bold_[Inter];
+    mono_ = face(windows_font("consola.ttf", text_flags(text_, true)), true);
+    text_shown_ = text_;
+    io.FontDefault = plain_[shown_ = font_];
 
     // Windows' own bar over the window dark too, in the editor's bar colour
     // where Windows 11 lets it be set (Windows 10 has its own dark grey)
@@ -340,12 +364,18 @@ void Editor::begin(float font_px) {
     }
     dropped_.clear();
     // Another look for the letters: every font's letters made again, between
-    // two frames (as ImGui's own font window does it)
-    if (ImFontAtlas* atlas = ImGui::GetIO().Fonts; atlas->FontLoaderFlags != text_flags(text_)) {
-        for (ImFont* font : atlas->Fonts) ImFontAtlasFontDestroyOutput(atlas, font);
-        atlas->FontLoaderFlags = text_flags(text_);
-        for (ImFont* font : atlas->Fonts) ImFontAtlasFontInitOutput(atlas, font);
+    // two frames (as ImGui's own font window does it). Another typeface: the
+    // plain letters are its from this frame on
+    if (text_ != text_shown_) {
+        ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+        for (const Face& f : faces_) {
+            ImFontAtlasFontDestroyOutput(atlas, f.font);
+            for (ImFontConfig* source : f.font->Sources) source->FontLoaderFlags = text_flags(text_, f.hinted);
+            ImFontAtlasFontInitOutput(atlas, f.font);
+        }
+        text_shown_ = text_;
     }
+    if (font_ != shown_) ImGui::GetIO().FontDefault = plain_[shown_ = font_];
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

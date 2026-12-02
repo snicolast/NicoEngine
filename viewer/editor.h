@@ -46,9 +46,15 @@ public:
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
 
     // The letters besides the plain ones: heavier (headings, names) and all
-    // as wide (ids, numbers). nullptr where Windows has none: the plain ones
-    ImFont* bold() const { return bold_; }
+    // as wide (ids, numbers). nullptr where there is none: the plain ones
+    ImFont* bold() const { return bold_[shown_]; }
     ImFont* mono() const { return mono_; }
+
+    // The typeface of the plain and the heavier letters: Inter, which the
+    // program keeps inside itself (third_party/inter), or Windows' own
+    // (Segoe UI). Taken with the next frame
+    enum Font { Inter, Windows, FONTS };
+    void set_font(int font) { font_ = font; }
 
     // How the letters are fitted to the screen's pixels (FreeType's hinting):
     // Sharp both ways, the stems on whole pixels; Natural in height only,
@@ -82,9 +88,18 @@ private:
 
     bool ok_ = false, started_ = false, drawn_ = false;
     std::string settings_;   // (ImGui keeps a pointer to it)
-    ImFont* bold_ = nullptr;
+    ImFont* plain_[FONTS] = {};
+    ImFont* bold_[FONTS] = {};
     ImFont* mono_ = nullptr;
-    int text_ = Sharp;
+    // (every font loaded; hinted: it has its own instructions to fit its
+    // letters to the pixels both ways, as Windows' TrueType fonts do)
+    struct Face {
+        ImFont* font;
+        bool hinted;
+    };
+    std::vector<Face> faces_;
+    int text_ = Sharp, text_shown_ = Sharp;
+    int font_ = Inter, shown_ = Inter;
     int image_count_ = 2;
     // The pictures: in use, let go of (from the next frame on) and waiting
     // for the back end to take them off the card

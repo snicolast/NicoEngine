@@ -40,6 +40,7 @@ const Command COMMANDS[] = {
     {Cmd::ShadeNormal, "1", {{'1'}}, F, "View", "as the game draws it", nullptr},
     {Cmd::ShadeFlat, "2", {{'2'}}, F, "View", "no textures", nullptr},
     {Cmd::ShadeWire, "3", {{'3'}}, F, "View", "wire frame", nullptr},
+    {Cmd::ShadeNext, "F6", {{VK_F6}}, F | G, "View", "the next of those three (while the game plays too)", "changes how the picture is drawn"},
     {Cmd::Culled, "B", {{'B'}}, F, "View", "the faces the game leaves out, in red", nullptr},
     {Cmd::Hud, "H", {{'H'}}, F, "View", "the HUD", nullptr},
     {Cmd::Backdrop, "K", {{'K'}}, F, "View", "the 2D backdrop", nullptr},

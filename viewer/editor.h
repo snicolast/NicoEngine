@@ -50,6 +50,15 @@ public:
     ImFont* bold() const { return bold_; }
     ImFont* mono() const { return mono_; }
 
+    // How the letters are fitted to the screen's pixels (FreeType's hinting):
+    // Sharp both ways, the stems on whole pixels; Natural in height only,
+    // the shapes nearer the font's; Soft not at all. Taken with the next
+    // frame. text_looks() false: built without FreeType, ImGui's own
+    // rasteriser draws them and there is the one look, soft
+    enum Text { Sharp, Natural, Soft, TEXTS };
+    static bool text_looks();
+    void set_text(int look) { text_ = look; }
+
     // A picture for the panels (ImGui::Image), from `w` x `h` pixels of
     // red, green, blue and alpha; the graphics card gets it when it is first
     // drawn. It is kept until drop_pictures
@@ -75,6 +84,7 @@ private:
     std::string settings_;   // (ImGui keeps a pointer to it)
     ImFont* bold_ = nullptr;
     ImFont* mono_ = nullptr;
+    int text_ = Sharp;
     int image_count_ = 2;
     // The pictures: in use, let go of (from the next frame on) and waiting
     // for the back end to take them off the card

@@ -10,6 +10,9 @@
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_win32.h"
 #include "imgui_internal.h"
+#ifdef IMGUI_ENABLE_FREETYPE
+#include "misc/freetype/imgui_freetype.h"
+#endif
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -37,6 +40,19 @@ constexpr ImU32 rgb(uint32_t hex, uint32_t alpha = 255) {
 }
 ImVec4 color(uint32_t hex, float alpha = 1.0f) {
     return {float((hex >> 16) & 0xFF) / 255.0f, float((hex >> 8) & 0xFF) / 255.0f, float(hex & 0xFF) / 255.0f, alpha};
+}
+
+// What the font loader is told for a look of the letters (Editor::Text)
+unsigned text_flags(int look) {
+#ifdef IMGUI_ENABLE_FREETYPE
+    // (Sharp: the hinting meant for letters of one colour, which moves the
+    // stems onto whole pixels too, still drawn with smooth edges. Natural:
+    // the font's own, which as Windows' ClearType has it only fits heights)
+    if (look == Editor::Sharp) return ImGuiFreeTypeLoaderFlags_MonoHinting;
+    if (look == Editor::Soft) return ImGuiFreeTypeLoaderFlags_NoHinting;
+#endif
+    (void)look;
+    return 0;
 }
 
 // A font of Windows' own, when it is there
@@ -186,6 +202,7 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
 
     // Windows' own interface fonts when they are there (Segoe UI, its
     // semibold and Consolas); ImGui's small built-in one otherwise
+    io.Fonts->FontLoaderFlags = text_flags(text_);
     if (windows_font("segoeui.ttf")) {
         bold_ = windows_font("seguisb.ttf");
         mono_ = windows_font("consola.ttf");
@@ -293,6 +310,14 @@ bool Editor::message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return false;
 }
 
+bool Editor::text_looks() {
+#ifdef IMGUI_ENABLE_FREETYPE
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool Editor::wants_mouse() const { return ok_ && ImGui::GetIO().WantCaptureMouse; }
 
 bool Editor::wants_keyboard() const { return ok_ && ImGui::GetIO().WantCaptureKeyboard; }
@@ -314,6 +339,13 @@ void Editor::begin(float font_px) {
         dying_.push_back(t);
     }
     dropped_.clear();
+    // Another look for the letters: every font's letters made again, between
+    // two frames (as ImGui's own font window does it)
+    if (ImFontAtlas* atlas = ImGui::GetIO().Fonts; atlas->FontLoaderFlags != text_flags(text_)) {
+        for (ImFont* font : atlas->Fonts) ImFontAtlasFontDestroyOutput(atlas, font);
+        atlas->FontLoaderFlags = text_flags(text_);
+        for (ImFont* font : atlas->Fonts) ImFontAtlasFontInitOutput(atlas, font);
+    }
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

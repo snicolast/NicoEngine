@@ -294,6 +294,13 @@ are the game's). F2 turns the editor off: the picture alone. Without it (if
 its panels could not be started) the options cannot be opened either, and
 what it would say is in the console.
 
+**Editor text** (the options' Picture page) is how the editor's own letters
+are fitted to the screen's pixels, which FreeType does (its hinting). Sharp,
+as the program comes: both ways, the stems of the letters on whole pixels.
+Natural: in height only, the shapes nearer the font's own, a little softer.
+Soft: not fitted at all, as the letters were before. It changes at once, to
+compare them.
+
 **Play in the editor** (the Game menu, and the options' Picture page; off as
 the program comes) keeps the editor around a game that goes: the game plays in
 the editor's picture, between the panels, and the button in the bar holds it.

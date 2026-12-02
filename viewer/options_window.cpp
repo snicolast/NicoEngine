@@ -16,7 +16,7 @@ void Viewer::draw_options() {
     const Editor::Colors& c = Editor::colors();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float fs = ImGui::GetFontSize();
-    const ImVec2 size{std::min(vp->Size.x - 32, fs * 62), std::min(vp->Size.y - 32, fs * 40)};
+    const ImVec2 size{std::min(vp->Size.x - 32, fs * 62), std::min(vp->Size.y - 32, fs * 48)};
     // In the middle the first time; dragged by any empty part of it, it stays
     // where it was put (for the run). Taken out of the window it is a window
     // of its own, on any monitor (Editor: multi-viewport). Without that, kept

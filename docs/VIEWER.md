@@ -300,12 +300,16 @@ own letters: Inter, which the program keeps inside itself (the typeface of
 many editors, Unity's among them), or Windows' own, Segoe UI. What is all as
 wide (ids, numbers, the console) is Consolas with either.
 
-**Text** (the same page) is how those letters are fitted to the
-screen's pixels, which FreeType does (its hinting). Sharp, as the program
-comes: both ways, the stems of the letters on whole pixels. Natural: in
-height only, the shapes nearer the font's own, a little softer. Soft: not
-fitted at all, as the letters were before. Both change at once, to compare
-them.
+**Text size** (the same page) is how tall they are: 14 pixels as the program
+comes, a desktop program's size, 12 to 20; on a screen Windows scales (125%,
+150%) they are scaled with it. The window's size does not change them.
+
+**Text** (the same page) is how those letters are fitted to the screen's
+pixels, which FreeType does (its hinting). Natural, as the program comes: in
+height only, their shapes and the space between them as the font has them.
+Sharp: both ways, the stems of the letters on whole pixels, which sets them
+a little wider. Soft: not fitted at all, as the letters were at first. All
+three change at once, to compare them.
 
 **Play in the editor** (the Game menu, and the options' Editor page; off as
 the program comes) keeps the editor around a game that goes: the game plays in

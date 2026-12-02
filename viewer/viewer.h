@@ -176,6 +176,9 @@ private:
     std::string picked_;   // (the dialog's thread writes it before finished_, this one reads it after)
 };
 
+// The editor's letters: as tall as a desktop program's, and how much smaller or bigger they may be set
+constexpr int TEXT_SIZE = 14, TEXT_SIZE_LEAST = 12, TEXT_SIZE_MOST = 20;
+
 class Viewer {
 public:
     int run(const Args& args);
@@ -364,7 +367,8 @@ private:
     int max_fps_ = 0;     // MAX_FPS_STEPS
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
-    int text_look_ = Editor::Sharp;   // how the editor's letters are fitted to the pixels (Editor::Text)
+    int text_look_ = Editor::Natural;   // how the editor's letters are fitted to the pixels (Editor::Text)
+    int text_size_ = TEXT_SIZE;   // how tall they are, in pixels of a screen at 100%
     int editor_font_ = Editor::Inter;   // their typeface (Editor::Font)
     bool play_in_editor_ = false;   // a game plays in the editor's picture, not in the whole window
     float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)

@@ -120,6 +120,8 @@ smallest change. What does not match yet:
 | What | The Lost World | `render/` |
 |---|---|---|
 | Self-lit polygons (fire, lamps, drawn skies) | half again as bright unless their shade is fixed (`r3d.frag`) | as bright as the game says: `R3DRenderer::set_self_lit`, from its `look.h` (`SELF_LIT`, 1 where it has none) |
+| HDR lighting | highlights roll off from 0.8, a bright scene closed down to 0.9 (`compose.frag`) | the game's: `set_hdr_tone`, from its `look.h` (`HDR_KNEE`, `HDR_LEAST`; 0.9 and 1 where it has none) |
+| Bloom from the sky | all of the sky's bright part glows (`compose.frag`, glow mode) | the game's: `set_sky_glow`, from its `look.h` (`SKY_GLOW`; 0.2, around the sun, where it has none) |
 | Ambient occlusion | nothing high above the ground: the canopies are a flat ceiling (`ao_common.glsl`, `AO_LOW`, `AO_HIGH`) | Sega Rally 2's, with its probing rays |
 | Scenery that just came into the distance | fades in with the haze (`R3D_FADE_IN_SHIFT`) | no frame says so yet (a material trait) |
 | The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |

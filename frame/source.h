@@ -37,6 +37,16 @@ struct Look {
     // coloured, 1.5 half as bright again. Not an effect: part of the game's
     // picture, always on
     float self_lit = 1.0f;
+    // HDR lighting: where the highlights start to roll off towards white
+    // (below it the picture is as drawn), and the least exposure a bright
+    // scene is given (1: never darker than drawn)
+    float hdr_knee = 0.9f;
+    float hdr_least = 1.0f;
+    // Bloom: how much of a bright sky glows away from the sun. 0.2 keeps the
+    // glow around the sun and lets go of it as the whole sky gets bright (a
+    // pale sky over snow washed the picture out in white); 1: all of the
+    // sky's bright part glows, wherever the sun is
+    float sky_glow = 0.2f;
     bool operator==(const Look&) const = default;
 };
 

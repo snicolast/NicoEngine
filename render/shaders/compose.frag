@@ -574,11 +574,12 @@ void main() {
             float peak = max(b.r, max(b.g, b.b));
             // Mostly around the sun: a bright sky all over (Hoth) glowing
             // everywhere only washed the picture out in white
-            float near_sun = 0.2;
+            // (how much away from it is the game's: atm.sky_sun.w, 0.2 here, 1 all of the sky)
+            float near_sun = atm.sky_sun.w;
             if (atm.view.x != 0.0 && atm.view.y != 0.0) {
                 vec2 ndc = p * 2.0 - 1.0;
                 vec3 dir = normalize(vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0));
-                near_sun = mix(0.2, 1.0, pow(max(dot(dir, atm.sun.xyz), 0.0), 8.0));
+                near_sun = mix(atm.sky_sun.w, 1.0, pow(max(dot(dir, atm.sun.xyz), 0.0), 8.0));
             }
             color = vec4(b * smoothstep(0.55, 1.0, peak) * near_sun * pc.sky.y, 0.0);
             return;

@@ -321,9 +321,12 @@ static void test_extras() {
         Look soft;
         soft.sun = 0.4f;
         soft.self_lit = 1.5f;
+        soft.hdr_knee = 0.8f, soft.hdr_least = 0.9f, soft.sky_glow = 1.0f;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
+        CHECK(levels_of(none).hdr_knee == 0.9f && levels_of(none).hdr_least == 1.0f && levels_of(none).sky_glow == 0.2f);
+        CHECK(levels_of(none, soft).hdr_knee == 0.8f && levels_of(none, soft).hdr_least == 0.9f && levels_of(none, soft).sky_glow == 1.0f);
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -334,6 +337,8 @@ static void test_extras() {
         }
         CHECK(text.find("constexpr float SUN = 0.40f;") != std::string::npos && text.find("namespace look") != std::string::npos);
         CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
+        CHECK(text.find("constexpr float HDR_KNEE = 0.80f;") != std::string::npos && text.find("constexpr float HDR_LEAST = 0.90f;") != std::string::npos &&
+              text.find("constexpr float SKY_GLOW = 1.00f;") != std::string::npos);
         remove(path);
     }
     // None of them: the picture as the board's

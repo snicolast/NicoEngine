@@ -10,6 +10,7 @@ void Viewer::draw_inspector() {
     const Editor::Colors& c = Editor::colors();
     if (name_focus_) ImGui::SetNextWindowFocus();   // (its tab to the front: the name field takes the keys)
     if (!ImGui::Begin("Inspector", &show_inspector_)) return ImGui::End();
+    if (panel_waits()) return ImGui::End();
     const nico::Model* m = selected();
     if (!m) {
         field_moving_ = naming_ = name_focus_ = false;

@@ -27,7 +27,18 @@ void Viewer::place_picture() {
 // console below). The picture is drawn in the hole they leave (area_), with
 // the view's switches over its corners. Where the panels are left is kept
 // (NicoEngine-editor.ini); Window > Reset layout puts them back.
-// The options (F1) open beside it leave it working
+// The options (F1) open beside it leave it working.
+// Around a game that plays in it (Play in the editor) the bars, the console
+// and the windows stay; the panels of a frame wait for the game to be held,
+// and nothing is drawn over the picture but the game's own
+bool Viewer::panel_waits() const {
+    if (!session_.playing()) return false;
+    ImGui::PushStyleColor(ImGuiCol_Text, Editor::colors().dim);
+    ImGui::TextWrapped("The game is playing. Hold it (F5 or Esc) to look at its frame here.");
+    ImGui::PopStyleColor();
+    return true;
+}
+
 void Viewer::draw_editor() {
     draw_top_bar();
     draw_status_bar();
@@ -61,9 +72,11 @@ void Viewer::draw_editor() {
         scene_[0] = vp->WorkPos.x, scene_[1] = vp->WorkPos.y, scene_[2] = vp->WorkSize.x, scene_[3] = vp->WorkSize.y;
     }
 
-    draw_scene_tools();
-    draw_object_marks();
-    draw_gizmo();
+    if (!session_.playing()) {
+        draw_scene_tools();
+        draw_object_marks();
+        draw_gizmo();
+    }
     if (show_scene_) draw_scene();
     if (show_objects_) draw_objects();   // (before the Frame: the Frame is the tab in front)
     if (show_frame_) draw_frame_models();
@@ -97,6 +110,8 @@ void Viewer::draw_top_bar() {
         ImGui::SameLine(0, 18);
     }
     const bool snapshot = !session_.on_frame();
+    const bool playing = session_.playing();   // (in the editor: a frame's menus wait, as its panels do)
+    ImGui::BeginDisabled(playing);
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
         if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
@@ -158,9 +173,17 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("Full screen", viewer::keys(viewer::Cmd::FullScreen))) run(viewer::Cmd::FullScreen);
         ImGui::EndMenu();
     }
+    ImGui::EndDisabled();
     if (ImGui::BeginMenu("Game")) {
         const bool can_run = session_.can_run();
-        if (ImGui::MenuItem(session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game", viewer::keys(viewer::Cmd::Play), false, can_run)) run(viewer::Cmd::Play);
+        if (ImGui::MenuItem(playing ? "Hold the game" : session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game",
+                            viewer::keys(viewer::Cmd::Play), false, can_run))
+            run(viewer::Cmd::Play);
+        if (ImGui::MenuItem("Play in the editor", nullptr, play_in_editor_)) {
+            set_own("play_in_editor", !play_in_editor_);
+            keep("play_in_editor", play_in_editor_);
+        }
+        ImGui::SetItemTooltip("A game that plays stays in this picture, the panels around it; off: it has the whole window");
         if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
         ImGui::MenuItem("Calibrate the effects...", nullptr, &show_look_);
         ImGui::Separator();
@@ -175,7 +198,7 @@ void Viewer::draw_top_bar() {
         ImGui::MenuItem("Console", nullptr, &show_console_);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset layout")) reset_layout_ = true;
-        if (ImGui::MenuItem("Hide the editor", viewer::keys(viewer::Cmd::Editor))) run(viewer::Cmd::Editor);
+        if (ImGui::MenuItem("Hide the editor", viewer::keys(viewer::Cmd::Editor), false, !playing)) run(viewer::Cmd::Editor);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
@@ -185,9 +208,11 @@ void Viewer::draw_top_bar() {
 
     // In the middle: what is in hand, and the game's button
     const std::string what = strf("%s  ·  %s", game_->name,
-                                  snapshot ? base_name(capture_path_).c_str() : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
+                                  snapshot  ? base_name(capture_path_).c_str()
+                                  : playing ? "playing"
+                                            : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
     const bool can_run = session_.can_run();
-    const char* play_name = session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Play";
+    const char* play_name = playing ? "Hold" : session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Play";
     const float what_w = ImGui::CalcTextSize(what.c_str()).x + h * 0.9f;
     const float play_w = ImGui::GetFontSize() + ImGui::CalcTextSize(play_name).x + h * 0.9f;
     const float middle = std::max(ImGui::GetCursorPosX() + 16, (ImGui::GetWindowWidth() - what_w - play_w - 10) / 2);
@@ -207,7 +232,9 @@ void Viewer::draw_top_bar() {
     {
         ImGui::SetCursorPosY(top + 5);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
-        if (ui::icon_button("##play", ui::Icon::Play, session_.started() ? "F5: the game goes on from this frame" : "F5: run the game in the engine", play_name, c.accent, c.accent_ink))
+        if (ui::icon_button("##play", playing ? ui::Icon::Pause : ui::Icon::Play,
+                            playing ? "F5 or Esc: hold the game at this frame" : session_.started() ? "F5: the game goes on from this frame" : "F5: run the game in the engine",
+                            play_name, c.accent, c.accent_ink))
             run(viewer::Cmd::Play);
         ImGui::PopStyleVar();
     }
@@ -228,9 +255,11 @@ void Viewer::draw_top_bar() {
         draw->AddRectFilled({at.x, at.y + 6}, {at.x + mod_w, at.y + h - 6}, warm ? IM_COL32(0x2A, 0x24, 0x18, 255) : c.raised, 6);
         draw->AddText({at.x + 10, at.y + (h - ImGui::GetFontSize()) / 2}, edits_.bad() ? IM_COL32(0xFF, 0x70, 0x60, 255) : warm ? IM_COL32(0xF2, 0xC7, 0x7A, 255) : c.dim, mod.c_str());
         ImGui::SameLine(0, 6);
+        ImGui::BeginDisabled(playing);   // (the Mod goes on and off as the game plays; its edits wait)
         if (ui::icon_button("##undo", ui::Icon::Undo, "Undo (Ctrl+Z)")) run(viewer::Cmd::Undo);
         ImGui::SameLine(0, 0);
         if (ui::icon_button("##redo", ui::Icon::Redo, "Redo (Ctrl+Y)")) run(viewer::Cmd::Redo);
+        ImGui::EndDisabled();
         ImGui::SameLine(0, 0);
         if (ui::icon_button("##options", ui::Icon::Gear, "Options (F1): the picture, the sound, the controls")) run(viewer::Cmd::Options);
     }
@@ -250,10 +279,14 @@ void Viewer::draw_status_bar() {
     if (open && ImGui::BeginMenuBar()) {
         ImGui::PushFont(nullptr, ui::em(0.85f));
         const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(c.dim);
-        ImGui::TextColored(dim, "%s", session_.on_frame() ? "The game is held  ·  F5 goes on" : "A snapshot  ·  O opens another");
+        ImGui::TextColored(dim, "%s", session_.playing()    ? "The game is playing  ·  F5 or Esc holds it"
+                                      : session_.on_frame() ? "The game is held  ·  F5 goes on"
+                                                            : "A snapshot  ·  O opens another");
         ImGui::SameLine(0, 24);
         if (!status_.empty()) {
             ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
+        } else if (session_.playing()) {
+            ImGui::TextColored(dim, "The mouse's buttons are the game's on the picture  ·  F1: options");
         } else {   // (nothing said: what the mouse does, as things are)
             ImGui::TextColored(dim, "%s", selected() ? "Drag the gizmo (W move, E rotate, R scale)  ·  Del: hide it  ·  F: go to it"
                                                      : "Click a model to select it  ·  Right button + W A S D: fly  ·  Alt + buttons: orbit, pan, zoom");

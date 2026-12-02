@@ -294,6 +294,16 @@ are the game's). F2 turns the editor off: the picture alone. Without it (if
 its panels could not be started) the options cannot be opened either, and
 what it would say is in the console.
 
+**Play in the editor** (the Game menu, and the options' Picture page; off as
+the program comes) keeps the editor around a game that goes: the game plays in
+the editor's picture, between the panels, and the button in the bar holds it.
+The panels of a frame (Scene, Frame, Objects, Inspector) and the File, Edit
+and View menus wait until the game is held; the console, the options and
+Calibrate the effects go on working. The keyboard and the pads are the
+game's as ever; the mouse's buttons are the game's only on the picture, so a
+click on a panel or on the bar is no shot, and the arrow is hidden only
+where the guns' sights are drawn.
+
 - **The top bar**: the menus (File, Edit, View, Game, Window, Help; each item
   does what its key does, and names the key), what is in hand, the game's
   button (F5) in the middle, and at the right the Mod (a click turns it off and

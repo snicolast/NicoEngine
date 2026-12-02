@@ -40,7 +40,9 @@ void Viewer::draw_card() {
     const ImVec4 accent = ImGui::ColorConvertU32ToFloat4(c.accent), dim = ImGui::ColorConvertU32ToFloat4(c.dim),
                  good = ImVec4(0.47f, 0.85f, 0.56f, 1), warn = ImVec4(1.0f, 0.44f, 0.38f, 1);
     const float margin = ui::em(0.8f);
-    ImGui::SetNextWindowPos({ImGui::GetMainViewport()->Pos.x + margin, ImGui::GetMainViewport()->Pos.y + margin});
+    // (in the picture's corner: the window's, or the editor's hole where the game plays in it)
+    const bool hole = playing_in_editor() && area_[2] >= 1;
+    ImGui::SetNextWindowPos({ImGui::GetMainViewport()->Pos.x + (hole ? area_[0] : 0.0f) + margin, ImGui::GetMainViewport()->Pos.y + (hole ? area_[1] : 0.0f) + margin});
     ImGui::SetNextWindowBgAlpha(0.78f);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
                                    ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |

@@ -495,6 +495,10 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("With DLAA or DLSS: exact outlines where fog makes scenery the colour of the backdrop, for a second run of it");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
+    bool lamp_turns = look_.lamp_turns;
+    if (ImGui::Checkbox("Two players' torches take turns with the spotlight", &lamp_turns)) look_.lamp_turns = lamp_turns, scene_dirty_ = true;
+    ImGui::TextDisabled("A game frame each: both drawn steady, and the one a player not in the game leaves at the middle left out");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

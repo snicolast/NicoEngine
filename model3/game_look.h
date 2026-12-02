@@ -26,6 +26,7 @@ constexpr float AO_TRACED = nico::Look{}.ao_traced;
 constexpr bool AO_ACTORS = nico::Look{}.ao_actors;
 constexpr bool ACTORS_SOLID = nico::Look{}.actors_solid;
 constexpr bool ALPHA_DLAA = nico::Look{}.alpha_dlaa;
+constexpr bool LAMP_TURNS = nico::Look{}.lamp_turns;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -44,6 +45,7 @@ constexpr float ao_traced = AO_TRACED;
 constexpr bool ao_actors = AO_ACTORS;
 constexpr bool actors_solid = ACTORS_SOLID;
 constexpr bool alpha_dlaa = ALPHA_DLAA;
+constexpr bool lamp_turns = LAMP_TURNS;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -63,6 +65,7 @@ inline nico::Look game_look() {
     l.ao_actors = look::as_read::ao_actors;
     l.actors_solid = look::as_read::actors_solid;
     l.alpha_dlaa = look::as_read::alpha_dlaa;
+    l.lamp_turns = look::as_read::lamp_turns;
     return l;
 }
 #else

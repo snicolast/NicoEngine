@@ -67,20 +67,27 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 bolt_seg[24];   // segments: azimuth (from bolt.z) and elevation of both ends, radians (R3DRenderer::BOLT_SEGMENTS)
     vec4 weather;    // x how much the backdrop turns to a cloud grey, yzw that grey
     vec4 tone;       // x: how much of the contrast curve the world's picture takes (compose.frag; R3DRenderer::set_contrast)
+    vec4 spot2;      // the other player's lamp, both drawn (R3DRenderer::set_lamp_turns): as spot, its colour and reach spot's (z 0: none)
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 
 // Spotlight lobe across the view (spec 7.1) for a view direction given as
 // slopes (x / -z, y / -z): the original's ellipse 1 - r^2, or for the modern
 // torch a bright core fading softly into a dim spill a little past the
-// original rim, with the faint rings of a reflector
-float spot_lobe(vec2 slope) {
-    vec2 e = (slope - atm.spot.xy) * atm.spot.zw;
+// original rim, with the faint rings of a reflector. lamp: centre and 1 / radii
+float lamp_lobe(vec2 slope, vec4 lamp) {
+    vec2 e = (slope - lamp.xy) * lamp.zw;
     float r2 = dot(e, e);
     if (atm.looks.y < 0.5) return max(1.0 - r2, 0.0);
     float r = sqrt(r2);
     float beam = pow(1.0 - smoothstep(0.0, 1.5, r), 1.3) + 0.35 * exp(-r2 * 5.0);
     return beam * (1.0 + 0.05 * sin(r * 19.0) * (1.0 - smoothstep(0.6, 1.2, r)));
+}
+
+// The world viewport's lamps: the spotlight, and the other player's beside it
+float spot_lobe(vec2 slope) {
+    float lobe = lamp_lobe(slope, atm.spot);
+    return atm.spot2.z > 0.0 ? lobe + lamp_lobe(slope, atm.spot2) : lobe;
 }
 
 // The modern torch: its warm colour, and the light it leaves in the night

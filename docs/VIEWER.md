@@ -485,5 +485,13 @@ tracing, the models that move stop the sun whole, the clear texels of their
 cut-outs and their glass too, from any height: a car's decals and windows;
 on here. Off in The Lost World's, where a door hanging open or a barrier is
 such a model as much as a dinosaur: they cast as the scenery does, cut-outs
-by their texture, nothing see-through, nothing high above the ground). A
+by their texture, nothing see-through, nothing high above the ground).
+**Outlines against the picture behind through DLAA** (`ALPHA_DLAA`: with
+DLAA or DLSS, the alpha of the 3D image, where the picture behind shows
+through, goes through DLAA too, a second run of it, as The Lost World's own
+program does; off here, where a plain filter over time does it for a
+fraction of the cost. The two do not draw an edge alike, least where DLSS
+enlarges the image, and the difference is a dark and a light pixel along the
+outline of anything the colour of what is behind it: The Lost World's
+trees in the fog of the T-Rex's forest. On in The Lost World's). A
 `look.h` written before a value existed gets the engine's.

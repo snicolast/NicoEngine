@@ -60,8 +60,9 @@ public:
     // GENERAL with storage usage. jitter: sub-pixel offset of the projection
     // in pixels; reset: history must be discarded (camera cut, resize).
     // channel 0 is the image itself; channel 1 runs a second, independent
-    // DLAA (no longer used: the renderer smooths the alpha over time itself,
-    // alpha_taa.frag, for a fraction of the cost).
+    // DLAA (the image's alpha where a game asks for it,
+    // R3DRenderer::set_alpha_through_dlaa: the renderer otherwise smooths
+    // the alpha over time itself, alpha_taa.frag, for a fraction of the cost).
     // width, height: the inputs' size; out_width, out_height: the output's
     // (the same: DLAA; larger: DLSS at its quality setting)
     // draw_width, draw_height: the part of the inputs drawn this image, from

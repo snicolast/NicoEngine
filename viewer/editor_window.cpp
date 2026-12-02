@@ -490,6 +490,9 @@ void Viewer::draw_look() {
     bool actors_solid = look_.actors_solid;
     if (ImGui::Checkbox("Moving models solid to the sun's rays", &actors_solid)) look_.actors_solid = actors_solid, scene_dirty_ = true;
     ImGui::TextDisabled("With ray tracing, their cut-outs and glass cast whole, at any height (cars); off: as the scenery (doors, barriers)");
+    bool alpha_dlaa = look_.alpha_dlaa;
+    if (ImGui::Checkbox("Outlines against the picture behind through DLAA", &alpha_dlaa)) look_.alpha_dlaa = alpha_dlaa, scene_dirty_ = true;
+    ImGui::TextDisabled("With DLAA or DLSS: exact outlines where fog makes scenery the colour of the backdrop, for a second run of it");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
     const bool changed = !(look_ == look_saved_);

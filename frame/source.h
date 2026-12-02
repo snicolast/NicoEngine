@@ -82,6 +82,14 @@ struct Look {
     // see-through, nothing high above the ground (a game whose doors, fences
     // and barriers are such models as much as its creatures)
     bool actors_solid = true;
+    // DLAA and DLSS: the alpha of the 3D image (where the picture behind
+    // shows through) goes through DLAA too, a second run of it, not the
+    // renderer's own plain filter over time, which costs a fraction. The
+    // two do not draw an edge alike, least where DLSS enlarges the image: a
+    // dark and a light pixel along every outline, seen where a thing is the
+    // colour of what is behind it (a game whose fog hides scenery against a
+    // fogged backdrop)
+    bool alpha_dlaa = false;
     bool operator==(const Look&) const = default;
 };
 

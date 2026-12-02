@@ -327,6 +327,7 @@ static void test_extras() {
         soft.ao_radius = 12.0f, soft.ao_low = 25.0f, soft.ao_high = 35.0f, soft.ao_traced = 2.0f;
         soft.ao_actors = true;
         soft.actors_solid = false;
+        soft.alpha_dlaa = true;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
@@ -341,6 +342,7 @@ static void test_extras() {
               levels_of(none, soft).ao_traced == 2);
         CHECK(!levels_of(none).ao_actors && levels_of(none, soft).ao_actors);
         CHECK(levels_of(none).actors_solid && !levels_of(none, soft).actors_solid);
+        CHECK(!levels_of(none).alpha_dlaa && levels_of(none, soft).alpha_dlaa);
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -360,6 +362,7 @@ static void test_extras() {
               text.find("constexpr float AO_HIGH = 35.0f;") != std::string::npos && text.find("constexpr float AO_TRACED = 2.00f;") != std::string::npos);
         CHECK(text.find("constexpr bool AO_ACTORS = true;") != std::string::npos);
         CHECK(text.find("constexpr bool ACTORS_SOLID = false;") != std::string::npos);
+        CHECK(text.find("constexpr bool ALPHA_DLAA = true;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))
             CHECK(text.find('.', at) < text.find("f;", at) && text.find("f;", at) < text.find('\n', at));

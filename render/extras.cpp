@@ -144,6 +144,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.ao_traced = std::clamp(look.ao_traced, 0.0f, 4.0f);
     l.ao_actors = look.ao_actors;
     l.actors_solid = look.actors_solid;
+    l.alpha_dlaa = look.alpha_dlaa;
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -190,10 +191,12 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr bool AO_ACTORS = %s;\n\n"
                "// ACTORS_SOLID: ray tracing: the models that move stop the sun's rays whole (their cut-outs, their glass, at any height)\n"
                "constexpr bool ACTORS_SOLID = %s;\n\n"
+               "// ALPHA_DLAA: DLAA and DLSS: the 3D image's alpha goes through DLAA too (exact outlines against the picture behind)\n"
+               "constexpr bool ALPHA_DLAA = %s;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
-            look.actors_solid ? "true" : "false");
+            look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false");
     return fclose(f) == 0;
 }
 

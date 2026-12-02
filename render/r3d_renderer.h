@@ -412,6 +412,20 @@ private:
 
     Image text_cells_;   // per 8x8 cell of the foreground: high-resolution text slot and colours
     Image sky_coords_;   // per back layer pixel: backdrop replacement picture and position (tilegen.h)
+    // The drawn skies' clouds (sky_fields.frag) as a panorama of the pair of
+    // sky layers that the composition shades and samples, in place of working
+    // the clouds out for every pixel of the sky: a strip of it is redrawn per
+    // picture while a drawn sky shows (record_sky_fields)
+    static constexpr uint32_t SKY_FIELDS_W = 1024, SKY_FIELDS_H = 2048;   // 2 texels per layer pixel each way
+    static constexpr uint32_t SKY_FIELDS_ROWS = 64;                       // per picture: the whole in 32 pictures
+    Image sky_fields_;
+    VkSampler sky_sampler_ = VK_NULL_HANDLE;   // linear, wrapping around
+    VkPipelineLayout sky_layout_ = VK_NULL_HANDLE;
+    VkPipeline sky_fields_pipe_ = VK_NULL_HANDLE;
+    uint32_t sky_fields_row_ = 0;       // the next strip starts here
+    float sky_fields_drift_ = -1.0f;    // the clouds' drift at the last strip drawn (below 0: none yet)
+    bool sky_drawn_ = false;            // some back layer pixel shows a drawn sky (set_sky_coords)
+    void record_sky_fields(const Frame& f);
     Image texture_ram_, back_, front_, color_, depth_, color_ms_;   // color_ms_: MSAA target, resolved into color_
     Image motion_, dlaa_out_;   // DLAA / DLSS: motion vectors (pixels, RG16F) and the anti-aliased (and upscaled) image
     // The 3D image's alpha with DLAA, smoothed over time (alpha_taa.frag):

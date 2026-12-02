@@ -1,15 +1,15 @@
 // A sky drawn anew (a frame's drawn skies: nico_frame.h, DrawnSky): a
 // gradient with soft clouds, on the game's two sky layers as a panorama that
 // wraps around the camera (the lower one with the horizon, the upper one
-// above it). The Lost World Native's own (its shaders/sky_procedural.glsl),
-// as it is: the game's sky_procedural.cpp has the same sky for the CPU, which
-// makes the picture that stands in for the layer's own pixels (the frame's
-// picture behind the views), so keep this in step with that.
+// above it). It came from The Lost World Native's own renderer, as it was:
+// the game's sky_procedural.cpp has the same sky for the CPU, which makes the
+// picture that stands in for the layer's own pixels (the frame's picture
+// behind the views), and its test reads this file: keep the two in step.
 //
-// The game's own renderer draws the clouds (sky_fields: dozens of noise
-// evaluations a point) into a panorama, a strip of it per frame, and shades
-// that; compose.frag here works them out for every pixel of the sky
-// (sky_procedural), which costs more on the graphics card.
+// The clouds (sky_fields: dozens of noise evaluations a point) are drawn into
+// a panorama, a strip of it per picture (sky_fields.frag), and compose.frag
+// shades what it reads there (sky_shade): working them out for every pixel
+// of the sky costs far more on the graphics card.
 
 float sky_hash(ivec2 p) {
     uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u;

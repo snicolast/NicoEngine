@@ -19,6 +19,7 @@ layout(set = 1, binding = 0) uniform sampler2D bloom;   // blurred glow of lumin
 layout(set = 0, binding = 7) uniform sampler2D scene3d_alpha;   // alpha of the 3D image, in red
 layout(set = 0, binding = 9) uniform sampler2D sky_coords;   // backdrop replacements (sky_pack.h, tilegen.h)
 layout(set = 0, binding = 8) uniform sampler2D sight_pictures[2];   // the players' own gun sights (set_sight_picture)
+layout(set = 0, binding = 10) uniform sampler2D sky_fields_panorama;   // the drawn skies' clouds (sky_fields.frag)
 layout(set = 1, binding = 2) uniform sampler2D diffusion;   // the picture behind the HUD, blurred (bloom.frag)
 layout(set = 1, binding = 1) uniform sampler2D exposure_log;   // 1x1: average log brightness of the 3D image, eased
 layout(set = 1, binding = 3) uniform sampler2D bloom_tight;   // the same glow, blurred only a little (halos)
@@ -34,7 +35,7 @@ layout(push_constant) uniform Compose {
     vec4 hud;         // x: shift of the race HUD's corners towards the screen edges (2D pixels, 0 = none; at most a 16:9 view's); y: 1 = HDR lighting;
                       // z: brightness offset of the foreground layers (fades), applied to the overlays;
                       // w: 1 = background layers continue beside the 4:3 area
-    vec4 sky;         // x: how far the clouds of the drawn skies have drifted (sky_procedural.glsl);
+    vec4 sky;         // x: how far the clouds of the drawn skies have drifted (unused here: it is in their panorama);
                       // y > 0: glow mode, for the bloom: only the bright part of the sky, times y;
                       // z: 1 = a sun in the drawn skies (sky_sun);
                       // w: 1 = mask mode, for the light shafts: the visible sky around the sun;
@@ -198,6 +199,14 @@ vec4 layer(sampler2D tex, vec2 q, ivec2 size) {
 
 #include "sky_procedural.glsl"
 
+// A drawn sky at a point of the layers (sky_procedural), with the clouds read
+// from the panorama sky_fields.frag keeps drawn (x wraps around)
+vec3 sky_panorama(vec2 at, vec3 sky, vec3 lit) {
+    float t = sky_t(at.y);
+    vec3 f = texture(sky_fields_panorama, vec2(at.x / 512.0, t)).xyz;
+    return sky_shade(f, t, sky, lit);
+}
+
 // ---- Backdrop replacements ---------------------------------------------------
 // The back layer pixels that show a replaced backdrop say which picture and
 // which point of its 512x512 layer they show; the picture is sampled in
@@ -208,7 +217,7 @@ const uint SKY_FIRST_SLOT = 56u;        // screen_2d.h: SKY_FIRST_SLOT
 // Which sky and which point of it each back layer pixel shows (a frame's
 // drawn skies: frame_scene.h, fit_skies): a picture sampled in between, or
 // a sky drawn anew at that point, with soft clouds that drift
-// (sky_procedural.glsl, worked out here for every pixel of the sky). dx, dy:
+// (sky_procedural.glsl, its clouds read from their panorama). dx, dy:
 // screen derivatives of qb * SIZE_BACK / 512 (explicit, as the position
 // wraps every 512 pixels)
 bool sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
@@ -233,9 +242,9 @@ bool sky_layer(vec2 qb, vec2 dx, vec2 dy, inout vec4 back) {
         vec3 lit = mix(texelFetch(sky_coords, ivec2(table + band * 2 + 1, SIZE_BACK.y), 0).rgb,
                        texelFetch(sky_coords, ivec2(table + next * 2 + 1, SIZE_BACK.y), 0).rgb, fy - float(band));
         if ((b.b & 64u) != 0u) {   // the sky above the one with the horizon
-            s = vec4(sky_procedural(vec2(at.x, y - 512.0), pc.sky.x, sky, lit), 1.0);
+            s = vec4(sky_panorama(vec2(at.x, y - 512.0), sky, lit), 1.0);
         } else {
-            vec3 c = sky_procedural(vec2(at.x, y), pc.sky.x, sky, lit);
+            vec3 c = sky_panorama(vec2(at.x, y), sky, lit);
             // The trees along the horizon: the dark parts of the bottom rows
             // of its own picture, where the card has it
             if (y > 455.0 && texelFetch(sky_coords, ivec2(table, SIZE_BACK.y), 0).a > 0.5) {
@@ -283,7 +292,7 @@ vec3 sky_night(vec2 p) {
     const float DIM = 0.33;
     vec3 sky = mix(vec3(0.050, 0.070, 0.130), vec3(0.012, 0.020, 0.050), smoothstep(0.0, 0.6, t)) / DIM;
     vec3 lit = vec3(0.17, 0.19, 0.25) / DIM;
-    return min(sky_procedural(at, pc.sky.x, sky, lit) * DIM, vec3(1.0));
+    return min(sky_panorama(at, sky, lit) * DIM, vec3(1.0));
 }
 
 // ---- High-resolution text ----------------------------------------------------

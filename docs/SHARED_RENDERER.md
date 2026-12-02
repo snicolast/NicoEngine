@@ -106,7 +106,11 @@ Part 2: where a public game takes the renderer from. *Decided:* NicoEngine is pu
 Part 3: The Lost World deletes its own renderer (`r3d_renderer.*`, `r3d_raytrace.*`, `vk_presenter.*`,
 `ui_overlay.*`, `dlss*`, `r3d_rain.*`, `r3d_shelter.*`, the shaders) and builds the shared one; its scene
 builder, tile generator and packs stay the game's. The picture is compared with today's before it is merged:
-a player sees no change.
+a player sees no change. The game names the commit of this repository it builds (`third_party/deps.txt`
+there, an archive checked against its SHA-256 like its other downloads), and a build of this engine with
+the game in it compiles the game's scene builder against `render/`'s own `image_io` (the game has none
+then) with `NICO_IN_ENGINE` defined, which every game source wrapped for the engine sees: the game keeps
+under it the form of its scene that its adapter reads.
 
 ## Part 3: what is in the way (read from both, 2026-12-02; nothing measured yet)
 
@@ -128,7 +132,7 @@ smallest change. What does not match yet:
 | Soft particles | every see-through polygon of the world fades where it nears what is behind it, the untextured ones and what lies flat on a surface too: decals, the patches of shade on the ground, leaves in layers come out thinner | the textured ones only, and not what lies along the surface behind it. Kept as this renderer has it (decided 2026-12-02): the game will look a little denser with the effect on, the one difference in the picture accepted as an improvement |
 | Scenery that just came into the distance | fades in with the haze from the 2D layer behind it (`R3D_FADE_IN_SHIFT`, 8 bits) | the same for a scene that marks it: `R3D_APPEARS` and how much in the top 6 bits (`haze_appears`, `atmosphere.glsl`; the 3D pass has the 2D layer behind for it). The game's own builder marks it; no frame says so yet (a material trait) |
 | A pack's pictures for the backdrops (`textures/sky`, 42 of them) | in the place of the game's skies and backdrops, at their own size | the same, through the frame (`DrawnSky::picture`; `model3/screen_pack` gives the game's finder the pack's `sky/` folder). They were missing: the arcade's own sky showed, coarse and in 15-bit colours |
-| The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |
+| The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | the same panorama (`sky_fields.frag`, `record_sky_fields`), drawn only while a drawn sky shows. They were worked out for each pixel of the sky until the game was about to leave its own renderer: with its procedural sky on, as it is from the start, every player would have paid for it |
 | Traced shadows and occlusion | its own `raytrace.glsl` | Sega Rally 2's, grown since (the culled faces, the cut-outs' levels) |
 | The 3D image's alpha with DLAA and DLSS | through DLAA too, a second run | the game's choice: `set_alpha_through_dlaa`, from its `look.h` (`ALPHA_DLAA`; the plain filter over time, `alpha_taa.frag`, where it has none). The filter's edge is softer than DLAA's where DLSS enlarges the image: trees the fog had hidden against the fogged backdrop showed their outlines |
 | What a moving model casts, traced | as the scenery: its cut-outs by their texture, nothing see-through, nothing above 35 units (a model not aligned with the scenery is one: a door hanging open, a barrier, as much as a dinosaur) | the game's: `set_actors_solid`, from its `look.h` (`ACTORS_SOLID`; where it has none they are solid whole, glass and cut-outs too, from any height: Sega Rally 2's cars) |

@@ -23,6 +23,7 @@
 #include "r3d.vert.h"
 #include "r3d_rt.vert.h"
 #include "rays.frag.h"
+#include "sky_fields.frag.h"
 #include "switches.h"
 
 namespace {
@@ -269,6 +270,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_buffer(layer_staging_, (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
         return false;
+    // The drawn skies' clouds, drawn a strip per picture (record_sky_fields)
+    if (!create_image(sky_fields_, SKY_FIELDS_W, SKY_FIELDS_H, VK_FORMAT_R8G8B8A8_UNORM,
+                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | sampled, VK_IMAGE_ASPECT_COLOR_BIT))
+        return false;
     // What the GPU reads every image (the vertices, several times a frame)
     // goes to its own memory when there is some the host can write
     if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true)) return false;
@@ -308,7 +313,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         transition(cmd, exposure_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkClearColorValue zero{};
         VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &blank_color_}) {
+        for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &blank_color_}) {
             transition(cmd, *img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(cmd, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
             transition(cmd, *img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -335,6 +340,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateSampler(dev_, &si, nullptr, &replace_sampler_);
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     vkCreateSampler(dev_, &si, nullptr, &overlay_sampler_);
+    // The sky panorama wraps around the camera (x), from horizon to zenith (y)
+    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    si.anisotropyEnable = VK_FALSE;
+    si.maxAnisotropy = 1.0f;
+    si.maxLod = 0.0f;
+    si.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    vkCreateSampler(dev_, &si, nullptr, &sky_sampler_);
 
     // Ray tracing, when the GPU has it: its acceleration structure is built once
     // empty here, so the descriptors always point at a valid one
@@ -395,9 +407,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     li.pNext = nullptr;
     // 5: high-resolution text atlas (only bound when there is one), 6: text cells,
     // 7: alpha of the 3D image (in red), 9: backdrop replacement coordinates,
-    // 8: the players' own sight pictures (only bound when there is one)
+    // 8: the players' own sight pictures (only bound when there is one),
+    // 10: the drawn skies' clouds (sky_fields_)
     // (the bloom, exposure, diffusion, tight bloom and light shafts: set 1, compose_fx_layout_)
-    VkDescriptorSetLayoutBinding cb[10];
+    VkDescriptorSetLayoutBinding cb[11];
     for (uint32_t i = 0; i < 3; i++)
         cb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PICTURE_SLOTS, VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -407,11 +420,12 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     cb[7] = {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[8] = {9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[9] = {8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2, VK_SHADER_STAGE_FRAGMENT_BIT};
-    VkDescriptorBindingFlags cflags[10] = {0, 0, 0, pending, 0, pending, 0, 0, 0, pending};
-    bfi.bindingCount = 10;
+    cb[10] = {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
+    VkDescriptorBindingFlags cflags[11] = {0, 0, 0, pending, 0, pending, 0, 0, 0, pending, 0};
+    bfi.bindingCount = 11;
     bfi.pBindingFlags = cflags;
     li.pNext = &bfi;
-    li.bindingCount = 10;
+    li.bindingCount = 11;
     li.pBindings = cb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &compose_set_layout_);
     li.pNext = nullptr;
@@ -436,7 +450,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 60 + texture_slots_ + PICTURE_SLOTS},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 61 + texture_slots_ + PICTURE_SLOTS},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
@@ -541,6 +555,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     w.dstBinding = 9;
     w.pImageInfo = &sky;
     vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
+    VkDescriptorImageInfo fields{sky_sampler_, sky_fields_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    w.dstBinding = 10;
+    w.pImageInfo = &fields;
+    vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
 
     VkPushConstantRange pr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ViewportPush)};
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -560,6 +578,9 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     pli.pSetLayouts = &bloom_set_layout_;
     pli.pPushConstantRanges = &bpr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &bloom_layout_);
+    pli.setLayoutCount = 0;   // the sky panorama: push constants only (the drift, in 16 bytes as well)
+    vkCreatePipelineLayout(dev_, &pli, nullptr, &sky_layout_);
+    pli.setLayoutCount = 1;
     pli.pSetLayouts = &alpha_set_layout_;
     VkPushConstantRange tpr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};   // (its texel size and the share drawn)
     pli.pPushConstantRanges = &tpr;
@@ -760,6 +781,7 @@ bool R3DRenderer::create_pipelines() {
                                        : load(spv_ao_frag, sizeof(spv_ao_frag));
     VkShaderModule aoa_fs = load(spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
     VkShaderModule alpha_fs = load(spv_alpha_taa_frag, sizeof(spv_alpha_taa_frag));
+    VkShaderModule sky_fs = load(spv_sky_fields_frag, sizeof(spv_sky_fields_frag));
     VkShaderModule probe_fs = rt_.ready() ? load(spv_car_probe_rt_frag, sizeof(spv_car_probe_rt_frag))
                                           : load(spv_car_probe_frag, sizeof(spv_car_probe_frag));
     bool motion = motion_pass_ = dlaa_.ready();
@@ -770,7 +792,7 @@ bool R3DRenderer::create_pipelines() {
     // made (make_pipeline)
     bool kept = vk_->pipelines_kept(shaders);
     wait_made_ = 0;
-    wait_of_ = starting_ && !kept ? 15 : 0;
+    wait_of_ = starting_ && !kept ? 16 : 0;
     if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -820,10 +842,11 @@ bool R3DRenderer::create_pipelines() {
     ao_apply_glow_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
                                     .samples = samples_, .multiply = true});
     alpha_taa_ = make_pipeline({.vs = c_vs, .fs = alpha_fs, .layout = alpha_layout_, .color = VK_FORMAT_R8_UNORM});
+    sky_fields_pipe_ = make_pipeline({.vs = c_vs, .fs = sky_fs, .layout = sky_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM});
     // The cars' light probes: blended over the stored ones by the alpha the shader gives
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
-    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
     if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
     wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
@@ -832,7 +855,7 @@ bool R3DRenderer::create_pipelines() {
                            {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
                            {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
                            {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
-                           {alpha_taa_, "alpha_taa"}, {car_probe_pass_, "car_probe"}})
+                           {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"}})
         if (!p) {
             fprintf(stderr, "[vulkan] no %s pipeline%s\n", name, rt_.ready() ? " (ray tracing on)" : "");
             ok = false;
@@ -842,7 +865,8 @@ bool R3DRenderer::create_pipelines() {
 
 void R3DRenderer::destroy_pipelines() {
     for (VkPipeline* p : {&opaque_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
-                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &alpha_taa_, &car_probe_pass_})
+                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &alpha_taa_, &sky_fields_pipe_,
+                          &car_probe_pass_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
 }
 
@@ -1188,6 +1212,12 @@ void R3DRenderer::set_text_cells(const uint32_t* cells) {
 void R3DRenderer::set_sky_coords(const uint32_t* coords) {
     memcpy(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES, coords,
            SKY_COORDS_BYTES);
+    // Whether some pixel shows a drawn sky (compose.frag, sky_layer: one
+    // that is taken, with blue's top bit): only then are its clouds drawn
+    const size_t pixels = size_t(SKY_COORDS_W) * SCREEN_H;
+    size_t i = 0;
+    while (i < pixels && (coords[i] & 0x80000080u) != 0x80000080u) i++;
+    sky_drawn_ = i < pixels;
 }
 
 // (the motion is solved here, once the frame's layers, scene and shift are
@@ -2135,6 +2165,52 @@ float R3DRenderer::gi_turn() const {
     return dlaa_.ready() && turning ? turn - std::floor(turn) : 0.0f;
 }
 
+// How far the clouds of the drawn skies have drifted (sky_procedural.glsl):
+// with the time since the first picture, whatever the game is at
+static float clouds_drift() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * 0.005f;
+}
+
+// The drawn skies' clouds into their panorama (sky_fields.frag): a strip of
+// SKY_FIELDS_ROWS rows per picture, the whole of it when the last strip is
+// from too long ago (the first time, or when no drawn sky showed for a
+// while). The clouds drift about a layer pixel every three seconds, so the
+// strips drawn in turn over the panorama's 32 pictures differ by far less
+// than a pixel. Nothing is drawn while no drawn sky shows
+void R3DRenderer::record_sky_fields(const Frame& f) {
+    if (!sky_drawn_ && night_level_ < 0.004f) return;   // (the night sky: too faint to show below that)
+    VkCommandBuffer cmd = f.cmd;
+    const float drift = clouds_drift();
+    // (a layer pixel is 1/64 of the drift's unit: sky_procedural.glsl)
+    const bool all = sky_fields_drift_ < 0.0f || drift - sky_fields_drift_ > 1.0f / 64.0f;
+    uint32_t y0 = all ? 0 : sky_fields_row_;
+    uint32_t rows = all ? sky_fields_.h : SKY_FIELDS_ROWS;
+    sky_fields_row_ = (y0 + rows) % sky_fields_.h;
+    sky_fields_drift_ = drift;
+    transition(cmd, sky_fields_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    a.imageView = sky_fields_.view;
+    a.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    a.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;   // the other strips stay
+    a.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    ri.renderArea = {{0, int32_t(y0)}, {sky_fields_.w, rows}};
+    ri.layerCount = 1;
+    ri.colorAttachmentCount = 1;
+    ri.pColorAttachments = &a;
+    vkCmdBeginRendering(cmd, &ri);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sky_fields_pipe_);
+    VkViewport whole{0, 0, float(sky_fields_.w), float(sky_fields_.h), 0, 1};   // uv over the whole panorama
+    vkCmdSetViewport(cmd, 0, 1, &whole);
+    vkCmdSetScissor(cmd, 0, 1, &ri.renderArea);
+    float sp[4] = {drift, 0, 0, 0};
+    vkCmdPushConstants(cmd, sky_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(sp), sp);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+    transition(cmd, sky_fields_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
 // Ray tracing: this image's world into the acceleration structure the 3D pass
 // traces the sun shadows through. Before anything binds the 3D pass's
 // descriptors, which may have to point at a new cut-out buffer
@@ -2808,13 +2884,6 @@ bool R3DRenderer::hud_between_screens() const {
     return !scene_ || std::none_of(scene_->viewports.begin(), scene_->viewports.end(), [](const R3DViewport& v) { return v.world; });
 }
 
-// How far the clouds of the drawn skies have drifted (sky_procedural.glsl):
-// with the time since the first picture, whatever the game is at
-static float clouds_drift() {
-    static const auto start = std::chrono::steady_clock::now();
-    return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * 0.005f;
-}
-
 R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     static_assert(sizeof(ComposePush) == 128, "compose.frag push constant block (128: all a device must take)");
     const VkExtent2D extent = f.extent;
@@ -3187,6 +3256,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     f.jitter_y = jitter_y;
     f.alpha_seed = alpha_seed;
 
+    record_sky_fields(f);   // (its time counts with the uploads')
     if (gpu_times_) gpu_time_mark(cmd, GPU_UPLOADS);
     record_ray_tracing(f);
     if (gpu_times_) gpu_time_mark(cmd, GPU_RT);
@@ -3363,7 +3433,7 @@ void R3DRenderer::shutdown() {
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
-    for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
+    for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
                         &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);

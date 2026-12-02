@@ -1,4 +1,4 @@
-// The Lost World's own program's (its src/video/sky_motion.cpp), as it is
+// sky_motion.h. It came from The Lost World Native's own renderer, as it was
 #include "sky_motion.h"
 
 #include <algorithm>

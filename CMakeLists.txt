@@ -139,6 +139,10 @@ function(nico_wrap out namespace folder)
             list(PREPEND system "windows.h")
         endif()
         set(text "// Made by CMakeLists.txt (nico_wrap): ${source} inside a namespace of its game's own.\n")
+        # (a game's source can tell it is the engine that compiles it: one that
+        # draws with the engine's renderer builds its scene in that renderer's
+        # form for itself, and in the form the adapter reads here)
+        string(APPEND text "#ifndef NICO_IN_ENGINE\n#define NICO_IN_ENGINE 1\n#endif\n")
         # (the engine's code never has Windows' min and max in its way)
         string(APPEND text "#ifndef NOMINMAX\n#define NOMINMAX\n#endif\n")
         if(lean)
@@ -241,8 +245,23 @@ function(nico_model3_game id dir)
     foreach(f ${G_SOURCES} ${NICO_GAME_ADAPTER_SOURCES})
         list(APPEND own ${video}/${f})
     endforeach()
-    # (the game's side before the engine's: both have files of the same name)
-    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame)
+    # (the game's side before the engine's: both have files of the same name.
+    # The engine's own folder last: a game that draws with the engine's
+    # renderer asks for that renderer's headers by <render/...>)
+    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR})
+    # The reading of pictures (image_io.h, which the adapter asks for too):
+    # the game's own, or, for a game that draws with the engine's renderer,
+    # that renderer's, which the engine has already (render/image_io.cpp;
+    # the tests here take it by themselves)
+    set(image_io)
+    set(engine_image_io)
+    if(EXISTS ${video}/image_io.cpp)
+        set(image_io ${video}/image_io.cpp)
+    else()
+        set(engine_image_io ${CMAKE_SOURCE_DIR}/render/image_io.cpp)
+        list(APPEND include ${CMAKE_SOURCE_DIR}/render)
+    endif()
+    set(NICO_IMAGE_IO_${id} "${engine_image_io}" PARENT_SCOPE)
     nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/model3-${id}
         INCLUDE ${include}
         SOURCES
@@ -258,7 +277,7 @@ function(nico_model3_game id dir)
             ${video}/r3d_scene.cpp
             ${video}/r3d_screen.cpp
             ${video}/r3d_world.cpp
-            ${video}/image_io.cpp
+            ${image_io}
             ${video}/tilegen.cpp
             ${video}/sky_pack.cpp
             ${packs}
@@ -281,7 +300,7 @@ function(nico_model3_game id dir)
             INCLUDE ${include} ${CMAKE_SOURCE_DIR}/render
             SOURCES tests/adapter_test.cpp
             MAIN adapter_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp render/frame_scene.cpp render/real3d_textures.cpp)
+        add_executable(${test} ${test_source} frame/free_view.cpp render/frame_scene.cpp render/real3d_textures.cpp ${engine_image_io})
         target_include_directories(${test} PRIVATE ${include} render)
         target_link_libraries(${test} PRIVATE model3_${id} ole32 windowscodecs)
         if(MSVC)
@@ -476,7 +495,11 @@ const int g_fn_count = 1;
     endif()
 
     set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${dir}/src/runtime ${dir}/src/video
-        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/modules ${CMAKE_SOURCE_DIR}/api ${CMAKE_SOURCE_DIR}/host)
+        ${gen} ${game_include} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/modules ${CMAKE_SOURCE_DIR}/api ${CMAKE_SOURCE_DIR}/host
+        ${CMAKE_SOURCE_DIR})   # (the engine's own folder: a game's <render/...>, as in nico_model3_game)
+    if(NICO_IMAGE_IO_${id})   # (... and image_io.h, for a game without its own)
+        list(APPEND include ${CMAKE_SOURCE_DIR}/render)
+    endif()
     nico_wrap(sources nico_${id} ${CMAKE_BINARY_DIR}/live-${id}
         INCLUDE ${include}
         SOURCES
@@ -551,7 +574,8 @@ const int g_fn_count = 1;
             INCLUDE ${include}
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp modules/light_guns.cpp)
+        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp modules/light_guns.cpp
+                       ${NICO_IMAGE_IO_${id}})
         target_include_directories(${test} PRIVATE ${include})
         # (a game that gives its table: the test's stands in for it, by the game's own name of it)
         if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
@@ -731,7 +755,7 @@ endif()
 # SHA-256 (they are not kept here: the SDK's license does not allow
 # redistributing it), with the nvngx_dlss.dll the engine loads next to
 # NicoEngine.exe. NGX links with MSVC only: built with another compiler the
-# engine looks for dlss_bridge.dll next to it instead (The Lost World's
+# engine looks for dlss_bridge.dll next to it instead (Sega Rally 2 Native's
 # tools/dlss_bridge makes it). Without either, or on a graphics card without
 # DLSS, those choices fall back to MSAA
 option(NICO_DLSS "DLAA and DLSS (NVIDIA): download NVIDIA's DLSS SDK into the build folder" ON)
@@ -956,6 +980,10 @@ if(NICO_TESTS)
     add_executable(sky_motion_test tests/sky_motion_test.cpp render/sky_motion.cpp)
     target_include_directories(sky_motion_test PRIVATE render)
     add_test(NAME sky_motion COMMAND sky_motion_test)
+    # The roof over the camera, which keeps the rain out of the indoor scenes: worlds made up by the test
+    add_executable(r3d_shelter_test tests/r3d_shelter_test.cpp render/r3d_shelter.cpp)
+    target_include_directories(r3d_shelter_test PRIVATE render frame)
+    add_test(NAME r3d_shelter COMMAND r3d_shelter_test)
     # Start-up's picture: its layout, the mark kept inside the program and the line Windows draws
     add_executable(wait_picture_test tests/wait_picture_test.cpp render/wait_picture.cpp render/logo_png.cpp render/image_io.cpp)
     target_include_directories(wait_picture_test PRIVATE frame render)
@@ -963,6 +991,7 @@ if(NICO_TESTS)
     add_test(NAME wait_picture COMMAND wait_picture_test)
     if(MSVC)
         target_compile_options(sky_motion_test PRIVATE /W4 /utf-8)
+        target_compile_options(r3d_shelter_test PRIVATE /W4 /utf-8)
         target_compile_options(wait_picture_test PRIVATE /W4 /utf-8)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
         target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)

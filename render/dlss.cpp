@@ -1,4 +1,4 @@
-// The Lost World's own program's (its src/video/dlss.cpp), as it is
+// DLAA and DLSS through NVIDIA's NGX (dlss.h). It came from The Lost World Native's own renderer, as it was
 #include "dlss.h"
 
 #include <cstdio>

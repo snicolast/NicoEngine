@@ -177,7 +177,7 @@ private:
 };
 
 // The editor's letters: as tall as a desktop program's, and how much smaller or bigger they may be set
-constexpr int TEXT_SIZE = 14, TEXT_SIZE_LEAST = 12, TEXT_SIZE_MOST = 20;
+constexpr int TEXT_SIZE = 16, TEXT_SIZE_LEAST = 12, TEXT_SIZE_MOST = 20;
 
 class Viewer {
 public:

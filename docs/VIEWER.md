@@ -300,8 +300,8 @@ own letters: Inter, which the program keeps inside itself (the typeface of
 many editors, Unity's among them), or Windows' own, Segoe UI. What is all as
 wide (ids, numbers, the console) is Consolas with either.
 
-**Text size** (the same page) is how tall they are: 14 pixels as the program
-comes, a desktop program's size, 12 to 20; on a screen Windows scales (125%,
+**Text size** (the same page) is how tall they are: 16 pixels as the program
+comes, 12 to 20; on a screen Windows scales (125%,
 150%) they are scaled with it. The window's size does not change them.
 
 **Text** (the same page) is how those letters are fitted to the screen's

@@ -72,6 +72,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_shadow_look(l.shadow_depth, l.shadow_range, l.shadow_indoors);
     r3d_.set_occlusion_look(l.ao_radius, l.ao_low, l.ao_high, l.ao_traced, l.ao_actors);
     r3d_.set_actors_solid(l.actors_solid);
+    r3d_.set_alpha_through_dlaa(l.alpha_dlaa);
     r3d_.set_shadows(l.shadows);
     r3d_.set_car_light(l.car_probes, l.car_shadows);
     r3d_.set_ray_tracing(l.ray_tracing);

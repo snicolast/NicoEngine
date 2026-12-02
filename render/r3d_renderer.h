@@ -219,6 +219,10 @@ public:
     // Ray tracing as the game is calibrated: whether the models that move
     // stop the sun's rays whole (R3DRayTracer::prepare's actors_solid)
     void set_actors_solid(bool on) { actors_solid_ = on; }
+    // DLAA and DLSS as the game is calibrated: the 3D image's alpha through
+    // DLAA too, a second run (as The Lost World's own program does), instead
+    // of the plain filter over time (alpha_taa.frag). From the next picture
+    void set_alpha_through_dlaa(bool on) { alpha_dlaa_ = on; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -403,6 +407,9 @@ private:
     // written to alpha_out_, which the composition uses, then kept in alpha_history_
     Image alpha_out_, alpha_history_;
     bool alpha_history_valid_ = false;
+    // ... or DLAA's own second run over it (set_alpha_through_dlaa), grey in RGBA
+    Image dlaa_alpha_;
+    bool alpha_dlaa_ = false;
     Image glow_, glow_ms_;      // bloom source written by the 3D pass (glow_ms_: MSAA, resolved into glow_)
     Image bloom_a_, bloom_b_, bloom_c_;   // bloom at a quarter of the size: reduced and blurred (wide in bloom_a_, tight in bloom_c_)
     float bloom_strength_ = 0;
@@ -531,6 +538,7 @@ private:
     float light_gain_ = 1.0f;   // the --light-gain multiplier
     bool motion_pass_ = false;   // pipelines and targets carry motion vectors (DLAA started)
     VkImageView composed_view_ = VK_NULL_HANDLE;   // 3D image the composition samples
+    VkImageView composed_alpha_ = VK_NULL_HANDLE;  // ... and its alpha
     uint64_t scene_serial_ = 0, drawn_serial_ = 0, jitter_index_ = 0;
     float drawn_interp_ = 1.0f;   // interpolation of the previously displayed image
     Buffer texture_staging_, layer_staging_, vertices_;

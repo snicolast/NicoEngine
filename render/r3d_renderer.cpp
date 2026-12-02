@@ -908,6 +908,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
     destroy_image(dlaa_out_);
     destroy_image(alpha_out_);
     destroy_image(alpha_history_);
+    destroy_image(dlaa_alpha_);
     for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_, &rays_a_, &rays_b_})
         destroy_image(*img);
     create_image(color_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -986,6 +987,9 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         create_image(alpha_history_, up_w, up_h, VK_FORMAT_R8_UNORM,
                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         alpha_history_valid_ = false;
+        create_image(dlaa_alpha_, up_w, up_h, VK_FORMAT_R8G8B8A8_UNORM,
+                     VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT);
         VkDescriptorImageInfo alpha_info[3] = {{linear_, color_.alpha_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                        {nearest_, motion_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                        {linear_, alpha_history_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
@@ -1065,7 +1069,8 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
         vkUpdateDescriptorSets(dev_, 2, rw, 0, nullptr);
     }
     composed_view_ = VK_NULL_HANDLE;
-    if (dlaa_.ready()) bind_scene_image(dlaa_out_.view, alpha_out_.view);
+    composed_alpha_ = VK_NULL_HANDLE;
+    if (dlaa_.ready()) bind_scene_image(dlaa_out_.view, alpha_dlaa_ ? dlaa_alpha_.view : alpha_out_.view);
     else bind_scene_image(color_.view, color_.alpha_view);
     VkDescriptorImageInfo infos[3] = {
         {linear_, color_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -1087,7 +1092,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
 // Bindings 0 and 7 of the composition: the plain 3D image or the DLAA output,
 // and its alpha
 void R3DRenderer::bind_scene_image(VkImageView view, VkImageView alpha) {
-    if (view == composed_view_) return;
+    if (view == composed_view_ && alpha == composed_alpha_) return;
     VkDescriptorImageInfo info[2] = {{linear_, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                      {linear_, alpha, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
     VkWriteDescriptorSet w[2];
@@ -1102,6 +1107,7 @@ void R3DRenderer::bind_scene_image(VkImageView view, VkImageView alpha) {
     if (composed_view_) vkDeviceWaitIdle(dev_);   // the previous frame may still be reading it
     vkUpdateDescriptorSets(dev_, 2, w, 0, nullptr);
     composed_view_ = view;
+    composed_alpha_ = alpha;
 }
 
 void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
@@ -2723,9 +2729,28 @@ void R3DRenderer::record_dlaa(const Frame& f) {
         transition(cmd, dlaa_out_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         // Its alpha separately: where the 3D image is partly transparent the
         // 2D background shows through, and a jittered alpha would make every
-        // edge against it shimmer (the car turning on the car select screen)
-        if (ok) record_alpha(f);
-        else bind_scene_image(color_.view, color_.alpha_view);   // stopped working: plain image from now on
+        // edge against it shimmer (the car turning on the car select screen).
+        // By the plain filter over time, or, where the game asks for it
+        // (set_alpha_through_dlaa), by DLAA again: the filter's edge is not
+        // DLAA's, softer where DLSS enlarges the image, and scenery the fog
+        // has made the colour of the fogged picture behind it showed its
+        // outline, a dark pixel beside a light one
+        if (ok && alpha_dlaa_) {
+            dlaa_alpha_.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten
+            transition(cmd, dlaa_alpha_, VK_IMAGE_LAYOUT_GENERAL);
+            ok = dlaa_.evaluate(cmd, {color_.image, color_.alpha_view, VK_FORMAT_R16G16B16A16_SFLOAT},
+                                {depth_.image, depth_.view, DEPTH_STENCIL},
+                                {motion_.image, motion_.view, VK_FORMAT_R16G16_SFLOAT},
+                                {dlaa_alpha_.image, dlaa_alpha_.view, VK_FORMAT_R8G8B8A8_UNORM}, f.full_w, f.full_h,
+                                f.up_w, f.up_h, jitter_x, jitter_y, false, 1, out_w, out_h);
+            transition(cmd, dlaa_alpha_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            alpha_history_valid_ = false;   // (the filter's history is of another time when it comes back)
+            if (ok) bind_scene_image(dlaa_out_.view, dlaa_alpha_.view);
+        } else if (ok) {
+            record_alpha(f);
+            bind_scene_image(dlaa_out_.view, alpha_out_.view);
+        }
+        if (!ok) bind_scene_image(color_.view, color_.alpha_view);   // stopped working: plain image from now on
     }
 }
 

@@ -111,12 +111,31 @@ public:
     // screen row the layer, x and y), fed once per such frame for their
     // motion between frames (sky_motion.h)
     void set_sky_rows(uint64_t frame, const int32_t* rows) { sky_motion_.feed(frame, rows); }
+    // (for a program's debugging aids: the motion solved, whether the back
+    // layer is all black, how much of the night sky shows)
+    const SkyMotion& sky_motion() const { return sky_motion_; }
+    bool back_black() const { return back_black_; }
+    float night_level() const { return night_level_; }
     // How far the back layers scroll as the world's camera turns, in their
     // pixels per radian (0: not known: their motion goes by their scroll alone)
     void set_back_turn(float px_per_radian) { back_turn_ = px_per_radian; }
 
+    // A gun's sight drawn over the picture where the player's gun points (a
+    // fraction of the game's 4:3 screen), for a game's own program: a ring
+    // and cross, player 1's yellow, player 2's cyan. (The engine's editor
+    // draws the sights itself, over its own windows too)
+    void set_sight(int player, bool visible, float x, float y) {
+        sight_visible_[player & 1] = visible;
+        sight_x_[player & 1] = x;
+        sight_y_[player & 1] = y;
+    }
+    // A player's own picture for it (RGBA; its pixels those of a 1080-line
+    // screen), centred on the gun instead of the ring; empty: the ring again
+    void set_sight_picture(int player, int w, int h, const std::vector<uint8_t>& rgba);
+
     void record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent);
-    // The picture of the last record() composed again and nothing else drawn
+    // The picture of the last record() composed again, with the guns' sights
+    // where they are now, and nothing else drawn
     // (Max FPS below the screen's rate: the refreshes in between, as The Lost
     // World's own program does); a full record() if there is none to repeat
     // or the window changed size
@@ -319,7 +338,8 @@ private:
     void ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
     void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                      const std::vector<uint8_t>& rgba,
-                     bool replace = false);   // replace: the slot's previous picture is freed
+                     bool replace = false,   // replace: the slot's previous picture is freed
+                     std::unordered_map<uint32_t, Image>* held = nullptr);   // (kept there by slot; none: overlay_images_)
     // The pictures upload_slot has waiting: their copies go at the start of
     // the next picture's commands, and their slots are filled then
     struct Upload {
@@ -330,6 +350,7 @@ private:
         uint32_t binding, slot;
         VkSampler sampler;
         bool replace;
+        std::unordered_map<uint32_t, Image>* held;
     };
     void record_pending_uploads(VkCommandBuffer cmd);
     void bind_pending_uploads(bool idle);   // idle: the GPU has nothing in flight
@@ -347,6 +368,7 @@ private:
     void record_dlaa(const Frame& f);
     void record_alpha(const Frame& f);
     ComposePush compose_push(const Frame& f) const;
+    void place_sights(const ScreenLayout& lay, ComposePush& pc) const;
     static ComposePush reduced(const ComposePush& pc, const Image& to);
     void begin_quarter(VkCommandBuffer cmd, Image& to, VkAttachmentLoadOp load);
     void record_bloom(const Frame& f, const ComposePush& pc);
@@ -541,6 +563,9 @@ private:
 
     std::vector<Image> replacements_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // 2D replacement and backdrop pictures by slot
+    std::unordered_map<uint32_t, Image> sight_images_;     // the players' own sight pictures
+    bool sight_visible_[2] = {}, sight_picture_[2] = {};
+    float sight_x_[2] = {}, sight_y_[2] = {};
     std::vector<Upload> uploads_;
     size_t upload_bytes_ = 0;             // staging bytes in uploads_
     std::vector<Image> spent_images_;     // replaced pictures the picture in flight may still read

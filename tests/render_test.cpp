@@ -123,7 +123,7 @@ static void test_scene() {
     CHECK(glass.tex == 0x0ABCDEF0 && glass.replace == 0 && glass.fog == 0 && glass.spec == 0);
     CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_CASTS_NO_SHADOW | R3D_GAME_RAIN));
     // A tool's mark: self-lit whatever shading it asks for, and still in the world
-    CHECK(mark.flags == (R3D_LUMINOUS | R3D_WORLD));
+    CHECK(mark.flags == (R3D_LUMINOUS | R3D_MARK | R3D_WORLD));
     CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists, and among the backs)
 
     const R3DViewport &w = s.viewports[0], &g = s.viewports[1];
@@ -320,7 +320,10 @@ static void test_extras() {
         sun.sun = true;
         Look soft;
         soft.sun = 0.4f;
+        soft.self_lit = 1.5f;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
+        // (how bright the game draws its self-lit polygons: whatever is on)
+        CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -330,6 +333,7 @@ static void test_extras() {
             fclose(f);
         }
         CHECK(text.find("constexpr float SUN = 0.40f;") != std::string::npos && text.find("namespace look") != std::string::npos);
+        CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
         remove(path);
     }
     // None of them: the picture as the board's

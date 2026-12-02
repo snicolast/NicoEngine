@@ -435,6 +435,11 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("1: the sun +45%%, the shade 40%% darker (made for a bright desert). 0.4: the shade keeps its detail");
     if (!extras_.sun) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
+    float self_lit = look_.self_lit;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4);
+    if (ImGui::SliderFloat("Self-lit", &self_lit, 1.0f, 2.0f, "%.2f")) look_.self_lit = self_lit, scene_dirty_ = true;
+    ImGui::TextDisabled("How bright lamps, fire, signs and drawn skies are: 1 as coloured, 1.5 half as bright again. Always on");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

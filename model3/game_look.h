@@ -7,9 +7,20 @@
 
 #if __has_include("look.h")
 #include "look.h"
+// A look.h written before a value existed lacks it: the name is then found
+// here, one namespace out, instead of in the game's look (plain name lookup,
+// innermost first), and that value is the engine's default
+namespace look_missing {
+constexpr float SELF_LIT = nico::Look{}.self_lit;
+}
+namespace look::as_read {
+using namespace look_missing;
+constexpr float self_lit = SELF_LIT;
+}   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
     l.sun = look::SUN;
+    l.self_lit = look::as_read::self_lit;
     return l;
 }
 #else

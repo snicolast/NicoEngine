@@ -249,7 +249,9 @@ A Star Wars Trilogy snapshot is whole and in its place, but without those
 touches:
 
 - lasers, engines and other self-lit surfaces are not made brighter (the
-  game draws them 1.5 times as bright);
+  game draws them 1.5 times as bright, 1.2 on its sand; the engine
+  takes one figure from a game's `look.h`, `SELF_LIT`, and the game has no
+  `look.h` yet);
 - the Death Star has no lit and dark side of its own;
 - Vader has no gloss, the desert no ripples, the lightsabres no glow;
 - the trench does not fade into the dark.
@@ -436,3 +438,11 @@ the game's own program compiles in (The Lost World does, its `app.cpp`) and
 the engine too (`model3/game_look.h`): at their next build both have it, and
 a player only turns Sun on or off, in the game's own menu. Commit `look.h`
 with the game. A game without one gets the strongest.
+
+**Self-lit** is in the same window and the same header (`SELF_LIT`), but it
+is no effect: it is how bright the game's own program draws a self-lit
+polygon that has no shade of its own (lamps, fire, signs, drawn skies and
+backdrops), and it is always on. 1 draws them as coloured (Sega Rally 2's
+way, and what a game without the value gets); The Lost World's own program
+draws them 1.5 times as bright. The tools' own marks (a selection's tint and
+lines, the gizmo) stay as coloured whatever it says.

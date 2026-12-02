@@ -434,7 +434,7 @@ static void test_scene() {
     CHECK(drawn.vertices[6].tex == tex && drawn.vertices[6].fog == base.vertices[6].fog && drawn.vertices[6].replace == replacement(base.vertices[6]));
     {
         const ::R3DVertex& line = drawn.vertices[whole];
-        CHECK(line.flags == R3D_LUMINOUS && line.tex == 0 && line.replace == 0 && line.nrm[2] == 1 && memcmp(line.prev, line.pos, 12) == 0);
+        CHECK(line.flags == (R3D_LUMINOUS | R3D_MARK) && line.tex == 0 && line.replace == 0 && line.nrm[2] == 1 && memcmp(line.prev, line.pos, 12) == 0);
     }
     // The tint and the lines as the renderer is given them: orange, and the outline yellow
     {
@@ -464,7 +464,7 @@ static void test_scene() {
         marked.vertices[0].color = 0xFF3C7830u;
         nico::frame_to_scene(marked, drawn);
         const ::R3DVertex& d = drawn.vertices[0];
-        CHECK(d.flags == R3D_LUMINOUS && d.color == 0xFF3C7830u && d.replace == 0 && d.fog == 0);
+        CHECK(d.flags == (R3D_LUMINOUS | R3D_MARK) && d.color == 0xFF3C7830u && d.replace == 0 && d.fog == 0);
         CHECK(same_surface(drawn.vertices[1], base.vertices[1]));
     }
     // The wire frame: 2 quads and 2 triangles, lines as wide as 1.2 pixels of the window

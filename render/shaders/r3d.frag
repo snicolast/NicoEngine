@@ -597,10 +597,12 @@ void main() {
 
     float ambient = vp.params.x;
     float fixed_shade = params.x;
-    // Self-lit polygons as the game colours them (the menus, the selection
-    // screens, the cars' painted shine and glass), brighter only with a
-    // fixed shade
-    if ((flags & LUMINOUS) != 0u && (flags & FIXED_SHADE) != 0u) col.rgb *= 1.0 + fixed_shade + ambient;
+    // Self-lit polygons: brighter by their fixed shade where they have one;
+    // the others as the game's own program draws them (atm.looks.w: 1 as
+    // coloured, the menus, the selection screens, the cars' painted shine and
+    // glass; a game's own figure otherwise). A tool's mark always as coloured
+    if ((flags & LUMINOUS) != 0u)
+        col.rgb *= (flags & FIXED_SHADE) != 0u ? 1.0 + fixed_shade + ambient : (flags & MARK) != 0u ? 1.0 : atm.looks.w;
 
     vec4 c = t * col;
     if (c.a < 1.0 / 32.0) discard;

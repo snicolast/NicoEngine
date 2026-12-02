@@ -169,6 +169,10 @@ public:
     // SUN: a stronger, warmer sunlight and a softer ambient in clear outdoor
     // scenes (not in the original): 0 off, 1 the strongest
     void set_sun(float strength) { sun_ = strength; }
+    // How bright a self-lit polygon without a fixed shade is drawn: 1 as
+    // coloured (the default), a game's own figure otherwise (1.5 in two of the
+    // Model 3 ports). Part of the game's picture, not an effect
+    void set_self_lit(float gain) { self_lit_ = gain; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -351,6 +355,7 @@ private:
     Image ao_;               // raw ambient occlusion (R8)
     float ao_strength_ = 0;
     float sun_ = 0;
+    float self_lit_ = 1;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

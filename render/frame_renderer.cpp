@@ -65,6 +65,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_picture(l.saturation, l.gamma);
     r3d_.set_ambient_occlusion(l.occlusion);
     r3d_.set_sun(l.sun);
+    r3d_.set_self_lit(l.self_lit);
     r3d_.set_shadows(l.shadows);
     r3d_.set_car_light(l.car_probes, l.car_shadows);
     r3d_.set_ray_tracing(l.ray_tracing);

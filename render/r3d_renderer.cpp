@@ -1851,6 +1851,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
     u.looks[0] = w && rim_ ? 0.6f : 0.0f;
     u.looks[1] = modern_torch_ ? 1.0f : 0.0f;
+    u.looks[3] = self_lit_;   // r3d.frag: self-lit polygons without a fixed shade
     // The night sky: a dim world on a black backdrop gets one. It comes and
     // goes gradually, so a frame or two of another backdrop (a fade, a flash)
     // cannot make it blink

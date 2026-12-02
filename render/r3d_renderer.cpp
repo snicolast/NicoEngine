@@ -1834,16 +1834,16 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     }
     u.soft[2] = hdr_ ? 1.0f : 0.0f;
     // HDR tone curve (compose.frag): where the roll-off of the highlights
-    // starts, and the least exposure a bright scene is given.
-    // NICO_TONE=knee,min to compare (the old ones: 0.8,0.9)
-    static float tone[2] = {0.9f, 1.0f};
+    // starts, and the least exposure a bright scene is given: the game's
+    // (set_hdr_tone). NICO_TONE=knee,min to compare instead
+    static float tone[2] = {0, 0};
     static const bool tone_read = [] {
         if (const char* e = nico::env("NICO_TONE")) sscanf(e, "%f,%f", &tone[0], &tone[1]);
         return true;
     }();
     (void)tone_read;
-    u.soft[3] = tone[0];
-    u.sunlight[3] = tone[1];
+    u.soft[3] = tone[0] > 0 ? tone[0] : hdr_knee_;
+    u.sunlight[3] = tone[1] > 0 ? tone[1] : hdr_least_;
     // SUN: more contrast in clear outdoor scenes (r3d_sun_gains)
     if (w)
         u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1], weather_.fog * outdoor_, weather_.overcast * outdoor_);
@@ -1852,6 +1852,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.looks[0] = w && rim_ ? 0.6f : 0.0f;
     u.looks[1] = modern_torch_ ? 1.0f : 0.0f;
     u.looks[3] = self_lit_;   // r3d.frag: self-lit polygons without a fixed shade
+    u.sky_sun[3] = sky_glow_;   // compose.frag, glow mode: the sky's glow away from the sun
     // The night sky: a dim world on a black backdrop gets one. It comes and
     // goes gradually, so a frame or two of another backdrop (a fade, a flash)
     // cannot make it blink
@@ -2755,8 +2756,11 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
         // The sky glows less than fire: it is large and only its brightest part
         // counts. Only behind the game world: title and menu screens are 2D pictures
         // A sky that is bright all over (Hoth's pale sky over the snow) has no
-        // bright part to pick out: its glow would wash the whole picture white
-        float sky_glow = world ? 0.6f * std::clamp((0.8f - back_luma_) / 0.3f, 0.0f, 1.0f) : 0.0f;
+        // bright part to pick out: its glow would wash the whole picture white.
+        // (Not where the game has all of its sky glow, set_sky_glow at 1: the
+        // fade goes as that share grows from 0.2)
+        const float bright_sky = std::max(std::clamp((0.8f - back_luma_) / 0.3f, 0.0f, 1.0f), (sky_glow_ - 0.2f) / 0.8f);
+        float sky_glow = world ? 0.6f * bright_sky : 0.0f;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_);
         for (const Step& st : steps) {
             st.to->layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten

@@ -173,6 +173,12 @@ public:
     // coloured (the default), a game's own figure otherwise (1.5 in two of the
     // Model 3 ports). Part of the game's picture, not an effect
     void set_self_lit(float gain) { self_lit_ = gain; }
+    // HDR lighting's tone curve as the game is calibrated: where the highlights
+    // start to roll off, and the least exposure a bright scene is given
+    void set_hdr_tone(float knee, float least) { hdr_knee_ = knee, hdr_least_ = least; }
+    // Bloom: how much of a bright sky glows away from the sun: 0.2 keeps it
+    // around the sun and fades it as the whole sky gets bright, 1 is all of it
+    void set_sky_glow(float away) { sky_glow_ = away; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -356,6 +362,8 @@ private:
     float ao_strength_ = 0;
     float sun_ = 0;
     float self_lit_ = 1;
+    float hdr_knee_ = 0.9f, hdr_least_ = 1.0f;
+    float sky_glow_ = 0.2f;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

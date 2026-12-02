@@ -54,7 +54,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     //    (R3DRenderer::set_self_lit)
     vec4 looks;
     // The sun drawn in the drawn skies and its light shafts: direction in view
-    // space, unit length (R3DRenderer::step_sky_sun)
+    // space, unit length (R3DRenderer::step_sky_sun); w: how much of a bright
+    // sky glows away from the sun, for the bloom (R3DRenderer::set_sky_glow)
     vec4 sky_sun;
     // The weather (r3d_weather.h, r3d_rain.h; all 0 when off):
     vec4 rain;       // x: how much it rains, 0..1: drops in the air, the world wet

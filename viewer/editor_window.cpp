@@ -440,6 +440,20 @@ void Viewer::draw_look() {
     if (ImGui::SliderFloat("Self-lit", &self_lit, 1.0f, 2.0f, "%.2f")) look_.self_lit = self_lit, scene_dirty_ = true;
     ImGui::TextDisabled("How bright lamps, fire, signs and drawn skies are: 1 as coloured, 1.5 half as bright again. Always on");
     ImGui::Separator();
+    float knee = look_.hdr_knee, least = look_.hdr_least;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("HDR highlights from", &knee, 0.5f, 0.99f, "%.2f")) look_.hdr_knee = knee, scene_dirty_ = true;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("HDR least exposure", &least, 0.8f, 1.15f, "%.2f")) look_.hdr_least = least, scene_dirty_ = true;
+    ImGui::TextDisabled("Where whites start to roll off, and how far a bright scene is closed down (1: never darker than drawn)");
+    if (!extras_.hdr) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "HDR lighting is off in the Options (Effects): turn it on to see it");
+    ImGui::Separator();
+    float sky_glow = look_.sky_glow;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Sky glow", &sky_glow, 0.0f, 1.0f, "%.2f")) look_.sky_glow = sky_glow, scene_dirty_ = true;
+    ImGui::TextDisabled("Bloom: how much of a bright sky glows away from the sun. 0.2: around the sun. 1: all of it");
+    if (extras_.bloom <= 0) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Bloom is off in the Options (Effects): turn it on to see it");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

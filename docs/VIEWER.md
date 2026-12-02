@@ -446,3 +446,13 @@ backdrops), and it is always on. 1 draws them as coloured (Sega Rally 2's
 way, and what a game without the value gets); The Lost World's own program
 draws them 1.5 times as bright. The tools' own marks (a selection's tint and
 lines, the gizmo) stay as coloured whatever it says.
+
+Three more are a game's own tuning of an effect, in the same window and
+header: **HDR highlights from** (`HDR_KNEE`: where whites start to roll off;
+0.9 here, 0.8 in The Lost World's own program), **HDR least exposure**
+(`HDR_LEAST`: how far a bright scene is closed down; 1 never darker than
+drawn, 0.9 in The Lost World's) and **Sky glow** (`SKY_GLOW`: how much of a
+bright sky feeds the bloom away from the sun; 0.2 keeps the glow around the
+sun and lets go of it as the whole sky gets bright, 1 is all of the sky's
+bright part, as The Lost World's own program has it). A `look.h` written
+before a value existed gets the engine's.

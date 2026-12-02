@@ -131,6 +131,9 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.bounced = e.bounced ? 1 : 0;
     l.sun = e.sun ? std::clamp(look.sun, 0.0f, 1.0f) : 0.0f;
     l.self_lit = std::clamp(look.self_lit, 0.0f, 4.0f);
+    l.hdr_knee = std::clamp(look.hdr_knee, 0.5f, 0.99f);
+    l.hdr_least = std::clamp(look.hdr_least, 0.5f, 1.15f);
+    l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -152,8 +155,14 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float SUN = %.2ff;\n\n"
                "// SELF_LIT: how bright a self-lit polygon without a shade of its own is drawn: 1 as coloured\n"
                "constexpr float SELF_LIT = %.2ff;\n\n"
+               "// HDR_KNEE: HDR lighting: where the highlights start to roll off towards white\n"
+               "constexpr float HDR_KNEE = %.2ff;\n\n"
+               "// HDR_LEAST: HDR lighting: the least exposure a bright scene is given (1: never darker than drawn)\n"
+               "constexpr float HDR_LEAST = %.2ff;\n\n"
+               "// SKY_GLOW: bloom: how much of a bright sky glows away from the sun (0.2: around the sun; 1: all of it)\n"
+               "constexpr float SKY_GLOW = %.2ff;\n\n"
                "}   // namespace look\n",
-            look.sun, look.self_lit);
+            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow);
     return fclose(f) == 0;
 }
 

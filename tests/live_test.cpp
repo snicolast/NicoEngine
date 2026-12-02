@@ -9,8 +9,7 @@
 // then, it holds what the game published, and nothing is copied that did not
 // change.
 //
-// The game itself running needs the ROM and a screen: that is tried by hand
-// (docs/LIVE.md).
+// The game itself running needs the ROM and a screen: that is tried by hand.
 //
 // Compiled once for each game that can run, inside that game's namespace
 // (CMakeLists.txt, nico_model3_live).

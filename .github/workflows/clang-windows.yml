@@ -3,7 +3,7 @@
 # libc++) on Windows, without Visual Studio. What reads a game's snapshot is
 # compiled from that game's sources, so the games' repositories are checked
 # out inside this one. No ROM is involved: where a game's recompiled program
-# goes (a game the viewer can run, docs/LIVE.md) there is an empty stand-in
+# goes (a game the viewer can run) there is an empty stand-in
 # (NICO_LIVE_STANDIN), so the game's emulator and the engine's side of it are
 # compiled, linked and tested, and no game can be started.
 #

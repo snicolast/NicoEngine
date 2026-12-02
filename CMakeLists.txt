@@ -755,7 +755,7 @@ endif()
 # SHA-256 (they are not kept here: the SDK's license does not allow
 # redistributing it), with the nvngx_dlss.dll the engine loads next to
 # NicoEngine.exe. NGX links with MSVC only: built with another compiler the
-# engine looks for dlss_bridge.dll next to it instead (The Lost World's
+# engine looks for dlss_bridge.dll next to it instead (Sega Rally 2 Native's
 # tools/dlss_bridge makes it). Without either, or on a graphics card without
 # DLSS, those choices fall back to MSAA
 option(NICO_DLSS "DLAA and DLSS (NVIDIA): download NVIDIA's DLSS SDK into the build folder" ON)
@@ -980,6 +980,10 @@ if(NICO_TESTS)
     add_executable(sky_motion_test tests/sky_motion_test.cpp render/sky_motion.cpp)
     target_include_directories(sky_motion_test PRIVATE render)
     add_test(NAME sky_motion COMMAND sky_motion_test)
+    # The roof over the camera, which keeps the rain out of the indoor scenes: worlds made up by the test
+    add_executable(r3d_shelter_test tests/r3d_shelter_test.cpp render/r3d_shelter.cpp)
+    target_include_directories(r3d_shelter_test PRIVATE render frame)
+    add_test(NAME r3d_shelter COMMAND r3d_shelter_test)
     # Start-up's picture: its layout, the mark kept inside the program and the line Windows draws
     add_executable(wait_picture_test tests/wait_picture_test.cpp render/wait_picture.cpp render/logo_png.cpp render/image_io.cpp)
     target_include_directories(wait_picture_test PRIVATE frame render)
@@ -987,6 +991,7 @@ if(NICO_TESTS)
     add_test(NAME wait_picture COMMAND wait_picture_test)
     if(MSVC)
         target_compile_options(sky_motion_test PRIVATE /W4 /utf-8)
+        target_compile_options(r3d_shelter_test PRIVATE /W4 /utf-8)
         target_compile_options(wait_picture_test PRIVATE /W4 /utf-8)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
         target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)

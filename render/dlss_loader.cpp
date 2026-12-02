@@ -1,4 +1,5 @@
-// The Lost World's own program's (its src/video/dlss_loader.cpp), as it is
+// dlss.h for a compiler NGX does not link with: through dlss_bridge.dll (dlss_bridge.h). It came from The
+// Lost World Native's own renderer, as it was
 // Built instead of dlss.cpp when the game is not built with MSVC, or with
 // -DDLSS_BRIDGE=ON: NVIDIA's NGX library only links with MSVC, so DLAA comes
 // from dlss_bridge.dll (dlss_bridge.h), looked for next to the executable.

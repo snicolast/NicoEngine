@@ -1,10 +1,10 @@
-// The Lost World's own program's (its src/video/dlss_bridge.h), as it is. Its tools/dlss_bridge
-// makes the DLL, which serves the engine as well as the game
+// It came from The Lost World Native's own renderer, as it was. The DLL is made by Sega Rally 2
+// Native's tools/dlss_bridge, from the same boundary: it serves the engine as well as the games
 // The boundary between the game and dlss_bridge.dll.
 //
 // NVIDIA's NGX SDK is a static library built for Microsoft's compiler: it
 // only links with MSVC. dlss_bridge.dll is dlss.cpp plus that library, built
-// once with MSVC (tools/dlss_bridge); a game built with any other compiler
+// once with MSVC (that game's tools/dlss_bridge); a game built with any other compiler
 // loads it at run time (dlss_loader.cpp) and reaches DLAA and DLSS through the table
 // below. Plain C types only: the two sides do not share a C++ runtime.
 #pragma once

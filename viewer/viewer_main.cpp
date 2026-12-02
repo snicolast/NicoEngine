@@ -391,7 +391,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         return true;
     }
     if (id == "editor_size") {
-        text_size_ = std::clamp(value, TEXT_SIZE_LEAST, TEXT_SIZE_MOST);   // (the next frame is drawn with it)
+        text_size_ = std::clamp(value, TEXT_SIZE_LEAST, TEXT_SIZE_MOST);   // (drawn with it once the mouse's button is up: the main loop)
         return true;
     }
     if (id == "editor_text") {
@@ -1393,8 +1393,13 @@ int Viewer::run(const Args& args) {
         // the menu as it is, answering nothing), and the picture in its hole
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
         const float k = screen_scale(presenter_.hwnd());
-        // (the letters as tall as the options say, in the screen's own pixels: a desktop program's size, whatever the window's)
-        editor_.begin(float(text_size_) * k);
+        // The letters as tall as the options say, in the screen's own pixels:
+        // a desktop program's size, whatever the window's. A size being
+        // dragged to is taken when the button is let go: taken at once, the
+        // options' window and the slider in it would change size under the
+        // pointer, and the size with them, back and forth
+        if (text_size_drawn_ != text_size_ && !(editor_.ok() && ImGui::GetIO().MouseDown[0])) text_size_drawn_ = text_size_;
+        editor_.begin(float(text_size_drawn_) * k);
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();

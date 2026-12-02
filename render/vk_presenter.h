@@ -82,6 +82,9 @@ public:
     VkPhysicalDevice gpu() const { return gpu_; }
     // WM_INPUT (raw input registered by the owner: two mice for two guns), with its HRAWINPUT
     std::function<void(HRAWINPUT input)> raw_input;
+    // The window's class, the name other programs find it by, as the owner
+    // names it before init() (a game's own program: its own name)
+    void set_window_class(std::string name) { window_class_ = std::move(name); }
     // Compiled pipelines kept between runs, in the file the owner names
     // before init() (none: kept for this run alone): every
     // vkCreateGraphicsPipelines goes through it. save_pipeline_cache() writes
@@ -179,6 +182,7 @@ private:
     uint32_t api_version_ = 0;
     VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
     std::string pipeline_cache_file_;
+    std::string window_class_ = "NicoEngine";
     size_t pipeline_cache_saved_ = 0;   // bytes of the file as last loaded or written
     VkPhysicalDeviceLimits limits_{};
     VkPhysicalDeviceMemoryProperties memory_{};   // the GPU's memory types

@@ -284,7 +284,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     wc.hInstance = inst;
     wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));  // res/app.rc
     wc.hCursor = LoadCursor(nullptr, IDC_CROSS);
-    wc.lpszClassName = "SegaRally2Native";
+    wc.lpszClassName = window_class_.c_str();
     RegisterClassA(&wc);
     RECT r{0, 0, width, height};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);

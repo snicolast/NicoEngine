@@ -148,18 +148,26 @@ smallest change. What does not match yet:
 None of it was run on a card that needs it: the engine was only built, and a card with Vulkan 1.3
 takes the same path as before but for the vertices' memory and the pipelines' file.
 
-**The fit.**
+**The fit.** What was brought, and what is left to the game's own program when it builds `render/`:
 
-- The crosshairs drawn by the renderer (`set_crosshair`, `set_crosshair_picture`): the engine draws the
-  sights with its editor's library, which a game's own program has not.
-- The window: its class, icon and name are a game's; `raw_input` (two mice for two guns).
-- `UiOverlay::update_rows` (only the rows of the menu's picture that changed).
-- Small differences of the same call: `set_text_atlas` (the game's text pack, or a picture), `set_sun`
-  (a switch and a strength, or the strength alone), `replacement_slots` and `texture_slots`,
-  `set_back_shift` (in vblanks, or in frames), `RgbaImage` (the frame's `nico::Image` here).
-- The vertex's flags: the game marks a HUD's vertices for the left or the right edge
-  (`R3D_HUD_LEFT`, `R3D_HUD_RIGHT`) where `render/` has a viewport's `side`; `R3D_LAYERED` and `R3D_RAIN`
-  are other bits.
+| What | The game's | Here |
+|---|---|---|
+| The guns' sights drawn by the renderer | `set_crosshair`, `set_crosshair_picture` | `set_sight`, `set_sight_picture`: the same ring and cross, or a player's picture, in the composition (the engine's editor still draws its own, over its windows too); `record_repeat` puts them where they are now |
+| The window's class | its name | `VkPresenter::set_window_class` before `init` (`NicoEngine` otherwise; it was a game's name). The icon is the program's resource 1 in both; `raw_input` (two mice for two guns) came with the graphics card's part |
+| The menu's picture, only the rows that changed | `UiOverlay::update_rows` | the same call: the rows alone are copied and uploaded once the image holds a picture |
+| A program's debugging aids | `sky_motion()`, `back_black()`, `night_level()` | the same |
+
+Left for the game's program to call another way (one line each):
+
+- `set_sun`: a switch and `set_sun_strength` there, the strength alone here (0: off).
+- `replacement_slots()` there is `texture_slots()` here.
+- `set_back_shift`: in vblanks there, in frames here.
+- `RgbaImage` there is the frame's `nico::Image` here.
+- The vertex's flags: the game marks a HUD's vertices for the left or the right edge (`R3D_HUD_LEFT`,
+  `R3D_HUD_RIGHT`) where `render/` has a viewport's `side`; `R3D_LAYERED` and `R3D_RAIN` are other bits,
+  and the game's fade-in by LOD has the top byte that is `R3D_LOD_FADE` and its share here.
+- The world's faces turned away from the camera (`R3DScene::backs`): the game's builder keeps them for
+  the engine's adapter already; its own program hands them over too, so that they cast shadows.
 
 ## Part 3: the order
 

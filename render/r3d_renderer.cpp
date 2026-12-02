@@ -112,7 +112,7 @@ VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
 // its order; what each field means is documented there
 struct R3DRenderer::ComposePush {
     float scale[2], offset[2], sharpen[2], window[2], layer2d[2], filter2d[2];
-    float hud[4], sky[4], effects[4], motion[4];
+    float hud[4], sky[4], effects[4], motion[4], sights[4];
 };
 
 ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px_aspect) {
@@ -394,9 +394,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     li.flags = 0;
     li.pNext = nullptr;
     // 5: high-resolution text atlas (only bound when there is one), 6: text cells,
-    // 7: alpha of the 3D image (in red), 9: backdrop replacement coordinates
+    // 7: alpha of the 3D image (in red), 9: backdrop replacement coordinates,
+    // 8: the players' own sight pictures (only bound when there is one)
     // (the bloom, exposure, diffusion, tight bloom and light shafts: set 1, compose_fx_layout_)
-    VkDescriptorSetLayoutBinding cb[9];
+    VkDescriptorSetLayoutBinding cb[10];
     for (uint32_t i = 0; i < 3; i++)
         cb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PICTURE_SLOTS, VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -405,11 +406,12 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     cb[6] = {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[7] = {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[8] = {9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
-    VkDescriptorBindingFlags cflags[9] = {0, 0, 0, pending, 0, pending, 0, 0, 0};
-    bfi.bindingCount = 9;
+    cb[9] = {8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2, VK_SHADER_STAGE_FRAGMENT_BIT};
+    VkDescriptorBindingFlags cflags[10] = {0, 0, 0, pending, 0, pending, 0, 0, 0, pending};
+    bfi.bindingCount = 10;
     bfi.pBindingFlags = cflags;
     li.pNext = &bfi;
-    li.bindingCount = 9;
+    li.bindingCount = 10;
     li.pBindings = cb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &compose_set_layout_);
     li.pNext = nullptr;
@@ -434,7 +436,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 54 + texture_slots_ + PICTURE_SLOTS},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 56 + texture_slots_ + PICTURE_SLOTS},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
@@ -1203,6 +1205,12 @@ void R3DRenderer::set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba)
     upload_slot(compose_set_, 5, overlay_sampler_, 0, w, h, rgba);
 }
 
+void R3DRenderer::set_sight_picture(int player, int w, int h, const std::vector<uint8_t>& rgba) {
+    player &= 1;
+    sight_picture_[player] = !rgba.empty() && w > 0 && h > 0;
+    if (sight_picture_[player]) upload_slot(compose_set_, 8, overlay_sampler_, uint32_t(player), w, h, rgba, true, &sight_images_);
+}
+
 void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0, int y1) {
     memcpy(static_cast<uint8_t*>(texture_staging_.mapped) + size_t(y0) * 2048 * 2, rows.data(), rows.size() * 2);
     if (tex_y0_ >= tex_y1_) {
@@ -1224,7 +1232,7 @@ void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0,
 constexpr size_t UPLOAD_BATCH = 64 << 20;
 
 void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                              const std::vector<uint8_t>& rgba, bool replace) {
+                              const std::vector<uint8_t>& rgba, bool replace, std::unordered_map<uint32_t, Image>* held) {
     uint32_t mips = 1;
     while ((std::max(w, h) >> mips) > 0) mips++;
     Image img;
@@ -1258,7 +1266,7 @@ void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler s
     img.h = uint32_t(h);
 
     Upload u{.img = img, .staging = {}, .mips = mips, .set = set, .binding = binding, .slot = slot, .sampler = sampler,
-             .replace = replace};
+             .replace = replace, .held = held};
     if (!create_buffer(u.staging, rgba.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
         destroy_image(u.img);
         return;
@@ -1326,9 +1334,10 @@ void R3DRenderer::bind_pending_uploads(bool idle) {
         wr.pImageInfo = &info;
         vkUpdateDescriptorSets(dev_, 1, &wr, 0, nullptr);
         if (u.replace) {
-            auto old = overlay_images_.find(u.slot);
-            if (old != overlay_images_.end()) spent_images_.push_back(old->second);
-            overlay_images_[u.slot] = u.img;
+            std::unordered_map<uint32_t, Image>& held = u.held ? *u.held : overlay_images_;
+            auto old = held.find(u.slot);
+            if (old != held.end()) spent_images_.push_back(old->second);
+            held[u.slot] = u.img;
         } else {
             replacements_.push_back(u.img);
         }
@@ -2749,7 +2758,7 @@ static float clouds_drift() {
 }
 
 R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
-    static_assert(sizeof(ComposePush) == 112, "compose.frag push constant block");
+    static_assert(sizeof(ComposePush) == 128, "compose.frag push constant block (128: all a device must take)");
     const VkExtent2D extent = f.extent;
     const ScreenLayout& lay = f.lay;
     float W = float(extent.width), H = float(extent.height);
@@ -2768,10 +2777,24 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
                    .motion = {back_shift_,
-                              corners ? float(hud_rows_[0] / 2 | (hud_rows_[1] / 2) << 8 | (hud_rows_[2] / 2) << 16) : 0.0f, 0,
+                              corners ? float(hud_rows_[0] / 2 | (hud_rows_[1] / 2) << 8 | (hud_rows_[2] / 2) << 16) : 0.0f,
+                              0,   // (z: place_sights)
                               corners ? float(hud_split_[0] / 2 | (hud_split_[1] / 2) << 8 | (hud_split_[2] / 2) << 16)
-                                     : 0.0f}};
+                                     : 0.0f},
+                   // (none in the reduced passes: placed for the composition itself, place_sights)
+                   .sights = {-1, -1, -1, -1}};
     return pc;
+}
+
+// The guns' sights where they are now: a fraction of the game's 4:3 screen to window pixels
+void R3DRenderer::place_sights(const ScreenLayout& lay, ComposePush& pc) const {
+    for (int p = 0; p < 2; p++) {
+        pc.sights[p * 2] = pc.sights[p * 2 + 1] = -1;
+        if (!sight_visible_[p]) continue;
+        pc.sights[p * 2] = lay.ox + (lay.game_x0 + sight_x_[p] * SCREEN_W) * lay.scale * lay.px_aspect;
+        pc.sights[p * 2 + 1] = lay.oy + sight_y_[p] * SCREEN_H * lay.scale;
+    }
+    pc.motion[2] = (sight_picture_[0] ? 1.0f : 0.0f) + (sight_picture_[1] ? 2.0f : 0.0f);
 }
 
 // The reduced passes (glow, light shaft mask, diffusion) see the whole 3D
@@ -3131,6 +3154,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     if (gpu_times_) gpu_time_mark(cmd, GPU_DIFFUSION);
     record_exposure(f, pc);
     if (gpu_times_) gpu_time_mark(cmd, GPU_EXPOSURE);
+    place_sights(f.lay, pc);
     record_compose(f, pc, target);
     if (gpu_times_) {
         gpu_time_mark(cmd, GPU_COMPOSE);
@@ -3150,7 +3174,9 @@ void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExten
     flush_uploads(cmd);
     Frame f = *repeat_frame_;
     f.cmd = cmd;
-    record_compose(f, *repeat_push_, target);
+    ComposePush pc = *repeat_push_;
+    place_sights(f.lay, pc);
+    record_compose(f, pc, target);
 }
 
 // The previous frame is done (one frame in flight): its times are added up
@@ -3283,5 +3309,6 @@ void R3DRenderer::shutdown() {
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
+    for (auto& [slot, img] : sight_images_) destroy_image(img);
     for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &atmosphere_uniform_}) destroy_buffer(*b);
 }

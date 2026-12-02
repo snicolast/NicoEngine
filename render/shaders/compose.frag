@@ -18,6 +18,7 @@ layout(set = 0, binding = 6) uniform sampler2D text_cells;
 layout(set = 1, binding = 0) uniform sampler2D bloom;   // blurred glow of luminous surfaces (bloom.frag)
 layout(set = 0, binding = 7) uniform sampler2D scene3d_alpha;   // alpha of the 3D image, in red
 layout(set = 0, binding = 9) uniform sampler2D sky_coords;   // backdrop replacements (sky_pack.h, tilegen.h)
+layout(set = 0, binding = 8) uniform sampler2D sight_pictures[2];   // the players' own gun sights (set_sight_picture)
 layout(set = 1, binding = 2) uniform sampler2D diffusion;   // the picture behind the HUD, blurred (bloom.frag)
 layout(set = 1, binding = 1) uniform sampler2D exposure_log;   // 1x1: average log brightness of the 3D image, eased
 layout(set = 1, binding = 3) uniform sampler2D bloom_tight;   // the same glow, blurred only a little (halos)
@@ -45,12 +46,46 @@ layout(push_constant) uniform Compose {
     vec4 motion;      // x: how many game frames the back layers go on by from where their
                       // last frame put them, by each row's velocity (in sky_coords: sky_motion.h);
                       // w: where the HUD's bands split, and y: the rows they end and
-                      // begin at (R3DRenderer::compose_push)
+                      // begin at (R3DRenderer::compose_push);
+                      // z: which players' gun sights are their own picture (1 = player 1, 2 = player 2)
+    vec4 sights;      // the guns' sights, in window pixels: xy player 1's, zw player 2's; a negative x: none
 } pc;
 
 const ivec2 SIZE_2D = ivec2(496, 384);
 const int BACK_MARGIN = 440;   // tilegen.h: the back layers extend beyond both sides
 const ivec2 SIZE_BACK = ivec2(496 + 2 * BACK_MARGIN, 384);
+
+// A gun's sight (R3DRenderer::set_sight, for a game's own program: the
+// engine's editor draws them itself): ring and cross with a dark outline so
+// it reads on any background; player 1's yellow, player 2's cyan
+vec4 sight_ring(vec2 frag, vec2 at, vec3 tint) {
+    vec2 d = frag - at;
+    float size = max(10.0, pc.window.y / 60.0);
+    float r = length(d);
+    float ring = abs(r - size);
+    float cross = min(abs(d.x), abs(d.y));
+    bool in_cross = max(abs(d.x), abs(d.y)) < size * 1.6 && r > size * 0.35;
+    float core = min(ring, in_cross ? cross : 1e9);
+    if (core < 1.2) return vec4(tint, 1.0);
+    if (core < 3.0) return vec4(0.0, 0.0, 0.0, 0.85);   // outline
+    if (r < 1.8) return vec4(tint, 1.0);                // centre dot
+    return vec4(0.0);
+}
+
+// A player's own picture, centred on the gun: its pixels count as pixels of
+// a 1080-line screen, so it keeps its size at any resolution
+vec4 sight_picture(vec2 frag, vec2 at, int player) {
+    vec2 size = vec2(textureSize(sight_pictures[player], 0)) * (pc.window.y / 1080.0);
+    vec2 t = (frag - at) / size + 0.5;
+    if (any(lessThan(t, vec2(0.0))) || any(greaterThan(t, vec2(1.0)))) return vec4(0.0);
+    return texture(sight_pictures[player], t);
+}
+
+// Player 1 or 2's sight: their own picture if there is one, else the ring
+vec4 player_sight(vec2 frag, vec2 at, int player, vec3 tint) {
+    if ((int(pc.motion.z) & (1 << player)) != 0) return sight_picture(frag, at, player);
+    return sight_ring(frag, at, tint);
+}
 
 // ---- xBR-lv2 ---------------------------------------------------------------
 
@@ -656,5 +691,13 @@ void main() {
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = clamp(mix(vec3(luma), c, pc.effects.y), 0.0, 1.0);
     c = pow(c, vec3(1.0 / pc.effects.z));
+    if (pc.sights.z >= 0.0) {
+        vec4 x = player_sight(uv * pc.window, pc.sights.zw, 1, vec3(0.2, 0.9, 1.0));
+        c = mix(c, x.rgb, x.a);
+    }
+    if (pc.sights.x >= 0.0) {
+        vec4 x = player_sight(uv * pc.window, pc.sights.xy, 0, vec3(1.0, 0.95, 0.2));
+        c = mix(c, x.rgb, x.a);
+    }
     color = vec4(c, 1.0);
 }

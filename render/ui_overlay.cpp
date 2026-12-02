@@ -138,6 +138,17 @@ void UiOverlay::set_image(const uint32_t* bgra, uint32_t w, uint32_t h) {
     ui_.pending.assign(bgra, bgra + size_t(w) * h);
     ui_.pending_w = w;
     ui_.pending_h = h;
+    ui_.dirty_y0 = 0, ui_.dirty_y1 = h;
+    ui_.dirty = visible_ = true;
+}
+
+void UiOverlay::update_rows(const uint32_t* bgra, uint32_t w, uint32_t h, uint32_t y0, uint32_t y1) {
+    y1 = std::min(y1, h);
+    if (w != ui_.pending_w || h != ui_.pending_h || ui_.pending.size() != size_t(w) * h) return set_image(bgra, w, h);
+    if (y0 >= y1) return;
+    memcpy(ui_.pending.data() + size_t(y0) * w, bgra + size_t(y0) * w, size_t(y1 - y0) * w * 4);
+    if (!ui_.dirty) ui_.dirty_y0 = y0, ui_.dirty_y1 = y1;
+    else ui_.dirty_y0 = std::min(ui_.dirty_y0, y0), ui_.dirty_y1 = std::max(ui_.dirty_y1, y1);
     ui_.dirty = visible_ = true;
 }
 
@@ -148,6 +159,7 @@ void UiOverlay::set_backdrop(int slot, const uint32_t* bgra, uint32_t w, uint32_
     for (size_t i = 0; i < l.pending.size(); i++) l.pending[i] = bgra[i] | 0xFF000000u;   // opaque
     l.pending_w = w;
     l.pending_h = h;
+    l.dirty_y0 = 0, l.dirty_y1 = h;
     l.dirty = true;
     back_anchor_[slot] = anchor_x;
 }
@@ -168,10 +180,11 @@ void UiOverlay::destroy(Layer& l) {
     l.mapped = nullptr;
     l.staging_size = 0;
     l.w = l.h = 0;
+    l.filled = false;
 }
 
 // The layer's new pixels to its image (a new image and staging buffer when
-// the size changed)
+// the size changed): the rows that changed, once the image holds a picture
 void UiOverlay::upload(VkCommandBuffer cmd, Layer& l) {
     size_t bytes = l.pending.size() * 4;
     if (l.pending_w != l.w || l.pending_h != l.h || bytes > l.staging_size) {
@@ -225,13 +238,23 @@ void UiOverlay::upload(VkCommandBuffer cmd, Layer& l) {
     }
     // The previous frame has finished (the presenter waits for it), so
     // the staging buffer is free to rewrite
-    memcpy(l.mapped, l.pending.data(), bytes);
-    vk_image_barrier(cmd, l.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkBufferImageCopy c{};
-    c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    c.imageExtent = {l.w, l.h, 1};
-    vkCmdCopyBufferToImage(cmd, l.staging, l.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-    vk_image_barrier(cmd, l.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    uint32_t y0 = l.filled ? std::min(l.dirty_y0, l.h) : 0, y1 = l.filled ? std::min(l.dirty_y1, l.h) : l.h;
+    if (y0 < y1) {
+        const size_t row = size_t(l.w) * 4;
+        memcpy(static_cast<uint8_t*>(l.mapped) + y0 * row, reinterpret_cast<const uint8_t*>(l.pending.data()) + y0 * row,
+               (y1 - y0) * row);
+        // (UNDEFINED drops what the image held: only for a whole picture)
+        vk_image_barrier(cmd, l.image, l.filled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkBufferImageCopy c{};
+        c.bufferOffset = y0 * row;
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        c.imageOffset = {0, int32_t(y0), 0};
+        c.imageExtent = {l.w, y1 - y0, 1};
+        vkCmdCopyBufferToImage(cmd, l.staging, l.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        vk_image_barrier(cmd, l.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        l.filled = true;
+    }
     l.dirty = false;
     if (!l.keep_pending) std::vector<uint32_t>().swap(l.pending);
 }

@@ -15,6 +15,11 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# No C++ modules anywhere: no target is scanned for them. (SDL3's own
+# CMakeLists.txt asks for CMake's newer policies, CMP0155 among them, so with
+# C++20 set here its C++ was scanned: dyndep files that a build restarted by
+# a new configure trips Ninja on, "Assertion failed: edge && !edge->outputs_ready()")
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 if(WIN32 AND NOT MSVC)
     # clang or GCC for Windows: their C++ runtime goes inside each program

@@ -15,6 +15,8 @@ constexpr float SELF_LIT = nico::Look{}.self_lit;
 constexpr float HDR_KNEE = nico::Look{}.hdr_knee;
 constexpr float HDR_LEAST = nico::Look{}.hdr_least;
 constexpr float SKY_GLOW = nico::Look{}.sky_glow;
+constexpr float SHADOW_DEPTH = nico::Look{}.shadow_depth;
+constexpr float SHADOW_RANGE = nico::Look{}.shadow_range;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -22,6 +24,8 @@ constexpr float self_lit = SELF_LIT;
 constexpr float hdr_knee = HDR_KNEE;
 constexpr float hdr_least = HDR_LEAST;
 constexpr float sky_glow = SKY_GLOW;
+constexpr float shadow_depth = SHADOW_DEPTH;
+constexpr float shadow_range = SHADOW_RANGE;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -30,6 +34,8 @@ inline nico::Look game_look() {
     l.hdr_knee = look::as_read::hdr_knee;
     l.hdr_least = look::as_read::hdr_least;
     l.sky_glow = look::as_read::sky_glow;
+    l.shadow_depth = look::as_read::shadow_depth;
+    l.shadow_range = look::as_read::shadow_range;
     return l;
 }
 #else

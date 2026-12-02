@@ -47,6 +47,11 @@ struct Look {
     // pale sky over snow washed the picture out in white); 1: all of the
     // sky's bright part glows, wherever the sun is
     float sky_glow = 0.2f;
+    // Sun shadows: how much of the sun's light a shadow cuts (1: all of it),
+    // and how far ahead of the camera they are drawn, in the world's units
+    // (the map is spread over that reach: a longer one is coarser)
+    float shadow_depth = 1.0f;
+    float shadow_range = 100.0f;
     bool operator==(const Look&) const = default;
 };
 

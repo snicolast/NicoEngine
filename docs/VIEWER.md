@@ -454,5 +454,9 @@ header: **HDR highlights from** (`HDR_KNEE`: where whites start to roll off;
 drawn, 0.9 in The Lost World's) and **Sky glow** (`SKY_GLOW`: how much of a
 bright sky feeds the bloom away from the sun; 0.2 keeps the glow around the
 sun and lets go of it as the whole sky gets bright, 1 is all of the sky's
-bright part, as The Lost World's own program has it). A `look.h` written
-before a value existed gets the engine's.
+bright part, as The Lost World's own program has it), and the sun shadows'
+**Shadow depth** (`SHADOW_DEPTH`: how much of the sun's light a shadow cuts;
+1 all of it, 0.75 in The Lost World's) and **Shadow reach** (`SHADOW_RANGE`:
+how far ahead of the camera they are drawn, in the world's units; 100 here,
+220 in The Lost World's, whose map is spread thinner for it). A `look.h`
+written before a value existed gets the engine's.

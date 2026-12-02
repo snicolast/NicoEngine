@@ -179,6 +179,10 @@ public:
     // Bloom: how much of a bright sky glows away from the sun: 0.2 keeps it
     // around the sun and fades it as the whole sky gets bright, 1 is all of it
     void set_sky_glow(float away) { sky_glow_ = away; }
+    // Sun shadows as the game is calibrated: how much of the sun's light they
+    // cut (1: all of it) and how far ahead of the camera they are drawn (view
+    // units; the map is spread over that reach)
+    void set_shadow_look(float depth, float range) { shadow_depth_ = depth, shadow_range_ = range; }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
     // (probes over them), and take the world's sun shadows pixel by pixel
@@ -364,6 +368,7 @@ private:
     float self_lit_ = 1;
     float hdr_knee_ = 0.9f, hdr_least_ = 1.0f;
     float sky_glow_ = 0.2f;
+    float shadow_depth_ = 1, shadow_range_ = 100;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

@@ -82,7 +82,6 @@ struct AtmosphereUniform {
 // ground at a fine texel (at 220 units and 2048 texels the shadows without
 // ray tracing were blotchy and thin ones vanished)
 constexpr uint32_t SHADOW_SIZE = 4096;   // shadow map, square
-constexpr float SHADOW_RANGE = 100.0f;   // how far in front of the camera shadows are drawn (view units)
 // The shadow map's casters include the world's polygons turned away from the
 // camera (R3DScene::backs), as the traced shadows' do: left out, about half
 // the scenery cast no shadow, and as the camera turned the hills' and
@@ -1693,7 +1692,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             rt_world_ = w;
         }
         // Sun shadows: an orthographic view from the sun covering what the
-        // camera sees up to SHADOW_RANGE, plus whatever stands between it and the sun
+        // camera sees up to the shadows' reach (set_shadow_look), plus whatever stands between it and the sun
         // (not indoors: a small world under a roof has no sun)
         bool indoors = w->scenery_far > 0 && w->scenery_far < 120.0f;
         shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors;
@@ -1712,7 +1711,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             for (float& v : X) v /= xl;
             cross(L, X, Y);
             float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
-            for (float z : {1.0f, SHADOW_RANGE})
+            for (float z : {1.0f, shadow_range_})
                 for (float nx : {-1.0f, 1.0f})
                     for (float ny : {-1.0f, 1.0f}) {
                         float p[3] = {z * (nx + u.view[2]) / u.view[0], z * (ny + u.view[3]) / u.view[1], -z};
@@ -1737,10 +1736,12 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             m[14] = -zmin / zr;
             m[15] = 1;
             memcpy(u.shadow_matrix, m, sizeof(u.shadow_matrix));
-            // (All of the sun's light is cut; 0.75 of it at first: beside the arcade, whose shadow under the car is black,
-            // the sun's shadows were faint, more so with the light the global
+            // (How much of the sun's light is cut is the game's, set_shadow_look. All of it
+            // unless it says so; 0.75 at first: beside the arcade, whose shadow under the car
+            // is black, the sun's shadows were faint, more so with the light the global
             // illumination puts back into them. NICO_SHADOW_DEPTH: debugging aid)
-            static const float depth = nico::env("NICO_SHADOW_DEPTH") ? float(atof(nico::env("NICO_SHADOW_DEPTH"))) : 1.0f;
+            static const float depth_tried = nico::env("NICO_SHADOW_DEPTH") ? float(atof(nico::env("NICO_SHADOW_DEPTH"))) : -1.0f;
+            const float depth = depth_tried >= 0 ? depth_tried : shadow_depth_;
             // (fainter under the weather's clouds)
             u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth * (1.0f + (std::min(weather_.sun, 1.0f) - 1.0f) * outdoor_);
             u.shadow[1] = 1.0f / float(SHADOW_SIZE);

@@ -322,11 +322,14 @@ static void test_extras() {
         soft.sun = 0.4f;
         soft.self_lit = 1.5f;
         soft.hdr_knee = 0.8f, soft.hdr_least = 0.9f, soft.sky_glow = 1.0f;
+        soft.shadow_depth = 0.75f, soft.shadow_range = 220.0f;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
         CHECK(levels_of(none).hdr_knee == 0.9f && levels_of(none).hdr_least == 1.0f && levels_of(none).sky_glow == 0.2f);
         CHECK(levels_of(none, soft).hdr_knee == 0.8f && levels_of(none, soft).hdr_least == 0.9f && levels_of(none, soft).sky_glow == 1.0f);
+        CHECK(levels_of(none).shadow_depth == 1 && levels_of(none).shadow_range == 100);
+        CHECK(levels_of(none, soft).shadow_depth == 0.75f && levels_of(none, soft).shadow_range == 220);
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -339,6 +342,10 @@ static void test_extras() {
         CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
         CHECK(text.find("constexpr float HDR_KNEE = 0.80f;") != std::string::npos && text.find("constexpr float HDR_LEAST = 0.90f;") != std::string::npos &&
               text.find("constexpr float SKY_GLOW = 1.00f;") != std::string::npos);
+        CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220.0f;") != std::string::npos);
+        // (every value a float a compiler takes: "220f" is not one)
+        for (size_t at = text.find(" = "); at != std::string::npos; at = text.find(" = ", at + 1))
+            CHECK(text.find('.', at) < text.find("f;", at));
         remove(path);
     }
     // None of them: the picture as the board's

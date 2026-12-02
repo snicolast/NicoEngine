@@ -454,6 +454,14 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("Bloom: how much of a bright sky glows away from the sun. 0.2: around the sun. 1: all of it");
     if (extras_.bloom <= 0) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Bloom is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
+    float shadow_depth = look_.shadow_depth, shadow_range = look_.shadow_range;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Shadow depth", &shadow_depth, 0.0f, 1.0f, "%.2f")) look_.shadow_depth = shadow_depth, scene_dirty_ = true;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Shadow reach", &shadow_range, 50.0f, 400.0f, "%.0f")) look_.shadow_range = shadow_range, scene_dirty_ = true;
+    ImGui::TextDisabled("How much of the sun a shadow cuts (1: all of it), and how far ahead they are drawn: farther is coarser");
+    if (!extras_.shadows) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun shadows are off in the Options (Effects): turn them on to see it");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

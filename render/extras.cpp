@@ -134,6 +134,8 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.hdr_knee = std::clamp(look.hdr_knee, 0.5f, 0.99f);
     l.hdr_least = std::clamp(look.hdr_least, 0.5f, 1.15f);
     l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
+    l.shadow_depth = std::clamp(look.shadow_depth, 0.0f, 1.0f);
+    l.shadow_range = std::clamp(look.shadow_range, 20.0f, 1000.0f);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -161,8 +163,12 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float HDR_LEAST = %.2ff;\n\n"
                "// SKY_GLOW: bloom: how much of a bright sky glows away from the sun (0.2: around the sun; 1: all of it)\n"
                "constexpr float SKY_GLOW = %.2ff;\n\n"
+               "// SHADOW_DEPTH: sun shadows: how much of the sun's light a shadow cuts (1: all of it)\n"
+               "constexpr float SHADOW_DEPTH = %.2ff;\n\n"
+               "// SHADOW_RANGE: sun shadows: how far ahead of the camera they are drawn, in the world's units\n"
+               "constexpr float SHADOW_RANGE = %.1ff;\n\n"
                "}   // namespace look\n",
-            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow);
+            look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range);
     return fclose(f) == 0;
 }
 

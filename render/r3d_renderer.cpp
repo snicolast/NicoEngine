@@ -2546,7 +2546,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
                     ao_ambient * light_gain_, float(out_w), float(out_h), 0.0f,
                     shadow_up_[0], shadow_up_[1], shadow_up_[2], shadow_height_,
-                    ao_look_low_, ao_look_high_, ao_look_traced_, 0.0f};
+                    ao_look_low_, ao_look_high_, ao_look_traced_, ao_look_actors_ ? 1.0f : 0.0f};
     auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;

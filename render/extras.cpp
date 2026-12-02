@@ -72,8 +72,8 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
                 "Off", "Low", "Medium", "High"};
         } else if (name == "fx_ray_tracing") {
             add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
-                "The sun's shadows, and the ambient occlusion, traced through the world", true)
-                .choices = {"Off", "Shadows", "Shadows + AO"};
+                "Traces what Sun shadows and Ambient occlusion draw: each still needs its own switch", true)
+                .choices = {"Off", "Shadows", "Shadows + occlusion"};
         } else if (name == "fx_weather") {
             Setting& s = add(id, "Weather", Setting::Kind::Choice, now.weather, initial.weather,
                              "Clouds, fog, rain or a storm over the game's own light, outdoors in daylight", false);
@@ -140,6 +140,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.ao_high = std::max(look.ao_high, 0.0f);
     l.ao_low = std::clamp(look.ao_low, 0.0f, l.ao_high);
     l.ao_traced = std::clamp(look.ao_traced, 0.0f, 4.0f);
+    l.ao_actors = look.ao_actors;
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -178,9 +179,11 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float AO_HIGH = %.1ff;\n\n"
                "// AO_TRACED: ambient occlusion with ray tracing: how much the rays that meet something darken\n"
                "constexpr float AO_TRACED = %.2ff;\n\n"
+               "// AO_ACTORS: ambient occlusion with ray tracing: the rays also meet the models that move\n"
+               "constexpr bool AO_ACTORS = %s;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth, look.shadow_range,
-            look.ao_radius, look.ao_low, look.ao_high, look.ao_traced);
+            look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false");
     return fclose(f) == 0;
 }
 

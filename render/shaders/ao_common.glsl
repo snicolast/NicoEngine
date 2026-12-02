@@ -18,7 +18,7 @@ layout(push_constant) uniform AmbientOcclusion {
     vec4 up;       // world up in view space, camera height above the ground (0, 0, 0, 0: unknown)
     vec4 tune;     // the game's (R3DRenderer::set_occlusion_look): xy: the heights above the ground between
                    // which the occlusion fades out (y 0: at no height); z: how much the traced rays' hidden
-                   // share darkens
+                   // share darkens; w: 1 where those rays also meet the models that move
 } ao;
 
 const float AO_NEAR = 1e-3;   // r3d_scene.cpp projection

@@ -186,9 +186,11 @@ public:
     // Ambient occlusion as the game is calibrated: its radius in view units
     // (0: by the size of the world, and gentler in a small one); the heights
     // above the ground between which it fades out (high 0: at no height); and
-    // how much the hidden share of the traced rays darkens
-    void set_occlusion_look(float radius, float low, float high, float traced) {
+    // how much the hidden share of the traced rays darkens; and whether
+    // those rays also meet the models that move (the tracer's third level)
+    void set_occlusion_look(float radius, float low, float high, float traced, bool actors) {
         ao_look_radius_ = radius, ao_look_low_ = low, ao_look_high_ = high, ao_look_traced_ = traced;
+        ao_look_actors_ = actors;
     }
     void set_reflections(bool on) { reflections_ = on; }   // the cars mirror the world (with ray tracing)
     // CAR LIGHT PROBES, CAR SHADOWS: the cars in viewports of their own darken in the shade
@@ -377,6 +379,7 @@ private:
     float sky_glow_ = 0.2f;
     float shadow_depth_ = 1, shadow_range_ = 100;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
+    bool ao_look_actors_ = false;
     bool reflections_ = true;
     float sharpen_ = 0;
     bool fxaa_ = false;

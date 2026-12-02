@@ -474,6 +474,9 @@ void Viewer::draw_look() {
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Occlusion traced", &ao_traced, 0.5f, 3.0f, "%.2f")) look_.ao_traced = ao_traced, scene_dirty_ = true;
     ImGui::TextDisabled("Its reach; the heights above the ground it fades out between (0: none); how dark with ray tracing");
+    bool ao_actors = look_.ao_actors;
+    if (ImGui::Checkbox("Occlusion traced from the moving models", &ao_actors)) look_.ao_actors = ao_actors, scene_dirty_ = true;
+    ImGui::TextDisabled("With ray tracing, creatures shade themselves and the ground under them (not for cars)");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
     const bool changed = !(look_ == look_saved_);

@@ -56,11 +56,15 @@ struct Look {
     // the world, 6 at most, and gentler in a small one); the heights above
     // the ground between which it fades out (high 0: at no height; a game
     // whose scenery high up is a stage set, a flat ceiling of foliage, the
-    // tops of painted walls); and, with ray tracing, how much the share of
-    // the rays that meet something darkens
+    // tops of painted walls); with ray tracing, how much the share of the
+    // rays that meet something darkens; and whether those rays also meet the
+    // models that move (a game of creatures, which shade themselves and the
+    // ground they stand on; not one of cars, lit by their own probes, and of
+    // flat spectators)
     float ao_radius = 0.0f;
     float ao_low = 0.0f, ao_high = 0.0f;
     float ao_traced = 1.3f;
+    bool ao_actors = false;
     bool operator==(const Look&) const = default;
 };
 

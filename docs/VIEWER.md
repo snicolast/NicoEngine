@@ -464,6 +464,11 @@ units; 0 leaves it to the size of the world, 6 at most and gentler in a
 small one; 12 in The Lost World's), **Occlusion up to** (`AO_LOW`,
 `AO_HIGH`: the heights above the ground between which it fades out; 0 at no
 height; 25 and 35 in The Lost World's, whose canopies are a flat ceiling)
-and **Occlusion traced** (`AO_TRACED`: with ray tracing, how much the rays
-that meet something darken; 1.3 here, 2 in The Lost World's). A `look.h`
-written before a value existed gets the engine's.
+**Occlusion traced** (`AO_TRACED`: with ray tracing, how much the rays
+that meet something darken; 1.3 here, 2 in The Lost World's) and
+**Occlusion traced from the moving models** (`AO_ACTORS`: those rays also
+meet the models that move, so a creature shades its own belly and legs and
+the ground under it, as it does without ray tracing; off here, where the
+cars have their own probes and the spectators are flat; on in The Lost
+World's, whose own program traces its dinosaurs with the scenery). A
+`look.h` written before a value existed gets the engine's.

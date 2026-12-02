@@ -84,6 +84,12 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     // stands near the ground hides: not the canopies above (the tracer's
     // high level, R3DRayTracer::prepare)
     uint levels = ao.tune.y > 0.0 ? RT_LOW : RT_LOW | RT_HIGH;
+    // The models that move, where the game says so (ao.tune.w): its
+    // creatures hide the sky from their own bellies and legs and from the
+    // ground they stand on, as they do for the screen-space version, which
+    // finds them in the depth buffer. Without it, turning the tracing on
+    // took that shading off them
+    if (ao.tune.w > 0.0) levels |= RT_ACTOR;
     float hidden = 0.0;
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < rays; i++) {

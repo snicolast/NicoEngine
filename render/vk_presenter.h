@@ -92,6 +92,18 @@ public:
     void set_pipeline_cache_file(std::string path) { pipeline_cache_file_ = std::move(path); }
     VkPipelineCache pipeline_cache() const { return pipeline_cache_; }
     void save_pipeline_cache();
+    // Whether the pipelines of these shaders were compiled in an earlier run
+    // and are in the file (shaders: a number that changes when they do, the
+    // renderer's hash of its SPIR-V). The file is then kept for them: the
+    // number goes beside it (<file>.for) the next time it is saved
+    bool pipelines_kept(uint64_t shaders);
+    // The window while the program has no picture of its own yet
+    // (wait_picture.h): the engine's mark on a dark ground, shown at once;
+    // under it a line (null: none) and a bar filled up to `done` (0 to 1;
+    // negative: none). init() shows the mark alone; whoever then takes long
+    // says why (the renderer: "Compiling shaders"). It stays until the
+    // owner's first frame()
+    void show_wait(const char* line = nullptr, float done = -1.0f);
     VkQueue queue() const { return queue_; }
     uint32_t queue_family() const { return queue_family_; }
     uint32_t image_count() const { return image_count_; }
@@ -184,6 +196,11 @@ private:
     std::string pipeline_cache_file_;
     std::string window_class_ = "NicoEngine";
     size_t pipeline_cache_saved_ = 0;   // bytes of the file as last loaded or written
+    uint64_t shaders_kept_ = 0, shaders_now_ = 0;   // the shaders the file is for (<file>.for) and this run's (0: not told)
+    bool waiting_ = false, in_wait_ = false;   // show_wait's picture is in the window; it is being shown now
+    bool presented_ = false;                   // a picture has gone to the window
+    std::string wait_line_;
+    float wait_done_ = -1.0f;
     VkPhysicalDeviceLimits limits_{};
     VkPhysicalDeviceMemoryProperties memory_{};   // the GPU's memory types
     bool update_after_bind_ = false;

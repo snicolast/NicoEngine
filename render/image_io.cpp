@@ -31,19 +31,15 @@ IWICImagingFactory* wic() {
     return factory;
 }
 
-// The first frame of a picture file in that pixel format, 4 bytes per pixel
+// The first frame of a picture in that pixel format, 4 bytes per pixel; the
+// decoder is released here
 template <class T>
-bool decode(const std::wstring& path, const GUID& format, int& w, int& h, std::vector<T>& out) {
+bool decode(IWICBitmapDecoder* dec, const GUID& format, int& w, int& h, std::vector<T>& out) {
     static_assert(4 % sizeof(T) == 0);
-    IWICImagingFactory* f = wic();
-    if (!f) return false;
-    IWICBitmapDecoder* dec = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
     IWICBitmapSource* conv = nullptr;
     bool ok = false;
-    if (SUCCEEDED(f->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
-                                               &dec)) &&
-        SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(WICConvertBitmapSource(format, frame, &conv))) {
+    if (dec && SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(WICConvertBitmapSource(format, frame, &conv))) {
         UINT uw = 0, uh = 0;
         conv->GetSize(&uw, &uh);
         w = int(uw);
@@ -56,6 +52,17 @@ bool decode(const std::wstring& path, const GUID& format, int& w, int& h, std::v
     if (frame) frame->Release();
     if (dec) dec->Release();
     return ok;
+}
+
+// ... of a picture file
+template <class T>
+bool decode(const std::wstring& path, const GUID& format, int& w, int& h, std::vector<T>& out) {
+    IWICImagingFactory* f = wic();
+    if (!f) return false;
+    IWICBitmapDecoder* dec = nullptr;
+    if (FAILED(f->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)))
+        dec = nullptr;
+    return decode(dec, format, w, h, out);
 }
 
 // A PNG of BGRA bytes
@@ -93,6 +100,21 @@ bool png_load(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgb
 
 bool image_load_bgra(const std::wstring& path, int& w, int& h, std::vector<uint32_t>& px) {
     return decode(path, GUID_WICPixelFormat32bppBGRA, w, h, px);
+}
+
+bool image_decode_bgra(const void* data, size_t size, int& w, int& h, std::vector<uint32_t>& px) {
+    IWICImagingFactory* f = wic();
+    if (!f) return false;
+    IWICStream* stream = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    // (the decoder reads the bytes where they are: they outlive this call)
+    if (FAILED(f->CreateStream(&stream)) ||
+        FAILED(stream->InitializeFromMemory(static_cast<BYTE*>(const_cast<void*>(data)), DWORD(size))) ||
+        FAILED(f->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &dec)))
+        dec = nullptr;
+    bool ok = decode(dec, GUID_WICPixelFormat32bppBGRA, w, h, px);
+    if (stream) stream->Release();
+    return ok;
 }
 
 bool png_save(const std::string& path, int w, int h, const uint8_t* rgba) {

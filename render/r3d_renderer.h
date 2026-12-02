@@ -317,6 +317,12 @@ private:
     void transition(VkCommandBuffer cmd, Image& img, VkImageLayout to,
                     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
     bool create_pipelines();
+    // Start-up's wait (VkPresenter::show_wait) while pipelines are compiled:
+    // init() is running; how many pipelines the bar counts (0: no wait shown)
+    // and how many are made
+    static constexpr const char* WAIT_LINE = "Compiling shaders";
+    bool starting_ = false;
+    int wait_of_ = 0, wait_made_ = 0;
     void destroy_pipelines();
     VkSampleCountFlagBits msaa_level(int samples) const;   // the highest the GPU has, not above `samples`
     void apply_pending();   // set_msaa: pipelines and targets again, at the start of a picture

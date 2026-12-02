@@ -573,7 +573,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     pli.pPushConstantRanges = &apr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &ao_layout_);
 
-    return create_pipelines();
+    starting_ = true;
+    bool ok = create_pipelines();
+    starting_ = false;
+    return ok;
 }
 
 // The composition's sets: the main one and, as set 1, the bloom / exposure /
@@ -728,26 +731,47 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     VkPipeline p = VK_NULL_HANDLE;
     if (VkResult r = vkCreateGraphicsPipelines(dev_, vk_->pipeline_cache(), 1, &gp, nullptr, &p); r != VK_SUCCESS)
         fprintf(stderr, "[vulkan] vkCreateGraphicsPipelines failed (%d)\n", int(r));
+    if (wait_of_) vk_->show_wait(WAIT_LINE, std::min(1.0f, float(++wait_made_) / float(wait_of_)));
     return p;
 }
 
 bool R3DRenderer::create_pipelines() {
-    VkShaderModule r3d_vs = rt_.ready() ? make_module(dev_, spv_r3d_rt_vert, sizeof(spv_r3d_rt_vert))
-                                        : make_module(dev_, spv_r3d_vert, sizeof(spv_r3d_vert));
+    // The shaders' own number (FNV-1a of their SPIR-V, and below of what else
+    // the pipelines are made for): the presenter knows by it whether the file
+    // of compiled pipelines is for them
+    uint64_t shaders = 1469598103934665603ull;
+    auto mix = [&](const void* data, size_t bytes) {
+        for (size_t i = 0; i < bytes; i++) shaders = (shaders ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+    };
+    auto load = [&](const uint32_t* spv, size_t bytes) {
+        mix(spv, bytes);
+        return make_module(dev_, spv, bytes);
+    };
+    VkShaderModule r3d_vs = rt_.ready() ? load(spv_r3d_rt_vert, sizeof(spv_r3d_rt_vert))
+                                        : load(spv_r3d_vert, sizeof(spv_r3d_vert));
     // With ray queries the 3D pass can also trace the sun shadows
-    VkShaderModule r3d_fs = rt_.ready() ? make_module(dev_, spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
-                                        : make_module(dev_, spv_r3d_frag, sizeof(spv_r3d_frag));
-    VkShaderModule c_vs = make_module(dev_, spv_compose_vert, sizeof(spv_compose_vert));
-    VkShaderModule c_fs = make_module(dev_, spv_compose_frag, sizeof(spv_compose_frag));
-    VkShaderModule b_fs = make_module(dev_, spv_bloom_frag, sizeof(spv_bloom_frag));
-    VkShaderModule rays_fs = make_module(dev_, spv_rays_frag, sizeof(spv_rays_frag));
-    VkShaderModule ao_fs = rt_.ready() ? make_module(dev_, spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
-                                       : make_module(dev_, spv_ao_frag, sizeof(spv_ao_frag));
-    VkShaderModule aoa_fs = make_module(dev_, spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
-    VkShaderModule alpha_fs = make_module(dev_, spv_alpha_taa_frag, sizeof(spv_alpha_taa_frag));
-    VkShaderModule probe_fs = rt_.ready() ? make_module(dev_, spv_car_probe_rt_frag, sizeof(spv_car_probe_rt_frag))
-                                          : make_module(dev_, spv_car_probe_frag, sizeof(spv_car_probe_frag));
+    VkShaderModule r3d_fs = rt_.ready() ? load(spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
+                                        : load(spv_r3d_frag, sizeof(spv_r3d_frag));
+    VkShaderModule c_vs = load(spv_compose_vert, sizeof(spv_compose_vert));
+    VkShaderModule c_fs = load(spv_compose_frag, sizeof(spv_compose_frag));
+    VkShaderModule b_fs = load(spv_bloom_frag, sizeof(spv_bloom_frag));
+    VkShaderModule rays_fs = load(spv_rays_frag, sizeof(spv_rays_frag));
+    VkShaderModule ao_fs = rt_.ready() ? load(spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
+                                       : load(spv_ao_frag, sizeof(spv_ao_frag));
+    VkShaderModule aoa_fs = load(spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
+    VkShaderModule alpha_fs = load(spv_alpha_taa_frag, sizeof(spv_alpha_taa_frag));
+    VkShaderModule probe_fs = rt_.ready() ? load(spv_car_probe_rt_frag, sizeof(spv_car_probe_rt_frag))
+                                          : load(spv_car_probe_frag, sizeof(spv_car_probe_frag));
     bool motion = motion_pass_ = dlaa_.ready();
+    uint32_t made_for[2] = {uint32_t(samples_), motion ? 1u : 0u};
+    mix(made_for, sizeof(made_for));
+    // At start-up, pipelines the file does not hold are compiled now, which
+    // takes a while: the window says so, with a bar that fills as they are
+    // made (make_pipeline)
+    bool kept = vk_->pipelines_kept(shaders);
+    wait_made_ = 0;
+    wait_of_ = starting_ && !kept ? 15 : 0;
+    if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
                        .depth = true, .depth_write = true, .vertex_input = true, .samples = samples_,
@@ -800,6 +824,8 @@ bool R3DRenderer::create_pipelines() {
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
+    wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
     bool ok = true;
     for (auto [p, name] : {std::pair{opaque_, "opaque"}, {translucent_, "translucent"}, {blob_, "blob"},

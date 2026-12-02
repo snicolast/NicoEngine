@@ -342,9 +342,9 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     Setting& size = add("editor_size", "Text size", Setting::Kind::Level, text_size_, TEXT_SIZE, "How tall the editor's letters are");
     size.least = TEXT_SIZE_LEAST, size.most = TEXT_SIZE_MOST, size.step = 1, size.unit = " px";
     if (Editor::text_looks()) {
-        Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Natural,
-                            "How the letters are fitted to the screen's pixels. Natural: in height, their shapes and the space between "
-                            "them as the font has them. Sharp: their stems on whole pixels too, which sets them a little wider. Soft: not fitted");
+        Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Soft,
+                            "How the letters are fitted to the screen's pixels. Soft: not fitted, the font's own shapes. Natural: in height, "
+                            "the space between them as the font has it. Sharp: their stems on whole pixels too, which sets them a little wider");
         text.choices = {"Sharp", "Natural", "Soft"};
     }
     // The renderer's extras, a page of their own

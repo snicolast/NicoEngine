@@ -306,11 +306,11 @@ with it. The window's size does not change them; dragged to with the mouse,
 a size is taken when the button is let go.
 
 **Text** (the same page) is how those letters are fitted to the screen's
-pixels, which FreeType does (its hinting). Natural, as the program comes: in
-height only, their shapes and the space between them as the font has them.
-Sharp: both ways, the stems of the letters on whole pixels, which sets them
-a little wider. Soft: not fitted at all, as the letters were at first. All
-three change at once, to compare them.
+pixels, which FreeType does (its hinting). Soft, as the program comes: not
+fitted at all, the font's own shapes. Natural: in height only, the space
+between them as the font has it. Sharp: both ways, the stems of the letters
+on whole pixels, which sets them a little wider. All three change at once,
+to compare them.
 
 **Play in the editor** (the Game menu, and the options' Editor page; off as
 the program comes) keeps the editor around a game that goes: the game plays in

@@ -323,6 +323,9 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
     add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
         "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
+    Setting& font = add("editor_font", "Editor font", Setting::Kind::Choice, editor_font_, Editor::Inter,
+                        "The editor's own letters. Inter: the program's own typeface. Windows: Segoe UI, as Windows' own programs");
+    font.choices = {"Inter", "Windows"};
     if (Editor::text_looks()) {
         Setting& text = add("editor_text", "Editor text", Setting::Kind::Choice, text_look_, Editor::Sharp,
                             "The editor's own letters. Sharp: fitted to the screen's pixels both ways. Natural: in height only, "
@@ -364,6 +367,10 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (id == "play_in_editor") {
         play_in_editor_ = value != 0;   // (the picture's place follows with the next picture: place_picture)
+        return true;
+    }
+    if (id == "editor_font") {
+        if (value >= 0 && value < Editor::FONTS) editor_.set_font(editor_font_ = value);
         return true;
     }
     if (id == "editor_text") {
@@ -453,6 +460,7 @@ void Viewer::load_settings() {
         else if (s.id == "hd_screen") pack_.screen = it->second != 0;
         else if (s.id == "play_in_editor") play_in_editor_ = it->second != 0;
         else if (s.id == "editor_text") editor_.set_text(text_look_ = it->second);
+        else if (s.id == "editor_font") editor_.set_font(editor_font_ = it->second);
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
         } else if (nico::set_extra(extras_, s.id, it->second)) {
@@ -974,6 +982,14 @@ void Viewer::step_check() {
     say("Motion Smooth check: " + check_name_ + ".txt and three pictures (_0, _50, _100.bmp). F5 goes on");
 }
 
+// F6: as the game draws it, without textures, as a wire frame, and round
+// again. The one key for it that is no key of a cabinet's, so it is there
+// while the game plays too (1, 2 and 3 are the game's then)
+void Viewer::next_shading() {
+    opt_.mode = opt_.mode == nico::Shading::Normal ? nico::Shading::Flat : opt_.mode == nico::Shading::Flat ? nico::Shading::Wire : nico::Shading::Normal;
+    scene_dirty_ = true;
+}
+
 // What each command does, whether its key, a menu, a chip or a button runs
 // it. true: it was done (false: Esc with nothing selected, which closes the
 // window; Q W E without the editor, which fly)
@@ -989,6 +1005,7 @@ bool Viewer::run(viewer::Cmd cmd) {
         case Cmd::Pack: toggle_pack(); break;
         case Cmd::Shot: shot(); break;
         case Cmd::SmoothCheck: smooth_check(); break;
+        case Cmd::ShadeNext: next_shading(); break;
         default: return false;
         }
         return true;
@@ -997,6 +1014,7 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::ShadeNormal: opt_.mode = nico::Shading::Normal; break;
     case Cmd::ShadeFlat: opt_.mode = nico::Shading::Flat; break;
     case Cmd::ShadeWire: opt_.mode = nico::Shading::Wire; break;
+    case Cmd::ShadeNext: next_shading(); break;
     case Cmd::Culled: opt_.culled = !opt_.culled; break;
     case Cmd::Hud:
         opt_.overlays = !opt_.overlays;

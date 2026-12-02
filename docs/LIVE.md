@@ -248,7 +248,7 @@ A key or a button is given by choosing the control, **Enter** (A on a pad),
 and then pressing the one wanted: a key for the keyboard's page, a button or
 a trigger for the pad's. One that another control had leaves that control
 with none, and the menu says so. The keys that are always the same (6 and 2,
-F2, F3) and the viewer's own (F1, F5, Esc, Tab, F7, F11, F12, M, T) can be
+F2, F3) and the viewer's own (F1, F5, F6, Esc, Tab, F7, F11, F12, M, T) can be
 given to nothing. **Esc** stops the waiting, which also ends by itself after
 five seconds.
 
@@ -327,7 +327,7 @@ EVENT button; here the lever is held by the mouse, a pad or the arrows.
 | Pad: X | the EVENT button |
 | Pad: BACK, START | a coin, START |
 
-The viewer's own keys (F5, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
+The viewer's own keys (F5, F6, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
 for Sega Rally 2.
 
 The mouse, the pad and the arrows all hold the one lever. Whichever of the
@@ -377,7 +377,7 @@ and a gamepad is a gun too.
 | Pad: START | join the game: a credit and START |
 | Pad: BACK | a coin |
 
-The viewer's own keys (F5, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
+The viewer's own keys (F5, F6, Esc, F1, T, F7, Tab, F11, F12, M) are the same as
 for Sega Rally 2.
 
 A shot outside the picture, or on its very edge, reloads, as a light gun

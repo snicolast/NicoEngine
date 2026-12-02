@@ -219,6 +219,7 @@ private:
     bool set_own(const std::string& id, int value);
     void load_settings();
     void keep(const std::string& id, int value);
+    void next_shading();
     void toggle_menu();
     bool menu_key(WPARAM vk, bool repeat);
     void menu_done();
@@ -361,6 +362,7 @@ private:
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
     int text_look_ = Editor::Sharp;   // how the editor's letters are fitted to the pixels (Editor::Text)
+    int editor_font_ = Editor::Inter;   // their typeface (Editor::Font)
     bool play_in_editor_ = false;   // a game plays in the editor's picture, not in the whole window
     float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)
     int hz_check_ = 0;        // pictures until it is looked at again

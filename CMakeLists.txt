@@ -787,9 +787,25 @@ elseif(WIN32 AND NICO_DLSS)
     endif()
 endif()
 
+# The editor's own letters, Inter (third_party/inter), kept inside the exe:
+# each file as an array of bytes in a source made at build time
+set(NICO_FONT_SOURCES)
+foreach(font Regular SemiBold)
+    string(TOLOWER ${font} name)
+    set(out ${CMAKE_BINARY_DIR}/fonts/inter_${name}.cpp)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fonts
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/third_party/inter/Inter-${font}.otf -DOUT=${out}
+                -DNAME=nico_inter_${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+        DEPENDS third_party/inter/Inter-${font}.otf cmake/embed.cmake
+        COMMENT "Font Inter ${font}")
+    list(APPEND NICO_FONT_SOURCES ${out})
+endforeach()
+
 # NicoEngine.exe: the editor, the viewer and the host of a running game, with every game that was found. A console
 # program: what it loads and what is selected is also printed
 add_executable(NicoEngine
+    ${NICO_FONT_SOURCES}
     viewer/viewer_main.cpp
     viewer/editor_window.cpp
     viewer/panel_scene.cpp

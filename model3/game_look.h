@@ -17,6 +17,11 @@ constexpr float HDR_LEAST = nico::Look{}.hdr_least;
 constexpr float SKY_GLOW = nico::Look{}.sky_glow;
 constexpr float SHADOW_DEPTH = nico::Look{}.shadow_depth;
 constexpr float SHADOW_RANGE = nico::Look{}.shadow_range;
+constexpr float AO_RADIUS = nico::Look{}.ao_radius;
+constexpr float AO_LOW = nico::Look{}.ao_low;
+constexpr float AO_HIGH = nico::Look{}.ao_high;
+constexpr float AO_TRACED = nico::Look{}.ao_traced;
+constexpr bool AO_ACTORS = nico::Look{}.ao_actors;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -26,6 +31,11 @@ constexpr float hdr_least = HDR_LEAST;
 constexpr float sky_glow = SKY_GLOW;
 constexpr float shadow_depth = SHADOW_DEPTH;
 constexpr float shadow_range = SHADOW_RANGE;
+constexpr float ao_radius = AO_RADIUS;
+constexpr float ao_low = AO_LOW;
+constexpr float ao_high = AO_HIGH;
+constexpr float ao_traced = AO_TRACED;
+constexpr bool ao_actors = AO_ACTORS;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -36,6 +46,11 @@ inline nico::Look game_look() {
     l.sky_glow = look::as_read::sky_glow;
     l.shadow_depth = look::as_read::shadow_depth;
     l.shadow_range = look::as_read::shadow_range;
+    l.ao_radius = look::as_read::ao_radius;
+    l.ao_low = look::as_read::ao_low;
+    l.ao_high = look::as_read::ao_high;
+    l.ao_traced = look::as_read::ao_traced;
+    l.ao_actors = look::as_read::ao_actors;
     return l;
 }
 #else

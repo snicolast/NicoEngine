@@ -339,10 +339,12 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     Setting& font = add("editor_font", "Font", Setting::Kind::Choice, editor_font_, Editor::Inter,
                         "The editor's own letters. Inter: the program's own typeface. Windows: Segoe UI, as Windows' own programs");
     font.choices = {"Inter", "Windows"};
+    Setting& size = add("editor_size", "Text size", Setting::Kind::Level, text_size_, TEXT_SIZE, "How tall the editor's letters are");
+    size.least = TEXT_SIZE_LEAST, size.most = TEXT_SIZE_MOST, size.step = 1, size.unit = " px";
     if (Editor::text_looks()) {
-        Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Sharp,
-                            "How the letters are fitted to the screen's pixels. Sharp: both ways. Natural: in height only, "
-                            "the shapes nearer the font's. Soft: not fitted");
+        Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Natural,
+                            "How the letters are fitted to the screen's pixels. Natural: in height, their shapes and the space between "
+                            "them as the font has them. Sharp: their stems on whole pixels too, which sets them a little wider. Soft: not fitted");
         text.choices = {"Sharp", "Natural", "Soft"};
     }
     // The renderer's extras, a page of their own
@@ -386,6 +388,10 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (id == "editor_font") {
         if (value >= 0 && value < Editor::FONTS) editor_.set_font(editor_font_ = value);
+        return true;
+    }
+    if (id == "editor_size") {
+        text_size_ = std::clamp(value, TEXT_SIZE_LEAST, TEXT_SIZE_MOST);   // (the next frame is drawn with it)
         return true;
     }
     if (id == "editor_text") {
@@ -476,6 +482,7 @@ void Viewer::load_settings() {
         else if (s.id == "play_in_editor") play_in_editor_ = it->second != 0;
         else if (s.id == "editor_text") editor_.set_text(text_look_ = it->second);
         else if (s.id == "editor_font") editor_.set_font(editor_font_ = it->second);
+        else if (s.id == "editor_size") text_size_ = it->second;
         else if (s.id == "widest_picture") {
             if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
         } else if (nico::set_extra(extras_, s.id, it->second)) {
@@ -1386,7 +1393,8 @@ int Viewer::run(const Args& args) {
         // the menu as it is, answering nothing), and the picture in its hole
         if (dt > 0) fps_ = fps_ <= 0 ? 1 / dt : fps_ * 0.95f + 0.05f / dt;
         const float k = screen_scale(presenter_.hwnd());
-        editor_.begin(std::clamp(float(client_h_) / 52.0f, 13.0f * k, 20.0f * k));
+        // (the letters as tall as the options say, in the screen's own pixels: a desktop program's size, whatever the window's)
+        editor_.begin(float(text_size_) * k);
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();

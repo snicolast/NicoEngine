@@ -37,6 +37,11 @@ struct Look {
     // coloured, 1.5 half as bright again. Not an effect: part of the game's
     // picture, always on
     float self_lit = 1.0f;
+    // How much of a gentle S-curve about the mid-tones a world's picture
+    // takes, under its HUD: 0 as drawn, 0.22 a little more contrast (the
+    // shadows a few steps darker, the lights a few brighter). Not an effect
+    // either: always on
+    float contrast = 0.22f;
     // HDR lighting: where the highlights start to roll off towards white
     // (below it the picture is as drawn), and the least exposure a bright
     // scene is given (1: never darker than drawn)

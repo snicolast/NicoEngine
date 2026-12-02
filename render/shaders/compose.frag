@@ -635,15 +635,16 @@ void main() {
         }
         // Shafts of sunlight between trees and silhouettes, warm like the sun
         if (pc.effects.w > 0.0) c += texture(light_shafts, p).r * vec3(1.0, 0.9, 0.72);
-        // Sega Rally 2's stages: a little more contrast (a gentle S-curve about
-        // the mid-tones). The haze, the diffusion and the lifted shadows of
-        // the added lighting each take a little of it, and beside the
-        // arcade's hard, clean picture the stages looked flat. Under the HUD;
-        // not the menus and selection screens (no game world)
-        if (atm.view.x != 0.0) {
+        // A little more contrast where the game asks for it (a gentle S-curve
+        // about the mid-tones; atm.tone.x of it, R3DRenderer::set_contrast).
+        // The haze, the diffusion and the lifted shadows of the added
+        // lighting each take a little of it, and beside an arcade's hard,
+        // clean picture a stage can look flat. Under the HUD; not the menus
+        // and selection screens (no game world)
+        if (atm.view.x != 0.0 && atm.tone.x > 0.0) {
             vec3 s_curve = clamp(c, 0.0, 1.0);
             s_curve = s_curve * s_curve * (3.0 - 2.0 * s_curve);
-            c = mix(c, s_curve, 0.22);
+            c = mix(c, s_curve, atm.tone.x);
         }
         // 2D replacement pictures of the foreground: above the 3D image, below
         // what changed in the 2D layer

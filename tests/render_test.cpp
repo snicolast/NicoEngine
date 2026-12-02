@@ -321,6 +321,7 @@ static void test_extras() {
         Look soft;
         soft.sun = 0.4f;
         soft.self_lit = 1.5f;
+        soft.contrast = 0.0f;
         soft.hdr_knee = 0.8f, soft.hdr_least = 0.9f, soft.sky_glow = 1.0f;
         soft.shadow_depth = 0.75f, soft.shadow_range = 220.0f, soft.shadow_indoors = 0.0f;
         soft.ao_radius = 12.0f, soft.ao_low = 25.0f, soft.ao_high = 35.0f, soft.ao_traced = 2.0f;
@@ -328,6 +329,8 @@ static void test_extras() {
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
+        // (and its contrast curve: Sega Rally 2's where a game has no look.h)
+        CHECK(levels_of(none).contrast == 0.22f && levels_of(none, soft).contrast == 0 && levels_of(sun, soft).contrast == 0);
         CHECK(levels_of(none).hdr_knee == 0.9f && levels_of(none).hdr_least == 1.0f && levels_of(none).sky_glow == 0.2f);
         CHECK(levels_of(none, soft).hdr_knee == 0.8f && levels_of(none, soft).hdr_least == 0.9f && levels_of(none, soft).sky_glow == 1.0f);
         CHECK(levels_of(none).shadow_depth == 1 && levels_of(none).shadow_range == 100 && levels_of(none).shadow_indoors == 120);
@@ -346,6 +349,7 @@ static void test_extras() {
         }
         CHECK(text.find("constexpr float SUN = 0.40f;") != std::string::npos && text.find("namespace look") != std::string::npos);
         CHECK(text.find("constexpr float SELF_LIT = 1.50f;") != std::string::npos);
+        CHECK(text.find("constexpr float CONTRAST = 0.00f;") != std::string::npos);
         CHECK(text.find("constexpr float HDR_KNEE = 0.80f;") != std::string::npos && text.find("constexpr float HDR_LEAST = 0.90f;") != std::string::npos &&
               text.find("constexpr float SKY_GLOW = 1.00f;") != std::string::npos);
         CHECK(text.find("constexpr float SHADOW_DEPTH = 0.75f;") != std::string::npos && text.find("constexpr float SHADOW_RANGE = 220.0f;") != std::string::npos &&
@@ -736,6 +740,24 @@ static void test_skies() {
     CHECK(texel(8, SCREEN_H) == 0x00102030u);
     fit_skies(&skies, nullptr, out);
     CHECK(texel(8, SCREEN_H) == 0x00102030u && texel(700, 100) != 0);
+    // A sky that is a pack's picture (not drawn anew): its points without
+    // the 128, no colours, and only once the card has the picture
+    {
+        Skies pack = skies;
+        pack.skies[0].picture = true;
+        fit_skies(&pack, [](int k) { return k == 0; }, out);
+        CHECK(texel(0, 0) == (0xFF000000u | 0xFFu << 16 | (300u & 0xFF) << 8 | 1u << 1 | 1u));
+        CHECK(texel(700, 100) == (0xFF000000u | 3u << 16 | 4u << 8 | 1u << 5));
+        CHECK(texel(BACK_W - 1, SCREEN_H - 1) != 0 && (texel(BACK_W - 1, SCREEN_H - 1) & 0x80u));   // (the other is drawn anew still)
+        CHECK(texel(8, SCREEN_H) == 0 && texel(9, SCREEN_H) == 0 && texel(8 + 64, SCREEN_H) == 0x00405060u);
+        fit_skies(&pack, [](int) { return false; }, out);
+        CHECK(texel(0, 0) == 0 && texel(700, 100) == 0 && texel(BACK_W - 1, SCREEN_H - 1) != 0);
+        fit_skies(&pack, nullptr, out);
+        CHECK(texel(0, 0) == 0 && texel(BACK_W - 1, SCREEN_H - 1) != 0);
+        pack.skies[0].image = 0;   // (a picture the frame has not)
+        fit_skies(&pack, [](int) { return true; }, out);
+        CHECK(texel(0, 0) == 0);
+    }
 
     // Over a narrower picture behind (200 more than the screen on each
     // side): the screen in the middle, and past its sides it goes on 512

@@ -52,7 +52,8 @@ void fit_behind(const Picture* picture, uint32_t empty, std::vector<uint32_t>& o
 // the back layer the point of the sky it shows, and in the row after the
 // screen's the fades and each sky's colours. The k-th sky's own picture is
 // looked for in slot SKY_FIRST_SLOT + k: has_picture(k) says whether the
-// card has it there (the trees along the horizon are read from it). Skies
+// card has it there (the trees along the horizon are read from it; a sky
+// that is a pack's picture, DrawnSky::picture, shows only then). Skies
 // narrower than the back layer go on to both sides as the picture behind
 // does (fit_behind). Without skies, or with more of them than there are
 // slots, or of another height: all 0, and the back layer shows as it is

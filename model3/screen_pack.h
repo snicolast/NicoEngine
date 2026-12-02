@@ -9,9 +9,9 @@
 //
 // And, when asked for it, the game's skies drawn anew, where the game's own
 // code does that (sky_pack.h with its procedural skies: The Lost World): as
-// a frame's drawn skies (nico::Skies).
-//
-// Not yet: the pictures a pack has for the backdrops (sky_pack.h, its files).
+// a frame's drawn skies (nico::Skies). The pictures a pack has for the
+// backdrops (its sky/ folder; sky_pack.h finds them) are skies of a frame
+// too, shown as they are (nico::DrawnSky::picture).
 //
 // A game whose own code has no pack (game_packs.h: Star Wars Trilogy) has
 // only its tile generator's pictures and the skies.
@@ -50,13 +50,14 @@ public:
     // The pack in `dir`. false: it has nothing for the 2D
     bool init(const std::string& dir);
 #if NICO_GAME_PACKS
-    bool active() const { return has_text_ || !front_.empty() || !back_.empty(); }
+    bool active() const { return has_text_ || !front_.empty() || !back_.empty() || has_sky_; }
 #else
     bool active() const { return false; }
 #endif
 
     // The layers of the tile generator's memory `vram` (TILEGEN_SIZE bytes).
-    // sharp: with the pack's letters and pictures, left out of the pictures.
+    // sharp: with the pack's letters and pictures, left out of the pictures,
+    // and its pictures for the backdrops in the frame's skies.
     // skies: with the game's skies drawn anew, where the game's own code
     // does that (game::DRAWN_SKIES): it finds the layers that are skies and
     // draws each again into the picture behind, and the frame says where
@@ -72,6 +73,12 @@ private:
     TextHD text_;
     Pack2D front_, back_;
     bool has_text_ = false, sheet_given_ = false;
+    // The game's finder of skies once more, this one given the pack's sky/
+    // folder: the one a sharp frame is made with (the other knows of no
+    // pack: a frame made without one has none of its pictures)
+    SkyPack sky_files_;
+    uint32_t sky_file_ids_[nico::Skies::MOST] = {};
+    bool has_sky_ = false;
     // The number each picture has in a frame (Placed::image), by the slot
     // its Pack2D gave it. A picture has the same number whoever of this game
     // loads it (the snapshots' source and the running game each have a pack)
@@ -94,7 +101,8 @@ private:
 // The sky coordinates the game's own renderer is given (tilegen.h:
 // SKY_COORDS_W by SKY_COORDS_H) read as a frame's drawn skies. ids: the
 // frame's number for the picture of each of the eight slots (0: none).
-// nullptr: no pixel shows one
+// A pixel that shows a pack's picture and not a sky drawn anew: a sky that
+// is that picture. nullptr: no pixel shows one
 std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const uint32_t* ids);
 
 #if NICO_GAME_PACKS

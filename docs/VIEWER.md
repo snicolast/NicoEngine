@@ -161,7 +161,7 @@ belong in this repository.
 | V | one viewport at a time, then all of them again |
 | L | the whole course: every model the frame's memory holds, near or far, at its nearest detail; again: with what the game turned off too; again: as the game draws it (not while the game goes) |
 | J | where the game's own objects are (the Objects panel's), as dots over the picture: bright in the scene now, pale away; the one picked in the panel ringed and named, the one under the pointer named. A running game held, of a game whose world numbers the frame has (Sega Rally 2) |
-| T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs) drawn sharp |
+| T | all of the game's pack, off or on (it starts on): its textures in the place of the game's, and the letters and the pictures it has for the 2D (texts, a HUD's dials and signs, the backdrops and skies of its `sky/` folder) drawn sharp |
 | F1 | the options: a switch for each half of the pack, how wide the picture may get, **Motion Smooth** (while a game plays, the pictures between its frames drawn as things move, a frame behind it), its quality (**Antialiasing**: MSAA off to 8x, or NVIDIA's DLAA and DLSS Quality to Ultra Performance on an RTX card, with **DLSS model**; **Texture filtering**: anisotropic off to 16x, off being the board's look without mipmaps; **Render scale**: the 3D at 50 to 200% of the window's size, each changed while the picture is drawn; **Max FPS**: with Motion Smooth, pictures drawn a second at most, the screen's other refreshes showing the one before again), and a running game's sound and controls ([LIVE.md](LIVE.md)); kept in the game's `save\nico_engine\settings.ini`. With the game held it stays open beside the editor: the picture, its camera and the panels go on working, and the keys are the options' only while their window is in front (clicked); while the game plays it holds the game as before |
 | X | save the selected model's textures to `out\viewer_textures` |
 | Del | hide the selected model, or show it again ([MODS.md](MODS.md)) |
@@ -446,6 +446,12 @@ backdrops), and it is always on. 1 draws them as coloured (Sega Rally 2's
 way, and what a game without the value gets); The Lost World's own program
 draws them 1.5 times as bright. The tools' own marks (a selection's tint and
 lines, the gizmo) stay as coloured whatever it says.
+
+**Contrast** (`CONTRAST`) is the same kind: how much of a gentle S-curve
+about the mid-tones the world's picture takes under its HUD, always on. 0.22
+is Sega Rally 2's and Star Wars Trilogy's (the shade a few steps darker, the
+lights a few brighter), and what a game without the value gets; The Lost
+World's own program has none, 0.
 
 Three more are a game's own tuning of an effect, in the same window and
 header: **HDR highlights from** (`HDR_KNEE`: where whites start to roll off;

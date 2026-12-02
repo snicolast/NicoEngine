@@ -185,7 +185,13 @@ void fit_skies(const Skies* skies, const std::function<bool(int)>& has_picture, 
         return;
     // A texel (BGRA): A set where a sky shows; R and G the low bits of x and
     // y in its picture, B their ninth bits (x: 1, y: 2), which sky (<< 2),
-    // which fade (32), the upper one (64), and 128: drawn anew
+    // which fade (32), the upper one (64), and 128: drawn anew (without it:
+    // its picture as it is, DrawnSky::picture, only once the card has it)
+    bool shown[SKY_SLOTS] = {};
+    for (size_t k = 0; k < skies->skies.size(); k++) {
+        const DrawnSky& sky = skies->skies[k];
+        shown[k] = !sky.picture || (sky.image && has_picture && has_picture(int(k)));
+    }
     // (the screen is in the middle, and past the sides of a narrower one it
     // goes on 512 pixels away, as the picture behind does: fit_behind)
     const int w = int(skies->w), margin = (w - SCREEN_W) / 2;
@@ -198,9 +204,10 @@ void fit_skies(const Skies* skies, const std::function<bool(int)>& has_picture, 
             if (c < 0 || c >= w) continue;
             const uint32_t p = skies->at[size_t(y) * skies->w + size_t(c)];
             const int k = Skies::sky_of(p);
-            if (k < 0 || k >= count) continue;
+            if (k < 0 || k >= count || !shown[k]) continue;
             const uint32_t px = Skies::x_of(p), py = Skies::y_of(p);
-            out[size_t(y) * BACK_W + size_t(x)] = 0xFF000000u | (px & 0xFF) << 16 | (py & 0xFF) << 8 | 0x80u |
+            out[size_t(y) * BACK_W + size_t(x)] = 0xFF000000u | (px & 0xFF) << 16 | (py & 0xFF) << 8 |
+                                                  (skies->skies[size_t(k)].picture ? 0u : 0x80u) |
                                                   (skies->skies[size_t(k)].upper ? 0x40u : 0u) | Skies::pair_of(p) << 5 | uint32_t(k) << 2 |
                                                   (py >> 8) << 1 | px >> 8;
         }
@@ -215,6 +222,7 @@ void fit_skies(const Skies* skies, const std::function<bool(int)>& has_picture, 
     }
     for (int k = 0; k < count; k++) {
         const DrawnSky& sky = skies->skies[size_t(k)];
+        if (sky.picture) continue;   // (no colours: nothing of it is drawn anew)
         uint32_t* bands = extra + 8 + size_t(k) * 2 * DrawnSky::BANDS;
         const uint32_t has = has_picture && sky.image && has_picture(k) ? 0xFF000000u : 0u;
         for (int b = 0; b < DrawnSky::BANDS; b++) bands[b * 2] = (sky.clear[b] & 0xFFFFFFu) | has, bands[b * 2 + 1] = sky.lit[b] | 0xFF000000u;

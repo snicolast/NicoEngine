@@ -656,8 +656,8 @@ bool Viewer::use_game(const std::string& folder) {
     extras_ = first_extras();
     // (how strong they are, as the game is calibrated: its look.h, compiled in)
     look_ = look_saved_ = source_->look();
-    say(strf("Calibration: sun %.2f, self-lit %.2f, HDR %.2f and %.2f, sky glow %.2f, shadows %.2f to %.0f (Game > Calibrate the effects)",
-             look_.sun, look_.self_lit, look_.hdr_knee, look_.hdr_least, look_.sky_glow, look_.shadow_depth, look_.shadow_range));
+    say(strf("Calibration: sun %.2f, self-lit %.2f, contrast %.2f, HDR %.2f and %.2f, sky glow %.2f, shadows %.2f to %.0f (Game > Calibrate the effects)",
+             look_.sun, look_.self_lit, look_.contrast, look_.hdr_knee, look_.hdr_least, look_.sky_glow, look_.shadow_depth, look_.shadow_range));
     scene_dirty_ = true;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
     drop_spare();

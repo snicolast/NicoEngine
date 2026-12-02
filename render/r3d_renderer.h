@@ -179,6 +179,9 @@ public:
     // Bloom: how much of a bright sky glows away from the sun: 0.2 keeps it
     // around the sun and fades it as the whole sky gets bright, 1 is all of it
     void set_sky_glow(float away) { sky_glow_ = away; }
+    // How much of a gentle S-curve about the mid-tones a world's picture
+    // takes under its HUD (compose.frag): 0 as drawn. A game's own, always on
+    void set_contrast(float share) { contrast_ = share; }
     // Sun shadows as the game is calibrated: how much of the sun's light they
     // cut (1: all of it) and how far ahead of the camera they are drawn (view
     // units; the map is spread over that reach)
@@ -386,6 +389,7 @@ private:
     float self_lit_ = 1;
     float hdr_knee_ = 0.9f, hdr_least_ = 1.0f;
     float sky_glow_ = 0.2f;
+    float contrast_ = 0.22f;
     float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;

@@ -45,6 +45,10 @@ bool ScreenPack::init(const std::string& dir) {
     sheet_given_ = false;
     sky_ = SkyPack{};
     for (uint32_t& id : sky_ids_) id = 0;
+    sky_files_ = SkyPack{};
+    for (uint32_t& id : sky_file_ids_) id = 0;
+    sky_files_.init(dir + "/sky", "");
+    has_sky_ = sky_files_.active();
     has_text_ = text_.init(dir + "/text") && !text_.empty() && !text_.atlas_rgba.empty();
     front_.init(dir + "/2d", 1, LAST_SLOT);
     back_.init(dir + "/2d_back", 1, LAST_SLOT);
@@ -84,9 +88,20 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
     behind->h = over->h = SCREEN_H;
     behind->pixels.assign(size_t(BACK_W) * SCREEN_H, 0u);
     over->pixels.assign(size_t(SCREEN_W) * SCREEN_H, 0u);
-    const bool drawn = skies && game::DRAWN_SKIES;
+    const bool anew = skies && game::DRAWN_SKIES;
+#if NICO_GAME_PACKS
+    // (a sharp frame of a pack with pictures for the backdrops: the finder that has them)
+    const bool files = sharp && has_sky_;
+    SkyPack& sky = files ? sky_files_ : sky_;
+    uint32_t* const sky_ids = files ? sky_file_ids_ : sky_ids_;
+#else
+    const bool files = false;
+    SkyPack& sky = sky_;
+    uint32_t* const sky_ids = sky_ids_;
+#endif
+    const bool drawn = anew || files;
     if (drawn) sky_coords_.assign(size_t(TileGen::SKY_COORDS_W) * TileGen::SKY_COORDS_H, 0u);
-    game::setup_skies(sky_, drawn);
+    game::setup_skies(sky, anew);
 #if NICO_GAME_PACKS
     const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
     const size_t screen = size_t(SCREEN_W) * SCREEN_H;
@@ -106,7 +121,7 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
                       .text_cells = cells_.data(),
                       .sky_coords = drawn ? sky_coords_.data() : nullptr,
                       .back_rows = scroll->rows.data()},
-                     text ? &text_ : nullptr, drawn ? &sky_ : nullptr);
+                     text ? &text_ : nullptr, drawn ? &sky : nullptr);
 #else
     (void)sharp;
     TileGen::compose(vram,
@@ -114,24 +129,25 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
                       .front = over->pixels.data(),
                       .sky_coords = drawn ? sky_coords_.data() : nullptr,
                       .back_rows = scroll->rows.data()},
-                     drawn ? &sky_ : nullptr);
+                     drawn ? &sky : nullptr);
 #endif
-    // The skies it drew anew: where, and the game's own picture of each
-    // (which the finder hands over once, the first time it meets it)
+    // The skies it drew anew and the pack's pictures it put in the place of
+    // a backdrop: where, and the picture of each (which the finder hands
+    // over once, the first time it meets it)
     out.scroll = std::move(scroll);
     out.skies = nullptr;
     if (drawn) {
-        for (RgbaImage& src : sky_.take_new_images()) {
+        for (RgbaImage& src : sky.take_new_images()) {
             if (src.slot < SkyPack::FIRST_SLOT || src.slot >= SkyPack::FIRST_SLOT + uint32_t(nico::Skies::MOST)) continue;
             const uint32_t id = picture_id(src);
-            sky_ids_[src.slot - SkyPack::FIRST_SLOT] = id;
+            sky_ids[src.slot - SkyPack::FIRST_SLOT] = id;
             nico::Image& image = pending_.emplace_back();
             image.use = nico::Image::Use::Screen;
             image.slot = id;
             image.w = src.w, image.h = src.h;
             image.rgba = std::move(src.rgba);
         }
-        out.skies = coords_to_skies(sky_coords_.data(), sky_ids_);
+        out.skies = coords_to_skies(sky_coords_.data(), sky_ids);
     }
     out.whole = nullptr;
 #if NICO_GAME_PACKS
@@ -188,8 +204,8 @@ std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const
     // A pixel (BGRA): A set where a sky shows; R and G the low bits of x and
     // y in its picture, B their ninth bits (x: 1, y: 2), its slot (<< 2),
     // its pair of layers (32), whether it is the upper one (64) and whether
-    // it is drawn anew (128: the others are a pack's pictures, which no
-    // frame has yet). The row after the screen's: each pair's fade (two
+    // it is drawn anew (128: the others are a pack's pictures, shown as
+    // they are). The row after the screen's: each pair's fade (two
     // texels: R, G, B half of it, from 128), and from the eighth texel on
     // the colours of each slot's bands, 64 texels a slot
     constexpr size_t PIXELS = size_t(BACK_W) * SCREEN_H;
@@ -199,15 +215,17 @@ std::shared_ptr<const nico::Skies> coords_to_skies(const uint32_t* coords, const
     for (int& i : index) i = -1;
     for (size_t i = 0; i < PIXELS; i++) {
         const uint32_t c = coords[i];
-        if (!(c >> 24) || !(c & 0x80u)) continue;
+        if (!(c >> 24)) continue;
         const uint32_t slot = (c >> 2) & 7;
         if (index[slot] < 0) {
             index[slot] = int(skies->skies.size());
             nico::DrawnSky& sky = skies->skies.emplace_back();
             sky.upper = (c & 0x40u) != 0;
             sky.image = ids[slot];
+            sky.picture = !(c & 0x80u);
             const uint32_t* bands = extra + 8 + size_t(slot) * 2 * nico::DrawnSky::BANDS;
-            for (int b = 0; b < nico::DrawnSky::BANDS; b++) sky.clear[b] = bands[b * 2], sky.lit[b] = bands[b * 2 + 1];
+            if (!sky.picture)
+                for (int b = 0; b < nico::DrawnSky::BANDS; b++) sky.clear[b] = bands[b * 2], sky.lit[b] = bands[b * 2 + 1];
         }
         if (skies->at.empty()) skies->at.assign(PIXELS, 0u);
         const uint32_t x = ((c >> 16) & 0xFF) | (c & 1) << 8, y = ((c >> 8) & 0xFF) | ((c >> 1) & 1) << 8;

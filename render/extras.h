@@ -86,6 +86,7 @@ struct ExtraLevels {
     float haze = 0, bloom = 0, occlusion = 0, shadows = 0, sharpen = 0;
     float sun = 0;   // how strong (R3DRenderer::set_sun): 0 off, 1 the strongest
     float self_lit = 1;   // R3DRenderer::set_self_lit: the game's, whatever is on
+    float contrast = 0.22f;   // R3DRenderer::set_contrast: the game's, whatever is on
     float hdr_knee = 0.9f, hdr_least = 1.0f;   // R3DRenderer::set_hdr_tone: the game's
     float sky_glow = 0.2f;                     // R3DRenderer::set_sky_glow: the game's
     float shadow_depth = 1, shadow_range = 100, shadow_indoors = 120;   // R3DRenderer::set_shadow_look: the game's

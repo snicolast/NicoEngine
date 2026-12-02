@@ -10,6 +10,7 @@
 #include "dlss.h"
 #include "image_io.h"
 #include "switches.h"
+#include "wait_picture.h"
 
 namespace {
 
@@ -63,22 +64,96 @@ static bool cache_matches(const std::vector<uint8_t>& data, const VkPhysicalDevi
 void VkPresenter::save_pipeline_cache() {
     if (!pipeline_cache_ || pipeline_cache_file_.empty()) return;
     size_t size = 0;
-    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS || size == 0 ||
-        size == pipeline_cache_saved_)
-        return;   // nothing new compiled since it was loaded or written
-    std::vector<uint8_t> data(size);
-    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data()) != VK_SUCCESS) return;
-    // (its folder, if it is not there yet: one level, as a game's save/)
-    if (size_t slash = pipeline_cache_file_.find_last_of("/\\"); slash != std::string::npos)
-        CreateDirectoryA(pipeline_cache_file_.substr(0, slash).c_str(), nullptr);
-    // Written aside and then moved over: a run cut short leaves the old file whole
-    std::string tmp = pipeline_cache_file_ + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
-    if (!f) return;
-    bool ok = fwrite(data.data(), 1, size, f) == size;
-    ok = fclose(f) == 0 && ok;
-    if (ok && MoveFileExA(tmp.c_str(), pipeline_cache_file_.c_str(), MOVEFILE_REPLACE_EXISTING)) pipeline_cache_saved_ = size;
-    else DeleteFileA(tmp.c_str());
+    if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, nullptr) != VK_SUCCESS || size == 0) return;
+    if (size != pipeline_cache_saved_) {   // (the same size: nothing new compiled since it was loaded or written)
+        std::vector<uint8_t> data(size);
+        if (vkGetPipelineCacheData(device_, pipeline_cache_, &size, data.data()) != VK_SUCCESS) return;
+        // (its folder, if it is not there yet: one level, as a game's save/)
+        if (size_t slash = pipeline_cache_file_.find_last_of("/\\"); slash != std::string::npos)
+            CreateDirectoryA(pipeline_cache_file_.substr(0, slash).c_str(), nullptr);
+        // Written aside and then moved over: a run cut short leaves the old file whole
+        std::string tmp = pipeline_cache_file_ + ".tmp";
+        FILE* f = fopen(tmp.c_str(), "wb");
+        if (!f) return;
+        bool ok = fwrite(data.data(), 1, size, f) == size;
+        ok = fclose(f) == 0 && ok;
+        if (ok && MoveFileExA(tmp.c_str(), pipeline_cache_file_.c_str(), MOVEFILE_REPLACE_EXISTING)) pipeline_cache_saved_ = size;
+        else {
+            DeleteFileA(tmp.c_str());
+            return;
+        }
+    }
+    // The shaders the file now holds the pipelines of (pipelines_kept)
+    if (shaders_now_ && shaders_now_ != shaders_kept_ && pipeline_cache_saved_)
+        if (FILE* f = fopen((pipeline_cache_file_ + ".for").c_str(), "w")) {
+            fprintf(f, "%016llx\n", static_cast<unsigned long long>(shaders_now_));
+            fclose(f);
+            shaders_kept_ = shaders_now_;
+        }
+}
+
+bool VkPresenter::pipelines_kept(uint64_t shaders) {
+    shaders_now_ = shaders;
+    if (!shaders_kept_ && !pipeline_cache_file_.empty())
+        if (FILE* f = fopen((pipeline_cache_file_ + ".for").c_str(), "r")) {
+            unsigned long long kept = 0;
+            if (fscanf(f, "%llx", &kept) == 1) shaders_kept_ = kept;
+            fclose(f);
+        }
+    // (pipeline_cache_saved_: the file was there and the driver took it)
+    return shaders && shaders == shaders_kept_ && pipeline_cache_saved_ > 0;
+}
+
+void VkPresenter::show_wait(const char* line, float done) {
+    if (!device_ || !swapchain_) return;
+    wait_line_ = line ? line : "";
+    wait_done_ = done;
+    waiting_ = true;
+    // The picture's bytes go to the swapchain's image as they are
+    bool bgra = format_ == VK_FORMAT_B8G8R8A8_UNORM || format_ == VK_FORMAT_B8G8R8A8_SRGB;
+    bool rgba = format_ == VK_FORMAT_R8G8B8A8_UNORM || format_ == VK_FORMAT_R8G8B8A8_SRGB;
+    if (!bgra && !rgba) return;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    bool shown = false;
+    in_wait_ = true;
+    // (twice at most: the first may find the swapchain out of date and only make it again;
+    // not again after a buffer that could not be filled)
+    for (int attempt = 0; attempt < 2 && !shown && !buffer; attempt++)
+        frame([&](VkCommandBuffer cmd, VkImageView, VkExtent2D extent) {
+            std::vector<uint32_t> px = nico::wait_picture(int(extent.width), int(extent.height), line, done);
+            if (rgba)
+                for (uint32_t& p : px) p = (p & 0xFF00FF00u) | ((p >> 16) & 255u) | ((p & 255u) << 16);
+            VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bci.size = VkDeviceSize(px.size()) * 4;
+            bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            if (px.empty() || vkCreateBuffer(device_, &bci, nullptr, &buffer) != VK_SUCCESS) return;
+            VkMemoryRequirements req;
+            vkGetBufferMemoryRequirements(device_, buffer, &req);
+            VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            mai.allocationSize = req.size;
+            mai.memoryTypeIndex = find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            void* data = nullptr;
+            if (mai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(device_, &mai, nullptr, &memory) != VK_SUCCESS ||
+                vkBindBufferMemory(device_, buffer, memory, 0) != VK_SUCCESS ||
+                vkMapMemory(device_, memory, 0, VK_WHOLE_SIZE, 0, &data) != VK_SUCCESS)
+                return;
+            memcpy(data, px.data(), px.size() * 4);
+            vkUnmapMemory(device_, memory);
+            vk_image_barrier(cmd, current_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkBufferImageCopy c{};
+            c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            c.imageExtent = {extent.width, extent.height, 1};
+            vkCmdCopyBufferToImage(cmd, buffer, current_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            vk_image_barrier(cmd, current_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            shown = true;
+        });
+    in_wait_ = false;
+    // (the copy done before its buffer goes)
+    if (buffer || memory) vkQueueWaitIdle(queue_);
+    if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
+    if (memory) vkFreeMemory(device_, memory, nullptr);
 }
 
 uint32_t VkPresenter::find_memory(uint32_t type_bits, VkMemoryPropertyFlags flags) const {
@@ -100,6 +175,11 @@ LRESULT CALLBACK VkPresenter::wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_INPUT:
         if (self && self->raw_input) self->raw_input(reinterpret_cast<HRAWINPUT>(lp));
         break;   // DefWindowProc cleans up after it
+    case WM_ERASEBKGND:
+        // The class's dark brush fills the window until the first picture
+        // goes to it; from then on nothing is painted under the pictures
+        if (self && self->presented_) return 1;
+        break;
     case WM_CLOSE:
         if (self) self->quit_ = true;
         return 0;
@@ -238,6 +318,11 @@ void VkPresenter::set_mode(int mode, int w, int h) {
     mode_ = mode;
     fullscreen_ = mode != 0;
     resized_ = true;
+    // (still start-up's picture in the window: again, at its new size)
+    if (waiting_) {
+        std::string line = wait_line_;
+        show_wait(line.empty() ? nullptr : line.c_str(), wait_done_);
+    }
 }
 
 RECT VkPresenter::monitor_rect() const {
@@ -285,6 +370,8 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     wc.hInstance = inst;
     wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));  // res/app.rc
     wc.hCursor = LoadCursor(nullptr, IDC_CROSS);
+    // Dark from the moment it opens (wait_picture's ground), not white
+    wc.hbrBackground = CreateSolidBrush(RGB(0x0E, 0x0F, 0x12));
     wc.lpszClassName = window_class_.c_str();
     RegisterClassA(&wc);
     RECT r{0, 0, width, height};
@@ -303,6 +390,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
         if (sscanf(at, "%d,%d", &x, &y) == 2) SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     SetWindowLongPtrA(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    UpdateWindow(hwnd_);   // (painted now: nobody reads the window's messages until start-up ends)
 
     if (!check(volkInitialize(), "volkInitialize (is the Vulkan driver missing?)")) return false;
 
@@ -622,7 +710,9 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     vkCreateFence(device_, &fi, nullptr, &fence_);
 
-    return create_swapchain();
+    if (!create_swapchain()) return false;
+    show_wait();
+    return true;
 }
 
 bool VkPresenter::create_swapchain() {
@@ -833,6 +923,8 @@ void VkPresenter::frame(const RecordFn& record) {
     }
     r = vkQueuePresentKHR(queue_, &pi);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) resized_ = true;
+    presented_ = true;
+    if (!in_wait_) waiting_ = false;   // the owner's own picture: start-up's is gone
     double t3 = seconds();
     timing_.gpu_wait += t1 - t0;
     timing_.record += t2 - t1;

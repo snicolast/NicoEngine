@@ -19,6 +19,8 @@ bool png_save(const std::string& path, int w, int h, const uint8_t* rgba);
 // layers and its menus draw. image_load_bgra reads any format Windows can
 bool image_load_bgra(const std::wstring& path, int& w, int& h, std::vector<uint32_t>& px);
 bool png_save_bgra(const std::string& path, int w, int h, const uint32_t* px);
+// A picture file held in memory (one kept inside the program), the same way
+bool image_decode_bgra(const void* data, size_t size, int& w, int& h, std::vector<uint32_t>& px);
 // 32-bit top-down BMP of BGRA pixels (screenshots)
 bool bmp_save(const std::string& path, int w, int h, const void* bgra);
 

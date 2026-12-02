@@ -833,6 +833,8 @@ add_executable(NicoEngine
     render/image_io.cpp
     ${NICO_DLSS_SOURCE}
     render/vk_presenter.cpp
+    render/wait_picture.cpp
+    render/logo_png.cpp
     render/ui_overlay.cpp
     render/switches.cpp
     render/r3d_renderer.cpp
@@ -954,8 +956,14 @@ if(NICO_TESTS)
     add_executable(sky_motion_test tests/sky_motion_test.cpp render/sky_motion.cpp)
     target_include_directories(sky_motion_test PRIVATE render)
     add_test(NAME sky_motion COMMAND sky_motion_test)
+    # Start-up's picture: its layout, the mark kept inside the program and the line Windows draws
+    add_executable(wait_picture_test tests/wait_picture_test.cpp render/wait_picture.cpp render/logo_png.cpp render/image_io.cpp)
+    target_include_directories(wait_picture_test PRIVATE frame render)
+    target_link_libraries(wait_picture_test PRIVATE ole32 windowscodecs gdi32)
+    add_test(NAME wait_picture COMMAND wait_picture_test)
     if(MSVC)
         target_compile_options(sky_motion_test PRIVATE /W4 /utf-8)
+        target_compile_options(wait_picture_test PRIVATE /W4 /utf-8)
         target_compile_options(frame_test PRIVATE /W4 /utf-8)
         target_compile_definitions(frame_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_options(render_test PRIVATE /W4 /utf-8)

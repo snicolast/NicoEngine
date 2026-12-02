@@ -1,9 +1,11 @@
 #include "frame_renderer.h"
 
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "frame_scene.h"
+#include "nico_game_api.h"
 #include "screen_2d.h"
 
 namespace nico {
@@ -46,6 +48,15 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     return true;
 }
 
+// (a game asks for the weather by the same numbers as the presets)
+static_assert(std::size(R3DWeather::NAMES) == NICO_WEATHER_STORM + 1 && NICO_WEATHER_SUNNY == 0);
+
+void Renderer::set_game_weather(int weather) {
+    if (weather == game_weather_) return;
+    game_weather_ = weather;
+    set_extras(extras_, look_);
+}
+
 void Renderer::set_extras(const Extras& extras, const Look& look) {
     extras_ = extras, look_ = look;
     const ExtraLevels l = levels_of(extras, look);
@@ -63,8 +74,9 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_modern_torch(l.torch);
     r3d_.set_night_sky(l.night_sky);
     r3d_.set_light_shafts(l.shafts ? 1.0f : 0.0f);
-    // (weather 0: the game's own light, R3DWeather::preset's default)
-    r3d_.set_weather(R3DWeather::preset(l.weather - 1));
+    // (weather 0: the game's, as it asks for one: set_game_weather; none, its
+    // own light, R3DWeather::preset's default)
+    r3d_.set_weather(R3DWeather::preset(l.weather > 0 ? l.weather - 1 : game_weather_));
     r3d_.set_rain(l.rain);
     r3d_.set_lightning(l.lightning);
     r3d_.set_reflections(l.reflections);

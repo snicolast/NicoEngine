@@ -48,6 +48,19 @@ unsigned GameTable::version() const { return game_ && game_->info ? game_->info-
 
 bool GameTable::uses(uint32_t module) const { return game_ && (game_->modules & module) != 0; }
 
+// (members a game's table has from version 3 on: a table of version 2 ends before them)
+int GameTable::weather() const {
+    if (!game_ || version() < 3 || !game_->weather) return NICO_WEATHER_OWN;
+    const int w = game_->weather();
+    return w >= NICO_WEATHER_SUNNY && w <= NICO_WEATHER_STORM ? w : NICO_WEATHER_OWN;
+}
+
+void GameTable::weather_heard(float rain, int strikes, int last_strike) {
+    if (!game_ || version() < 3 || !game_->weather_heard) return;
+    const NicoWeatherHeard now{rain, strikes, last_strike};
+    game_->weather_heard(&now);
+}
+
 bool GameTable::start(const std::string& data_dir, const std::string& save_dir, const std::string& pack_dir, std::string& error) {
     if (!game_ || !game_->start) {
         error = "the game gives no way to start it";

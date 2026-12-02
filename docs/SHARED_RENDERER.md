@@ -24,7 +24,6 @@ What The Lost World's renderer has and `render/` has not:
 | Soft drifting clouds drawn in their own pass (`sky_fields.frag`) | `r3d_renderer.*` | the procedural skies |
 | Light shafts from the sun (`rays.frag`) | `r3d_renderer.*` | a level |
 | Diffusion behind the HUD and an exposure that adapts (`record_diffusion`, `record_exposure`) | `r3d_renderer.*`, `compose.frag` | bloom, HDR |
-| Weather: rain, a roof over the camera, lightning, the weather's light and fog (`r3d_rain.*`, `r3d_shelter.*`, `r3d_weather.h`) | `src/video`, `atmosphere.glsl` | the weather asked for; the renderer tells the sound how much rain falls and when lightning strikes |
 
 What `render/` has and The Lost World's renderer has not: global illumination and reflections (ray traced),
 a picture in part of the window (`set_area`, the editor), the HUD to the corners and split screens, Sega
@@ -89,9 +88,11 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    (no game's name), with what the sound needs back. *The renderer's side is done:* `render/r3d_rain.*`,
    `r3d_shelter.*`, `r3d_weather.h`, and the Effects page's **Weather** (the game's own, Sunny, Cloudy, Fog,
    Rain, Storm), **Rain** (off, light, heavy) and **Lightning**. A game marks its own rain's streaks with the
-   hook `game::rain` (`Material::Rain`, `NICO_MAT_RAIN`): The Lost World's T-Rex forest. Still owed: the
-   weather given by the game itself (its own Weather setting) and the sound told back (`own_rain`,
-   `strikes`, through `nico::Live`).
+   hook `game::rain` (`Material::Rain`, `NICO_MAT_RAIN`): The Lost World's T-Rex forest. *The game's side
+   is done too* (game API version 3): a game may ask for a weather (`NicoGame::weather`), shown where the
+   Weather is left to the game, and hears what falls and strikes after each picture
+   (`NicoGame::weather_heard`: `own_rain`, `strikes`, `last_strike`); The Lost World plays its rain loop
+   and thunder with it (its Weather sound setting).
 7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's
    own program gives its own. *Done:* the Crosshair page's **Own picture** draws each player's own picture
    centred on the gun, as The Lost World does: `crosshair.png` (player 1, and player 2 without one of

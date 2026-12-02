@@ -151,6 +151,12 @@ public:
     // The guns' sights to draw over the picture now (controls.h, Sight):
     // a game played with light guns. Empty: none
     virtual std::vector<Sight> sights() const { return {}; }
+    // The weather the game asks for (NicoWeather: -1 its own light, else a
+    // kind of R3DWeather::NAMES), where the player leaves it to the game;
+    // and after each picture what of the renderer's weather it hears: how
+    // much rain falls (0..1), the strikes begun so far and the last one's id
+    virtual int weather() const { return -1; }
+    virtual void weather_heard(float rain, int strikes, int last_strike) { (void)rain, (void)strikes, (void)last_strike; }
     // For whoever finds out how a game does what a tool needs: what the
     // frame in hand was made from, as text, the game's own numbers (its
     // memory's words, its tables). A game held. Empty: nothing to tell

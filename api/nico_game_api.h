@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 2: what a game gives the engine.
+/* Nico Engine's game API, version 3: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 2
+#define NICO_GAME_API_VERSION 3
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -184,6 +184,28 @@ typedef struct NicoSwitch {
     int value;
 } NicoSwitch;
 
+/* ---- 13. Weather (version 3) ------------------------------------------- */
+/* The weather the renderer lays over a game's light outdoors (not the
+ * cabinet's): one the game asks for, when the player leaves the Effects
+ * page's Weather to the game. NICO_WEATHER_OWN: the game's light as it is */
+typedef enum NicoWeather {
+    NICO_WEATHER_OWN = -1,
+    NICO_WEATHER_SUNNY = 0,
+    NICO_WEATHER_CLOUDY = 1,
+    NICO_WEATHER_FOG = 2,
+    NICO_WEATHER_RAIN = 3,
+    NICO_WEATHER_STORM = 4
+} NicoWeather;
+
+/* What of the renderer's weather a game hears: how much of its rain falls
+ * now (0..1) and the lightning strikes begun so far, with the last one's
+ * id (for its thunder; -1: none yet) */
+typedef struct NicoWeatherHeard {
+    float rain;
+    int strikes;
+    int last_strike;
+} NicoWeatherHeard;
+
 /* ---- What the engine gives the game ------------------------------------ */
 typedef struct NicoHost {
     uint32_t api_version;
@@ -232,6 +254,12 @@ typedef struct NicoGame {
      * (pictures by the hash of the texture they stand for), from
      * NicoHost::pack_dir. Nonzero: a pack is in use */
     int (*pack_active)(void);
+    /* 13. Weather, from version 3 on (the engine reads these members only of
+     * a game whose NicoGameInfo::api_version is 3 or more; NULL: none).
+     * weather: the one the game asks for now (NicoWeather); weather_heard:
+     * after each picture, what of it is heard, for the game's own sound */
+    int (*weather)(void);
+    void (*weather_heard)(const NicoWeatherHeard* now);
 } NicoGame;
 
 /* The one name a game's module exports */

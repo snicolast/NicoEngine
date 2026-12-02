@@ -104,6 +104,15 @@ struct Args {
     float aspect = 16.0f / 9.0f;          // how wide the picture may get in a wide window
     bool aspect_given = false;            // --aspect said so: what the menu last set does not win
     bool play = false;                    // run the game at once
+    // --shot: the snapshot's picture alone (no editor) saved to this file
+    // after `frames` pictures, and the program ends; nothing asks, nothing
+    // is kept (a test's way in: a script compares the file with another)
+    std::string shot;
+    int frames = 60;
+    int width = 0, height = 0;            // --size: the window's inside, in pixels (0: as it comes)
+    // --set id=value: settings for this run only, over the kept ones (a
+    // setting's id and value as the settings' file has them)
+    std::vector<std::pair<std::string, int>> set;
     bool help = false;
 };
 
@@ -223,6 +232,9 @@ private:
     void load_settings();
     void keep(const std::string& id, int value);
     void next_shading();
+    void set_kept(const nico::Setting& s, int value);   // a setting as it was kept, or as --set gives it
+    bool set_given();                                    // --set's settings (false: one of them is not one)
+    bool set_failed_ = false;                            // ...and one of them was not
     void toggle_menu();
     bool menu_key(WPARAM vk, bool repeat);
     void menu_done();

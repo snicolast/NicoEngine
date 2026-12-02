@@ -100,10 +100,59 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    a 1080-line screen. A picture dropped there while the game plays is taken within a second; without one
    the ring and cross are drawn.
 
-Part 2: where a public game takes the renderer from (it is not decided: a public repository of the renderer
-alone, NicoEngine made public, or a copy in each game).
+Part 2: where a public game takes the renderer from. *Decided:* NicoEngine is public, and a game takes
+`render/` from this repository at a commit it names.
 
 Part 3: The Lost World deletes its own renderer (`r3d_renderer.*`, `r3d_raytrace.*`, `vk_presenter.*`,
 `ui_overlay.*`, `dlss*`, `r3d_rain.*`, `r3d_shelter.*`, the shaders) and builds the shared one; its scene
 builder, tile generator and packs stay the game's. The picture is compared with today's before it is merged:
 a player sees no change.
+
+## Part 3: what is in the way (read from both, 2026-12-02; nothing measured yet)
+
+The game's own program (`src/runtime/app.cpp`, `src/ui/`) makes about 75 calls on its `R3DRenderer`, 22 on
+its `VkPresenter`, and draws its menus through `UiOverlay`. Nearly all of them are in `render/` under the
+same name. It will give the shared `R3DRenderer` its builder's scene as it does today, not a Nico Frame: the
+smallest change. What does not match yet:
+
+**The picture.** Effects both have, drawn differently:
+
+| What | The Lost World | `render/` |
+|---|---|---|
+| Self-lit polygons (fire, lamps) | half again as bright unless their shade is fixed (`r3d.frag`) | as the game colours them |
+| Ambient occlusion | nothing high above the ground: the canopies are a flat ceiling (`ao_common.glsl`, `AO_LOW`, `AO_HIGH`) | Sega Rally 2's, with its probing rays |
+| Scenery that just came into the distance | fades in with the haze (`R3D_FADE_IN_SHIFT`) | no frame says so yet (a material trait) |
+| The drawn skies' clouds | kept in a panorama, a strip a frame (`sky_fields.frag`): time saved, the same picture | worked out for each pixel |
+| Traced shadows and occlusion | its own `raytrace.glsl` | Sega Rally 2's, grown since (the culled faces, the cut-outs' levels) |
+
+**The graphics card and the start.** Only The Lost World's has them: a Vulkan 1.2 driver with
+`VK_KHR_dynamic_rendering`; each feature asked for only where the card has it, and said where it has not; as
+many texture pack slots as the card's limits leave; the compiled pipelines kept between runs
+(`save/pipeline_cache.bin`); the vertices in the card's own memory; FXAA where DLSS does not start; a line in
+the console for each Vulkan call that fails.
+
+**The fit.**
+
+- The crosshairs drawn by the renderer (`set_crosshair`, `set_crosshair_picture`): the engine draws the
+  sights with its editor's library, which a game's own program has not.
+- The window: its class, icon and name are a game's; `raw_input` (two mice for two guns).
+- `UiOverlay::update_rows` (only the rows of the menu's picture that changed).
+- Small differences of the same call: `set_text_atlas` (the game's text pack, or a picture), `set_sun`
+  (a switch and a strength, or the strength alone), `replacement_slots` and `texture_slots`,
+  `set_back_shift` (in vblanks, or in frames), `RgbaImage` (the frame's `nico::Image` here).
+- The vertex's flags: the game marks a HUD's vertices for the left or the right edge
+  (`R3D_HUD_LEFT`, `R3D_HUD_RIGHT`) where `render/` has a viewport's `side`; `R3D_LAYERED` and `R3D_RAIN`
+  are other bits.
+
+## Part 3: the order
+
+1. **A way to compare.** `NicoEngine snapshot.bin --shot FILE` saves the picture of a snapshot alone, with
+   the settings `--set` gives (VIEWER.md); the game's `tools/compare_with_engine.py` draws the same
+   snapshot with the game's own program and with the engine, effect by effect, and says how far apart
+   the two pictures are. It needs the game's ROM: it is run on a player's own computer, and its pictures
+   stay there.
+2. **The picture's differences closed**, by that measure, each in a pull request of the engine's.
+3. **The graphics card, the start and the fit** brought to `render/`, each neutral of any game.
+4. **The game builds `render/`** from a commit of this repository, behind a switch of its build, so that
+   both renderers can be compared in the game's own program.
+5. **The game deletes its renderer.**

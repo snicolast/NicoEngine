@@ -95,6 +95,7 @@ file is: the game whose folder it is in (a snapshot is saved in its game's
 ```
 NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]
            [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]
+           [--shot FILE [--frames N] [--size WxH]] [--set ID=VALUE]...
 
   snapshot.bin    a snapshot saved by a game with F9. Without it: the newest
                   one of the games that are found, or a file dialog
@@ -111,7 +112,20 @@ NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [-
                   21:9, 32:9, or 4:3 for the game's own screen. F7 goes round them
   --log-models FILE  while the game runs, where its models are, frame by frame,
                   written to FILE as text; --log-ids: only those models (LIVE.md)
+  --shot FILE     the snapshot's picture alone, without the editor, saved to
+                  FILE (.bmp) once --frames N pictures were drawn (60), and
+                  the program ends; --size WxH: the window's inside, in pixels
+  --set ID=VALUE  a setting for this run only, as the settings' file writes it
+                  (fx_bloom=2). Any number of them
 ```
+
+`--shot` is for scripts that compare pictures (a game's own program and the
+engine drawing the same snapshot: SHARED_RENDERER.md). It asks nothing and no
+message stops it: what goes wrong is said in the console, and the program
+ends with 1 (2 for a `--set` that is no setting of the game's, or a value it
+does not take). `--set` is taken over the settings kept in the file and is
+never kept itself; a setting this computer cannot change (ray tracing without
+a card for it) is said and left as it is.
 
 The games are found where `build_engine.bat` noted them, in their usual
 folders next to this one, or in the folder the viewer is run from.

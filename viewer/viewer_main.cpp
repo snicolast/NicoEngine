@@ -40,6 +40,7 @@ std::string usage() {
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
     return "NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
            "           [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
+           "           [--shot FILE [--frames N] [--size WxH]] [--set ID=VALUE]...\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the games that are found, or a file dialog\n"
@@ -56,6 +57,12 @@ std::string usage() {
            "                  32:9, or 4:3 for the game's own screen. F7 goes round them\n"
            "  --log-models FILE  while the game runs, write where its models are to FILE, frame by\n"
            "                  frame (text; docs\\LIVE.md). --log-ids 0x1A2B3C,0x4D5E6F: only those models\n"
+           "  --shot FILE     the snapshot's picture alone, without the editor, saved to FILE (.bmp)\n"
+           "                  once --frames N pictures were drawn (60), and the program ends. Nothing\n"
+           "                  is asked and no message stops it: for scripts that compare pictures.\n"
+           "                  --size WxH: the window's inside, in pixels\n"
+           "  --set ID=VALUE  a setting for this run only, as the settings' file writes it\n"
+           "                  (save\\nico_engine in the game's folder: fx_bloom=2). Any number of them\n"
            "\n"
            "Games in this build: " + games + "\n";
 }
@@ -187,10 +194,12 @@ static std::string ask_for_capture(const std::string& start) {
     return picked;
 }
 
+static bool g_no_boxes = false;   // --shot: an error is said in the console alone (a script waits for the program)
+
 void report(const std::string& message, bool error) {
     fprintf(error ? stderr : stdout, "%s\n", message.c_str());
     fflush(error ? stderr : stdout);
-    if (error) MessageBoxA(nullptr, message.c_str(), APP_NAME, MB_OK | MB_ICONERROR);
+    if (error && !g_no_boxes) MessageBoxA(nullptr, message.c_str(), APP_NAME, MB_OK | MB_ICONERROR);
 }
 
 std::string strf(const char* fmt, ...) {
@@ -469,26 +478,56 @@ void Viewer::load_settings() {
     saved_.clear();
     if (!nico::load_settings(SETTINGS_FILE, saved_)) return;
     printf("Settings: %s\n", SETTINGS_FILE);
-    nico::Live* live = session_.live();
     for (const nico::Setting& s : all_settings()) {
         const auto it = saved_.find(s.id);
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
-        // (set as they are: the game's frame is made after this, by whoever asked for the game)
-        if (s.id == "hd_textures") pack_.textures = it->second != 0;
-        else if (s.id == "msaa") {
-            if (!args_.msaa_given) set_quality(s.id, it->second);
-        } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, it->second);
-        else if (s.id == "hd_screen") pack_.screen = it->second != 0;
-        else if (s.id == "play_in_editor") play_in_editor_ = it->second != 0;
-        else if (s.id == "editor_text") editor_.set_text(text_look_ = it->second);
-        else if (s.id == "editor_font") editor_.set_font(editor_font_ = it->second);
-        else if (s.id == "editor_size") text_size_ = it->second;
-        else if (s.id == "widest_picture") {
-            if (!args_.aspect_given) set_width(WIDTHS[it->second].aspect, false);
-        } else if (nico::set_extra(extras_, s.id, it->second)) {
-            scene_dirty_ = true;
-        } else if (live) live->set(s.id, it->second);
+        set_kept(s, it->second);
     }
+}
+
+// --set's settings, over the kept ones and never kept themselves. One that is
+// not a setting of this game's, or a value it does not take, is said and
+// counts as a mistake: a script's slip should not go by as a picture that
+// looks right. One that cannot be changed on this computer (ray tracing
+// without a card for it) is said and left as it is
+bool Viewer::set_given() {
+    bool ok = true;
+    const std::vector<nico::Setting> all = all_settings();
+    for (const auto& [id, value] : args_.set) {
+        const auto s = std::find_if(all.begin(), all.end(), [&](const nico::Setting& x) { return x.id == id; });
+        if (s != all.end() && s->fixed) {
+            printf("--set %s=%d: it cannot be changed here (%s), left as it is\n", id.c_str(), value, s->hint.c_str());
+            continue;
+        }
+        if (s == all.end() || !s->takes(value)) {
+            fprintf(stderr, "--set %s=%d: %s\n", id.c_str(), value, s == all.end() ? "no setting has that id here" : "it does not take that value");
+            ok = false;
+            continue;
+        }
+        if (id == "msaa") args_.msaa_given = false;          // (said later than --msaa and --aspect: it wins)
+        if (id == "widest_picture") args_.aspect_given = false;
+        set_kept(*s, value);
+    }
+    return ok;
+}
+
+// (set as they are: the game's frame is made after this, by whoever asked for the game)
+void Viewer::set_kept(const nico::Setting& s, int value) {
+    nico::Live* live = session_.live();
+    if (s.id == "hd_textures") pack_.textures = value != 0;
+    else if (s.id == "msaa") {
+        if (!args_.msaa_given) set_quality(s.id, value);
+    } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, value);
+    else if (s.id == "hd_screen") pack_.screen = value != 0;
+    else if (s.id == "play_in_editor") play_in_editor_ = value != 0;
+    else if (s.id == "editor_text") editor_.set_text(text_look_ = value);
+    else if (s.id == "editor_font") editor_.set_font(editor_font_ = value);
+    else if (s.id == "editor_size") text_size_ = value;
+    else if (s.id == "widest_picture") {
+        if (!args_.aspect_given) set_width(WIDTHS[value].aspect, false);
+    } else if (nico::set_extra(extras_, s.id, value)) {
+        scene_dirty_ = true;
+    } else if (live) live->set(s.id, value);
 }
 
 // A setting's value kept in the file from now on
@@ -624,6 +663,7 @@ bool Viewer::use_game(const std::string& folder) {
     session_.use(game);
     if (menu_.is_open()) menu_.close(), menu_game();
     load_settings();
+    if (!set_given()) set_failed_ = true;
     load_mod();
     fflush(stdout);
     return true;
@@ -1242,7 +1282,7 @@ int Viewer::run(const Args& args) {
     if (path.empty() && args.play)
         for (const std::string& dir : folders)
             if (const nico::Game* g = game_in(dir); g && nico_can_run(g) && play_dir.empty()) play_dir = dir;
-    if (path.empty() && play_dir.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
+    if (path.empty() && play_dir.empty() && args.shot.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
     if (path.empty() && play_dir.empty()) {
         report(std::string("No snapshot to open. In a game, F9 saves the frame on screen to its out\\snap.\n\n") + usage(), true);
         return 1;
@@ -1258,7 +1298,9 @@ int Viewer::run(const Args& args) {
     const float scale = std::min({screen_scale(nullptr), 0.9f * float(GetSystemMetrics(SM_CXSCREEN)) / 1280.0f, 0.85f * float(GetSystemMetrics(SM_CYSCREEN)) / 720.0f});
     // (with the extensions NVIDIA's DLSS needs where the card has them: DLAA or
     // DLSS may be chosen in the options while it runs)
-    if (!presenter_.init(APP_NAME, int(1280 * std::max(scale, 0.5f)), int(720 * std::max(scale, 0.5f)), true)) {
+    // (--size: that many pixels inside, whatever the screen's scale)
+    const int width = args.width > 0 ? args.width : int(1280 * std::max(scale, 0.5f)), height = args.height > 0 ? args.height : int(720 * std::max(scale, 0.5f));
+    if (!presenter_.init(APP_NAME, width, height, true)) {
         report("Could not start Vulkan. Update the graphics driver: the viewer needs Vulkan 1.3, as the game does.", true);
         return 1;
     }
@@ -1286,6 +1328,18 @@ int Viewer::run(const Args& args) {
     if (path.empty()) set_title();
     if (args.play) play();
     if (path.empty() && !session_.started()) return 1;   // (no snapshot and no game: nothing to show)
+    // --shot: the picture alone, and no setting that is not one
+    if (!args.shot.empty()) {
+        if (set_failed_) return 2;
+        show_editor_ = false;
+        RECT inside;
+        GetClientRect(presenter_.hwnd(), &inside);
+        if (args.width > 0 && (inside.right != args.width || inside.bottom != args.height))
+            printf("--size %dx%d does not fit this screen: the picture is %ldx%ld\n", args.width, args.height, inside.right, inside.bottom);
+    }
+    int shot_left = args.shot.empty() ? -1 : args.frames;   // pictures until --shot's is taken (-1: none)
+    int result = 0;
+    if (!args.shot.empty()) DeleteFileA(args.shot.c_str());   // (one of a run before is not this run's)
 
     presenter_.input_hook = [this](UINT msg, WPARAM wp, LPARAM lp) -> bool {
         switch (msg) {
@@ -1446,6 +1500,14 @@ int Viewer::run(const Args& args) {
             else renderer_.record(cmd, view, extent);
             editor_.record(cmd, view, extent);
         });
+        // --shot: the picture after the last one counted is saved as it is
+        // presented, and the one after that ends the program
+        if (shot_left == 0) {
+            if (file_exists(args.shot)) printf("Picture saved to %s (%d x %d, after %d pictures)\n", args.shot.c_str(), client_w_, client_h_, args.frames);
+            else fprintf(stderr, "The picture could not be written to %s\n", args.shot.c_str()), result = 1;
+            break;
+        }
+        if (shot_left > 0 && --shot_left == 0) presenter_.capture_next(args.shot);
         if (session_.started() && !repeat)
             session_.running()->weather_heard(session_.playing() ? renderer_.own_rain() : 0.0f, renderer_.strikes(),
                                               renderer_.last_strike());
@@ -1476,7 +1538,7 @@ int Viewer::run(const Args& args) {
         fflush(stdout);
         ExitProcess(0);
     }
-    return 0;
+    return result;
 }
 
 static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
@@ -1528,6 +1590,30 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             }
             args.aspect = float(aspect);
             args.aspect_given = true;
+        } else if (a == "--shot") {
+            if (!value(args.shot)) return false;
+        } else if (a == "--frames") {
+            std::string n;
+            if (!value(n)) return false;
+            args.frames = std::clamp(atoi(n.c_str()), 1, 100000);
+        } else if (a == "--size") {
+            std::string v;
+            if (!value(v)) return false;
+            if (sscanf(v.c_str(), "%dx%d", &args.width, &args.height) != 2 || args.width < 320 || args.height < 240 || args.width > 16384 || args.height > 16384) {
+                error = "--size takes the window's inside in pixels (1280x720), not \"" + v + "\"";
+                return false;
+            }
+        } else if (a == "--set") {
+            std::string v;
+            if (!value(v)) return false;
+            const size_t eq = v.find('=');
+            char* end = nullptr;
+            const long n = eq == std::string::npos ? 0 : strtol(v.c_str() + eq + 1, &end, 10);
+            if (eq == std::string::npos || eq == 0 || end == v.c_str() + eq + 1 || *end) {
+                error = "--set takes a setting's id and its value as a number (fx_bloom=2), not \"" + v + "\"";
+                return false;
+            }
+            args.set.emplace_back(v.substr(0, eq), int(n));
         } else if (a.rfind("--", 0) == 0) {
             error = "unknown option " + a;
             return false;
@@ -1537,6 +1623,10 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
             error = "one snapshot at a time";
             return false;
         }
+    }
+    if (!args.shot.empty() && args.play) {
+        error = "--shot takes a snapshot's picture: not with --play";
+        return false;
     }
     return true;
 }
@@ -1558,6 +1648,8 @@ int main(int argc, char** argv) {
     args.data_dir = full_path(args.data_dir);
     args.textures_dir = full_path(args.textures_dir);
     args.mod = full_path(args.mod);
+    args.shot = full_path(args.shot);
+    g_no_boxes = !args.shot.empty();
     if (!args.game_dir.empty() && !game_in(args.game_dir)) {
         report("There is no game this viewer knows in " + args.game_dir + ".\n\n" + usage(), true);
         return 1;

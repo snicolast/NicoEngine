@@ -27,6 +27,7 @@ struct Setting {
     };
     std::string id;      // its name in the file and to whoever it is set through: small letters, digits and '_'
     std::string group;   // the page of the menu it is on
+    std::string section;   // the heading it is under on that page (none: the page has no headings, or it comes before them)
     std::string label;
     Kind kind = Kind::Switch;
     int value = 0;

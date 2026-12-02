@@ -148,6 +148,93 @@ bool toggle(const char* id, bool* on) {
     return clicked;
 }
 
+int stepper(const char* id, const char* value, bool less, bool more, float width) {
+    ImGui::PushID(id);
+    const float h = ImGui::GetFrameHeight() + 4, side = h;
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(start, {start.x + width, start.y + h}, C().field, 8);
+    draw->AddRect(start, {start.x + width, start.y + h}, C().line, 8);
+    int done = 0;
+    // (an arrow: a button as tall as the box, its head drawn in lines)
+    auto arrow = [&](const char* name, float x, int dir, bool there) {
+        ImGui::SetCursorScreenPos({x, start.y});
+        ImGui::BeginDisabled(!there);
+        if (ImGui::InvisibleButton(name, {side, h})) done = dir;
+        const bool hovered = there && ImGui::IsItemHovered();
+        ImGui::EndDisabled();
+        if (hovered) draw->AddRectFilled({x + 3, start.y + 3}, {x + side - 3, start.y + h - 3}, C().raised_hover, 6);
+        const ImVec2 c{x + side / 2, start.y + h / 2};
+        const float r = h * 0.14f;
+        draw->PathLineTo({c.x - dir * r * 0.5f, c.y - r});
+        draw->PathLineTo({c.x + dir * r * 0.5f, c.y});
+        draw->PathLineTo({c.x - dir * r * 0.5f, c.y + r});
+        draw->PathStroke(!there ? with_alpha(C().dim, 0.35f) : hovered ? C().text : C().mid, 0, 1.5f);
+    };
+    arrow("less", start.x, -1, less);
+    arrow("more", start.x + width - side, 1, more);
+    ImGui::SetCursorScreenPos({start.x + side, start.y});
+    if (ImGui::InvisibleButton("value", {width - 2 * side, h})) done = 2;
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered) draw->AddRectFilled({start.x + side, start.y + 3}, {start.x + width - side, start.y + h - 3}, C().raised_hover, 6);
+    const ImVec2 text = ImGui::CalcTextSize(value);
+    draw->AddText({start.x + (width - text.x) / 2, start.y + (h - text.y) / 2}, hovered ? IM_COL32_WHITE : C().text, value);
+    ImGui::SetCursorScreenPos(start);
+    ImGui::Dummy({width, h});
+    ImGui::PopID();
+    return done;
+}
+
+bool level(const char* id, int* value, int least, int most, float width, const char* text) {
+    const float h = ImGui::GetFrameHeight() + 4, fs = ImGui::GetFontSize();
+    const float text_w = fs * 3.2f, r = h * 0.24f, track_w = width - text_w - 2 * r;
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton(id, {width - text_w, h});
+    const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const float x0 = start.x + r, y = start.y + h / 2;
+    bool changed = false;
+    if (held && most > least && track_w > 0) {
+        const float t = std::clamp((ImGui::GetIO().MousePos.x - x0) / track_w, 0.0f, 1.0f);
+        const int v = least + int(std::lround(t * float(most - least)));
+        if (v != *value) *value = v, changed = true;
+    }
+    const float t = most > least ? std::clamp(float(*value - least) / float(most - least), 0.0f, 1.0f) : 0.0f;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({x0, y - 2}, {x0 + track_w, y + 2}, IM_COL32(0x34, 0x38, 0x3F, 255), 2);
+    draw->AddRectFilled({x0, y - 2}, {x0 + track_w * t, y + 2}, C().accent, 2);
+    draw->AddCircleFilled({x0 + track_w * t, y}, held ? r + 1 : r, hovered || held ? IM_COL32_WHITE : C().text, 20);
+    const ImVec2 size = ImGui::CalcTextSize(text);
+    draw->AddText({start.x + width - size.x, start.y + (h - size.y) / 2}, C().text, text);
+    ImGui::SetCursorScreenPos(start);
+    ImGui::Dummy({width, h});
+    return changed;
+}
+
+void keycap(const char* key) {
+    const float fs = ImGui::GetFontSize(), h = fs + 6;
+    const int dir = !strcmp(key, "up") ? 0 : !strcmp(key, "down") ? 1 : !strcmp(key, "left") ? 2 : !strcmp(key, "right") ? 3 : -1;
+    const ImVec2 text = dir >= 0 ? ImVec2{fs * 0.6f, fs} : ImGui::CalcTextSize(key);
+    const float w = std::max(h, text.x + fs * 0.7f);
+    ImVec2 start = ImGui::GetCursorScreenPos();
+    start.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset - 3;   // (on the line of the text beside it)
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(start, {start.x + w, start.y + h}, C().raised, 5);
+    draw->AddRect(start, {start.x + w, start.y + h}, IM_COL32(0x3A, 0x3F, 0x47, 255), 5);
+    const ImVec2 c{start.x + w / 2, start.y + h / 2};
+    if (dir < 0) {
+        draw->AddText({c.x - text.x / 2, c.y - text.y / 2}, C().mid, key);
+    } else {   // (an arrow's head, pointing that way)
+        const float r = fs * 0.2f;
+        const ImVec2 along = dir == 0 ? ImVec2{0, -1} : dir == 1 ? ImVec2{0, 1} : dir == 2 ? ImVec2{-1, 0} : ImVec2{1, 0};
+        const ImVec2 across{-along.y, along.x};
+        draw->PathLineTo({c.x - along.x * r * 0.5f + across.x * r, c.y - along.y * r * 0.5f + across.y * r});
+        draw->PathLineTo({c.x + along.x * r * 0.5f, c.y + along.y * r * 0.5f});
+        draw->PathLineTo({c.x - along.x * r * 0.5f - across.x * r, c.y - along.y * r * 0.5f - across.y * r});
+        draw->PathStroke(C().mid, 0, 1.5f);
+    }
+    ImGui::Dummy({w, fs});
+}
+
 bool chip(const char* label, bool on, const char* tooltip) {
     const ImVec2 text = ImGui::CalcTextSize(label, nullptr, true);
     const float h = ImGui::GetFrameHeight(), w = text.x + h;

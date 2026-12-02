@@ -293,6 +293,9 @@ private:
     std::vector<uint64_t> thumbs_of_;    // ...and which those are
     float fps_ = 0;
     int options_seen_ = -2, options_row_seen_ = -2;   // the options' chosen setting and row the last time they were drawn
+    int options_about_ = -1;   // the setting the pointer is on (-1: none), which the strip under the rows is about
+    // The list of a setting's choices, under its row: up, and asked to go (any key does: the keys are the menu's)
+    bool options_list_open_ = false, options_list_close_ = false;
     char entity_filter_[32] = {};
     int listed_ = -1;            // the selected model the Entities list last went to
     bool field_moving_ = false;  // one of the Inspector's Transform fields is being dragged or typed in

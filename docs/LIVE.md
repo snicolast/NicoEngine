@@ -230,19 +230,24 @@ and RB for the pages.
 
 | Page | What it has |
 | --- | --- |
-| Picture | **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries), **HD HUD and texts**, and how wide the picture may get (F7's widths) |
+| Picture | under **Display**, how wide the picture may get (F7's widths), Motion Smooth and Max FPS; under **Quality**, Antialiasing, DLSS model, Texture filtering and Render scale; under **HD pack**, **HD textures** (the pack's pictures in the place of the game's textures: in Sega Rally 2, the cars' liveries) and **HD HUD and texts** |
 | Effects | what the renderer adds to the arcade's picture, each by itself, as the game's own program has them: **Distance haze**, **Bloom** (off, low, medium, high), **Ambient occlusion**, **Sun** (as strong as the game is calibrated: Game > Calibrate the effects, compiled from the game's `src/video/look.h`; in a drawn sky it also draws the sun, a small disc with a warm halo that goes with the clouds), **Sun shadows**, **Ray tracing** (off, shadows, shadows and ambient occlusion), **Soft particles**, **Rim light** (an edge of light on creatures, people and vehicles), **Modern torch** (the night's spotlight shaded, soft, glowing in the air), **Night sky** (faint moonlit clouds on a deep blue where a dark scene leaves the backdrop black), **Light shafts** (sunlight streaming out between trees and silhouettes when the sun is in or near the picture; the four The Lost World's, off until turned on), **Weather** (the game's own light, or Sunny, Cloudy, Fog, Rain, Storm over it, outdoors in daylight only), **Rain** (off, light, heavy: a dense fall of drops where the game rains, The Lost World's T-Rex forest, or the weather asks; the world gets wet, with puddles and ripples), **Lightning** (flashes and bolts in a storm, the game's own rain and a dark grey fog), **HDR lighting**, **RT reflections**, **Global illumination**, **Colour saturation**, **Gamma**, **FXAA**, **Sharpen**; and, of the game's own, its **Dust** (enhanced: clouds that hang over the road and stones thrown up by the wheels, as its own program starts with; or original: the arcade's flat fans behind the wheels) and its **Object distance** (how far ahead the spectators, cameramen and signs appear: 100 to 250 m, 250 as its own program starts; the cabinet's 100) |
 | Game | **Forest**: the fifth course in practice, the stage the ROM has but no select reaches, as the game's own program adds it (on); its card has the game's own picture; **Hidden cars**: the Toyota Celica and the Lancia Delta in SELECT CAR, eight in the arcade's V (on); **Telemetry** (off) and its **format**: DiRT Rally's packet (UDP port 20777) or the OGS-TS stream, as the game's own program sends them |
 | Sound | how loud the sound and the music are, 0 to 10: 5 is the cabinet's |
 | Keyboard | the key of each control: steer left and right, accelerate, brake, shift up and down, VIEW CHANGE, hand brake, coin, START |
 | Pad | its vibration (off, low, medium, high: what the game's own program works out from the player's car, the ground under each wheel, slides, hits and landings) and how much of it the motors in the triggers get; what steers (the left stick, the right one, the cross); the button or trigger of each control, the pedals on two each |
+| Editor | what is the editor's own and no game's: **Play in the editor**, its **Font** and its **Text** ([VIEWER.md](VIEWER.md)) |
 | Wheel | **WHEEL SETUP** (step by step: the wheel and its rotation, the pedals, the paddles, an H shifter, which way the forces push), the axis or button of each control with what it reads now, the force feedback's gain, centring spring and direction, the rotation and the dead zone |
 
 The options are a window of the editor's over the picture: the pages down
-its left, each setting a row with a line about it and its control (a switch,
-choices side by side, a slider, the key or button it has). The keys and the
-pads drive it, and so does the mouse: a click on a page, a switch, a choice,
-or on a control's key to give it another.
+its left, each setting a row with its name and its control (a switch,
+choices side by side, one of many with an arrow each way, a slider, the key
+or button it has), under the page's headings where it has them. What a
+setting is about is said in the strip under the rows, for the one the
+pointer is on or else the chosen one. The keys and the pads drive it, and so
+does the mouse: a click on a page, a switch, a choice, on one of many (which
+lists them all under it), on the arrow before a control that is not as it
+was at first (which puts it back), or on a control's key to give it another.
 
 A key or a button is given by choosing the control, **Enter** (A on a pad),
 and then pressing the one wanted: a key for the keyboard's page, a button or

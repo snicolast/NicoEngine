@@ -23,6 +23,21 @@ bool segmented(const char* id, const char* const* labels, int count, int* chosen
 // A switch, on or off. true: clicked (`on` changed)
 bool toggle(const char* id, bool* on);
 
+// One of many choices in a rounded box `width` wide: its name, with an arrow
+// at each end to the one before and the one after (`less`, `more`: there is
+// one that way). -1 or 1: an arrow was clicked. 2: the name was (to list
+// them all, under the box: it is the last item). 0: nothing
+int stepper(const char* id, const char* value, bool less, bool more, float width);
+
+// A number from `least` to `most` along a thin track, `width` wide with
+// what `text` says of it at its right end. true: dragged or clicked to
+// another (`value` is it)
+bool level(const char* id, int* value, int least, int most, float width, const char* text);
+
+// A key as its cap, small and on the line of the text about it: its name,
+// or an arrow for "up", "down", "left" and "right"
+void keycap(const char* key);
+
 // A rounded tag that can be clicked, filled when on (a view's switch: HUD,
 // culled faces). true: clicked
 bool chip(const char* label, bool on, const char* tooltip = nullptr);

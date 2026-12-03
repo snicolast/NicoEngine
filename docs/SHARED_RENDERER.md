@@ -110,7 +110,9 @@ a player sees no change. The game names the commit of this repository it builds 
 there, an archive checked against its SHA-256 like its other downloads), and a build of this engine with
 the game in it compiles the game's scene builder against `render/`'s own `image_io` (the game has none
 then) with `NICO_IN_ENGINE` defined, which every game source wrapped for the engine sees: the game keeps
-under it the form of its scene that its adapter reads.
+under it the form of its scene that its adapter reads. *Done (2026-12-03):* The Lost World draws with
+`render/` alone, at this repository's commit `1448579` (LostWorldNative's pull request 245, its
+`tools/pin_engine.py` moves it to another), and `.github/games.lock` builds the engine with that game.
 
 ## Part 3: what is in the way (read from both, 2026-12-02; nothing measured yet)
 

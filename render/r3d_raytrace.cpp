@@ -292,7 +292,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         double& into;
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
-    const Key key{serial, &scene, &world, interp, {up[0], up[1], up[2]}, camera_height, max_height, high, actors_solid};
+    const Key key{serial, &scene, &world, interp, max_height, high, actors_solid};
     // The same game frame as the structures hold: the same triangles, moved
     // to this image's place in it (a refit), or not at all when the image is
     // the last one again. NICO_RT_REBUILD: built anew for every image

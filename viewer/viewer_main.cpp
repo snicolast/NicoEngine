@@ -1458,6 +1458,8 @@ int Viewer::run(const Args& args) {
         // pointer, and the size with them, back and forth
         if (text_size_drawn_ != text_size_ && !(editor_.ok() && ImGui::GetIO().MouseDown[0])) text_size_drawn_ = text_size_;
         editor_.begin(float(text_size_drawn_) * k);
+        // (a game's window keeps its size; the editor's may be stretched, for its panels)
+        presenter_.set_resizable(editor_on());
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();

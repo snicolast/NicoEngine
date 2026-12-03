@@ -101,6 +101,7 @@ private:
         void* mapped = nullptr;
         VkDeviceSize size = 0;
         VkDeviceAddress address = 0;
+        bool device_local = false;   // in the GPU's own memory (written through the BAR, for a host one)
     };
     // A triangle of the scene: its first vertex, in scene.vertices or (BACKS)
     // scene.backs, and how it is placed (MOVES: between the two game frames;

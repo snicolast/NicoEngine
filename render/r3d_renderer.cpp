@@ -281,7 +281,17 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
         return false;
     memset(atmosphere_uniform_.mapped, 0, sizeof(AtmosphereUniform));
-    printf("[vulkan] vertices in %s memory\n", vertices_.device_local ? "the GPU's own" : "system");
+    {   // (and how much of the GPU's memory the CPU can write: 256 MB without resizable BAR)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(vk.gpu(), &mp);
+        VkDeviceSize bar = 0;
+        const VkMemoryPropertyFlags writable = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+            if ((mp.memoryTypes[i].propertyFlags & writable) == writable)
+                bar = std::max(bar, mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size);
+        printf("[vulkan] vertices in %s memory (the CPU can write %llu MB of the GPU's)\n",
+               vertices_.device_local ? "the GPU's own" : "system", (unsigned long long)(bar >> 20));
+    }
 
     // Clear the texture RAM and the 2D layers once
     if (!create_image(shadow_map_, SHADOW_SIZE, SHADOW_SIZE, VK_FORMAT_D32_SFLOAT,

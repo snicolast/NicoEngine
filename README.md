@@ -15,6 +15,13 @@ in one: a Vulkan **renderer** meant to be the one all of them draw with, and
 an **editor** that opens a game's world, runs the game inside it and changes
 what is seen.
 
+<p align="center">
+  <img src="docs/img/editor.jpg" alt="The editor with a moment of The Lost World open">
+  <br>
+  <sub>The editor with a moment of The Lost World (© SEGA) open: the frame's models, the Scene kept in a
+  Mod, the inspector and the console.</sub>
+</p>
+
 ## Why
 
 Each recompilation has a renderer of its own, so every fix and every effect

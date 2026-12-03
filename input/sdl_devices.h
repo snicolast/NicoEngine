@@ -5,10 +5,13 @@
 // One for the whole program, polled by the thread that owns the window. The
 // joysticks that are not gamepads are not read here: whoever asks is told of
 // them (nico::Joysticks), which for now is a game's own code for its wheel.
+// A pad's gyroscope is turned on when it is plugged in (gyro.h makes its
+// readings into Pad::turn).
 #pragma once
 #include <cstdint>
 
 #include "controls.h"
+#include "gyro.h"
 
 struct SDL_Gamepad;
 
@@ -35,6 +38,7 @@ private:
         SDL_Gamepad* pad = nullptr;
         uint32_t id = 0;
         bool trigger_motors = false;   // SDL can drive motors in its triggers
+        GyroTurn gyro;
     };
     void open(uint32_t id);
     void close(int slot);

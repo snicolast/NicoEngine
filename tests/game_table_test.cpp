@@ -122,10 +122,10 @@ public:
         float low, high;
         int ms;
     };
-    std::vector<Shake> shook;
+    std::vector<Shake> shook, triggers;   // (a trigger's: left as low, right as high)
     const nico::Pad& pad(int i) const override { return pads[i]; }
     void rumble(int pad, float low, float high, int ms) override { shook.push_back({pad, low, high, ms}); }
-    void rumble_triggers(int, float, float, int) override {}
+    void rumble_triggers(int pad, float left, float right, int ms) override { triggers.push_back({pad, left, right, ms}); }
     bool joysticks(nico::Joysticks*) override { return false; }
 };
 
@@ -184,6 +184,11 @@ void test_settings() {
         if (all[i].id != "volume" && all[i].id != "sky") guns++;
     }
     CHECK(vibration < all.size() && vibration == first_pad && all[vibration].value == 2 && all[vibration].choices.size() == 4);
+    // ... and its triggers' next to it
+    CHECK(vibration + 1 < all.size() && all[vibration + 1].id == "pad_trigger_vibration" && all[vibration + 1].kind == Setting::Kind::Level &&
+          all[vibration + 1].value == 100 && all[vibration + 1].most == 100 && all[vibration + 1].unit == "%");
+    CHECK(t.set("pad_trigger_vibration", 50) && find(t.settings(), "pad_trigger_vibration")->value == 50);
+    CHECK(!t.set("pad_trigger_vibration", 55) && !t.set("pad_trigger_vibration", 110) && !t.set("pad_trigger_vibration", -10));
     CHECK(guns > 5);
     // Set: the game's to the game, the module's and the vibration not
     CHECK(t.set("volume", 8) && g.volume == 8);
@@ -192,7 +197,7 @@ void test_settings() {
     CHECK(!t.set("pad_vibration", 4));
     std::string gun_id;
     for (const Setting& s : all)
-        if (s.id != "volume" && s.id != "sky" && s.id != "pad_vibration" && s.kind == Setting::Kind::Level) gun_id = s.id;
+        if (s.id != "volume" && s.id != "sky" && s.id != "pad_vibration" && s.id != "pad_trigger_vibration" && s.kind == Setting::Kind::Level) gun_id = s.id;
     CHECK(!gun_id.empty());
     const Setting* before = find(all, gun_id);
     CHECK(before && t.set(gun_id, before->least) && find(t.settings(), gun_id)->value == before->least);
@@ -248,11 +253,22 @@ void test_controls() {
     pads.shook.clear();
     t.controls(&held, nullptr, now += 1.0 / 60);
     CHECK(g.last.gun[0].trigger && !pads.shook.empty() && pads.shook[0].pad == 0);   // (the shot's jolt, at medium)
+    // (and the right trigger's)
+    CHECK(pads.triggers.size() == 1 && pads.triggers[0].pad == 0 && pads.triggers[0].low == 0 && std::fabs(pads.triggers[0].high - 0.85f) < 1e-4f);
     pads.pads[0].trigger[1] = 0.0f;
-    pads.shook.clear();
+    pads.shook.clear(), pads.triggers.clear();
     g.hit = true;
     t.controls(&held, nullptr, now += 1.0 / 60);
-    CHECK(pads.shook.size() == 1 && pads.shook[0].pad == 0 && pads.shook[0].ms == 320 && std::fabs(pads.shook[0].low - 0.9f * 0.75f) < 1e-4f);
+    CHECK(pads.shook.size() == 1 && pads.shook[0].pad == 0 && pads.shook[0].ms == 320 && std::fabs(pads.shook[0].low - 0.9f * 0.85f) < 1e-4f);
+    CHECK(pads.triggers.size() == 1 && std::fabs(pads.triggers[0].low - 0.9f * 0.85f) < 1e-4f && std::fabs(pads.triggers[0].high - 0.9f * 0.85f) < 1e-4f);
+    // The triggers' motors at none: the shots shake the pad, not its triggers
+    CHECK(t.set("pad_trigger_vibration", 0));
+    pads.shook.clear(), pads.triggers.clear();
+    pads.pads[0].trigger[1] = 1.0f;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    pads.pads[0].trigger[1] = 0.0f;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(!pads.shook.empty() && pads.triggers.empty());
     // ...not at all with the vibration off
     CHECK(t.set("pad_vibration", 0));
     pads.shook.clear();

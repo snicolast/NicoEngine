@@ -28,6 +28,17 @@ struct Pad {
     float trigger[2] = {};          // left, right: 0..1
     bool down[BUTTONS] = {};        // held
     bool pressed[BUTTONS] = {};     // went down since the devices were last read
+    // A pad with a gyroscope (DualSense, DualShock 4, Switch Pro, Joy-Con):
+    // `turn` is how far it was turned since the devices were last read, in
+    // radians: [0] to the left (-: to the right), around the room's up, so
+    // the same with the pad held flat or upright; [1] its front tilted up
+    // (-: down). The gyroscope's drift is learnt while the pad lies still and
+    // taken out, and a hand's tremor is softened
+    bool gyro = false;
+    float turn[2] = {};
+    // A Nintendo pad: its A is East and its B South (a menu accepts with
+    // East and goes back with South; the buttons are still positions)
+    bool nintendo = false;
 
     // Anything of a pad that can be pressed, for a control a player gives to
     // whichever he likes (settings.h): the buttons by their numbers, then
@@ -45,6 +56,7 @@ struct Pad {
     void let_go() {
         for (auto& s : stick) s[0] = s[1] = 0;
         trigger[0] = trigger[1] = 0;
+        turn[0] = turn[1] = 0;
         for (bool& b : down) b = false;
         for (bool& b : pressed) b = false;
     }

@@ -51,7 +51,8 @@ std::string key_name(int vk);
 // A pad's input as an Xbox pad has it marked: "A", "LB", "RT", "D-pad up"
 std::string pad_input_name(int input);
 
-// Every pad that is plugged in as one, for a menu any of them may drive
+// Every pad that is plugged in as one, for a menu any of them may drive (a
+// Nintendo one when the pads that pressed A or B just now are all Nintendo's)
 Pad any_pad(const Devices& all);
 
 // The values a file keeps, by the settings' ids
@@ -179,8 +180,9 @@ public:
     // that another setting had leaves that one with none
     void heard(int code);
     // A pad as it is now, each time the devices are read: its cross and left
-    // stick choose and change, South accepts, East goes back, West resets,
-    // the shoulders turn the pages; listening for a pad's input, the first
+    // stick choose and change, South accepts, East goes back (the other way
+    // round on a Nintendo pad), West resets, the shoulders turn the pages;
+    // listening for a pad's input, the first
     // button or trigger that goes down is it
     void pad(const Pad& p);
     // Time going by: a listening nobody answers ends by itself (a pad alone

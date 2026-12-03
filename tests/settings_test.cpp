@@ -444,6 +444,36 @@ void test_pad() {
 
 // The pages a game keeps by itself: after the settings', their rows given by
 // whoever reads the game, and what the keys ask of the game
+// A Nintendo pad: A, on the right (East), accepts and B (South) goes back;
+// what a pad's input is heard as is still the button's position
+void test_nintendo_pad() {
+    Pads pads;
+    pads.pads[0].connected = true, pads.pads[0].nintendo = true;
+    pads.pads[1].connected = true;
+    pads.pads[0].pressed[Pad::East] = true;
+    CHECK(nico::any_pad(pads).nintendo);
+    pads.pads[1].pressed[Pad::South] = true;   // (an Xbox pad's A at the same time: an Xbox pad's way)
+    CHECK(!nico::any_pad(pads).nintendo);
+    pads.pads[0].pressed[Pad::East] = pads.pads[1].pressed[Pad::South] = false;
+    CHECK(!nico::any_pad(pads).nintendo);
+
+    Menu m;
+    Pad p;
+    p.connected = true, p.nintendo = true;
+    auto press = [&](int button) {
+        p.pressed[button] = p.down[button] = true;
+        m.pad(p);
+        p.pressed[button] = p.down[button] = false;
+        m.pad(p);
+    };
+    m.open(some());
+    const int sharp = of(m, "sharp").value;
+    press(Pad::East);   // (A: the switch changes)
+    CHECK(m.is_open() && of(m, "sharp").value != sharp);
+    press(Pad::South);  // (B: the menu closes)
+    CHECK(!m.is_open());
+}
+
 void test_own_pages() {
     using Key = Menu::Key;
     using nico::Ask;
@@ -685,6 +715,7 @@ int main() {
     test_file();
     test_menu();
     test_pad();
+    test_nintendo_pad();
     test_own_pages();
     test_pointer();
     if (g_failed) {

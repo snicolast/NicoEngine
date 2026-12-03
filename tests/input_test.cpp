@@ -173,6 +173,55 @@ int main() {
     devices.poll(true);
     CHECK(!devices.pad(0).connected);
 
+    // A pad with a gyroscope and an accelerometer: they are turned on as it is
+    // plugged in, and its turns are read (and it is no Nintendo pad: its A is South)
+    {
+        SDL_VirtualJoystickSensorDesc sensors[2] = {{SDL_SENSOR_GYRO, 200.0f}, {SDL_SENSOR_ACCEL, 200.0f}};
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = Uint16(SDL_JOYSTICK_TYPE_GAMEPAD);
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.nsensors = 2;
+        desc.sensors = sensors;
+        desc.name = "Pad with a gyroscope";
+        const SDL_JoystickID gid = SDL_AttachVirtualJoystick(&desc);
+        SDL_Joystick* gjoy = gid ? SDL_OpenJoystick(gid) : nullptr;
+        CHECK(gid != 0 && gjoy != nullptr);
+        devices.poll(true);
+        devices.poll(true);
+        const Pad& g = devices.pad(0);
+        CHECK(g.connected && g.name == "Pad with a gyroscope" && g.gyro && !g.nintendo && g.turn[0] == 0 && g.turn[1] == 0);
+        // Half a second lying still (its drift learnt), then turned to the left at 1 rad/s for a tenth of a second
+        Uint64 t = 1'000'000'000;
+        const float rest[3] = {0, 9.81f, 0}, still[3] = {0, 0, 0}, turning[3] = {0, 1.0f, 0};
+        auto send = [&](int n, const float* w) {
+            for (int i = 0; i < n; i++) {
+                SDL_SendJoystickVirtualSensorData(gjoy, SDL_SENSOR_ACCEL, t, rest, 3);
+                SDL_SendJoystickVirtualSensorData(gjoy, SDL_SENSOR_GYRO, t, w, 3);
+                t += 5'000'000;
+            }
+        };
+        send(120, still);
+        devices.poll(true);
+        CHECK(g.turn[0] == 0 && g.turn[1] == 0);
+        send(20, turning);
+        devices.poll(true);
+        CHECK(g.turn[0] > 0.09f && g.turn[0] < 0.11f && g.turn[1] == 0);
+        devices.poll(true);   // (read: nothing more until it turns again)
+        CHECK(g.turn[0] == 0);
+        // The window behind another: its turns are not kept for later
+        send(20, turning);
+        devices.poll(false);
+        devices.poll(true);
+        CHECK(g.turn[0] == 0);
+        SDL_CloseJoystick(gjoy);
+        CHECK(SDL_DetachVirtualJoystick(gid));
+        devices.poll(true);
+        devices.poll(true);
+        CHECK(!devices.pad(0).connected);
+    }
+
     SDL_CloseJoystick(joy);
     SDL_DetachVirtualJoystick(id);
     devices.shutdown();
@@ -183,6 +232,6 @@ int main() {
         printf("%d checks failed\n", g_failed);
         return 1;
     }
-    printf("input: a pad's sticks, triggers, buttons and motors, and the joysticks a game is told of, all as expected\n");
+    printf("input: a pad's sticks, triggers, buttons, motors and gyroscope, and the joysticks a game is told of, all as expected\n");
     return 0;
 }

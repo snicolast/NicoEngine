@@ -6,7 +6,7 @@
 // cabinet's coin, START, TEST and SERVICE (Guns), and does with them what
 // its own program does. First made for The Lost World, as its own window
 // reads its guns (its src/runtime/app_input.cpp and gamepad.cpp): no second
-// mouse as player 2's gun yet, no gyroscope.
+// mouse as player 2's gun yet.
 //
 // Nothing of a game or of Windows in it: it is tried by itself
 // (tests/light_guns_test.cpp).
@@ -14,12 +14,14 @@
 //   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE
 //   Mouse     player 1's gun: it points where the mouse does, the left
 //             button fires and the right one reloads. A shot outside the
-//             picture, or on its very edge, reloads, as on a cabinet
-//   Gamepad   the sticks move the gun's sight, which stays where it is left;
-//             RT, RB and A fire, LT, LB and X reload, START joins the game
-//             (a credit and START), BACK is a coin. A stick pressed puts the
-//             sight back in the middle. Over a target the sight slows down
-//             and follows it (the aim assist)
+//             picture, or on its very edge, reloads, as on a cabinet (unless
+//             the players turn that off)
+//   Gamepad   the sticks move the gun's sight, which stays where it is left,
+//             and so does turning the pad, on one with a gyroscope, once the
+//             players turn it on; RT, RB and A fire, LT, LB and X reload,
+//             START joins the game (a credit and START), BACK is a coin. A
+//             stick pressed puts the sight back in the middle. Over a target
+//             the sight slows down and follows it (the aim assist)
 //
 // The first pad plugged in shares player 1's gun with the mouse: whichever
 // of the two moved last aims. Every other pad is player 2's.
@@ -30,7 +32,8 @@
 // The guns' sights are the engine's to draw, not the game's (a game's own
 // picture of them is drawn by its own window, which the engine does not
 // have): sights() says where they are and how they look, as the players set
-// them on the menu's page "Crosshair".
+// them on the menu's page "Crosshair", where a sight left still can also be
+// hidden after a few seconds.
 #pragma once
 #include <functional>
 #include <string>
@@ -90,10 +93,14 @@ struct Controls {
     int pad_reload[ALSO] = {nico::Pad::LeftTrigger, nico::Pad::LeftShoulder, nico::Pad::West};
     int pad_coin = nico::Pad::Back, pad_start = nico::Pad::Start;
     int mouse = 1;         // 0: the mouse is not read; 1: it is player 1's gun
+    int edge_reload = 1;   // 1: the mouse's shot off the picture, or on its very edge, reloads; 0: it is a shot there
     int stick_speed = 5;   // 1..10: how fast a pad's sticks move the sight
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
+    int gyro = 0;          // 1: turning a pad with a gyroscope moves its sight too (off at first: it surprises stick players)
+    int gyro_speed = 5;    // 1..10: how far a turn of the pad moves the sight
     int sight = nico::Sight::RingCross;   // how the sights are drawn (nico::Sight::Look; Off: not at all)
     int sight_size = 5;                   // 1..10
+    int sight_hide = 0;    // a sight left still is hidden after: 0 never, 1 three seconds, 2 five, 3 ten
 };
 
 class Shooters {
@@ -118,7 +125,8 @@ public:
     // The sights to draw, as the last step left them: player 1's once
     // something has aimed it, player 2's while that player is in a game or
     // a pad of theirs is in their hands; none outside the picture, none
-    // when the players turned them off
+    // when the players turned them off, none left still for longer than
+    // the players chose
     std::vector<nico::Sight> sights() const;
     // What the last step gave (nothing yet: as nothing is held)
     const Guns& last() const { return d_; }
@@ -135,13 +143,15 @@ private:
         bool pulled_was[2] = {false, false};   // its two triggers, pulled past half
         double used = -1e9;                // when it was last touched
     };
-    void assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& pull_x, float& pull_y) const;
+    void assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& gx, float& gy, float& pull_x, float& pull_y) const;
 
     Guns d_;
     double last_ = -1;
     float at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was last pointed
     bool aimed_[2] = {false, false};      // something has pointed it since the start
     bool in_hand_[2] = {false, false};    // at the last step: in a game, or a pad of theirs was used
+    float still_at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was when it last moved,
+    double moved_[2] = {-1e9, -1e9};                      // ... and when (or fired, or reloaded)
     float reach_ = 0;                     // at the last step
     int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was

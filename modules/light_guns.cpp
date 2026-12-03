@@ -20,9 +20,12 @@ constexpr float SCREEN_ASPECT = SCREEN_W / SCREEN_H;    // the sight moves as ma
 constexpr float STICK_SPEED = 1.3f;                     // screen widths a second, at speed 5
 constexpr double COIN_HELD = 0.1;                       // seconds a pad's coin stays in: a Model 3 game reads it 57.5 times a second
 constexpr double USED = 60;                             // seconds a pad counts as in a player's hands after it was last touched
+constexpr float GYRO_SPEED = 1 / 0.8f;                  // screen widths a radian (about 45 degrees for a width), at speed 5
+constexpr float STILL = 0.01f;                          // a gun that moves less than this (of the screen) stays still
+constexpr double SIGHT_HIDE[] = {0, 3, 5, 10};          // seconds a sight stays still before it is hidden (0: never)
 
-// 1..10 around 5 = 1: each step about 19% faster
-float speed_step(int v) { return std::exp2(float(std::clamp(v, 1, 10) - 5) / 4.0f); }
+// 1..10 around 5 = 1: each step about 19% faster (a stick: twice as fast every 4) or 32% (the gyroscope: every 2.5)
+float speed_step(int v, float per_doubling = 4.0f) { return std::exp2(float(std::clamp(v, 1, 10) - 5) / per_doubling); }
 
 // The keys that are always the same
 constexpr struct {
@@ -31,6 +34,7 @@ constexpr struct {
     int key;
 } FIXED_KEYS[] = {{"key_coin_2", "Coin, player 2", '6'}, {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
+constexpr const char* HIDE[] = {"Never", "After 3 s", "After 5 s", "After 10 s"};
 constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
 constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
 
@@ -53,6 +57,9 @@ void each_setting(C& c, const Controls& first, F&& f) {
     Setting mouse = setting("mouse_aim", "Mouse", "Mouse gun", Setting::Kind::Switch, c.mouse, first.mouse);
     mouse.hint = "Player 1's gun points where the mouse does: left button fires, right reloads";
     f(std::move(mouse), &c.mouse);
+    Setting edge = setting("edge_reload", "Mouse", "Shot off the picture reloads", Setting::Kind::Switch, c.edge_reload, first.edge_reload);
+    edge.hint = "A shot outside the picture, or on its very edge (where a light gun puts one that misses the screen), reloads, as on the cabinet";
+    f(std::move(edge), &c.edge_reload);
     Setting speed = setting("pad_stick_speed", "Pad", "Stick speed", Setting::Kind::Level, c.stick_speed, first.stick_speed);
     speed.least = 1, speed.most = 10, speed.step = 1;
     speed.hint = "How fast the sticks move the gun's sight";
@@ -61,6 +68,14 @@ void each_setting(C& c, const Controls& first, F&& f) {
     assist.choices.assign(std::begin(ASSIST), std::end(ASSIST));
     assist.hint = "Over a target the sight slows down, follows it and is drawn to its middle";
     f(std::move(assist), &c.assist);
+    Setting gyro = setting("pad_gyro", "Pad", "Gyro aim", Setting::Kind::Switch, c.gyro, first.gyro);
+    gyro.hint = "Turning the pad moves the sight too, on pads with a gyroscope (DualSense, DualShock 4, Switch Pro, Joy-Con). "
+                "Leave the pad still for a moment and it learns its drift";
+    f(std::move(gyro), &c.gyro);
+    Setting gyro_speed = setting("pad_gyro_speed", "Pad", "Gyro speed", Setting::Kind::Level, c.gyro_speed, first.gyro_speed);
+    gyro_speed.least = 1, gyro_speed.most = 10, gyro_speed.step = 1;
+    gyro_speed.hint = "How far a turn of the pad moves the sight";
+    f(std::move(gyro_speed), &c.gyro_speed);
     for (int i = 0; i < Controls::ALSO; i++)
         f(setting(std::string("pad_fire") + ALSO_ID[i], "Pad", i ? "Fire, also" : "Fire", Setting::Kind::PadInput, c.pad_fire[i], first.pad_fire[i]), &c.pad_fire[i]);
     for (int i = 0; i < Controls::ALSO; i++)
@@ -77,6 +92,10 @@ void each_setting(C& c, const Controls& first, F&& f) {
     size.least = 1, size.most = 10, size.step = 1;
     size.hint = "How big the sights are drawn";
     f(std::move(size), &c.sight_size);
+    Setting hide = setting("sight_hide", "Crosshair", "Hide when still", Setting::Kind::Choice, c.sight_hide, first.sight_hide);
+    hide.choices.assign(std::begin(HIDE), std::end(HIDE));
+    hide.hint = "A sight that has not moved, fired or reloaded for so long is hidden until its gun moves again";
+    f(std::move(hide), &c.sight_hide);
 }
 
 // A pad's two sticks as one push, each with a round dead zone and its travel
@@ -122,8 +141,8 @@ std::vector<std::string> Shooters::lines() const {
         return out.empty() ? std::string("none") : out;
     };
     std::vector<std::string> out = {key(c.key_coin) + ": coin   " + key(c.key_start) + ": START   6 and 2: player 2's   F2: TEST   F3: SERVICE"};
-    if (c.mouse) out.push_back("Mouse: player 1's gun; left fires, right reloads (so does a shot outside the picture)");
-    out.push_back("Pad: the sticks move the sight, " + any(c.pad_fire) + " fires,");
+    if (c.mouse) out.push_back(std::string("Mouse: player 1's gun; left fires, right reloads") + (c.edge_reload ? " (so does a shot outside the picture)" : ""));
+    out.push_back(std::string("Pad: the sticks") + (c.gyro ? " and turning it" : "") + " move the sight, " + any(c.pad_fire) + " fires,");
     out.push_back("  " + any(c.pad_reload) + " reloads, " + pad(c.pad_coin) + " coin, " + pad(c.pad_start) + " joins the game");
     out.push_back("  The first pad is player 1's, with the mouse; the others are player 2's");
     return out;
@@ -133,8 +152,10 @@ std::vector<std::string> Shooters::lines() const {
 // of it, as the game's own window has it: the sticks slow down over it, the
 // sight follows it as it moves, and while a stick is pushed it is drawn
 // gently towards its middle. `dx`, `dy` (what the sticks move the sight by)
-// are scaled in place; `pull_x`, `pull_y` is what to add
-void Shooters::assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& pull_x, float& pull_y) const {
+// and `gx`, `gy` (the gyroscope, slowed less) are scaled in place; `pull_x`,
+// `pull_y` is what to add
+void Shooters::assist(PadState& pad, const Seen& seen, float dt, float tilt, float& dx, float& dy, float& gx, float& gy, float& pull_x,
+                      float& pull_y) const {
     static const float STRENGTH[4] = {0.0f, 0.5f, 0.8f, 1.0f};
     const float k = STRENGTH[std::clamp(controls.assist, 0, 3)];
     constexpr float MARGIN = 14;   // pixels of the game's screen
@@ -157,6 +178,7 @@ void Shooters::assist(PadState& pad, const Seen& seen, float dt, float tilt, flo
     const float cx = (best->x0 + best->x1) / 2, cy = (best->y0 + best->y1) / 2;
     const float slow = 1 - 0.55f * k * nearness;
     dx *= slow, dy *= slow;
+    gx *= 1 - 0.3f * k * nearness, gy *= 1 - 0.3f * k * nearness;
     // Following: what the target moved since the last step, if it is the same one
     if (pad.locked && std::fabs(cx - pad.lock[0]) * SCREEN_W < 25 && std::fabs(cy - pad.lock[1]) * SCREEN_H < 25) {
         pull_x += (cx - pad.lock[0]) * 0.7f * k * nearness;
@@ -211,7 +233,8 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
                 d.gun[0].aims = true;
                 // A shot outside the picture, or on its very edge (where a
                 // light gun puts one that misses the screen), reloads
-                if (fire && (pointer[0] <= -reach || pointer[1] <= 0 || pointer[0] >= 1 + reach || pointer[1] >= 1)) fire = false, reload = true;
+                if (c.edge_reload && fire && (pointer[0] <= -reach || pointer[1] <= 0 || pointer[0] >= 1 + reach || pointer[1] >= 1))
+                    fire = false, reload = true;
             }
         }
         d.gun[0].trigger = fire, d.gun[0].reload = reload;
@@ -251,7 +274,14 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
         // 70% faster after a moment all the way over
         float x, y, tilt;
         push(*pad, x, y, tilt);
-        bool touched = tilt > 0 || pad->trigger[0] > TRIGGER_DOWN || pad->trigger[1] > TRIGGER_DOWN;
+        // ... and, once the players turn it on, so does turning a pad that has a gyroscope
+        float gx = 0, gy = 0;
+        if (c.gyro && pad->gyro) {
+            const float k = GYRO_SPEED * speed_step(c.gyro_speed, 2.5f);
+            gx = -pad->turn[0] * k, gy = -pad->turn[1] * k * SCREEN_ASPECT;
+        }
+        const float turned = std::fabs(gx) + std::fabs(gy);
+        bool touched = tilt > 0 || turned > 0.002f || pad->trigger[0] > TRIGGER_DOWN || pad->trigger[1] > TRIGGER_DOWN;
         for (bool b : pad->down) touched = touched || b;
         if (touched) s.used = now;
         says.used = now - s.used < USED;
@@ -265,12 +295,13 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             aimed = true;
         }
         float pull_x = 0, pull_y = 0;
-        assist(s, seen, dt, tilt, dx, dy, pull_x, pull_y);
-        dx += pull_x, dy += pull_y;
+        assist(s, seen, dt, tilt, dx, dy, gx, gy, pull_x, pull_y);
+        dx += gx + pull_x, dy += gy + pull_y;
         if (dx != 0 || dy != 0) {
             s.aim[0] = std::clamp(s.aim[0] + dx, -reach, 1 + reach);   // the whole picture, the sides of a wide one too
             s.aim[1] = std::clamp(s.aim[1] + dy, 0.0f, 1.0f);
-            if (tilt > 0) aimed = true;
+            // (not the gyroscope's drift and tremor while the pad lies on the desk)
+            if (tilt > 0 || turned > 0.0005f) aimed = true;
         }
         if (p == 0 && aimed) first_pad_aims_ = i;
         if (p == 1 || first_pad_aims_ == i) {
@@ -306,6 +337,11 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     for (int p = 0; p < 2; p++) {
         d.gun[p].x = at_[p][0], d.gun[p].y = at_[p][1];
         aimed_[p] = aimed_[p] || d.gun[p].aims;
+        // (when it last moved, fired or reloaded: a sight left still may be hidden)
+        if (d.gun[p].trigger || d.gun[p].reload || std::fabs(at_[p][0] - still_at_[p][0]) > STILL || std::fabs(at_[p][1] - still_at_[p][1]) > STILL) {
+            still_at_[p][0] = at_[p][0], still_at_[p][1] = at_[p][1];
+            moved_[p] = now;
+        }
     }
     return d;
 }
@@ -313,8 +349,10 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
 std::vector<nico::Sight> Shooters::sights() const {
     std::vector<nico::Sight> out;
     if (controls.sight <= nico::Sight::Off || controls.sight >= nico::Sight::LOOKS) return out;
+    const double hide = SIGHT_HIDE[std::clamp(controls.sight_hide, 0, 3)];
     for (int p = 0; p < 2; p++) {
         if (!aimed_[p] || (p == 1 && !in_hand_[1])) continue;
+        if (hide > 0 && last_ - moved_[p] > hide) continue;   // left still for so long
         const float x = at_[p][0], y = at_[p][1];
         if (x <= -reach_ || x >= 1 + reach_ || y <= 0 || y >= 1) continue;   // off the picture, or on its very edge
         nico::Sight s;

@@ -8,9 +8,12 @@ namespace nico {
 
 namespace {
 
-// A pad's vibration as the players set it: off, low, medium (as it starts) or high
-constexpr float VIBRATION[4] = {0.0f, 0.45f, 0.75f, 1.0f};
+// A pad's vibration as the players set it: off, low, medium (as it starts)
+// or high; and the motors in its triggers, at a share of that (Xbox One and
+// Series pads)
+constexpr float VIBRATION[4] = {0.0f, 0.5f, 0.85f, 1.0f};
 constexpr const char* VIBRATION_ID = "pad_vibration";
+constexpr const char* TRIGGERS_ID = "pad_trigger_vibration";
 
 std::string text(const char* s) { return s ? s : ""; }
 
@@ -97,6 +100,8 @@ void GameTable::stop() {
 
 float GameTable::vibration() const { return VIBRATION[std::clamp(vibration_, 0, 3)]; }
 
+float GameTable::trigger_vibration() const { return vibration() * float(std::clamp(trigger_percent_, 0, 100)) / 100.0f; }
+
 void GameTable::controls(const std::function<bool(int)>* held, const float* pointer, double now) {
     if (!game_) return;
     held_ = held;
@@ -124,16 +129,18 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
             c.cabinet.coin[p] = d.coin[p], c.cabinet.start[p] = d.start[p];
         }
         c.cabinet.test = d.test, c.cabinet.service = d.service;
-        // What a pad feels of its gun: a jolt for each shot and each reload
-        const float strength = vibration();
+        // What a pad feels of its gun: a jolt for each shot and each reload,
+        // in the right trigger and the left one where it has motors there
+        const float strength = vibration(), triggers = trigger_vibration();
         for (int i = 0; devices_ && strength > 0 && i < Devices::PADS; i++) {
             const gun::Guns::PadSays& pad = d.pad[i];
             if (pad.player < 0) continue;
             if (pad.fired) {
-                devices_->rumble(i, strength * 0.2f, strength * 0.5f, 70);
-                devices_->rumble_triggers(i, 0.0f, strength * 0.6f, 60);
+                devices_->rumble(i, strength * 0.5f, strength * 0.85f, 90);
+                if (triggers > 0) devices_->rumble_triggers(i, 0.0f, triggers, 90);
             } else if (pad.reloaded) {
-                devices_->rumble(i, strength * 0.35f, 0.0f, 50);
+                devices_->rumble(i, strength * 0.6f, strength * 0.2f, 70);
+                if (triggers > 0) devices_->rumble_triggers(i, triggers * 0.8f, 0.0f, 70);
             }
         }
     }
@@ -174,18 +181,22 @@ std::vector<Setting> GameTable::settings() const {
             if (game_->setting(i, &s) && s.id) out.push_back(setting_of(s));
         }
     if (!uses(NICO_MODULE_GUN)) return out;
-    // The guns' pages, a pad's vibration first on its own
+    // The guns' pages, a pad's vibration and its triggers' first on its own
     Setting vibration;
     vibration.id = VIBRATION_ID, vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
     vibration.value = vibration_, vibration.initial = 2, vibration.most = 3;
     vibration.hint = "Each shot and each reload, and a jolt when the player is hit";
+    Setting triggers;
+    triggers.id = TRIGGERS_ID, triggers.group = "Pad", triggers.label = "Trigger vibration", triggers.kind = Setting::Kind::Level;
+    triggers.value = trigger_percent_, triggers.initial = 100, triggers.least = 0, triggers.most = 100, triggers.step = 10, triggers.unit = "%";
+    triggers.hint = "The motors in the triggers of Xbox One and Series pads, at a share of the vibration's strength";
     bool placed = false;
     for (Setting& s : guns_.settings()) {
-        if (!placed && s.group == "Pad") out.push_back(vibration), placed = true;
+        if (!placed && s.group == "Pad") out.push_back(vibration), out.push_back(triggers), placed = true;
         out.push_back(std::move(s));
     }
-    if (!placed) out.push_back(vibration);
+    if (!placed) out.push_back(vibration), out.push_back(triggers);
     return out;
 }
 
@@ -194,6 +205,11 @@ bool GameTable::set(const std::string& id, int value) {
         if (id == VIBRATION_ID) {
             if (value < 0 || value > 3) return false;
             vibration_ = value;
+            return true;
+        }
+        if (id == TRIGGERS_ID) {
+            if (value < 0 || value > 100 || value % 10) return false;
+            trigger_percent_ = value;
             return true;
         }
         if (guns_.set(id, value)) return true;
@@ -231,16 +247,18 @@ int GameTable::host_key_down(void* self, int vk) {
 }
 
 // A player who is hit: the pads in that player's hands shake (not one left
-// on the table), as strongly as the players set it
+// on the table), as strongly as the players set it, both triggers too
 void GameTable::host_rumble(void* self, int player, float low, float high, float seconds) {
     auto* t = static_cast<GameTable*>(self);
-    const float strength = t->vibration();
+    const float strength = t->vibration(), triggers = t->trigger_vibration() * std::clamp(std::max(low, high), 0.0f, 1.0f);
     if (!t->devices_ || strength <= 0 || seconds <= 0) return;
     const int ms = int(seconds * 1000.0f + 0.5f);
     const gun::Guns& d = t->guns_.last();
     for (int i = 0; i < Devices::PADS; i++) {
         const bool theirs = t->uses(NICO_MODULE_GUN) ? d.pad[i].player == player && d.pad[i].used : i == player && t->devices_->pad(i).connected;
-        if (theirs) t->devices_->rumble(i, std::clamp(low, 0.0f, 1.0f) * strength, std::clamp(high, 0.0f, 1.0f) * strength, ms);
+        if (!theirs) continue;
+        t->devices_->rumble(i, std::clamp(low, 0.0f, 1.0f) * strength, std::clamp(high, 0.0f, 1.0f) * strength, ms);
+        if (triggers > 0) t->devices_->rumble_triggers(i, triggers, triggers, ms);
     }
 }
 

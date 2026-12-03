@@ -225,6 +225,15 @@ public:
     // Ray tracing as the game is calibrated: whether the models that move
     // stop the sun's rays whole (R3DRayTracer::prepare's actors_solid)
     void set_actors_solid(bool on) { actors_solid_ = on; }
+    // Ray tracing as the game is calibrated: how many rays each pixel of the
+    // traced ambient occlusion sends (ao.frag: 9 or more, about half of them
+    // first and the rest only where one of those meets something), and how
+    // many cover the sun's disc at a shadow's soft edge (r3d.frag
+    // traced_shadow: under 8, only the four on its rim). Fewer cost the
+    // graphics card less. (NICO_AO_RAYS and NICO_SHADOW_RAYS override them)
+    void set_ray_counts(int occlusion, int sun) {
+        ao_rays_ = std::clamp(occlusion, 1, 64), sun_rays_ = std::clamp(sun, 4, 64);
+    }
     // DLAA and DLSS as the game is calibrated: the 3D image's alpha through
     // DLAA too, a second run (as The Lost World's own program does), instead
     // of the plain filter over time (alpha_taa.frag). From the next picture
@@ -457,6 +466,7 @@ private:
     float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;
+    int ao_rays_ = 20, sun_rays_ = 24;
     bool actors_solid_ = true;
     bool reflections_ = true;
     float sharpen_ = 0;

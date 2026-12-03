@@ -69,10 +69,10 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     vec3 origin = p + n * (0.02 + 0.002 * -p.z);
     vec3 t = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n));
     vec3 b = cross(n, t);
-    int rays = int(ao.misc.z);
+    int rays = int(ao.misc.z);   // the game's count (R3DRenderer::set_ray_counts), 20 unless it says otherwise
     // Much of the picture is open ground with nothing within the radius: ten
     // of the twenty rays go first, and where none of them meets anything the
-    // others are not traced. They are the eight nearest the ground, which
+    // others are not traced (with fewer than 9, all of them always). They are the eight nearest the ground, which
     // reach farthest along it and so meet a wall or a kerb before any other
     // does, and two of the steep ones for what hangs overhead: the picture
     // is the same to within a pixel in a hundred thousand. (One ray in three,

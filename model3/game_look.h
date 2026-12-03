@@ -27,6 +27,8 @@ constexpr bool AO_ACTORS = nico::Look{}.ao_actors;
 constexpr bool ACTORS_SOLID = nico::Look{}.actors_solid;
 constexpr bool ALPHA_DLAA = nico::Look{}.alpha_dlaa;
 constexpr bool LAMP_TURNS = nico::Look{}.lamp_turns;
+constexpr int AO_RAYS = nico::Look{}.ao_rays;
+constexpr int SHADOW_RAYS = nico::Look{}.shadow_rays;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -46,6 +48,8 @@ constexpr bool ao_actors = AO_ACTORS;
 constexpr bool actors_solid = ACTORS_SOLID;
 constexpr bool alpha_dlaa = ALPHA_DLAA;
 constexpr bool lamp_turns = LAMP_TURNS;
+constexpr int ao_rays = AO_RAYS;
+constexpr int shadow_rays = SHADOW_RAYS;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -66,6 +70,8 @@ inline nico::Look game_look() {
     l.actors_solid = look::as_read::actors_solid;
     l.alpha_dlaa = look::as_read::alpha_dlaa;
     l.lamp_turns = look::as_read::lamp_turns;
+    l.ao_rays = look::as_read::ao_rays;
+    l.shadow_rays = look::as_read::shadow_rays;
     return l;
 }
 #else

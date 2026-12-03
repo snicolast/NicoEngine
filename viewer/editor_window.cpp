@@ -499,6 +499,13 @@ void Viewer::draw_look() {
     if (ImGui::Checkbox("Two players' torches take turns with the spotlight", &lamp_turns)) look_.lamp_turns = lamp_turns, scene_dirty_ = true;
     ImGui::TextDisabled("A game frame each: both drawn steady, and the one a player not in the game leaves at the middle left out");
     ImGui::Separator();
+    int ao_rays = look_.ao_rays, shadow_rays = look_.shadow_rays;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderInt("Occlusion rays", &ao_rays, 1, 32)) look_.ao_rays = ao_rays, scene_dirty_ = true;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderInt("Shadow rays", &shadow_rays, 4, 32)) look_.shadow_rays = shadow_rays, scene_dirty_ = true;
+    ImGui::TextDisabled("With ray tracing: per pixel of the occlusion, and over the sun's disc at a soft shadow edge. Fewer cost the graphics card less");
+    ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
     ImGui::BeginDisabled(!changed);
     if (ImGui::Button("Save to the game")) {

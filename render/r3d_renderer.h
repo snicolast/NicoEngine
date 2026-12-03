@@ -359,6 +359,7 @@ private:
         bool stencil = false;                  // the depth image has a stencil (the 3D pass)
         bool once = false;                     // blended once at each pixel: only where the stencil
                                                // is still clear, and it is marked (the cars' patch, blob_)
+        bool prepass = false;                  // r3d.frag's DEPTH_PREPASS: what decides the depth only
     };
     VkPipeline make_pipeline(const PipelineDesc& d);
     void bind_scene_image(VkImageView view, VkImageView alpha);
@@ -660,6 +661,9 @@ private:
     VkPipelineLayout r3d_layout_ = VK_NULL_HANDLE, compose_layout_ = VK_NULL_HANDLE;
     VkPipeline opaque_ = VK_NULL_HANDLE, translucent_ = VK_NULL_HANDLE, blob_ = VK_NULL_HANDLE, compose_ = VK_NULL_HANDLE;
     VkPipeline trans_depth_ = VK_NULL_HANDLE;   // nearest translucent surface, depth only (spec 7.2)
+    // The opaque surfaces' depth first, then their colour where it is the
+    // nearest only (each pixel shaded once; r3d.frag's DEPTH_PREPASS)
+    VkPipeline opaque_prepass_ = VK_NULL_HANDLE, opaque_shaded_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout bloom_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet bloom_sets_[4] = {};   // sources: glow_, bloom_a_, bloom_b_, bloom_c_
     VkPipelineLayout bloom_layout_ = VK_NULL_HANDLE;

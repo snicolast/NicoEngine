@@ -45,6 +45,13 @@ layout(location = 1) out vec4 out_motion;   // DLAA only: pixels from here to th
                                             // of it a see-through surface lays over what is behind (blended)
 layout(location = 2) out vec4 out_glow;     // bloom: the bright part of luminous world surfaces
 
+// The opaque surfaces' depth drawn first (R3DRenderer::opaque_prepass_):
+// only what decides whether a fragment is kept, so the colour pass after it
+// shades each pixel once, its nearest surface, rather than every one drawn
+// over another (in a jungle, leaves behind leaves, each tracing its rays to
+// the sun)
+layout(constant_id = 0) const bool DEPTH_PREPASS = false;
+
 #include "r3d_texture.glsl"
 #ifdef RAY_TRACING
 #define RT_SET 0
@@ -529,6 +536,26 @@ vec4 dust() {
     return c;
 }
 
+// The opaque pass's alpha-tested edges: with MSAA partial sample coverage
+// instead (smooth foliage outlines); with DLAA kept with probability alpha
+// (quality.x: the samples, and in its fraction the image's noise seed)
+void opaque_coverage(float alpha) {
+    int samples = int(vp.quality.x);
+    // DLAA: per-frame noise seed in the fractional part (0 = none)
+    float seed = fract(vp.quality.x);
+    if (samples > 1 && (flags & ALPHA_TEST) != 0u) {
+        int covered = clamp(int(alpha * float(samples) + 0.5), 0, samples);
+        if (covered == 0) discard;
+        gl_SampleMask[0] = (1 << covered) - 1;
+    } else if (seed > 0.0 && (flags & ALPHA_TEST) != 0u) {
+        // The same partial coverage spread over frames: the pixel is kept
+        // with probability alpha and DLAA averages the frames into a
+        // smooth outline. Interleaved gradient noise, shifted every frame.
+        float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (alpha < fract(noise + seed)) discard;
+    }
+}
+
 void main() {
     // (quality.z: with DLSS upscaling, the size of the 3D image over that of
     // the picture it makes: the textures are filtered for the latter)
@@ -631,6 +658,10 @@ void main() {
     bool effect = vp.fog_color.w >= 0.0 &&
                   (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
     if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
+    if (DEPTH_PREPASS) {
+        opaque_coverage(t.a);
+        return;
+    }
     // Our rain (r3d_rain.cpp): a streak lit like the fog around it, brightest
     // along its middle and towards its head; lightning makes it flash
     if ((flags & RAIN) != 0u) {
@@ -894,21 +925,10 @@ void main() {
     // Opaque pass: the colour written is always solid, since a filtered alpha
     // would let the 2D background show through. With MSAA, alpha-tested edges
     // become partial sample coverage instead (smooth foliage outlines).
+    // (Here, after the lighting, rather than with the other discards: the
+    // pixels of a block of 2x2 share their sun rays through derivatives)
     if (vp.quality.x > 0.0) {
-        int samples = int(vp.quality.x);
-        // DLAA: per-frame noise seed in the fractional part (0 = none)
-        float seed = fract(vp.quality.x);
-        if (samples > 1 && (flags & ALPHA_TEST) != 0u) {
-            int covered = clamp(int(t.a * float(samples) + 0.5), 0, samples);
-            if (covered == 0) discard;
-            gl_SampleMask[0] = (1 << covered) - 1;
-        } else if (seed > 0.0 && (flags & ALPHA_TEST) != 0u) {
-            // The same partial coverage spread over frames: the pixel is kept
-            // with probability alpha and DLAA averages the frames into a
-            // smooth outline. Interleaved gradient noise, shifted every frame.
-            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-            if (t.a < fract(noise + seed)) discard;
-        }
+        opaque_coverage(t.a);
         c.a = 1.0;
     }
     // Soft particles: smoke, fire and other translucent surfaces of the world

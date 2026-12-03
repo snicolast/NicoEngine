@@ -172,18 +172,22 @@ void main() {
         // its fraction, 64ths, how many rays each image traces;
         // ao_history.frag): the spread is cut into parts of that many rays,
         // every step-th, and each pixel of a block of 2x2 traces a different
-        // part in each image, so the history holds all of them after a few
+        // part in each image (with two parts, a checkerboard: in rows, a thin
+        // rail a texel high had only one of them), so the history holds all of them after a few
         // images and a texel just uncovered has the others around it for the
-        // smoothing (ao_apply.frag). After each round of the parts the spread
-        // turns, and the history goes on gathering rays it did not have
+        // smoothing (ao_apply.frag). The spread itself stays as it is: turned
+        // after each round of the parts, for the history to go on gathering
+        // rays it did not have, the shading changed from image to image
+        // wherever the history starts again, and the thin fences of The Lost
+        // World, which the jitter moves in and out of the texels, flickered
         vec4 traced;
         if (ao.light.w > 0.0) {
             int image = int(ao.light.w), per = max(int(fract(ao.light.w) * 64.0 + 0.5), 1);
             int rays = int(ao.misc.z), step = max((rays + per - 1) / per, 1);
-            const int CELL[4] = int[](0, 2, 3, 1);
+            const int CELL[4] = int[](0, 1, 3, 2);
             ivec2 c = ivec2(gl_FragCoord.xy) & 1;
             int k = image + CELL[c.x + 2 * c.y];
-            traced = traced_open(p, n, fract(float(k / step) * 0.618034), k % step, step);
+            traced = traced_open(p, n, 0.0, k % step, step);
         } else {
             traced = traced_open(p, n, 0.0, 0, 1);
         }

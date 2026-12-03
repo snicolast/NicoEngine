@@ -202,6 +202,9 @@ LRESULT CALLBACK VkPresenter::wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SYSKEYDOWN:
         if (wp == VK_RETURN && self) { self->toggle_fullscreen(); return 0; }   // Alt+Enter
         break;
+    case WM_SYSCOMMAND:   // (a fixed window: not maximised from its title bar, Win+Up or the window's menu either)
+        if (self && !self->resizable_ && ((wp & 0xFFF0) == SC_MAXIMIZE || (wp & 0xFFF0) == SC_SIZE)) return 0;
+        break;
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
@@ -214,6 +217,36 @@ void VkPresenter::set_cursor_visible(bool visible) {
     if (GetForegroundWindow() == hwnd_ && GetCursorPos(&p) && WindowFromPoint(p) == hwnd_ &&
         SendMessageA(hwnd_, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT)
         SetCursor(visible ? LoadCursor(nullptr, IDC_ARROW) : nullptr);
+}
+
+DWORD VkPresenter::window_style() const {
+    return resizable_ ? WS_OVERLAPPEDWINDOW : WS_OVERLAPPEDWINDOW & ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
+}
+
+void VkPresenter::set_resizable(bool on) {
+    if (on == resizable_) return;
+    resizable_ = on;
+    if (!hwnd_ || fullscreen_) return;   // (full screen: taken when it is a window again)
+    const DWORD style = (DWORD(GetWindowLongA(hwnd_, GWL_STYLE)) & ~WS_OVERLAPPEDWINDOW) | window_style();
+    if (IsIconic(hwnd_)) {   // (minimised: the frame alone, and not maximised when it comes back)
+        SetWindowLongA(hwnd_, GWL_STYLE, LONG(style));
+        WINDOWPLACEMENT wp{sizeof(wp)};
+        if (!on && GetWindowPlacement(hwnd_, &wp) && (wp.flags & WPF_RESTORETOMAXIMIZED))
+            wp.flags &= ~WPF_RESTORETOMAXIMIZED, SetWindowPlacement(hwnd_, &wp);
+        return;
+    }
+    if (!on && IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+    // The same inside, where it was: only the frame around it changes (a
+    // fixed one has no borders to drag)
+    RECT inside;
+    GetClientRect(hwnd_, &inside);
+    POINT at{0, 0};
+    ClientToScreen(hwnd_, &at);
+    SetWindowLongA(hwnd_, GWL_STYLE, LONG(style));
+    RECT r{at.x, at.y, at.x + inside.right, at.y + inside.bottom};
+    AdjustWindowRect(&r, window_style(), FALSE);
+    SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
 void VkPresenter::toggle_fullscreen() {
@@ -271,7 +304,8 @@ void VkPresenter::set_mode(int mode, int w, int h) {
     if (mode != 2) restore_display();
     if (mode == 0) {
         if (fullscreen_) {
-            SetWindowLongA(hwnd_, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+            SetWindowLongA(hwnd_, GWL_STYLE, LONG(style | window_style()));
+            if (!resizable_ && placement_.showCmd == SW_SHOWMAXIMIZED) placement_.showCmd = SW_SHOWNORMAL;
             SetWindowPlacement(hwnd_, &placement_);
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
@@ -279,7 +313,7 @@ void VkPresenter::set_mode(int mode, int w, int h) {
         if (w > 0 && h > 0) {   // RESOLUTION: the window's inside; smaller (same shape) where it does not fit, centred
             if (IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
             RECT frame{0, 0, 100, 100};
-            AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+            AdjustWindowRect(&frame, window_style(), FALSE);
             int bw = frame.right - frame.left - 100, bh = frame.bottom - frame.top - 100;   // the borders and the title bar
             RECT work = mi.rcWork;
             int ww = work.right - work.left, wh = work.bottom - work.top;
@@ -375,12 +409,12 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     wc.lpszClassName = window_class_.c_str();
     RegisterClassA(&wc);
     RECT r{0, 0, width, height};
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    AdjustWindowRect(&r, window_style(), FALSE);   // (a game's window: its size fixed, set_resizable)
     // Debugging aid: NICO_BACKGROUND, the window behind all the others, never
     // taking the keyboard (test runs while somebody is using the computer)
     static const bool background = nico::env("NICO_BACKGROUND") != nullptr;
     hwnd_ = CreateWindowExA(background ? WS_EX_NOACTIVATE : 0, wc.lpszClassName, title,
-                            WS_OVERLAPPEDWINDOW | (background ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
+                            window_style() | (background ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd_) return false;
     if (background)

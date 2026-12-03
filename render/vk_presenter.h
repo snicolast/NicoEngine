@@ -58,6 +58,11 @@ public:
     // the window stays as it is, a mode is only checked with Windows (CDS_TEST)
     void set_mode(int mode, int w, int h);
     int mode() const { return mode_; }
+    // A game's window keeps its size: no borders to drag, no maximise (its
+    // size is the options' RESOLUTION, or full screen). true lets it be
+    // stretched, for a tool that wants room (the editor's panels); back to
+    // false, a maximised window goes back to the size it had
+    void set_resizable(bool on);
     // VSYNC: on, FIFO (no tearing); off, MAILBOX if the driver has it, else
     // IMMEDIATE (less latency, may tear without G-SYNC / FreeSync)
     // ADAPTIVE: FIFO_RELAXED (a late picture goes out at once), FIFO without it
@@ -155,7 +160,8 @@ private:
     static LRESULT CALLBACK wndproc(HWND, UINT, WPARAM, LPARAM);
 
     HWND hwnd_ = nullptr;
-    bool quit_ = false, resized_ = false, fullscreen_ = false, show_cursor_ = false;
+    bool quit_ = false, resized_ = false, fullscreen_ = false, show_cursor_ = false, resizable_ = false;
+    DWORD window_style() const;   // the window's frame (set_resizable)
     int mode_ = 0, full_mode_ = 1, full_w_ = 0, full_h_ = 0;   // the mode on; the last full-screen one (F11)
     bool changed_display_ = false;   // the monitor is in another mode (exclusive full screen)
     bool lost_display_ = false;      // ...given back while the game lost the focus

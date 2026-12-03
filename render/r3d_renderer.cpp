@@ -2809,8 +2809,8 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     static const bool ao_all = nico::env("NICO_AO_ALL_RAYS") != nullptr;   // debugging aid: no probing rays first (ao.frag)
     const float ao_rays = float(ao_env ? std::clamp(atoi(ao_env), 1, 64) : ao_rays_) + (ao_all ? 0.5f : 0.0f);
     // Gathered over time (ao_history.frag), where the motion vectors are
-    // drawn (DLAA, DLSS): each image traces a fifth of the game's rays (2 at
-    // least), a different part of them in each image, and the history holds
+    // drawn (DLAA, DLSS): each image traces a fifth of the game's rays (3 at
+    // least: with 2 the edges of the leaves flickered), a different part of them in each image, and the history holds
     // the others: the shading of all of them and more, at the cost of a few.
     // (Once an image: a second world viewport traces them all.) Debugging
     // aids: NICO_AO_OVER_TIME=0, every ray in every image as before;
@@ -2822,7 +2822,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     const bool over_time = rt_ao_ && motion_pass_ && !msaa && ao_history_ && ao_hist_[0].image && !gpu_ao_marked_ &&
                            !(over_env && atoi(over_env) == 0);
     const int all_rays = int(ao_rays);
-    const int per_image = std::clamp(per_env ? atoi(per_env) : (all_rays + 4) / 5, std::min(2, all_rays), std::min(all_rays, 63));
+    const int per_image = std::clamp(per_env ? atoi(per_env) : (all_rays + 4) / 5, std::min(per_env ? 1 : 3, all_rays), std::min(all_rays, 63));
     if (over_time) ao_image_ = ao_image_ % 840 + 1;   // (840: a whole number of rounds of the parts, 1 to 8 of them)
     const float ao_over = over_time ? float(ao_image_) + float(per_image) / 64.0f : 0.0f;
     const GiTune gi = gi_tune();

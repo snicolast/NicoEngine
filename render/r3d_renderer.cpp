@@ -12,6 +12,7 @@
 #include "ao.frag.h"
 #include "ao_rt.frag.h"
 #include "ao_apply.frag.h"
+#include "ao_history.frag.h"
 #include "car_probe.frag.h"
 #include "car_probe_rt.frag.h"
 #include "alpha_taa.frag.h"
@@ -461,21 +462,24 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     li.bindingCount = 1;
     li.pBindings = cb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &bloom_set_layout_);
-    // Ambient occlusion: world depth and the raw occlusion
-    li.bindingCount = 2;
+    // Ambient occlusion: world depth and the raw occlusion; over time
+    // (ao_history.frag) also the motion vectors and the history to read
+    li.bindingCount = 5;
+    li.pBindings = fxb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &ao_set_layout_);
+    li.pBindings = cb;
     // The alpha over time with DLAA: jittered alpha, motion vectors, history
     li.bindingCount = 3;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 61 + texture_slots_ + PICTURE_SLOTS},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 85 + texture_slots_ + PICTURE_SLOTS},   // (the occlusion's five sets: 5 each)
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
     };
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 19;
+    pi.maxSets = 23;
     if (uab) pi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     pi.poolSizeCount = rt_.ready() ? 4 : 2;
     pi.pPoolSizes = ps;
@@ -493,6 +497,8 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkAllocateDescriptorSets(dev_, &ai, &rays_set_);
     ai.pSetLayouts = &ao_set_layout_;
     vkAllocateDescriptorSets(dev_, &ai, &ao_set_);
+    for (VkDescriptorSet& s : ao_gather_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
+    for (VkDescriptorSet& s : ao_gathered_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
     ai.pSetLayouts = &alpha_set_layout_;
     vkAllocateDescriptorSets(dev_, &ai, &alpha_set_);
     ai.pSetLayouts = &r3d_aux_layout_;
@@ -687,7 +693,8 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     // Motion vectors: written by the opaque pass; translucent surfaces keep what
     // is behind, except the dust where it is dense (its own laid over it by its
     // w, r3d.frag; 0 for the rest). As Sega Rally 2's own renderer
-    cbas[1].colorWriteMask = d.depth_write || d.blend ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT : 0;
+    // (A pass of its own with no depth writes it whole: ao_history's second target)
+    cbas[1].colorWriteMask = d.depth_write || d.blend || !d.depth ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT : 0;
     if (d.blend && !d.depth_write) {
         cbas[1].blendEnable = VK_TRUE;
         cbas[1].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -799,6 +806,7 @@ bool R3DRenderer::create_pipelines() {
     VkShaderModule ao_fs = rt_.ready() ? load(spv_ao_rt_frag, sizeof(spv_ao_rt_frag))
                                        : load(spv_ao_frag, sizeof(spv_ao_frag));
     VkShaderModule aoa_fs = load(spv_ao_apply_frag, sizeof(spv_ao_apply_frag));
+    VkShaderModule aoh_fs = load(spv_ao_history_frag, sizeof(spv_ao_history_frag));
     VkShaderModule alpha_fs = load(spv_alpha_taa_frag, sizeof(spv_alpha_taa_frag));
     VkShaderModule sky_fs = load(spv_sky_fields_frag, sizeof(spv_sky_fields_frag));
     VkShaderModule probe_fs = rt_.ready() ? load(spv_car_probe_rt_frag, sizeof(spv_car_probe_rt_frag))
@@ -860,12 +868,15 @@ bool R3DRenderer::create_pipelines() {
                                .samples = samples_, .multiply = true});
     ao_apply_glow_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
                                     .samples = samples_, .multiply = true});
+    // (its second target, in the motion vectors' slot: images gathered and distance)
+    ao_history_ = make_pipeline({.vs = c_vs, .fs = aoh_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                 .motion = true});
     alpha_taa_ = make_pipeline({.vs = c_vs, .fs = alpha_fs, .layout = alpha_layout_, .color = VK_FORMAT_R8_UNORM});
     sky_fields_pipe_ = make_pipeline({.vs = c_vs, .fs = sky_fs, .layout = sky_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM});
     // The cars' light probes: blended over the stored ones by the alpha the shader gives
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
-    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, aoh_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
     if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
     wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
@@ -874,7 +885,7 @@ bool R3DRenderer::create_pipelines() {
                            {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
                            {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
                            {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
-                           {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"}})
+                           {ao_history_, "ao_history"}, {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"}})
         if (!p) {
             fprintf(stderr, "[vulkan] no %s pipeline%s\n", name, rt_.ready() ? " (ray tracing on)" : "");
             ok = false;
@@ -884,8 +895,8 @@ bool R3DRenderer::create_pipelines() {
 
 void R3DRenderer::destroy_pipelines() {
     for (VkPipeline* p : {&opaque_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
-                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &alpha_taa_, &sky_fields_pipe_,
-                          &car_probe_pass_})
+                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &ao_history_, &alpha_taa_,
+                          &sky_fields_pipe_, &car_probe_pass_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
 }
 
@@ -979,8 +990,10 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
     destroy_image(alpha_out_);
     destroy_image(alpha_history_);
     destroy_image(dlaa_alpha_);
-    for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_, &rays_a_, &rays_b_})
+    for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_, &rays_a_, &rays_b_,
+                       &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1]})
         destroy_image(*img);
+    ao_hist_valid_ = false;
     create_image(color_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     VkImageViewCreateInfo avi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -1073,6 +1086,33 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
             alpha_writes[i].pImageInfo = &alpha_info[i];
         }
         vkUpdateDescriptorSets(dev_, 3, alpha_writes, 0, nullptr);
+    }
+    // The traced occlusion gathered over time (ao_history.frag): it follows
+    // each surface by the motion vectors, so only where they are drawn
+    if (dlaa && rt_.ready()) {
+        for (int k = 0; k < 2; k++) {
+            create_image(ao_hist_[k], (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16B16A16_SFLOAT,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            create_image(ao_meta_[k], (w + 1) / 2, (h + 1) / 2, VK_FORMAT_R16G16_SFLOAT,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        }
+        for (int k = 0; k < 2; k++) {   // (k: the history written; the other one read)
+            const VkImageLayout ro = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            VkDescriptorImageInfo gather[5] = {{nearest_, depth_resolved_.view, ro}, {nearest_, ao_.view, ro},
+                                               {nearest_, motion_.view, ro}, {nearest_, ao_hist_[1 - k].view, ro},
+                                               {nearest_, ao_meta_[1 - k].view, ro}};
+            VkDescriptorImageInfo gathered[2] = {{nearest_, depth_resolved_.view, ro}, {nearest_, ao_hist_[k].view, ro}};
+            VkWriteDescriptorSet hw[7];
+            for (uint32_t i = 0; i < 7; i++) {
+                hw[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+                hw[i].dstSet = i < 5 ? ao_gather_sets_[k] : ao_gathered_sets_[k];
+                hw[i].dstBinding = i < 5 ? i : i - 5;
+                hw[i].descriptorCount = 1;
+                hw[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                hw[i].pImageInfo = i < 5 ? &gather[i] : &gathered[i - 5];
+            }
+            vkUpdateDescriptorSets(dev_, 7, hw, 0, nullptr);
+        }
     }
     // Bloom: glow written by the 3D pass, then reduced to a quarter and blurred
     const VkImageUsageFlags target = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -2768,6 +2808,23 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     static const char* ao_env = nico::env("NICO_AO_RAYS");   // debugging aid: instead of the game's count
     static const bool ao_all = nico::env("NICO_AO_ALL_RAYS") != nullptr;   // debugging aid: no probing rays first (ao.frag)
     const float ao_rays = float(ao_env ? std::clamp(atoi(ao_env), 1, 64) : ao_rays_) + (ao_all ? 0.5f : 0.0f);
+    // Gathered over time (ao_history.frag), where the motion vectors are
+    // drawn (DLAA, DLSS): each image traces a fifth of the game's rays (2 at
+    // least), a different part of them in each image, and the history holds
+    // the others: the shading of all of them and more, at the cost of a few.
+    // (Once an image: a second world viewport traces them all.) Debugging
+    // aids: NICO_AO_OVER_TIME=0, every ray in every image as before;
+    // NICO_AO_IMAGE_RAYS, how many each image; NICO_AO_IMAGES, the most
+    // images a texel gathers (16)
+    static const char* over_env = nico::env("NICO_AO_OVER_TIME");
+    static const char* per_env = nico::env("NICO_AO_IMAGE_RAYS");
+    static const char* images_env = nico::env("NICO_AO_IMAGES");
+    const bool over_time = rt_ao_ && motion_pass_ && !msaa && ao_history_ && ao_hist_[0].image && !gpu_ao_marked_ &&
+                           !(over_env && atoi(over_env) == 0);
+    const int all_rays = int(ao_rays);
+    const int per_image = std::clamp(per_env ? atoi(per_env) : (all_rays + 4) / 5, std::min(2, all_rays), std::min(all_rays, 63));
+    if (over_time) ao_image_ = ao_image_ % 840 + 1;   // (840: a whole number of rounds of the parts, 1 to 8 of them)
+    const float ao_over = over_time ? float(ao_image_) + float(per_image) / 64.0f : 0.0f;
     const GiTune gi = gi_tune();
     // The occlusion fades with the fog actually drawn, the weather's included
     float ao_sun, ao_ambient, ao_fog, ao_fog_color[4];
@@ -2777,10 +2834,10 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
                     ao_radius, std::min(ao_strength_, 1.0f) * 0.85f * ao_gain, ao_fog, w.fog_start,
                     alpha_seed, 0.12f * float(out_h), rt_ao_ ? ao_rays : 0.0f, rt_split ? 1.0f : 0.0f,
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
-                    ao_ambient * light_gain_, float(out_w), float(out_h), 0.0f,
+                    ao_ambient * light_gain_, float(out_w), float(out_h), ao_over,
                     shadow_up_[0], shadow_up_[1], shadow_up_[2], shadow_height_,
                     ao_look_low_, ao_look_high_, ao_look_traced_, ao_look_actors_ ? 1.0f : 0.0f};
-    auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th) {
+    auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th, VkDescriptorSet set) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;
         at.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -2793,8 +2850,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
         ar.pColorAttachments = &at;
         vkCmdBeginRendering(cmd, &ar);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 0, 1, &ao_set_, 0,
-                                nullptr);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 0, 1, &set, 0, nullptr);
         if (rt_.ready())   // the traced ambient occlusion's rays (the layout always has the set)
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 1, 1, &r3d_set_, 0, nullptr);
         VkViewport fv{0, 0, float(tw), float(th), 0, 1};
@@ -2807,15 +2863,68 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     };
     ao_.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten
     transition(cmd, ao_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    fullscreen(ao_pass_, ao_, ao_.view, (out_w + 1) / 2, (out_h + 1) / 2);
+    fullscreen(ao_pass_, ao_, ao_.view, (out_w + 1) / 2, (out_h + 1) / 2, ao_set_);
     transition(cmd, ao_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VkDescriptorSet apply_set = ao_set_;
+    if (over_time) {   // this image's rays into the history (ao_history.frag)
+        const int k = ao_hist_k_ ^ 1;   // written now; the other one holds the last image's
+        Image &hist = ao_hist_[k], &meta = ao_meta_[k];
+        transition(cmd, motion_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        for (Image* img : {&ao_hist_[1 - k], &ao_meta_[1 - k]})
+            if (img->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) transition(cmd, *img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        hist.layout = meta.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten
+        transition(cmd, hist, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        transition(cmd, meta, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        const uint32_t hw = (out_w + 1) / 2, hh = (out_h + 1) / 2;
+        VkRenderingAttachmentInfo at[2] = {{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO},
+                                           {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO}};
+        for (int i = 0; i < 2; i++) {
+            at[i].imageView = i ? meta.view : hist.view;
+            at[i].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            at[i].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            at[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        }
+        VkRenderingInfo ar{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ar.renderArea = {{0, 0}, {hw, hh}};
+        ar.layerCount = 1;
+        ar.colorAttachmentCount = 2;
+        ar.pColorAttachments = at;
+        vkCmdBeginRendering(cmd, &ar);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_history_);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 0, 1, &ao_gather_sets_[k], 0, nullptr);
+        VkViewport hv{0, 0, float(hw), float(hh), 0, 1};
+        vkCmdSetViewport(cmd, 0, 1, &hv);
+        VkRect2D hr{{0, 0}, {hw, hh}};
+        vkCmdSetScissor(cmd, 0, 1, &hr);
+        static const float images = float(images_env ? std::clamp(atoi(images_env), 1, 1000) : 16);
+        // (How much a surface's distance may differ from the last image's and
+        // still be the same surface: a tenth. It changes as the camera moves
+        // towards it, which the motion vectors do not say; a surface uncovered,
+        // behind a post or a car, is mostly much farther)
+        const float hp[8] = {float(out_w), float(out_h), ao_hist_valid_ ? ao_prev_w_ : float(out_w),
+                             ao_hist_valid_ ? ao_prev_h_ : float(out_h), images, ao_hist_valid_ ? 0.0f : 1.0f, 0.1f, 0.0f};
+        vkCmdPushConstants(cmd, ao_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hp), hp);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        transition(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        transition(cmd, meta, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        transition(cmd, motion_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);   // (the 3D pass goes on drawing into it)
+        ao_hist_k_ = k;
+        ao_hist_valid_ = true;
+        ao_prev_w_ = float(out_w), ao_prev_h_ = float(out_h);
+        apply_set = ao_gathered_sets_[k];
+    } else if (!gpu_ao_marked_) {
+        ao_hist_valid_ = false;   // (of another time when it comes back)
+    }
     // Multiplied into the colour as drawn so far (the opaque world)
     Image& ctarget = msaa ? color_ms_ : color_;
-    fullscreen(ao_apply_, ctarget, ctarget.view, out_w, out_h);
+    fullscreen(ao_apply_, ctarget, ctarget.view, out_w, out_h, apply_set);
     // ... and into the glow: what the occlusion darkens glows less (Hoth's
     // base: its pale walls, darkened, still glowed in full as white blots)
     Image& gtarget = msaa ? glow_ms_ : glow_;
-    fullscreen(ao_apply_glow_, gtarget, gtarget.view, out_w, out_h);
+    fullscreen(ao_apply_glow_, gtarget, gtarget.view, out_w, out_h, apply_set);
+    } else if (!gpu_ao_marked_) {
+        ao_hist_valid_ = false;   // no occlusion this image
     }
 }
 
@@ -3484,7 +3593,7 @@ void R3DRenderer::shutdown() {
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
     for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
-                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
+                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1], &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);

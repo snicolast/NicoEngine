@@ -457,6 +457,13 @@ private:
     float saturation_ = 1, gamma_ = 1;
     Image depth_resolved_;   // MSAA: sample 0 of the world's depth, for the ambient occlusion
     Image ao_;               // raw ambient occlusion (R8)
+    // The traced occlusion gathered over time (ao_history.frag), with the
+    // motion vectors: each image writes one of the two and reads the other
+    Image ao_hist_[2], ao_meta_[2];   // as ao_; images gathered and distance (RG16F)
+    bool ao_hist_valid_ = false;      // the one to read holds the last image's
+    int ao_hist_k_ = 0;               // the last written
+    uint32_t ao_image_ = 0;           // the images' count (which rays of the spread each pixel traces, ao.frag)
+    float ao_prev_w_ = 0, ao_prev_h_ = 0;   // the part drawn in the last image
     float ao_strength_ = 0;
     float sun_ = 0;
     float self_lit_ = 1;
@@ -660,6 +667,10 @@ private:
     VkPipeline compose_glow_ = VK_NULL_HANDLE;   // the composition in glow mode: the sky's share of the bloom
     VkDescriptorSetLayout ao_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet ao_set_ = VK_NULL_HANDLE;   // world depth + raw occlusion
+    // Over time: world depth, raw occlusion, motion vectors, the history to
+    // read (to write ao_hist_[k]); and world depth, ao_hist_[k] for ao_apply
+    VkDescriptorSet ao_gather_sets_[2] = {}, ao_gathered_sets_[2] = {};
+    VkPipeline ao_history_ = VK_NULL_HANDLE;
     VkPipelineLayout ao_layout_ = VK_NULL_HANDLE;
     VkPipeline ao_pass_ = VK_NULL_HANDLE, ao_apply_ = VK_NULL_HANDLE, ao_apply_glow_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout alpha_set_layout_ = VK_NULL_HANDLE;

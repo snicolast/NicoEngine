@@ -61,8 +61,9 @@ vec3 traced_bounce(vec3 p, vec3 n) {
 // per pixel): the nearer what they meet, the more it hides. a: how open the
 // point is; rgb: with the global illumination, the colour of what hides it
 // (the rays that meet something, weighted as they hide), for the colour of
-// the shading (main)
-vec4 traced_open(vec3 p, vec3 n, float noise) {
+// the shading (main). first, step: the rays of the spread traced, from first
+// every step (0, 1: all of them)
+vec4 traced_open(vec3 p, vec3 n, float noise, int first, int step) {
     bool coloured = ao.gi.x != 0.0;
     vec3 tint = vec3(0.0);
     float radius = ao.params.x;
@@ -79,7 +80,8 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     // seven in all, lost the faint outer edge of the shading at the foot of
     // the walls.) A fractional part in misc.z: all of them always, as before,
     // for comparing
-    bool probe = fract(ao.misc.z) == 0.0 && rays >= 9;
+    // (Over time, a few each image: none of them first)
+    bool probe = step == 1 && fract(ao.misc.z) == 0.0 && rays >= 9;
     // Where the game's occlusion stops at a height (ao.tune.y), only what
     // stands near the ground hides: not the canopies above (the tracer's
     // high level, R3DRayTracer::prepare)
@@ -91,9 +93,11 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     // took that shading off them
     if (ao.tune.w > 0.0) levels |= RT_ACTOR;
     float hidden = 0.0;
+    int traced = 0;
     for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < rays; i++) {
+        for (int i = first; i < rays; i += step) {
             if (probe ? (i >= rays - 8 || i == 1 || i == 5) != (pass == 0) : pass == 1) continue;
+            traced++;
             float u = (float(i) + 0.5) / float(rays);
             float a = (float(i) * 0.618034 + noise) * 6.2831853;
             float r = sqrt(u);
@@ -116,7 +120,7 @@ vec4 traced_open(vec3 p, vec3 n, float noise) {
     // (How much the hidden share darkens is the game's, ao.tune.z: 1.3 unless
     // it says so. Twice was too dark next to the screen-space version: the
     // foot of every board and the road under the stands)
-    return vec4(hidden > 0.0 ? tint / hidden : vec3(0.0), 1.0 - clamp(hidden / float(rays) * ao.tune.z, 0.0, 1.0));
+    return vec4(hidden > 0.0 ? tint / hidden : vec3(0.0), 1.0 - clamp(hidden / float(max(traced, 1)) * ao.tune.z, 0.0, 1.0));
 }
 #endif
 
@@ -163,8 +167,26 @@ void main() {
         // pixel, as the screen-space version below is, the traced rays left a
         // fine pattern of dots fixed to the screen; turned per image (for DLAA
         // to average), the darkening in corners (the foot of the roadside
-        // boards) changed from image to image and flickered
-        vec4 traced = traced_open(p, n, 0.0);
+        // boards) changed from image to image and flickered.
+        // Gathered over time instead (ao.light.w: the image's number, and in
+        // its fraction, 64ths, how many rays each image traces;
+        // ao_history.frag): the spread is cut into parts of that many rays,
+        // every step-th, and each pixel of a block of 2x2 traces a different
+        // part in each image, so the history holds all of them after a few
+        // images and a texel just uncovered has the others around it for the
+        // smoothing (ao_apply.frag). After each round of the parts the spread
+        // turns, and the history goes on gathering rays it did not have
+        vec4 traced;
+        if (ao.light.w > 0.0) {
+            int image = int(ao.light.w), per = max(int(fract(ao.light.w) * 64.0 + 0.5), 1);
+            int rays = int(ao.misc.z), step = max((rays + per - 1) / per, 1);
+            const int CELL[4] = int[](0, 2, 3, 1);
+            ivec2 c = ivec2(gl_FragCoord.xy) & 1;
+            int k = image + CELL[c.x + 2 * c.y];
+            traced = traced_open(p, n, fract(float(k / step) * 0.618034), k % step, step);
+        } else {
+            traced = traced_open(p, n, 0.0, 0, 1);
+        }
         float open = mix(1.0, traced.a, (1.0 - fog) * solid);
         // Global illumination: what hides the sky from a corner is itself
         // lit, and throws some of its light into it: the shading takes the

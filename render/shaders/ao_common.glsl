@@ -14,8 +14,9 @@ layout(push_constant) uniform AmbientOcclusion {
                    // y rays per pixel, z their reach (view units), w a turn of the rays (0: the same in every image)
     vec4 light;    // x: the world's ambient light; yz: the part of the targets drawn this image, from their
                    // top left corner, in pixels (smaller than them with the dynamic resolution: what lies
-                   // beyond is an older image's)
-    vec4 up;       // world up in view space, camera height above the ground (0, 0, 0, 0: unknown)
+                   // beyond is an older image's); w: the traced rays gathered over time (ao_history.frag):
+                   // the image's number, and in 64ths the rays each image traces (0: all, every image)
+    vec4 up;      // world up in view space, camera height above the ground (0, 0, 0, 0: unknown)
     vec4 tune;     // the game's (R3DRenderer::set_occlusion_look): xy: the heights above the ground between
                    // which the occlusion fades out (y 0: at no height); z: how much the traced rays' hidden
                    // share darkens; w: 1 where those rays also meet the models that move

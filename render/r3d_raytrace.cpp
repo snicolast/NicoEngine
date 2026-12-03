@@ -292,7 +292,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         double& into;
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
-    const Key key{serial, &scene, &world, interp, {up[0], up[1], up[2]}, camera_height, max_height, high, actors_solid};
+    const Key key{serial, &scene, &world, interp, max_height, high, actors_solid};
     // The same game frame as the structures hold: the same triangles, moved
     // to this image's place in it (a refit), or not at all when the image is
     // the last one again. NICO_RT_REBUILD: built anew for every image
@@ -303,10 +303,21 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             work_.kept++;
             return;
         }
+        // (each placed here and then copied: the buffer is the graphics
+        // card's memory, written fast and read back very slowly, and
+        // widening or turning a triangle reads it. Placed in the buffer
+        // itself, a refit took a tenth of a second)
         float* pos = static_cast<float*>(positions_.mapped);
+        float p[9];
         for (const Level& l : levels_) {
-            for (uint32_t j = 0; j < l.solid; j++) place(scene, world, l.solid_src[j], interp, up, pos + size_t(l.first + j) * 9);
-            for (uint32_t j = 0; j < l.cut; j++) place(scene, world, l.cut_src[j], interp, up, pos + size_t(l.first + l.solid + j) * 9);
+            for (uint32_t j = 0; j < l.solid; j++) {
+                place(scene, world, l.solid_src[j], interp, up, p);
+                memcpy(pos + size_t(l.first + j) * 9, p, sizeof(p));
+            }
+            for (uint32_t j = 0; j < l.cut; j++) {
+                place(scene, world, l.cut_src[j], interp, up, p);
+                memcpy(pos + size_t(l.first + l.solid + j) * 9, p, sizeof(p));
+            }
         }
         key_.interp = interp;
         todo_ = Todo::Refit;

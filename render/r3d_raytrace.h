@@ -56,9 +56,11 @@ public:
     // between the previous and the current game frame (interp). `serial`: the
     // game frame's, which changes with each new scene: the triangles are
     // sorted anew then; for the other images of the same game frame they are
-    // the same ones, only moved (a refit). What stands up
+    // the same ones, only moved (a refit), even as the camera's up and
+    // height move with the image (Motion Smooth). What stands up
     // to max_height above the ground (height of a view-space point:
-    // dot(p, up) + camera_height) goes into the low level; with `high`, the
+    // dot(p, up) + camera_height, as the game frame's first image has them)
+    // goes into the low level; with `high`, the
     // rest goes into the high one, otherwise it is left out. actors_solid:
     // the models that move (R3D_ACTOR, R3D_CAR) stop the rays whole, in the
     // level of their own at any height, their cut-outs and their textured
@@ -140,18 +142,20 @@ private:
     Level levels_[LEVELS];
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     uint32_t generation_ = 0;
-    // What the structures hold: the arguments of the last prepare(), and what
-    // the next record() does with them
+    // What the structures hold: the arguments of the last prepare() that
+    // built them, and what the next record() does with them
     struct Key {
         uint64_t serial = ~0ull;
         const R3DScene* scene = nullptr;
         const R3DViewport* world = nullptr;
-        float interp = 0, up[3] = {}, camera_height = 0, max_height = 0;
+        float interp = 0, max_height = 0;
         bool high = false, actors_solid = false;
-        // The same game frame, sorted the same way: only interp may differ
+        // The same game frame, sorted the same way. The image's place between
+        // the two game frames may differ (interp), and with it the camera's
+        // up and height, which move in every image while the camera moves:
+        // the triangles stay in the levels the build sorted them into
         bool same_frame(const Key& o) const {
-            return serial == o.serial && scene == o.scene && world == o.world && up[0] == o.up[0] && up[1] == o.up[1] &&
-                   up[2] == o.up[2] && camera_height == o.camera_height && max_height == o.max_height && high == o.high &&
+            return serial == o.serial && scene == o.scene && world == o.world && max_height == o.max_height && high == o.high &&
                    actors_solid == o.actors_solid;
         }
     } key_;

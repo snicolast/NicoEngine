@@ -25,10 +25,16 @@
 #include "r3d_rt.vert.h"
 #include "rays.frag.h"
 #include "sky_fields.frag.h"
+#include "sun_filter.frag.h"
+#include "sun_trace.frag.h"
 #include "switches.h"
 
 namespace {
 
+// The size of the sun's disc for its traced shadows (the tangent of its
+// radius; atmosphere.glsl rt.y, sun_mask.glsl): a little more than the real
+// sun's 0.27 degrees, for softer edges
+constexpr float SUN_DISC = 0.016f;
 constexpr size_t TEXT_CELLS_BYTES = TEXT_ROW_TEXELS * TEXT_ROWS * 4;
 constexpr size_t SKY_COORDS_BYTES = size_t(SKY_COORDS_W) * SKY_COORDS_H * 4;
 
@@ -453,7 +459,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     VkDescriptorSetLayoutBinding fxb[5];
     for (uint32_t i = 0; i < 5; i++)
         fxb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
-    li.bindingCount = 4;   // shadow map, world depth, the cars' light probes, the 2D layer behind
+    li.bindingCount = 5;   // shadow map, world depth, the cars' light probes, the 2D layer behind, the sun's shadow mask
     li.pBindings = fxb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &r3d_aux_layout_);
     li.bindingCount = 5;   // bloom, exposure, diffusion, tight bloom, light shafts
@@ -473,13 +479,13 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 85 + texture_slots_ + PICTURE_SLOTS},   // (the occlusion's five sets: 5 each)
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 110 + texture_slots_ + PICTURE_SLOTS},   // (the occlusion's five sets and the sun mask's two: 5 each)
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
     };
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 23;
+    pi.maxSets = 26;
     if (uab) pi.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     pi.poolSizeCount = rt_.ready() ? 4 : 2;
     pi.pPoolSizes = ps;
@@ -499,10 +505,12 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkAllocateDescriptorSets(dev_, &ai, &ao_set_);
     for (VkDescriptorSet& s : ao_gather_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
     for (VkDescriptorSet& s : ao_gathered_sets_) vkAllocateDescriptorSets(dev_, &ai, &s);
+    vkAllocateDescriptorSets(dev_, &ai, &sun_trace_set_);
+    vkAllocateDescriptorSets(dev_, &ai, &sun_filter_set_);
     ai.pSetLayouts = &alpha_set_layout_;
     vkAllocateDescriptorSets(dev_, &ai, &alpha_set_);
     ai.pSetLayouts = &r3d_aux_layout_;
-    for (VkDescriptorSet* s : {&r3d_aux_set_, &r3d_aux_opaque_set_, &r3d_aux_shadow_set_, &r3d_aux_probe_set_})
+    for (VkDescriptorSet* s : {&r3d_aux_set_, &r3d_aux_opaque_set_, &r3d_aux_shadow_set_, &r3d_aux_probe_set_, &r3d_aux_masked_set_})
         vkAllocateDescriptorSets(dev_, &ai, s);
     ai.pSetLayouts = &compose_fx_layout_;
     for (VkDescriptorSet* s : {&compose_fx_set_, &compose_fx_inner_set_, &compose_fx_measure_set_})
@@ -518,11 +526,12 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
             sw.pImageInfo = &info;
             vkUpdateDescriptorSets(dev_, 1, &sw, 0, nullptr);
         };
-        for (VkDescriptorSet s : {r3d_aux_set_, r3d_aux_opaque_set_, r3d_aux_shadow_set_, r3d_aux_probe_set_}) {
+        for (VkDescriptorSet s : {r3d_aux_set_, r3d_aux_opaque_set_, r3d_aux_shadow_set_, r3d_aux_probe_set_, r3d_aux_masked_set_}) {
             put(s, 0, nearest_, s == r3d_aux_shadow_set_ ? blank_depth_.view : shadow_map_.view);
             put(s, 1, nearest_, blank_depth_.view);
             put(s, 2, nearest_, s == r3d_aux_probe_set_ ? blank_color_.view : car_probe_.view);
             put(s, 3, linear_, back_.view);   // (haze_appears)
+            put(s, 4, nearest_, blank_color_.view);   // (no sun mask: its green 0)
         }
         for (VkDescriptorSet s : {compose_fx_set_, compose_fx_inner_set_, compose_fx_measure_set_}) {
             put(s, 0, linear_, blank_color_.view);
@@ -751,6 +760,7 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     cbas[2] = cba;
     if (d.depth_only)
         for (auto& c : cbas) c.colorWriteMask = 0;
+    if (d.first_only && vk_->independent_blend()) cbas[1].colorWriteMask = cbas[2].colorWriteMask = 0;
     uint32_t attachments = d.glow ? 3 : d.motion ? 2 : 1;
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = attachments;
@@ -817,6 +827,9 @@ bool R3DRenderer::create_pipelines() {
     VkShaderModule sky_fs = load(spv_sky_fields_frag, sizeof(spv_sky_fields_frag));
     VkShaderModule probe_fs = rt_.ready() ? load(spv_car_probe_rt_frag, sizeof(spv_car_probe_rt_frag))
                                           : load(spv_car_probe_frag, sizeof(spv_car_probe_frag));
+    // The sun's shadow mask (record_sun_mask): its rays need the ray queries
+    VkShaderModule sun_trace_fs = rt_.ready() ? load(spv_sun_trace_frag, sizeof(spv_sun_trace_frag)) : VK_NULL_HANDLE;
+    VkShaderModule sun_filter_fs = rt_.ready() ? load(spv_sun_filter_frag, sizeof(spv_sun_filter_frag)) : VK_NULL_HANDLE;
     bool motion = motion_pass_ = dlaa_.ready();
     uint32_t made_for[2] = {uint32_t(samples_), motion ? 1u : 0u};
     mix(made_for, sizeof(made_for));
@@ -825,7 +838,7 @@ bool R3DRenderer::create_pipelines() {
     // made (make_pipeline)
     bool kept = vk_->pipelines_kept(shaders);
     wait_made_ = 0;
-    wait_of_ = starting_ && !kept ? 19 : 0;
+    wait_of_ = starting_ && !kept ? (rt_.ready() ? 22 : 20) : 0;
     if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -844,6 +857,14 @@ bool R3DRenderer::create_pipelines() {
     PipelineDesc shaded = world;
     shaded.depth_write = false;
     opaque_shaded_ = make_pipeline(shaded);
+    // ... that depth with the surfaces' normals in the colour (nothing in
+    // the motion vectors and the glow, which the colour draws over anyway
+    // where it cannot be told apart), for the sun's shadow mask drawn
+    // between the two
+    PipelineDesc normals = world;
+    normals.prepass = true;
+    normals.first_only = true;
+    opaque_prepass_normals_ = make_pipeline(normals);
     PipelineDesc translucent = world;
     translucent.depth_write = false;
     translucent.blend = true;
@@ -894,7 +915,12 @@ bool R3DRenderer::create_pipelines() {
     // The cars' light probes: blended over the stored ones by the alpha the shader gives
     car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
                                      .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
-    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, aoh_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    if (rt_.ready()) {
+        sun_trace_ = make_pipeline({.vs = c_vs, .fs = sun_trace_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16_SFLOAT});
+        sun_filter_ = make_pipeline({.vs = c_vs, .fs = sun_filter_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8_UNORM});
+    }
+    for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, aoh_fs, alpha_fs, sky_fs, probe_fs, sun_trace_fs, sun_filter_fs})
+        if (m) vkDestroyShaderModule(dev_, m, nullptr);
     if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
     wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
@@ -904,18 +930,22 @@ bool R3DRenderer::create_pipelines() {
                            {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
                            {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
                            {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
-                           {ao_history_, "ao_history"}, {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"}})
+                           {ao_history_, "ao_history"}, {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"},
+                           {opaque_prepass_normals_, "opaque_prepass_normals"}})
         if (!p) {
             fprintf(stderr, "[vulkan] no %s pipeline%s\n", name, rt_.ready() ? " (ray tracing on)" : "");
             ok = false;
         }
+    // (without them the sun's shadows are traced in the colour pass, as before)
+    for (auto [p, name] : {std::pair{sun_trace_, "sun_trace"}, {sun_filter_, "sun_filter"}})
+        if (rt_.ready() && !p) fprintf(stderr, "[vulkan] no %s pipeline (ray tracing on)\n", name);
     return ok;
 }
 
 void R3DRenderer::destroy_pipelines() {
-    for (VkPipeline* p : {&opaque_, &opaque_prepass_, &opaque_shaded_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
-                          &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &ao_history_, &alpha_taa_,
-                          &sky_fields_pipe_, &car_probe_pass_})
+    for (VkPipeline* p : {&opaque_, &opaque_prepass_, &opaque_shaded_, &opaque_prepass_normals_, &translucent_, &blob_, &trans_depth_, &shadow_,
+                          &compose_measure_, &compose_, &bloom_, &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_,
+                          &ao_history_, &alpha_taa_, &sky_fields_pipe_, &car_probe_pass_, &sun_trace_, &sun_filter_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
 }
 
@@ -1010,7 +1040,7 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
     destroy_image(alpha_history_);
     destroy_image(dlaa_alpha_);
     for (Image* img : {&glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &diff_a_, &diff_b_, &rays_a_, &rays_b_,
-                       &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1]})
+                       &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1], &sun_raw_, &sun_mask_})
         destroy_image(*img);
     ao_hist_valid_ = false;
     create_image(color_, w, h, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -1132,6 +1162,26 @@ void R3DRenderer::ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t
             }
             vkUpdateDescriptorSets(dev_, 7, hw, 0, nullptr);
         }
+        // The sun's traced shadows over the opaque world (record_sun_mask):
+        // they too need DLAA, which averages their one ray a pixel
+        create_image(sun_raw_, w, h, VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT);
+        create_image(sun_mask_, w, h, VK_FORMAT_R8G8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT);
+        const VkImageLayout ro = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkDescriptorImageInfo mask_in[6] = {{nearest_, depth_resolved_.view, ro}, {nearest_, color_.view, ro},
+                                            {nearest_, depth_resolved_.view, ro}, {nearest_, color_.view, ro},
+                                            {nearest_, sun_raw_.view, ro},        {nearest_, sun_mask_.view, ro}};
+        VkWriteDescriptorSet mw[6];
+        for (uint32_t i = 0; i < 6; i++) {
+            mw[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            mw[i].dstSet = i < 2 ? sun_trace_set_ : i < 5 ? sun_filter_set_ : r3d_aux_masked_set_;
+            mw[i].dstBinding = i < 2 ? i : i < 5 ? i - 2 : 4;
+            mw[i].descriptorCount = 1;
+            mw[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            mw[i].pImageInfo = &mask_in[i];
+        }
+        vkUpdateDescriptorSets(dev_, 6, mw, 0, nullptr);
     }
     // Bloom: glow written by the 3D pass, then reduced to a quarter and blurred
     const VkImageUsageFlags target = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -1795,7 +1845,7 @@ void R3DRenderer::weather_light(const R3DViewport& v, float& sun, float& ambient
 // Atmosphere parameters for this frame (atmosphere.glsl)
 void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h) {
     AtmosphereUniform u{};
-    rt_frame_ = rt_ao_ = rt_gi_ = false;
+    rt_frame_ = rt_ao_ = rt_gi_ = rt_sun_ = false;
     sun_light_ = 0;
     u.backdrop[0] = 1.0f / float(target_w);
     u.backdrop[1] = 1.0f / float(target_h);
@@ -1971,11 +2021,12 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                 rt_world_ = w;
                 static const bool split = nico::env("NICO_RT_SPLIT");   // debugging aid: traced left, shadow map right
                 shadow_frame_ = split;
+                rt_sun_ = !split;
                 u.rt[0] = split ? 2.0f : 1.0f;
                 // A little more than the real sun's 0.27 degrees: softer edges. Only
                 // the penumbra traces them all (r3d.frag traced_shadow): 4 left its
                 // edges grainy, 16 grade them smoothly; the game's count (set_ray_counts)
-                u.rt[1] = 0.016f;
+                u.rt[1] = SUN_DISC;
                 static const bool probe_alone = nico::env("NICO_SHADOW_FOUR") != nullptr;   // debugging aid: every pixel its own four rim rays
                 static const char* sun_env = nico::env("NICO_SHADOW_RAYS");   // debugging aid: instead of the game's count
                 const float sun_rays = float(sun_env ? std::clamp(atoi(sun_env), 4, 64) : sun_rays_);
@@ -2619,6 +2670,25 @@ void R3DRenderer::record_world(const Frame& f) {
     ri.pColorAttachments = cas;
     ri.pDepthAttachment = &da;
     ri.pStencilAttachment = &da;   // the same image (the cars' patch: blob_)
+    // The opaque surfaces' depth drawn first (opaque_prepass_), unless
+    // NICO_DEPTH_PREPASS=0 (debugging aid: every surface shaded as it
+    // comes, as before)
+    static const char* prepass_env = nico::env("NICO_DEPTH_PREPASS");
+    const bool prepass = opaque_prepass_ && opaque_shaded_ && !(prepass_env && atoi(prepass_env) == 0);
+    // ... and with it, in the first priority with the world, the sun's traced
+    // shadows over it (record_sun_mask): its depth with its normals, then the
+    // mask, then its colour, which takes the shadows from the mask. With DLAA,
+    // which averages the mask's one ray a pixel from image to image, and
+    // without MSAA. NICO_SUN_MASK=0: debugging aid, traced by the colour as before
+    static const char* mask_env = nico::env("NICO_SUN_MASK");
+    bool mask = vcount && prepass && rt_sun_ && motion_pass_ && !msaa && opaque_prepass_normals_ && sun_trace_ &&
+                sun_filter_ && sun_mask_.image && !(mask_env && atoi(mask_env) == 0) &&
+                std::any_of(scene_->viewports.begin(), scene_->viewports.end(), [](const R3DViewport& v) { return v.world; });
+    if (gpu_times_ && !mask) {   // no mask this image: it took no time
+        gpu_time_mark(cmd, GPU_SUN_FROM);
+        gpu_time_mark(cmd, GPU_SUN_TO);
+        gpu_sun_marked_ = true;
+    }
     vkCmdBeginRendering(cmd, &ri);
 
     if (vcount) {
@@ -2628,11 +2698,24 @@ void R3DRenderer::record_world(const Frame& f) {
         float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
         float widen = lay.view_w / SCREEN_W;
         const auto& vps = scene_->viewports;
-        // The opaque surfaces' depth drawn first (opaque_prepass_), unless
-        // NICO_DEPTH_PREPASS=0 (debugging aid: every surface shaded as it
-        // comes, as before)
-        static const char* prepass_env = nico::env("NICO_DEPTH_PREPASS");
-        const bool prepass = opaque_prepass_ && opaque_shaded_ && !(prepass_env && atoi(prepass_env) == 0);
+        // The 3D pass goes on where it was, after a pass of its own between
+        // (the mask, the occlusion): with what it drew so far, and no resolve
+        // into the world depth any more this frame (it stays readable)
+        auto resume = [&](VkDescriptorSet aux) {
+            VkRenderingAttachmentInfo again[3] = {cas[0], cas[1], cas[2]};
+            VkRenderingAttachmentInfo dagain = da;
+            for (auto& a : again) a.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            dagain.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            dagain.resolveMode = VK_RESOLVE_MODE_NONE;
+            dagain.resolveImageView = VK_NULL_HANDLE;
+            VkRenderingInfo rag = ri;
+            rag.pColorAttachments = again;
+            rag.pDepthAttachment = &dagain;
+            rag.pStencilAttachment = &dagain;
+            vkCmdBeginRendering(cmd, &rag);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
+            bind_r3d_sets(cmd, aux);
+        };
         size_t i = 0;
         bool first_priority = true;
         while (i < vps.size()) {
@@ -2646,38 +2729,36 @@ void R3DRenderer::record_world(const Frame& f) {
             }
             first_priority = false;
             bool world_here = false;
-            for (size_t k = i; k < j; k++) world_here |= vps[k].world;
-            // Steps: opaque, the occlusion, translucent
-            for (int step = 0; step < 3; step++) {
-                int pass = step == 2 ? 1 : 0;
+            const R3DViewport* w = nullptr;   // (the world's, the last of them here)
+            for (size_t k = i; k < j; k++)
+                if (vps[k].world) world_here = true, w = &vps[k];
+            const bool masked = mask && world_here;
+            if (world_here) mask = false;   // (the first priority with the world only)
+            // Steps: opaque (with the sun's mask, their depth and normals
+            // only), the mask, the opaque surfaces' colour (with it only), the
+            // occlusion, translucent
+            for (int step = 0; step < 5; step++) {
+                int pass = step == 4 ? 1 : 0;
+                // After the opaque surfaces' depth: the sun's shadows over them
+                if (step == 1 && masked) {
+                    vkCmdEndRendering(cmd);
+                    if (gpu_times_ && !gpu_sun_marked_) gpu_time_mark(cmd, GPU_SUN_FROM);
+                    record_sun_mask(f, *w);
+                    if (gpu_times_ && !gpu_sun_marked_) gpu_time_mark(cmd, GPU_SUN_TO);
+                    gpu_sun_marked_ = true;
+                    resume(r3d_aux_masked_set_);   // with the mask (the world depth still a stand-in)
+                }
                 // Between the opaque and the translucent surfaces of the world:
                 // the ambient occlusion, from its depth (the HUD clears it later)
-                if (step == 1 && split && world_here) {
-                    const R3DViewport* w = nullptr;
-                    for (size_t k = i; k < j; k++)
-                        if (vps[k].world) w = &vps[k];
+                if (step == 3 && split && world_here) {
                     vkCmdEndRendering(cmd);
                     if (gpu_times_ && !gpu_ao_marked_) gpu_time_mark(cmd, GPU_AO_FROM);
-                    record_world_depth(f, *w, msaa, ao_on);
+                    record_world_depth(f, *w, msaa, ao_on, masked);
                     if (gpu_times_ && !gpu_ao_marked_) gpu_time_mark(cmd, GPU_AO_TO);
                     gpu_ao_marked_ = true;
-                    // The 3D pass goes on where it was; the world depth stays
-                    // readable (no resolve into it any more this frame)
-                    VkRenderingAttachmentInfo again[3] = {cas[0], cas[1], cas[2]};
-                    VkRenderingAttachmentInfo dagain = da;
-                    for (auto& a : again) a.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-                    dagain.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-                    dagain.resolveMode = VK_RESOLVE_MODE_NONE;
-                    dagain.resolveImageView = VK_NULL_HANDLE;
-                    VkRenderingInfo rag = ri;
-                    rag.pColorAttachments = again;
-                    rag.pDepthAttachment = &dagain;
-                    rag.pStencilAttachment = &dagain;
-                    vkCmdBeginRendering(cmd, &rag);
-                    vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
-                    bind_r3d_sets(cmd, r3d_aux_set_);   // now with the world depth
+                    resume(r3d_aux_set_);   // now with the world depth
                 }
-                if (step == 1) continue;
+                if (step == 1 || step == 3 || (step == 2 && !masked)) continue;
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_ : translucent_);
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
@@ -2770,7 +2851,10 @@ void R3DRenderer::record_world(const Frame& f) {
                     vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                        sizeof(pc), &pc);
                     if (pass == 0) {
-                        if (prepass) {   // its depth, then its colour where that depth is its own
+                        if (masked) {   // its depth and normals; after the mask, its colour where that depth is its own
+                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                              step == 0 ? opaque_prepass_normals_ : opaque_shaded_);
+                        } else if (prepass) {   // its depth, then its colour where that depth is its own
                             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_prepass_);
                             vkCmdDraw(cmd, count, 1, v.opaque_first, 0);
                             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_shaded_);
@@ -2793,28 +2877,99 @@ void R3DRenderer::record_world(const Frame& f) {
     transition(cmd, glow_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
+// The world's depth so far into depth_resolved_, readable (without MSAA: with
+// it, its sample 0 is resolved there at the end of the 3D pass's first part)
+void R3DRenderer::copy_world_depth(VkCommandBuffer cmd, uint32_t w, uint32_t h) {
+    transition(cmd, depth_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+    depth_resolved_.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    transition(cmd, depth_resolved_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+    VkImageCopy copy{};
+    copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    copy.extent = {w, h, 1};
+    vkCmdCopyImage(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth_resolved_.image,
+                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    transition(cmd, depth_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+}
+
+// The sun's traced shadows over the opaque world, between its depth (with
+// its normals in the colour image: r3d.frag's DEPTH_PREPASS) and its colour,
+// which takes them from sun_mask_ (r3d.frag): one ray a pixel towards a point
+// of the sun's disc, another one in each image, and how far away what it met
+// is (sun_trace.frag); then smoothed over each penumbra, as wide as that
+// distance makes it (sun_filter.frag). DLAA averages the images. Traced in
+// the colour pass, every pixel took two rays at least and the penumbra more,
+// shared across blocks of 2x2 pixels. As Unreal Engine's ray traced shadows
+// and their denoiser do: the idea only. Called with no rendering in
+// progress; the caller resumes the 3D pass
+void R3DRenderer::record_sun_mask(const Frame& f, const R3DViewport& w) {
+    VkCommandBuffer cmd = f.cmd;
+    const ScreenLayout& lay = f.lay;
+    const uint32_t out_w = f.out_w, out_h = f.out_h;
+    float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
+    float widen = lay.view_w / SCREEN_W;
+    copy_world_depth(cmd, out_w, out_h);
+    transition(cmd, depth_resolved_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+    transition(cmd, color_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);   // (the normals)
+    bool full = w.x <= 0.5f && w.w >= SCREEN_W - 0.5f;
+    float vx = full ? 0.0f : w.x + lay.game_x0, vw = full ? lay.view_w : w.w;
+    float len = std::sqrt(w.sun[0] * w.sun[0] + w.sun[1] * w.sun[1] + w.sun[2] * w.sun[2]);
+    if (len <= 0.0f) len = 1.0f;
+    sun_image_ = sun_image_ % 960 + 1;   // (a whole number of rounds of the noise's 64)
+    // The filter as wide as 0.6 of the penumbra: the rays' own spread over the
+    // disc already softens it, and the filter adds its width to that.
+    // NICO_SUN_FILTER: debugging aid, another share (0: none)
+    static const char* filter_env = nico::env("NICO_SUN_FILTER");
+    const float filter = filter_env ? std::max(float(atof(filter_env)), 0.0f) : 0.6f;
+    const float push[16] = {w.proj[0] / (full ? widen : 1.0f), w.proj[5], w.proj[8] / (full ? widen : 1.0f), w.proj[9],
+                            vx * sx + f.jitter_x, w.y * sy + f.jitter_y, vw * sx, w.h * sy,
+                            w.sun[0] / len, w.sun[1] / len, w.sun[2] / len, SUN_DISC,
+                            float(sun_image_), float(out_w), float(out_h), filter};
+    auto pass = [&](VkPipeline pipe, Image& target, VkDescriptorSet set, bool rays) {
+        target.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten (as far as drawn)
+        transition(cmd, target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        at.imageView = target.view;
+        at.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        at.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        VkRenderingInfo ar{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ar.renderArea = {{0, 0}, {out_w, out_h}};
+        ar.layerCount = 1;
+        ar.colorAttachmentCount = 1;
+        ar.pColorAttachments = &at;
+        vkCmdBeginRendering(cmd, &ar);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 0, 1, &set, 0, nullptr);
+        if (rays)   // the world's rays (the 3D pass's set)
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ao_layout_, 1, 1, &r3d_set_, 0, nullptr);
+        VkViewport fv{0, 0, float(out_w), float(out_h), 0, 1};
+        vkCmdSetViewport(cmd, 0, 1, &fv);
+        VkRect2D fr{{0, 0}, {out_w, out_h}};
+        vkCmdSetScissor(cmd, 0, 1, &fr);
+        vkCmdPushConstants(cmd, ao_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        transition(cmd, target, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    };
+    pass(sun_trace_, sun_raw_, sun_trace_set_, true);
+    pass(sun_filter_, sun_mask_, sun_filter_set_, false);
+    transition(cmd, color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);   // (the colour pass draws over the normals)
+}
+
 // Between the opaque and the translucent surfaces of the world: its depth
 // made readable (soft particles, ambient occlusion) and, with ao_on, the
 // ambient occlusion computed from it and multiplied into the colour so far.
 // Called with no rendering in progress; the caller resumes the 3D pass.
-void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on) {
+void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on, bool depth_copied) {
     VkCommandBuffer cmd = f.cmd;
     const ScreenLayout& lay = f.lay;
     const uint32_t out_w = f.out_w, out_h = f.out_h;
     const float jitter_x = f.jitter_x, jitter_y = f.jitter_y, alpha_seed = f.alpha_seed;
     float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
     float widen = lay.view_w / SCREEN_W;
-    if (!msaa) {   // a copy of the depth (with MSAA its sample 0 was resolved)
-        transition(cmd, depth_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
-        depth_resolved_.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        transition(cmd, depth_resolved_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
-        VkImageCopy copy{};
-        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-        copy.extent = {out_w, out_h, 1};
-        vkCmdCopyImage(cmd, depth_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth_resolved_.image,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        transition(cmd, depth_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
-    }
+    // A copy of the depth (with MSAA its sample 0 was resolved; with the
+    // sun's mask it was copied for it, and the colour since draws none)
+    if (!msaa && !depth_copied) copy_world_depth(cmd, out_w, out_h);
     Image& dsrc = depth_resolved_;
     transition(cmd, dsrc, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     if (ao_on) {
@@ -3391,7 +3546,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
         drawn_w_ = f.out_w, drawn_h_ = f.out_h;
     }
-    gpu_ao_marked_ = false;
+    gpu_ao_marked_ = gpu_sun_marked_ = false;
     if (gpu_times_) {
         vkCmdResetQueryPool(cmd, gpu_times_, 0, GPU_MARKS);
         gpu_time_mark(cmd, GPU_START);
@@ -3532,11 +3687,12 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
     if (++gpu_frames_ < 300) return;
     auto avg = [&](uint32_t i) { return gpu_sum_[i] / gpu_frames_; };
     // The 3D pass runs from the shadows to its end, around the occlusion
-    double world = avg(GPU_AO_FROM) + avg(GPU_WORLD);
-    printf("[gpu] ms/image %ux%u: total %.2f | uploads %.2f  rt build %.2f  shadows %.2f  3D %.2f  AO %.2f  "
+    // (and the sun's shadow mask, record_sun_mask: sun)
+    double world = avg(GPU_SUN_FROM) + avg(GPU_AO_FROM) + avg(GPU_WORLD);
+    printf("[gpu] ms/image %ux%u: total %.2f | uploads %.2f  rt build %.2f  shadows %.2f  3D %.2f  AO %.2f  sun %.2f  "
            "DLAA %.2f  bloom %.2f  diffusion %.2f  exposure %.2f  compose %.2f  (%zu traced triangles)\n",
-           out_w, out_h, avg(0), avg(GPU_UPLOADS), avg(GPU_RT), avg(GPU_SHADOWS), world, avg(GPU_AO_TO), avg(GPU_DLAA),
-           avg(GPU_BLOOM), avg(GPU_DIFFUSION), avg(GPU_EXPOSURE), avg(GPU_COMPOSE),
+           out_w, out_h, avg(0), avg(GPU_UPLOADS), avg(GPU_RT), avg(GPU_SHADOWS), world, avg(GPU_AO_TO), avg(GPU_SUN_TO),
+           avg(GPU_DLAA), avg(GPU_BLOOM), avg(GPU_DIFFUSION), avg(GPU_EXPOSURE), avg(GPU_COMPOSE),
            rt_frame_ ? rt_.triangles() : size_t(0));
     // ... and what the traced structure took: built anew for a new game
     // frame, refitted for an image between two, kept for one like the last;
@@ -3595,10 +3751,10 @@ std::string R3DRenderer::recent_gpu() {
     const double* g = gpu_recent_;
     char text[400];
     snprintf(text, sizeof(text),
-             "gpu ms/image %ux%u: total %.2f | uploads %.2f  rt build %.2f  shadows %.2f  3D %.2f  AO %.2f  DLAA %.2f  "
+             "gpu ms/image %ux%u: total %.2f | uploads %.2f  rt build %.2f  shadows %.2f  3D %.2f  AO %.2f  sun %.2f  DLAA %.2f  "
              "bloom %.2f  diffusion %.2f  exposure %.2f  compose %.2f  (%zu traced triangles)",
-             recent_w_, recent_h_, g[0], g[GPU_UPLOADS], g[GPU_RT], g[GPU_SHADOWS], g[GPU_AO_FROM] + g[GPU_WORLD], g[GPU_AO_TO],
-             g[GPU_DLAA], g[GPU_BLOOM], g[GPU_DIFFUSION], g[GPU_EXPOSURE], g[GPU_COMPOSE], rt_frame_ ? rt_.triangles() : size_t(0));
+             recent_w_, recent_h_, g[0], g[GPU_UPLOADS], g[GPU_RT], g[GPU_SHADOWS], g[GPU_SUN_FROM] + g[GPU_AO_FROM] + g[GPU_WORLD],
+             g[GPU_AO_TO], g[GPU_SUN_TO], g[GPU_DLAA], g[GPU_BLOOM], g[GPU_DIFFUSION], g[GPU_EXPOSURE], g[GPU_COMPOSE], rt_frame_ ? rt_.triangles() : size_t(0));
     return text;
 }
 
@@ -3625,7 +3781,7 @@ void R3DRenderer::shutdown() {
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
     for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
-                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1], &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
+                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1], &sun_raw_, &sun_mask_, &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);

@@ -35,6 +35,10 @@ layout(set = 1, binding = 0) uniform sampler2D shadow_map;     // sun shadows (d
 layout(set = 1, binding = 1) uniform sampler2D scene_depth;    // the opaque world's depth (soft particles)
 layout(set = 1, binding = 2) uniform sampler2D car_probes;     // the cars' light probes (car_probe.frag)
 layout(set = 1, binding = 3) uniform sampler2D layer2d_back;   // the 2D layer behind, for the haze (haze_appears)
+// The sun's traced shadows over the opaque world, drawn before its colour
+// (sun_filter.frag): r the light, g 1 where there is one (0, or a 1x1
+// stand-in: traced here as before)
+layout(set = 1, binding = 4) uniform sampler2D sun_mask;
 
 #define ATMOSPHERE_BINDING 2
 #define ATMOSPHERE_BACKDROP
@@ -143,53 +147,24 @@ vec2 car_light() {
 // two of the four, opposite each other, and its neighbours to the side and
 // above or below the other two (sun_probe); main() compares them across each
 // block of 2x2 pixels, so half the rays find the same penumbra
-const float SUN_RANGE = 2000.0;   // how far a sun ray is followed (view units)
-struct SunRays {
-    vec3 origin, near, L, X, Y;
-    float turn;
-    bool apart;
-};
+#include "sun_rays.glsl"
 SunRays sun_rays(vec3 n) {
-    SunRays r;
     float nl = length(n);
-    vec3 N = nl > 0.0 ? n / nl : vec3(0.0);
     // (the cars in viewports of their own: towards the world's sun, whose
     // shadows they take, rather than the one the game lights them with)
-    r.L = normalize((flags & CAR) != 0u ? atm.sun.xyz : vp.sun.xyz);
-    // Off the surface by a little more as it gets farther (depth precision),
-    // and more on surfaces the sun grazes (boards and walls side-on to it), whose
-    // rays otherwise met the surface itself: dark specks
-    float graze = 1.0 + 3.0 * (1.0 - clamp(abs(dot(N, r.L)), 0.0, 1.0));
-    vec3 off = (N * 1.5 * graze + r.L * 0.5) * (0.02 + 0.0015 * length(view_pos));
-    r.origin = view_pos + off;
-    // That lift grows to half a metre and more on the road 100 m away under a
-    // low sun, above the underside of a car standing there: the far cars cast
-    // no shadow around their tyres, or none at all, and seemed to hover. Where
-    // it is more than 15 cm the models that move (the cars, the people) are
-    // traced apart, from 15 cm off the surface: nothing of the scenery is
-    // among them to meet the ray at once. (Not for their own surfaces, which would)
-    float reach = length(off);
-    r.apart = reach > 0.15 && (flags & (ACTOR | CAR)) == 0u;
-    r.near = view_pos + off * (0.15 / max(reach, 0.15));
-    r.X = normalize(cross(abs(r.L.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), r.L));
-    r.Y = cross(r.L, r.X);
-    // The same spread for every pixel (turned each image only with DLAA,
-    // which averages it): turned per pixel, the penumbra was a pattern of dots
-    // fixed to the screen, which crawled over the scenery as the camera moved
-    r.turn = atm.rt.w * 6.2831853;
-    return r;
+    return sun_rays_at(view_pos, nl > 0.0 ? n / nl : vec3(0.0), normalize((flags & CAR) != 0u ? atm.sun.xyz : vp.sun.xyz),
+                       (flags & (ACTOR | CAR)) != 0u);
 }
+// The same spread for every pixel (turned each image only with DLAA,
+// which averages it): turned per pixel, the penumbra was a pattern of dots
+// fixed to the screen, which crawled over the scenery as the camera moved
+float sun_turn() { return atm.rt.w * 6.2831853; }
 // How much of the sun's light comes from the point of its disc at the angle
 // a, the share `radius` of the way out from its middle: 1, 0 behind something
 // solid, in between through foliage
 float sun_ray(SunRays r, float a, float radius) {
-    vec3 dir = normalize(r.L + (r.X * cos(a) + r.Y * sin(a)) * radius);
-    // (a car in a viewport of its own: the scenery only, not its own bodywork
-    // nor the other cars)
-    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
-    if (!r.apart) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW | RT_ACTOR);
-    float light = rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
-    return light > 0.0 ? light * rt_light(r.near, dir, min(SUN_RANGE, 60.0), RT_ACTOR) : 0.0;
+    float hit;
+    return sun_light_hit(r, sun_dir(r, a, radius), (flags & CAR) != 0u, hit);
 }
 // (A fractional part in rt.z: every pixel traces the four rim rays itself, as before, for comparing)
 bool sun_probe_alone() { return fract(atm.rt.z) > 0.4; }
@@ -199,7 +174,7 @@ float sun_pair() { return float((int(gl_FragCoord.x) + int(gl_FragCoord.y)) & 1)
 // The light of this pixel's two rim rays: x their sum (0 to 2), y how far apart they are
 vec2 sun_probe(vec3 n) {
     SunRays r = sun_rays(n);
-    float a = r.turn + sun_pair() * 1.5707963;
+    float a = sun_turn() + sun_pair() * 1.5707963;
     float one = sun_ray(r, a, atm.rt.y), other = sun_ray(r, a + 3.1415927, atm.rt.y);
     if (!sun_probe_alone()) return vec2(one + other, abs(one - other));
     float third = sun_ray(r, a + 1.5707963, atm.rt.y), fourth = sun_ray(r, a + 4.7123890, atm.rt.y);
@@ -239,7 +214,7 @@ vec4 sun_disc(vec3 n, vec2 probe, vec2 across) {
     if (sun_probe_alone()) {
         rim *= 2.0;
     } else {
-        float a = r.turn + (1.0 - sun_pair()) * 1.5707963;
+        float a = sun_turn() + (1.0 - sun_pair()) * 1.5707963;
         rim += sun_ray(r, a, atm.rt.y) + sun_ray(r, a + 3.1415927, atm.rt.y);
     }
     bool alone = sun_disc_alone();
@@ -247,7 +222,7 @@ vec4 sun_disc(vec3 n, vec2 probe, vec2 across) {
     int from = alone ? 0 : at.x + 2 * at.y, stride = alone ? 1 : 4, count = quarter * 4;
     float lit = 0.0;
     for (int i = from; i < count; i += stride)
-        lit += sun_ray(r, float(i) * 2.3999632 + r.turn, sqrt((float(i) + 0.5) / float(count)) * atm.rt.y);
+        lit += sun_ray(r, float(i) * 2.3999632 + sun_turn(), sqrt((float(i) + 0.5) / float(count)) * atm.rt.y);
     return vec4(alone ? lit * 0.25 : lit, float(quarter), 1.0, rim);
 }
 // disc: sun_disc here; block: the light and the count of the disc's rays of
@@ -660,6 +635,20 @@ void main() {
     if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
     if (DEPTH_PREPASS) {
         opaque_coverage(t.a);
+        // With the sun's shadow mask (R3DRenderer::record_sun_mask): the
+        // surface's normal, and whether the mask traces its shadow (1; 2 on
+        // one of the models that move). Not on the cars in viewports of
+        // their own (their sun is another), nor where the sun does not reach
+        // (the colour pass sees to those as before). The colour draws over
+        // it; the pre-pass without the mask (opaque_prepass_) writes none of it
+        float traced = 0.0;
+#ifdef RAY_TRACING
+        if ((flags & (LUMINOUS | RAIN | FIXED_SHADE | CAR)) == 0u && dot(vp.sun.xyz, normal) > 0.0 && sun_traced())
+            traced = (flags & ACTOR) != 0u ? 2.0 : 1.0;
+#endif
+        float nl = length(normal);
+        out_color = vec4(nl > 0.0 ? normal / nl : vec3(0.0), traced);
+        out_glow = vec4(0.0);
         return;
     }
     // Our rain (r3d_rain.cpp): a streak lit like the fog around it, brightest
@@ -677,13 +666,19 @@ void main() {
     float s = 0.0;
     bool sunlit = false;      // the sun lights it: its shadows are looked for
     vec2 sun_count = vec2(-1.0, 0.0);   // traced shadows: this pixel's two rays (sun_probe), -1 where there are none
+    float sun_masked = -1.0;   // ... or the light the mask drawn before says (sun_mask), -1 where it has none
     if ((flags & (LUMINOUS | RAIN)) == 0u) {
         s = (flags & FIXED_SHADE) != 0u ? fixed_shade : dot(vp.sun.xyz, n);
         s = clamp(s, -1.0, 1.0);
         s = max(s, 0.0);
         sunlit = (flags & FIXED_SHADE) == 0u && s > 0.0;
 #ifdef RAY_TRACING
-        if (sunlit && sun_traced()) sun_count = sun_probe(n);
+        if (sunlit && sun_traced()) {
+            vec2 m = vp.quality.x > 0.0 ? texelFetch(sun_mask, min(ivec2(gl_FragCoord.xy), textureSize(sun_mask, 0) - 1), 0).rg
+                                        : vec2(0.0);
+            if (m.y > 0.5) sun_masked = m.x;
+            else sun_count = sun_probe(n);
+        }
 #endif
     }
     // Its neighbours' counts in the block of 2x2 pixels, taken here where
@@ -705,7 +700,9 @@ void main() {
     if ((flags & (LUMINOUS | RAIN)) == 0u) {
         if (sunlit) {
 #ifdef RAY_TRACING
-            float shade = sun_count.x >= 0.0 ? traced_shadow(sun_part, sun_block) : sun_shadow(n);
+            float shade = sun_masked >= 0.0  ? mix(1.0, sun_masked, atm.shadow.x)
+                          : sun_count.x >= 0.0 ? traced_shadow(sun_part, sun_block)
+                                               : sun_shadow(n);
 #else
             float shade = sun_shadow(n);
 #endif

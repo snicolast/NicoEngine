@@ -360,6 +360,8 @@ private:
         bool once = false;                     // blended once at each pixel: only where the stencil
                                                // is still clear, and it is marked (the cars' patch, blob_)
         bool prepass = false;                  // r3d.frag's DEPTH_PREPASS: what decides the depth only
+        bool first_only = false;               // colour writes into the first attachment only (where the
+                                               // GPU lets each attachment have its own: independentBlend)
     };
     VkPipeline make_pipeline(const PipelineDesc& d);
     void bind_scene_image(VkImageView view, VkImageView alpha);
@@ -394,7 +396,8 @@ private:
     void record_uploads(const Frame& f);
     void record_shadows(const Frame& f);
     void record_world(const Frame& f);
-    void record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on);
+    // (depth_copied: depth_resolved_ already holds it, record_sun_mask)
+    void record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on, bool depth_copied);
     void record_dlaa(const Frame& f);
     void record_alpha(const Frame& f);
     ComposePush compose_push(const Frame& f) const;
@@ -465,6 +468,14 @@ private:
     int ao_hist_k_ = 0;               // the last written
     uint32_t ao_image_ = 0;           // the images' count (which rays of the spread each pixel traces, ao.frag)
     float ao_prev_w_ = 0, ao_prev_h_ = 0;   // the part drawn in the last image
+    // The sun's traced shadows over the opaque world, drawn between its depth
+    // and its colour (record_sun_mask), with DLAA: one ray a pixel and how far
+    // away what it met is (sun_trace.frag, RG16F), then smoothed over each
+    // penumbra (sun_filter.frag, RG8: the light, 1 where there is one)
+    Image sun_raw_, sun_mask_;
+    uint32_t sun_image_ = 0;   // the images' count (another point of the sun's disc in each)
+    void record_sun_mask(const Frame& f, const R3DViewport& w);
+    void copy_world_depth(VkCommandBuffer cmd, uint32_t w, uint32_t h);   // depth_ into depth_resolved_ (no MSAA)
     float ao_strength_ = 0;
     float sun_ = 0;
     float self_lit_ = 1;
@@ -490,6 +501,7 @@ private:
     R3DRayTracer rt_;
     int ray_tracing_ = 2;
     bool rt_frame_ = false;            // something is traced this frame (the structures are built)
+    bool rt_sun_ = false;              // ... the sun's shadows among it, everywhere (not NICO_RT_SPLIT)
     bool rt_ao_ = false;               // the ambient occlusion is traced this frame
     int gi_ = 1;                       // GLOBAL ILLUMINATION: 0 off, 1 on
     bool rt_gi_ = false;               // ... and traced this frame
@@ -523,7 +535,7 @@ private:
     // Measurement (NICO_GPU_TIME): GPU time of each pass of the
     // frame, averaged over 300 frames and printed. Timestamps in this order
     enum GpuMark : uint32_t {
-        GPU_START, GPU_UPLOADS, GPU_RT, GPU_SHADOWS, GPU_AO_FROM, GPU_AO_TO, GPU_WORLD, GPU_DLAA, GPU_BLOOM,
+        GPU_START, GPU_UPLOADS, GPU_RT, GPU_SHADOWS, GPU_SUN_FROM, GPU_SUN_TO, GPU_AO_FROM, GPU_AO_TO, GPU_WORLD, GPU_DLAA, GPU_BLOOM,
         GPU_DIFFUSION, GPU_EXPOSURE, GPU_COMPOSE, GPU_MARKS
     };
     VkQueryPool gpu_times_ = VK_NULL_HANDLE;
@@ -537,6 +549,7 @@ private:
     std::string gpu_worst_;
     std::mutex gpu_worst_mutex_;
     bool gpu_ao_marked_ = false;       // this frame's ambient occlusion has its two marks
+    bool gpu_sun_marked_ = false;      // ... and the sun's shadow mask (record_sun_mask)
     void gpu_time_mark(VkCommandBuffer cmd, uint32_t index);
     void gpu_time_report(uint32_t out_w, uint32_t out_h);
     // Dynamic resolution: the share of the full 3D size drawn each way (1:
@@ -649,6 +662,10 @@ private:
     // (2: the cars' light probes, car_probe_; r3d_aux_probe_set_: the shadow map, the
     // others stand-ins, for the pass that takes the probes into car_probe_)
     VkDescriptorSet r3d_aux_probe_set_ = VK_NULL_HANDLE;
+    // (4: the sun's shadow mask, sun_mask_; r3d_aux_masked_set_: as
+    // r3d_aux_opaque_set_ with it, for the opaque world's colour after it.
+    // The others: a stand-in, blank_color_, which says there is none)
+    VkDescriptorSet r3d_aux_masked_set_ = VK_NULL_HANDLE;
     // Composition, set 1: 0 bloom, 1 exposure, 2 diffusion, 3 tight bloom.
     // compose_fx_set_: all four; compose_fx_inner_set_: the bloom and diffusion
     // stand-ins (the sky glow into bloom_a_, the scene into diff_a_);
@@ -664,6 +681,9 @@ private:
     // The opaque surfaces' depth first, then their colour where it is the
     // nearest only (each pixel shaded once; r3d.frag's DEPTH_PREPASS)
     VkPipeline opaque_prepass_ = VK_NULL_HANDLE, opaque_shaded_ = VK_NULL_HANDLE;
+    // ... the same depth with the surfaces' normals into the colour image,
+    // for the sun's shadow mask (record_sun_mask) drawn between the two
+    VkPipeline opaque_prepass_normals_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout bloom_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet bloom_sets_[4] = {};   // sources: glow_, bloom_a_, bloom_b_, bloom_c_
     VkPipelineLayout bloom_layout_ = VK_NULL_HANDLE;
@@ -677,6 +697,10 @@ private:
     VkPipeline ao_history_ = VK_NULL_HANDLE;
     VkPipelineLayout ao_layout_ = VK_NULL_HANDLE;
     VkPipeline ao_pass_ = VK_NULL_HANDLE, ao_apply_ = VK_NULL_HANDLE, ao_apply_glow_ = VK_NULL_HANDLE;
+    // The sun's shadow mask, in the occlusion's layout: world depth, the
+    // normals (color_), and for the filter the rays (sun_raw_)
+    VkDescriptorSet sun_trace_set_ = VK_NULL_HANDLE, sun_filter_set_ = VK_NULL_HANDLE;
+    VkPipeline sun_trace_ = VK_NULL_HANDLE, sun_filter_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout alpha_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet alpha_set_ = VK_NULL_HANDLE;   // jittered alpha, motion vectors, history
     VkPipelineLayout alpha_layout_ = VK_NULL_HANDLE;

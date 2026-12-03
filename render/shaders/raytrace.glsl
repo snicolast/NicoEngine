@@ -112,10 +112,13 @@ float cutout_solid(uint index, vec2 bary, int level) {
 // nearest texel, the shadow of a tree was made of the squares of its texture,
 // one copy for every ray of the sun's disc, and where the rays turn from image
 // to image for DLAA the squares came and went: dots that flickered)
-float rt_light(vec3 origin, vec3 dir, float range, uint mask) {
+// hit: how far along the ray the nearest of what took some of the light
+// lies (range where nothing did), for how soft a shadow is (sun_filter.frag)
+float rt_light_hit(vec3 origin, vec3 dir, float range, uint mask, out float hit) {
     rayQueryEXT q;
     rayQueryInitializeEXT(q, world_rays, gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, dir, range);
     float light = 1.0;
+    hit = range;
     while (rayQueryProceedEXT(q)) {
         if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT) {
             uint level = uint(rayQueryGetIntersectionInstanceIdEXT(q, false));
@@ -123,13 +126,22 @@ float rt_light(vec3 origin, vec3 dir, float range, uint mask) {
                          uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
             // The disc (some 0.03 across) blurs a caster 6 units away over a
             // texel of foliage or so: a level coarser every time that doubles
-            int mip = int(log2(max(rayQueryGetIntersectionTEXT(q, false) / 6.0, 1.0)) + 0.5);
+            float t = rayQueryGetIntersectionTEXT(q, false);
+            int mip = int(log2(max(t / 6.0, 1.0)) + 0.5);
             if (glow_sprite(cutouts[index].flags)) continue;   // (a camera flash: no shadow)
-            light *= 1.0 - cutout_solid(index, rayQueryGetIntersectionBarycentricsEXT(q, false), mip);
+            float solid = cutout_solid(index, rayQueryGetIntersectionBarycentricsEXT(q, false), mip);
+            if (solid > 0.0) hit = min(hit, t);
+            light *= 1.0 - solid;
             if (light < 0.02) rayQueryConfirmIntersectionEXT(q);
         }
     }
-    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : light;
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) return light;
+    hit = min(hit, rayQueryGetIntersectionTEXT(q, true));
+    return 0.0;
+}
+float rt_light(vec3 origin, vec3 dir, float range, uint mask) {
+    float hit;
+    return rt_light_hit(origin, dir, range, mask, hit);
 }
 
 // Distance to the first surface along `dir` (view space, normalised) from

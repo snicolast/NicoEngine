@@ -20,27 +20,10 @@ bool R3DRayTracer::create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlag
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.pNext = &fi;
     ai.allocationSize = req.size;
-    // What the CPU writes goes to the GPU's own memory where the CPU can
-    // write it (the BAR: 256 MB on most discrete GPUs, all of it with
-    // resizable BAR), as the renderer's vertices do: the shaders read a
-    // triangle's texture and colour (cutouts_) for every candidate a ray
-    // meets, and from the system's memory each read crossed the bus. It is
-    // only ever written (memcpy), never read back: write-combined memory.
-    // Otherwise, or with NICO_RT_SYSTEM_MEMORY, the system's memory as before
-    const VkMemoryPropertyFlags writable = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    static const bool system_only = nico::env("NICO_RT_SYSTEM_MEMORY") != nullptr;   // debugging aid, to compare
-    VkResult r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    b.device_local = false;
-    if (host && !system_only) {
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, writable | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (ai.memoryTypeIndex != UINT32_MAX) r = vkAllocateMemory(dev_, &ai, nullptr, &b.memory);
-        b.device_local = r == VK_SUCCESS;
-    }
-    if (r != VK_SUCCESS) {
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host ? writable : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (ai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
-        b.device_local = !host;
-    }
+    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                                                                   : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
     vkBindBufferMemory(dev_, b.buffer, b.memory, 0);
     if (host) vkMapMemory(dev_, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped);
     VkBufferDeviceAddressInfo addr{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
@@ -107,15 +90,6 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true) ||
         !create_buffer(cutouts_, HEADER + VkDeviceSize(cap) * sizeof(Cutout), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true))
         return false;
-    {   // (where they went, once per place)
-        static int said = -1;
-        const int now = (positions_.device_local ? 1 : 0) + (cutouts_.device_local ? 2 : 0);
-        if (now != said) {
-            said = now;
-            printf("[vulkan] ray tracing inputs in %s memory\n",
-                   now == 3 ? "the GPU's own" : now == 0 ? "system" : "partly the GPU's own, partly system");
-        }
-    }
     // Each level sized for all of them (either may hold most of the world)
     Level sizing;
     sizing.solid = sizing.cut = cap;

@@ -96,6 +96,19 @@ void each_setting(C& c, const Controls& first, F&& f) {
     hide.choices.assign(std::begin(HIDE), std::end(HIDE));
     hide.hint = "A sight that has not moved, fired or reloaded for so long is hidden until its gun moves again";
     f(std::move(hide), &c.sight_hide);
+    // (listed last, and on the Mouse page all the same: a page has the settings of its group, wherever they come)
+    Setting second = setting("second_mouse", "Mouse", "Second mouse", Setting::Kind::Switch, c.second_mouse, first.second_mouse);
+    second.hint = "A second mouse, or a light gun seen as one, becomes player 2's gun when it fires during a game. "
+                  "Off: every mouse moves player 1's sight. The page Gun test shows them all and picks each player's";
+    f(std::move(second), &c.second_mouse);
+    Setting confine = setting("mouse_confine", "Mouse", "Keep the pointer in the window", Setting::Kind::Switch, c.confine, first.confine);
+    confine.hint = "While the game plays, the pointer cannot leave the window (with two mice as two guns it never can: both move it)";
+    f(std::move(confine), &c.confine);
+    for (int p = 0; p < 2; p++) {
+        Setting gun = setting(p ? "gun_p2" : "gun_p1", "Mouse", p ? "Player 2's gun" : "Player 1's gun", Setting::Kind::Kept, c.gun[p], first.gun[p]);
+        gun.hint = "The mouse or light gun picked on the page Gun test (0: none)";
+        f(std::move(gun), &c.gun[p]);
+    }
 }
 
 // A pad's two sticks as one push, each with a round dead zone and its travel
@@ -113,6 +126,12 @@ void push(const nico::Pad& pad, float& x, float& y, float& tilt) {
 }
 
 }   // namespace
+
+int mouse_key(const std::string& id) {
+    uint32_t h = 2166136261u;   // FNV-1a
+    for (char ch : id) h = (h ^ uint8_t(ch)) * 16777619u;
+    return int(h % 999999u) + 1;
+}
 
 std::vector<nico::Setting> Shooters::settings() const {
     std::vector<nico::Setting> out;
@@ -142,6 +161,7 @@ std::vector<std::string> Shooters::lines() const {
     };
     std::vector<std::string> out = {key(c.key_coin) + ": coin   " + key(c.key_start) + ": START   6 and 2: player 2's   F2: TEST   F3: SERVICE"};
     if (c.mouse) out.push_back(std::string("Mouse: player 1's gun; left fires, right reloads") + (c.edge_reload ? " (so does a shot outside the picture)" : ""));
+    if (c.mouse && c.second_mouse) out.push_back("  A second mouse or light gun that fires during a game is player 2's");
     out.push_back(std::string("Pad: the sticks") + (c.gyro ? " and turning it" : "") + " move the sight, " + any(c.pad_fire) + " fires,");
     out.push_back("  " + any(c.pad_reload) + " reloads, " + pad(c.pad_coin) + " coin, " + pad(c.pad_start) + " joins the game");
     out.push_back("  The first pad is player 1's, with the mouse; the others are player 2's");
@@ -193,7 +213,29 @@ void Shooters::assist(PadState& pad, const Seen& seen, float dt, float tilt, flo
     pad.lock[0] = cx, pad.lock[1] = cy;
 }
 
-const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now) {
+Shooters::MouseSeen& Shooters::seen_mouse(const nico::Mouse& m, bool& first) {
+    for (MouseSeen& was : mice_seen_)
+        if (was.id == m.id) return first = false, was;
+    first = true;
+    mice_seen_.push_back({m.id, m.presses, m.heard});
+    return mice_seen_.back();
+}
+
+void Shooters::seen(const std::vector<nico::Mouse>& mice) {
+    for (const nico::Mouse& m : mice) {
+        bool first = false;
+        MouseSeen& was = seen_mouse(m, first);
+        was.presses = m.presses, was.heard = m.heard;
+    }
+}
+
+int Shooters::player_of(const std::string& id) const {
+    if (id.empty()) return -1;
+    return id == mouse_of_[0] ? 0 : id == mouse_of_[1] ? 1 : -1;
+}
+
+const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer,
+                           const std::vector<nico::Mouse>* mice, const Seen& seen, double now) {
     Guns& d = d_;
     const float dt = last_ < 0 ? 0.0f : std::clamp(float(now - last_), 0.0f, 0.05f);
     last_ = now;
@@ -203,9 +245,10 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     d.coin[0] = d.coin[1] = d.start[0] = d.start[1] = d.test = d.service = false;
     if (!keys) {   // nothing is held; the guns stay where they point
         // (the click or the button that brings the game back fires no shot)
-        mouse_blocked_ = true;
+        mouse_blocked_ = gun_blocked_[0] = gun_blocked_[1] = true;
         for (PadState& s : pad_) s.blocked = true, s.full_tilt = 0;
         coin_until_ = -1;
+        if (mice) this->seen(*mice);
         return d;
     }
 
@@ -217,9 +260,106 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     d.start[0] = down(c.key_start);
     d.coin[1] = down('6'), d.start[1] = down('2');
     d.test = down(KEY_F2), d.service = down(KEY_F3);
+    // (a shot outside the picture, or on its very edge, where a light gun
+    // puts one that misses the screen: a reload)
+    auto off_picture = [&](float x, float y) { return x <= -reach || y <= 0 || x >= 1 + reach || y >= 1; };
+
+    // The mice read by themselves: which is whose gun. A gun picked on "Gun
+    // test" is its player's from the moment it is listed; else a second
+    // mouse that fires during a game is player 2's (unless a pad of player
+    // 2's is in the game), and player 1's the one that fired before it
+    const nico::Mouse* own[2] = {nullptr, nullptr};
+    bool fired[2] = {false, false};   // each player's mouse, just now
+    if (c.mouse && c.second_mouse && mice) {
+        if (c.gun[0] != picked_[0] || c.gun[1] != picked_[1]) {   // (another choice: from scratch)
+            mouse_of_[0].clear(), mouse_of_[1].clear();
+            mouse_placed_[0] = mouse_placed_[1] = false;
+            picked_[0] = c.gun[0], picked_[1] = c.gun[1];
+        }
+        for (const nico::Mouse& m : *mice)
+            for (int p = 0; p < 2; p++)
+                if (c.gun[p] && mouse_of_[p].empty() && mouse_key(m.id) == c.gun[p] && m.id != mouse_of_[1 - p])
+                    mouse_of_[p] = m.id, mouse_placed_[p] = false;
+        int pads = 0;
+        for (int i = 0; devices && i < nico::Devices::PADS; i++) pads += devices->pad(i).connected ? 1 : 0;
+        const bool joins = (seen.playing[0] || seen.playing[1]) && !(seen.playing[1] && pads > 1);
+        std::vector<const std::string*> fired_now;
+        for (const nico::Mouse& m : *mice) {
+            bool first = false;
+            MouseSeen& was = seen_mouse(m, first);
+            const bool shot = !first && m.presses > was.presses, heard = !first && m.heard > was.heard;
+            was.presses = m.presses, was.heard = m.heard;
+            // (only player 2's gun picked: the first other one heard is player 1's)
+            if (mouse_of_[0].empty() && !mouse_of_[1].empty() && m.id != mouse_of_[1] && heard) mouse_of_[0] = m.id, mouse_placed_[0] = false;
+            if (!shot) continue;
+            fired_now.push_back(&m.id);
+            const std::string first_gun = !mouse_of_[0].empty() ? mouse_of_[0] : last_fired_;
+            if (mouse_of_[1].empty() && joins && !first_gun.empty() && m.id != first_gun) {
+                mouse_of_[0] = first_gun, mouse_of_[1] = m.id;
+                mouse_placed_[0] = mouse_placed_[1] = false;
+            }
+            if (mouse_of_[1].empty()) last_fired_ = m.id;
+        }
+        for (int p = 0; p < 2; p++) {
+            for (const nico::Mouse& m : *mice)
+                if (m.id == mouse_of_[p]) own[p] = &m;
+            for (const std::string* id : fired_now) fired[p] = fired[p] || (own[p] && *id == own[p]->id);
+        }
+    } else if (!c.mouse || !c.second_mouse) {
+        mouse_of_[0].clear(), mouse_of_[1].clear(), last_fired_.clear();
+        if (mice) this->seen(*mice);
+    }
+
+    // A player's own mouse as their gun: a light gun points where it says;
+    // a mouse moves the sight by as much as it moves, from where player 1's
+    // pointer was (player 2's: where the mouse first was), kept on the
+    // picture. true: it moved
+    auto mouse_gun = [&](int p, const nico::Mouse& m, bool& fire, bool& reload) {
+        fire = m.left, reload = m.right || m.middle;   // (light guns that move reload to another button send the middle one)
+        if (gun_blocked_[p]) {
+            if (fire || reload) fire = reload = false;
+            else gun_blocked_[p] = false;
+        }
+        if (!m.placed) return false;
+        float x, y;
+        if (m.absolute) {
+            x = m.at[0], y = m.at[1];
+        } else if (!mouse_placed_[p]) {
+            const bool from_pointer = p == 0 && pointer;
+            x = from_pointer ? pointer[0] : m.at[0], y = from_pointer ? pointer[1] : m.at[1];
+        } else {
+            x = mouse_at_[p][0] + m.at[0] - mouse_was_[p][0], y = mouse_at_[p][1] + m.at[1] - mouse_was_[p][1];
+        }
+        if (!m.absolute) x = std::clamp(x, -reach, 1 + reach), y = std::clamp(y, 0.0f, 1.0f);
+        const bool moved = !mouse_placed_[p] || std::fabs(x - mouse_at_[p][0]) > 1e-4f || std::fabs(y - mouse_at_[p][1]) > 1e-4f;
+        mouse_at_[p][0] = x, mouse_at_[p][1] = y;
+        mouse_was_[p][0] = m.at[0], mouse_was_[p][1] = m.at[1];
+        mouse_placed_[p] = true;
+        if (c.edge_reload && fire && off_picture(x, y)) fire = false, reload = true;
+        return moved;
+    };
 
     // The mouse is player 1's gun: once it moves it aims, and its buttons are the gun's
-    if (c.mouse) {
+    if (c.mouse && two_mice()) {   // (each mouse its own gun: the buttons the system has are both mice's)
+        for (int p = 0; p < 2; p++) {
+            if (!own[p]) continue;
+            bool fire = false, reload = false;
+            if (mouse_gun(p, *own[p], fire, reload)) {
+                gun_moved_[p] = now;
+                if (p == 0) first_pad_aims_ = -1;
+                else second_pad_aims_ = -1;
+            }
+            if (fire || reload) gun_moved_[p] = now;
+            if ((p == 0 ? first_pad_aims_ : second_pad_aims_) < 0 && mouse_placed_[p]) {
+                at_[p][0] = mouse_at_[p][0], at_[p][1] = mouse_at_[p][1];
+                d.gun[p].aims = true;
+            }
+            d.gun[p].trigger = fire, d.gun[p].reload = reload;
+            // (a shot of player 2's gun while only player 1 plays: player 2 joins, as with a pad's START)
+            if (p == 1 && fired[1] && !seen.playing[1] && seen.playing[0]) d.gun[1].join = true;
+            in_hand_[p] = in_hand_[p] || now - gun_moved_[p] < USED;
+        }
+    } else if (c.mouse) {
         bool fire = down(MOUSE_LEFT), reload = down(MOUSE_RIGHT);
         if (mouse_blocked_) {
             if (fire || reload) fire = reload = false;
@@ -231,14 +371,12 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             if (first_pad_aims_ < 0) {
                 at_[0][0] = pointer[0], at_[0][1] = pointer[1];
                 d.gun[0].aims = true;
-                // A shot outside the picture, or on its very edge (where a
-                // light gun puts one that misses the screen), reloads
-                if (c.edge_reload && fire && (pointer[0] <= -reach || pointer[1] <= 0 || pointer[0] >= 1 + reach || pointer[1] >= 1))
-                    fire = false, reload = true;
+                if (c.edge_reload && fire && off_picture(pointer[0], pointer[1])) fire = false, reload = true;
             }
         }
         d.gun[0].trigger = fire, d.gun[0].reload = reload;
     }
+    if (!two_mice()) second_pad_aims_ = -1;
 
     // The pads: the first one plugged in is player 1's, the others player 2's
     int first = -1;
@@ -247,6 +385,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
         const nico::Pad* pad = devices ? &devices->pad(i) : nullptr;
         if (!pad || !pad->connected) {
             if (first_pad_aims_ == i) first_pad_aims_ = -1;   // unplugged: the mouse aims again
+            if (second_pad_aims_ == i) second_pad_aims_ = -1;
             // (its sight stays, for when it comes back)
             s.was = s.locked = s.blocked = s.fire_was = s.reload_was = s.pulled_was[0] = s.pulled_was[1] = false;
             s.full_tilt = 0;
@@ -304,12 +443,14 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             if (tilt > 0 || turned > 0.0005f) aimed = true;
         }
         if (p == 0 && aimed) first_pad_aims_ = i;
-        if (p == 1 || first_pad_aims_ == i) {
+        // (player 2's pad takes the gun from their mouse once that has been still for a moment)
+        if (p == 1 && aimed && two_mice() && now - gun_moved_[1] > 0.5) second_pad_aims_ = i;
+        if (p == 0 ? first_pad_aims_ == i : !two_mice() || second_pad_aims_ == i) {
             at_[p][0] = s.aim[0], at_[p][1] = s.aim[1];
             gun.aims = true;
         } else {   // the mouse aims: the pad's sight waits where the gun points
-            s.aim[0] = std::clamp(at_[0][0], -reach, 1 + reach);
-            s.aim[1] = std::clamp(at_[0][1], 0.0f, 1.0f);
+            s.aim[0] = std::clamp(at_[p][0], -reach, 1 + reach);
+            s.aim[1] = std::clamp(at_[p][1], 0.0f, 1.0f);
         }
 
         bool fire = held(c.pad_fire), reload = held(c.pad_reload);

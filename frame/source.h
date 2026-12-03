@@ -209,6 +209,13 @@ public:
     // picture, or outside it). Not said before a controls(): nowhere known.
     // Its buttons are among the keys (`held`, by their virtual-key codes)
     virtual void pointer(float x, float y) { (void)x, (void)y; }
+    // Every mouse read by itself (controls.h, Mouse), each where it points
+    // as the pointer is: said before each controls(), and while a menu is
+    // shown (its pages may list them). Never said: none
+    virtual void mice(const std::vector<Mouse>& all) { (void)all; }
+    // Whether the pointer is to be kept inside the window while the game
+    // plays (two mice that both move it, for two guns, or a player who asked)
+    virtual bool confine_pointer() const { return false; }
     // As Source's
     virtual void wide(float by) = 0;
     // As Source's, and the game's builder is told (game::live_before_build)

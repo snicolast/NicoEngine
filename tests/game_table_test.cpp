@@ -293,6 +293,76 @@ void test_weather() {
     CHECK(old.weather() == NICO_WEATHER_OWN && g.heard.strikes == 0);
 }
 
+// "Gun test": every mouse and light gun as a row, with its mark where it
+// points; the players' guns picked by firing them, and kept as settings
+void test_gun_test() {
+    g = Made{};
+    GameTable t(&GAME);
+    std::string error;
+    CHECK(t.start("data", "save", "", error));
+    CHECK(t.pages() == std::vector<std::string>{"Gun test"});
+    std::vector<nico::Mouse> mice(3);
+    const char* ids[] = {"a", "b", "quiet"};
+    for (int i = 0; i < 3; i++) mice[size_t(i)].id = ids[i], mice[size_t(i)].name = std::string("Mouse ") + ids[i], mice[size_t(i)].placed = i < 2;
+    mice[0].heard = 1, mice[1].heard = 1;   // ("quiet" has said nothing yet: not listed)
+    mice[0].at[0] = 0.25f, mice[0].at[1] = 0.5f;
+    mice[1].absolute = true, mice[1].at[0] = 0.75f, mice[1].at[1] = 0.5f;
+    t.mice(mice);
+    std::vector<nico::Row> rows = t.rows(0);
+    CHECK(rows.size() == 3 && rows[0].value == "Automatic" && !rows[0].points);
+    CHECK(rows[1].points && rows[1].mark == -1 && rows[1].value == "No player" && rows[1].label.find("Mouse a") != std::string::npos);
+    CHECK(rows[2].points && std::fabs(rows[2].at[0] - 0.75f) < 1e-6f && rows[2].hint.find("light gun") != std::string::npos);
+    CHECK(!t.prompt().on);
+    auto setting = [&](const char* id) {
+        for (const Setting& s : t.settings())
+            if (s.id == id) return s.value;
+        return -12345;
+    };
+
+    // Picked: Enter on the first row, then player 1's gun fired, then player 2's
+    t.ask({nico::Ask::What::Change, 0, 0, 0});
+    nico::Prompt p = t.prompt();
+    CHECK(p.on && p.step == 1 && p.steps == 2 && p.title == "Fire player 1's gun");
+    mice[1].presses++, mice[1].left = true;
+    t.mice(mice);
+    p = t.prompt();
+    CHECK(p.on && p.step == 2 && setting("gun_p1") == nico::gun::mouse_key("b") && setting("gun_p2") == 0);
+    mice[1].presses++;   // (the same gun again: not player 2's)
+    t.mice(mice);
+    CHECK(t.prompt().step == 2);
+    mice[0].presses++;
+    t.mice(mice);
+    CHECK(!t.prompt().on && setting("gun_p2") == nico::gun::mouse_key("a"));
+    rows = t.rows(0);
+    CHECK(rows[0].value == "Picked" && rows[1].value == "Player 2" && rows[1].mark == 1 && rows[2].value == "Player 1" && rows[2].mark == 0);
+    CHECK(rows[2].live == 1.0f);   // (its trigger held)
+
+    // ... and in the game each is its player's gun; the pointer is kept in the window
+    std::set<int> down;
+    const std::function<bool(int)> held = [&](int vk) { return down.count(vk) != 0; };
+    mice[1].left = false;
+    t.mice(mice);
+    t.controls(&held, nullptr, 20.0);
+    CHECK(g.last.gun[0].aims && std::fabs(g.last.gun[0].aim[0] - 0.75f) < 1e-4f && g.last.gun[1].aims && std::fabs(g.last.gun[1].aim[0] - 0.25f) < 1e-4f);
+    CHECK(t.confine_pointer());
+
+    // Picking again, given up at the first step: the guns as they were
+    t.ask({nico::Ask::What::Change, 0, 0, 0});
+    t.ask({nico::Ask::What::Stop, 0, 0, 0});
+    CHECK(!t.prompt().on && setting("gun_p1") == nico::gun::mouse_key("b") && setting("gun_p2") == nico::gun::mouse_key("a"));
+    // ... at the second: only one gun
+    t.ask({nico::Ask::What::Change, 0, 0, 0});
+    mice[0].presses++;
+    t.mice(mice);
+    t.ask({nico::Ask::What::Choose, 0, 0, 0});
+    CHECK(!t.prompt().on && setting("gun_p1") == nico::gun::mouse_key("a") && setting("gun_p2") == 0);
+    // Cleared: automatic
+    t.ask({nico::Ask::What::Clear, 0, 0, 0});
+    CHECK(setting("gun_p1") == 0 && setting("gun_p2") == 0 && t.rows(0)[0].value == "Automatic");
+    // (kept as numbers the file has, and set back from it)
+    CHECK(t.set("gun_p2", nico::gun::mouse_key("b")) && setting("gun_p2") == nico::gun::mouse_key("b"));
+}
+
 }   // namespace
 
 int main() {
@@ -300,7 +370,8 @@ int main() {
     test_settings();
     test_controls();
     test_weather();
+    test_gun_test();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears, the page Gun test: all as expected\n");
     return 0;
 }

@@ -119,7 +119,8 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
         for (int p = 0; p < 2; p++) seen.playing[p] = needs.playing[p] != 0;
         seen.reach = needs.reach;
         seen.targets = &boxes;
-        const gun::Guns& d = guns_.step(held, devices, pointer, seen, now);
+        const gun::Guns& d = guns_.step(held, devices, pointer, mice_given_ ? &mice_ : nullptr, seen, now);
+        stepped_ = true;
         for (int p = 0; p < 2; p++) {
             const gun::Guns::Gun& g = d.gun[p];
             NicoGunState& out = c.gun[p];
@@ -159,6 +160,126 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
     }
     if (game_->controls) game_->controls(&c);
     held_ = nullptr;
+}
+
+void GameTable::mice(const std::vector<Mouse>& all) {
+    if (!uses(NICO_MODULE_GUN)) return;
+    // (a menu over the game: what the mice did there is not the game's)
+    if (mice_given_ && !stepped_) guns_.seen(all);
+    stepped_ = false;
+    mice_ = all;
+    mice_given_ = true;
+    for (const Mouse& m : mice_) {
+        auto was = std::find_if(pick_presses_.begin(), pick_presses_.end(), [&](const auto& p) { return p.first == m.id; });
+        if (was == pick_presses_.end()) {
+            pick_presses_.push_back({m.id, m.presses});
+            continue;
+        }
+        const bool fired = m.presses > was->second;
+        was->second = m.presses;
+        if (fired && picking_) pick(m);
+    }
+}
+
+// "Gun test": a gun fired while the players' guns are picked
+void GameTable::pick(const Mouse& m) {
+    const int key = gun::mouse_key(m.id);
+    if (picking_ == 1) {
+        guns_.controls.gun[0] = key, guns_.controls.gun[1] = 0;
+        picking_ = 2;
+    } else if (picking_ == 2 && key != guns_.controls.gun[0]) {
+        guns_.controls.gun[1] = key;
+        picking_ = 0;
+    }
+}
+
+std::vector<std::string> GameTable::pages() const {
+    if (!uses(NICO_MODULE_GUN)) return {};
+    return {"Gun test"};
+}
+
+std::vector<Row> GameTable::rows(int page) const {
+    std::vector<Row> out;
+    if (page != 0 || !uses(NICO_MODULE_GUN)) return out;
+    const gun::Controls& c = guns_.controls;
+    const bool picked = c.gun[0] || c.gun[1];
+    std::vector<const Mouse*> heard;
+    for (const Mouse& m : mice_)
+        if (m.heard >= 0) heard.push_back(&m);
+    Row guns;
+    guns.group = "The players' guns";
+    guns.label = "Each player's gun";
+    guns.value = picked ? "Picked" : "Automatic";
+    guns.hint = picked ? "Enter: pick them again, by firing player 1's gun and then player 2's. Backspace: automatic again"
+                       : "Enter: pick them, by firing player 1's gun and then player 2's: each is that player's from then on, "
+                         "wherever it is plugged in. Automatic: in a game, the second mouse to fire becomes player 2's gun";
+    if (!c.mouse) guns.hint += ". The mouse gun is off (page Mouse): no mouse is read";
+    else if (!c.second_mouse) guns.hint += ". Second mouse is off (page Mouse): every mouse and gun moves player 1's sight";
+    else if (heard.size() == 1)
+        guns.hint += ". Only one has moved so far: two guns that move this same mark reach the game as one (set each as a mouse of its own in its software)";
+    out.push_back(guns);
+    const double newest = heard.empty() ? 0 : (*std::max_element(heard.begin(), heard.end(), [](const Mouse* a, const Mouse* b) { return a->heard < b->heard; }))->heard;
+    for (size_t i = 0; i < heard.size(); i++) {
+        const Mouse& m = *heard[i];
+        const int key = gun::mouse_key(m.id);
+        const int player = key == c.gun[0] && c.gun[0] ? 0 : key == c.gun[1] && c.gun[1] ? 1 : guns_.player_of(m.id);
+        const bool chosen = (player == 0 && key == c.gun[0]) || (player == 1 && key == c.gun[1]);
+        Row r;
+        r.group = "Every mouse and light gun (move and fire each: each should move only its own mark)";
+        r.label = std::to_string(i + 1) + "   " + (m.name.size() > 40 ? m.name.substr(0, 39) + "..." : m.name);
+        r.value = player < 0 ? "No player" : std::string(player ? "Player 2" : "Player 1") + (chosen ? "" : " (auto)");
+        r.hint = m.absolute ? "Points at the screen (a light gun)" : "Moves the pointer (a mouse)";
+        if (newest - m.heard > 1.0) r.hint += ", idle";
+        r.hint += m.right || m.middle ? ": reload held" : "";
+        r.meter = Row::Meter::Button;
+        r.live = m.left ? 1.0f : 0.0f;
+        r.points = true;
+        r.at[0] = m.placed ? m.at[0] : -10.0f, r.at[1] = m.placed ? m.at[1] : -10.0f;
+        r.mark = player;
+        out.push_back(std::move(r));
+    }
+    if (heard.empty()) {
+        Row none;
+        none.group = "Every mouse and light gun";
+        none.label = "Nothing has moved yet: move a mouse or point a gun at the screen";
+        out.push_back(none);
+    }
+    return out;
+}
+
+Prompt GameTable::prompt() const {
+    Prompt p;
+    if (!picking_ || !uses(NICO_MODULE_GUN)) return p;
+    p.on = true;
+    p.kicker = "GUN TEST";
+    p.step = picking_, p.steps = 2;
+    p.title = picking_ == 1 ? "Fire player 1's gun" : "Fire player 2's gun";
+    p.action = picking_ == 1 ? "Pull its trigger, wherever it points" : "Now the other gun";
+    p.hint = picking_ == 1 ? "Esc: the guns as they were" : "Esc: only one gun; player 2's is then the next other mouse to fire in a game";
+    p.choices = {picking_ == 1 ? "Cancel" : "Only one gun"};
+    return p;
+}
+
+void GameTable::ask(const Ask& what) {
+    if (what.page != 0 || !uses(NICO_MODULE_GUN)) return;
+    gun::Controls& c = guns_.controls;
+    if (picking_) {   // (the window's one choice, or Esc: the same)
+        if (what.what != Ask::What::Choose && what.what != Ask::What::Stop) return;
+        if (picking_ == 1) c.gun[0] = picked_before_[0], c.gun[1] = picked_before_[1];
+        else c.gun[1] = 0;
+        picking_ = 0;
+        return;
+    }
+    if (what.row != 0) return;
+    if (what.what == Ask::What::Change) {
+        picked_before_[0] = c.gun[0], picked_before_[1] = c.gun[1];
+        picking_ = 1;
+        // (the presses so far are not shots)
+        pick_presses_.clear();
+        for (const Mouse& m : mice_) pick_presses_.push_back({m.id, m.presses});
+    } else if (what.what == Ask::What::Clear) {
+        c.gun[0] = c.gun[1] = 0;
+    }
 }
 
 std::vector<std::string> GameTable::keys() const {

@@ -48,6 +48,7 @@
 #include "nico_frame.h"
 #include "nico_games.h"
 #include "real3d_textures.h"
+#include "raw_mice.h"
 #include "sdl_devices.h"
 #include "settings.h"
 #include "smooth_pace.h"
@@ -278,6 +279,7 @@ private:
     void draw_options();
     bool draw_setting_rows();
     bool draw_own_rows();
+    void draw_mark(const nico::Row& r, int number);
     bool draw_game_window(ImVec2 over_min, ImVec2 over_max);
     void say(const std::string& message, bool warning = false) {
         status_ = message;
@@ -480,4 +482,9 @@ private:
     bool menu_has_keys() const { return menu_.is_open() && (options_focused_ || session_.playing()); }
     nico::SettingValues saved_;   // the settings file of the game in hand, as read and as last written
     nico::SdlDevices devices_;   // the gamepads, for a game that runs (and what tells a game of its wheel)
+    nico::RawMice mice_;         // every mouse read by itself (a second one as player 2's gun)
+    // A place in the window (its client pixels) across and down the game's
+    // own screen, as the pointer is given to a game; false: no picture yet
+    bool to_game_screen(POINT at, float out[2]) const;
+    void give_mice(bool in_front);
 };

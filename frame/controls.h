@@ -91,6 +91,22 @@ public:
     virtual bool joysticks(Joysticks* client) = 0;
 };
 
+// A mouse read by itself, one of several, or a light gun that reports as a
+// mouse: each moves on its own, so a second one can be player 2's gun (the
+// light gun module, modules/light_guns.h). Read by whoever has the window
+// (Windows' raw input: input/raw_mice.h). Where it points is across and
+// down the game's own screen, as the pointer's (source.h, Live::pointer)
+struct Mouse {
+    std::string id;          // the device as the system names it: the same each time it is plugged in
+    std::string name;        // its product's name, or its maker's and product's numbers
+    bool absolute = false;   // it says where on the screen it points (a light gun, a tablet); false: it moves (a mouse)
+    bool placed = false;     // where it points is known (a mouse that has not moved yet: not)
+    float at[2] = {0, 0};
+    bool left = false, right = false, middle = false;   // held
+    unsigned presses = 0;    // its left button's presses since it was first seen
+    double heard = -1;       // when it last reported anything, in seconds (only compared with itself); -1: not yet
+};
+
 // A gun's sight, for whoever draws it over the game's picture (the engine
 // draws it: a game played with the light gun module, modules/light_guns.h,
 // gets it from there). Where it points is across and down the game's own

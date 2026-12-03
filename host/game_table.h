@@ -39,7 +39,18 @@ public:
     bool shown() const;
     void stop();
     void devices(Devices* all) { devices_ = all; }
+    // As nico::Live's: the mice are kept for the controls() that comes next
+    // and for the page "Gun test"
+    void mice(const std::vector<Mouse>& all);
     void controls(const std::function<bool(int)>* held, const float* pointer, double now);
+    bool confine_pointer() const { return uses(NICO_MODULE_GUN) && guns_.confines(); }
+    // The pages of a menu the host keeps by itself, as nico::Live's: a game
+    // played with the light guns has "Gun test", every mouse and light gun
+    // with what it does now, where the players' guns are picked by firing them
+    std::vector<std::string> pages() const;
+    std::vector<Row> rows(int page) const;
+    Prompt prompt() const;
+    void ask(const Ask& what);
     std::vector<std::string> keys() const;
     std::vector<Setting> settings() const;
     bool set(const std::string& id, int value);
@@ -75,6 +86,15 @@ private:
     Devices* devices_ = nullptr;
     const std::function<bool(int)>* held_ = nullptr;   // during controls(): the keys
     gun::Shooters guns_;
+    std::vector<Mouse> mice_;
+    bool mice_given_ = false, stepped_ = true;   // stepped_: the controls were given since the mice last were
+    // "Gun test": picking the guns (1: player 1's is fired next, 2: player
+    // 2's; 0: not picking), the guns picked before it began, and each
+    // mouse's presses as last seen while picking
+    int picking_ = 0;
+    int picked_before_[2] = {0, 0};
+    std::vector<std::pair<std::string, unsigned>> pick_presses_;
+    void pick(const Mouse& m);
     int vibration_ = 2;   // a pad's: off, low, medium, high
     int trigger_percent_ = 100;   // its triggers' motors, % of that
     std::vector<std::string> log_;

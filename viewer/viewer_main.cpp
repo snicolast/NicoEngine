@@ -618,6 +618,10 @@ void Viewer::menu_game() {
     for (const nico::Ask& what : menu_.take_asks()) live->ask(what);
     const int page = menu_.own();
     menu_.shows(page >= 0 ? live->rows(page) : std::vector<nico::Row>{}, page >= 0 ? live->prompt() : nico::Prompt{});
+    // (what such a page sets that the file keeps: the guns picked on "Gun test")
+    if (page >= 0)
+        for (const nico::Setting& s : live->settings())
+            if (s.kind == nico::Setting::Kind::Kept && (s.value != 0 || saved_.count(s.id))) keep(s.id, s.value);
 }
 
 // A game that never started and had the devices for the menu lets them go
@@ -888,6 +892,37 @@ void Viewer::refresh() {
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
     renderer_.show(shown_);
     scene_dirty_ = false;
+}
+
+bool Viewer::to_game_screen(POINT at, float out[2]) const {
+    const nico::Layout lay = layout();
+    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+    if (!(lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)) return false;
+    out[0] = ((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w;
+    out[1] = (float(at.y) - lay.oy) / (lay.scale * screen_h);
+    return true;
+}
+
+// Every mouse read by itself, each where it points in the game's own
+// screen, for a game aimed with them and the menu's page about them (the
+// game's adapter says whose gun each is); and the pointer kept in the window
+// while the game plays, when the game asks (two mice for two guns)
+void Viewer::give_mice(bool in_front) {
+    nico::Live* live = session_.running();
+    if (!live) return mice_.confine(false);
+    std::vector<nico::Mouse> all;
+    for (const nico::RawMice::Device& d : mice_.devices()) {
+        nico::Mouse m;
+        m.id = d.id, m.name = d.name, m.absolute = d.absolute;
+        m.placed = d.placed && to_game_screen(d.at, m.at);
+        m.left = d.left, m.right = d.right, m.middle = d.middle;
+        // (a mouse's buttons as the hand has them, as the pointer's: the other way round for a left-handed one)
+        if (GetSystemMetrics(SM_SWAPBUTTON) && !d.absolute) std::swap(m.left, m.right);
+        m.presses = d.presses, m.heard = d.heard;
+        all.push_back(std::move(m));
+    }
+    live->mice(all);
+    mice_.confine(in_front && session_.playing() && !menu_.is_open() && !playing_in_editor() && live->confine_pointer());
 }
 
 void Viewer::select(const nico::Pick& pick) {
@@ -1319,6 +1354,7 @@ int Viewer::run(const Args& args) {
     }
     printf("Ray tracing: %s\n", renderer_.ray_queries() ? "the graphics card has it" : "not on this graphics card (the effects that need it are left out)");
     devices_.init();   // (no gamepads this run if it cannot: it says why)
+    if (mice_.init(presenter_.hwnd())) presenter_.raw_input = [this](HRAWINPUT input) { mice_.on_input(input); };
     // (the places the panels are left in are kept beside the program)
     // (the program was NicoViewer.exe before: the places it kept are taken on, once)
     const std::string places = exe_folder() + "NicoEngine-editor.ini", old_places = exe_folder() + "NicoViewer-editor.ini";
@@ -1393,6 +1429,7 @@ int Viewer::run(const Args& args) {
         // Held, the frame it stopped on comes once more (the last it made)
         const bool in_front = GetForegroundWindow() == presenter_.hwnd();
         devices_.poll(in_front);
+        give_mice(in_front);
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
         if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open()) {
@@ -1425,10 +1462,9 @@ int Viewer::run(const Args& args) {
             };
             // Where the mouse points in the game's own screen, for a game that is aimed with it
             POINT at{};
-            const nico::Layout lay = layout();
-            const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
-            if (in_front && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at) && lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)
-                session_.running()->pointer(((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w, (float(at.y) - lay.oy) / (lay.scale * screen_h));
+            float pointer[2];
+            if (in_front && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at) && to_game_screen(at, pointer))
+                session_.running()->pointer(pointer[0], pointer[1]);
             session_.running()->controls(in_front ? &held : nullptr);
         }
         // (where this picture's time in the viewer goes, for F9's report: PaceLog)

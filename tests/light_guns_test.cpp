@@ -54,8 +54,35 @@ struct Bench {
     double t = 10;
     bool mouse = false;
     float pointer[2] = {0.5f, 0.5f};
-    const Guns& step(double dt = 1.0 / 60) { return shooters.step(&keys.held, &pads, mouse ? pointer : nullptr, seen, t += dt); }
-    const Guns& held(double dt = 1.0 / 60) { return shooters.step(nullptr, nullptr, mouse ? pointer : nullptr, seen, t += dt); }
+    // The mice read by themselves (raw: given)
+    bool raw = false;
+    std::vector<nico::Mouse> mice;
+    const std::vector<nico::Mouse>* given() const { return raw ? &mice : nullptr; }
+    const Guns& step(double dt = 1.0 / 60) { return shooters.step(&keys.held, &pads, mouse ? pointer : nullptr, given(), seen, t += dt); }
+    const Guns& held(double dt = 1.0 / 60) { return shooters.step(nullptr, nullptr, mouse ? pointer : nullptr, given(), seen, t += dt); }
+    // A mouse of its own (a light gun: absolute), where it is, with a report now
+    nico::Mouse& add_mouse(const std::string& id, float x, float y, bool absolute = false) {
+        raw = true;
+        nico::Mouse m;
+        m.id = id, m.name = id, m.absolute = absolute, m.placed = true, m.at[0] = x, m.at[1] = y, m.heard = t;
+        mice.push_back(m);
+        return mice.back();
+    }
+    nico::Mouse& mouse_of(const std::string& id) {
+        for (nico::Mouse& m : mice)
+            if (m.id == id) return m;
+        return mice.front();
+    }
+    // A mouse moved to a place, or its left button pressed or let go: a report
+    void move(const std::string& id, float x, float y) {
+        nico::Mouse& m = mouse_of(id);
+        m.at[0] = x, m.at[1] = y, m.heard = t;
+    }
+    void press(const std::string& id, bool down) {
+        nico::Mouse& m = mouse_of(id);
+        if (down && !m.left) m.presses++;
+        m.left = down, m.heard = t;
+    }
     void point(float x, float y) { mouse = true, pointer[0] = x, pointer[1] = y; }
 };
 
@@ -706,12 +733,13 @@ void test_settings() {
     const char* ids[] = {"key_coin",   "key_start",    "key_coin_2",   "key_start_2",  "key_test",  "key_service", "mouse_aim", "edge_reload",
                          "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed",
                          "pad_fire",   "pad_fire_2",   "pad_fire_3",   "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
-                         "sight",      "sight_size",   "sight_hide"};
+                         "sight",      "sight_size",   "sight_hide",
+                         "second_mouse", "mouse_confine", "gun_p1", "gun_p2"};
     CHECK(all.size() == std::size(ids));
     for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 8 ? "Mouse" : i < 20 ? "Pad" : "Crosshair"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 8 ? "Mouse" : i < 20 ? "Pad" : i < 23 ? "Crosshair" : "Mouse"));
         CHECK(a.fixed == (i >= 2 && i < 6));
     }
     CHECK(all[0].value == '5' && all[1].value == '1' && all[2].value == '6' && all[3].value == '2' && all[4].value == KEY_F2 && all[5].value == KEY_F3);
@@ -727,6 +755,11 @@ void test_settings() {
     CHECK(all[20].kind == nico::Setting::Kind::Choice && all[20].value == nico::Sight::RingCross && all[20].choices.size() == nico::Sight::LOOKS);
     CHECK(all[21].kind == nico::Setting::Kind::Level && all[21].value == 5 && all[21].least == 1 && all[21].most == 10);
     CHECK(all[22].kind == nico::Setting::Kind::Choice && all[22].value == 0 && all[22].choices.size() == 4);
+    CHECK(all[23].kind == nico::Setting::Kind::Switch && all[23].value == 1);
+    CHECK(all[24].kind == nico::Setting::Kind::Switch && all[24].value == 0);
+    CHECK(all[25].kind == nico::Setting::Kind::Kept && all[25].value == 0 && all[26].kind == nico::Setting::Kind::Kept && all[26].value == 0);
+    // (a gun picked is kept as a number: any)
+    CHECK(s.set("gun_p1", nico::gun::mouse_key("a mouse")) && s.controls.gun[0] == nico::gun::mouse_key("a mouse") && s.set("gun_p1", 0));
 
     // Set by its id, with a value of its own; the ones that are always the same are not set
     CHECK(s.set("key_coin", 'C') && s.set("key_start", 'S') && s.set("pad_reload_3", Pad::East) && s.set("pad_fire_2", -1));
@@ -892,6 +925,163 @@ void test_sight_hide() {
 
 }   // namespace
 
+// A second mouse fires during a game: player 2's gun, player 1's the one
+// that fired before it; each then moves its own player's sight, by as much
+// as it moves, and its own buttons are its gun's
+void test_second_mouse() {
+    Bench b;
+    b.seen.playing[0] = true;
+    b.point(0.2f, 0.2f);
+    b.add_mouse("a", 0.3f, 0.4f);
+    b.add_mouse("b", 0.7f, 0.6f);
+    Guns d = b.step();
+    CHECK(!b.shooters.two_mice() && d.gun[0].aims && near(d.gun[0].x, 0.2f) && !d.gun[1].aims);
+    // Player 1's mouse fires: still one gun, the system's buttons and pointer
+    b.press("a", true);
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(!b.shooters.two_mice() && d.gun[0].trigger && b.shooters.player_of("a") == -1);
+    b.press("a", false);
+    b.keys.down.clear();
+    b.step();
+    // The other one fires: player 2's, who joins (player 1 plays)
+    b.press("b", true);
+    b.keys.down = {MOUSE_LEFT};   // (the system's button: both mice's)
+    d = b.step();
+    CHECK(b.shooters.two_mice() && b.shooters.player_of("a") == 0 && b.shooters.player_of("b") == 1);
+    CHECK(d.gun[1].join && d.gun[1].trigger && !d.gun[0].trigger);
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.2f) && near(d.gun[0].y, 0.2f));   // (player 1's from where the pointer was)
+    CHECK(d.gun[1].aims && near(d.gun[1].x, 0.7f) && near(d.gun[1].y, 0.6f));
+    CHECK(b.shooters.confines());
+    b.press("b", false);
+    b.keys.down.clear();
+    b.seen.playing[1] = true;
+    // Each moves its own sight, by as much as it moved
+    b.move("a", 0.4f, 0.45f);
+    b.move("b", 0.8f, 0.5f);
+    b.point(0.9f, 0.9f);   // (the system's pointer: no longer anyone's)
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.3f) && near(d.gun[0].y, 0.25f) && near(d.gun[1].x, 0.8f) && near(d.gun[1].y, 0.5f));
+    CHECK(!d.gun[1].join);
+    // Kept on the picture: pushed against its side, a shot there reloads
+    b.move("b", 1.6f, 0.5f);
+    b.press("b", true);
+    d = b.step();
+    CHECK(near(d.gun[1].x, 1.0f) && !d.gun[1].trigger && d.gun[1].reload);
+    b.press("b", false);
+    b.move("b", 1.5f, 0.5f);   // (back at once, as a mouse moves)
+    d = b.step();
+    CHECK(near(d.gun[1].x, 0.9f) && !d.gun[1].reload);
+    // The right button reloads; so does the middle one
+    b.mouse_of("a").right = true;
+    d = b.step();
+    CHECK(d.gun[0].reload && !d.gun[1].reload);
+    b.mouse_of("a").right = false;
+    b.mouse_of("a").middle = true;
+    CHECK(b.step().gun[0].reload);
+    b.mouse_of("a").middle = false;
+    // Both sights are drawn
+    CHECK(b.shooters.sights().size() == 2);
+    // Second mouse off: every mouse is player 1's again (the system's pointer)
+    b.shooters.controls.second_mouse = 0;
+    d = b.step();
+    CHECK(!b.shooters.two_mice() && !b.shooters.confines() && near(d.gun[0].x, 0.9f));
+}
+
+// When a second mouse may not become player 2's: no game, a pad of player
+// 2's in the game, a click while a menu was over the game
+void test_second_mouse_joins() {
+    Bench b;
+    b.add_mouse("a", 0.3f, 0.4f);
+    b.add_mouse("b", 0.7f, 0.6f);
+    b.step();
+    b.press("a", true);
+    b.step();
+    b.press("b", true);
+    b.step();
+    CHECK(!b.shooters.two_mice());   // (nobody plays)
+    b.press("a", false), b.press("b", false);
+    b.seen.playing[0] = b.seen.playing[1] = true;
+    b.pads.pads[0].connected = b.pads.pads[1].connected = true;   // (the second pad is player 2's)
+    b.step();
+    b.press("a", true);
+    b.step();
+    b.press("b", true);
+    b.step();
+    CHECK(!b.shooters.two_mice());
+    b.press("a", false), b.press("b", false);
+    b.pads.pads[1].connected = false;
+    b.step();
+    // A click while the game was not given its controls is not taken later
+    // ("b" fired last, above: "a" would be player 2's)
+    b.press("a", true);
+    b.shooters.seen(b.mice);
+    b.step();
+    CHECK(!b.shooters.two_mice());
+    b.press("a", false);
+    b.step();
+    b.press("a", true);
+    b.step();
+    CHECK(b.shooters.two_mice() && b.shooters.player_of("a") == 1 && b.shooters.player_of("b") == 0);
+}
+
+// Guns picked on "Gun test": their players' at once, without a shot; with
+// only player 2's picked, the first other one heard is player 1's
+void test_picked_guns() {
+    Bench b;
+    b.add_mouse("a", 0.3f, 0.4f);
+    b.add_mouse("b", 0.7f, 0.6f, true);
+    b.shooters.controls.gun[1] = nico::gun::mouse_key("b");
+    Guns d = b.step();
+    CHECK(b.shooters.two_mice() && b.shooters.player_of("b") == 1 && b.shooters.player_of("a") == -1);
+    CHECK(d.gun[1].aims && near(d.gun[1].x, 0.7f));   // (a light gun: where it points)
+    b.move("a", 0.35f, 0.4f);
+    d = b.step();
+    CHECK(b.shooters.player_of("a") == 0 && d.gun[0].aims);
+    // Both picked, the other way round: from scratch
+    b.shooters.controls.gun[0] = nico::gun::mouse_key("b");
+    b.shooters.controls.gun[1] = nico::gun::mouse_key("a");
+    b.step();
+    CHECK(b.shooters.player_of("b") == 0 && b.shooters.player_of("a") == 1);
+    // A light gun off the screen: as far as it points, and a shot there reloads
+    b.move("b", -0.2f, 0.5f);
+    b.press("b", true);
+    d = b.step();
+    CHECK(near(d.gun[0].x, -0.2f) && !d.gun[0].trigger && d.gun[0].reload);
+    // ... unless the players turned that off
+    b.shooters.controls.edge_reload = 0;
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload);
+    // None picked: back to the second mouse to fire in a game
+    b.shooters.controls.gun[0] = b.shooters.controls.gun[1] = 0;
+    b.step();
+    CHECK(!b.shooters.two_mice());
+}
+
+// A pad of player 2's and their mouse share the gun: whichever moved last
+// aims, the pad once the mouse has been still for a moment
+void test_second_mouse_and_pad() {
+    Bench b;
+    b.seen.playing[0] = b.seen.playing[1] = true;
+    b.add_mouse("a", 0.3f, 0.4f);
+    b.add_mouse("b", 0.6f, 0.5f);
+    b.shooters.controls.gun[0] = nico::gun::mouse_key("a");
+    b.shooters.controls.gun[1] = nico::gun::mouse_key("b");
+    b.pads.pads[0].connected = b.pads.pads[1].connected = true;
+    Guns d = b.step();
+    CHECK(near(d.gun[1].x, 0.6f));
+    Pad& pad = b.pads.pads[1];
+    pad.stick[0][0] = 1;
+    d = b.step();   // (the mouse moved just now: it keeps the gun)
+    CHECK(near(d.gun[1].x, 0.6f));
+    for (int i = 0; i < 40; i++) d = b.step();
+    CHECK(d.gun[1].x > 0.65f);
+    pad.stick[0][0] = 0;
+    b.move("b", 0.5f, 0.5f);
+    d = b.step();
+    CHECK(d.gun[1].x < 0.65f);
+}
+
 int main() {
     test_keyboard();
     test_mouse();
@@ -905,6 +1095,10 @@ int main() {
     test_gyro();
     test_edge_reload();
     test_sight_hide();
+    test_second_mouse();
+    test_second_mouse_joins();
+    test_picked_guns();
+    test_second_mouse_and_pad();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;

@@ -5,8 +5,8 @@
 // shoot at (Seen); it gets each gun's aim, trigger and reload and the
 // cabinet's coin, START, TEST and SERVICE (Guns), and does with them what
 // its own program does. First made for The Lost World, as its own window
-// reads its guns (its src/runtime/app_input.cpp and gamepad.cpp): no second
-// mouse as player 2's gun yet.
+// reads its guns (its src/runtime/app_input.cpp, raw_mice.cpp and
+// gamepad.cpp).
 //
 // Nothing of a game or of Windows in it: it is tried by itself
 // (tests/light_guns_test.cpp).
@@ -16,6 +16,11 @@
 //             button fires and the right one reloads. A shot outside the
 //             picture, or on its very edge, reloads, as on a cabinet (unless
 //             the players turn that off)
+//   2nd mouse a second mouse, or a light gun that is seen as one, is player
+//             2's gun once it fires during a game (player 1's is then the
+//             one that fired before it): each moves its own player's sight.
+//             Guns picked on the menu's page "Gun test" are their players'
+//             from the moment they are plugged in, without a shot
 //   Gamepad   the sticks move the gun's sight, which stays where it is left,
 //             and so does turning the pad, on one with a gyroscope, once the
 //             players turn it on; RT, RB and A fire, LT, LB and X reload,
@@ -24,7 +29,8 @@
 //             the sight slows down and follows it (the aim assist)
 //
 // The first pad plugged in shares player 1's gun with the mouse: whichever
-// of the two moved last aims. Every other pad is player 2's.
+// of the two moved last aims. Every other pad is player 2's, and shares
+// player 2's gun with a second mouse the same way.
 //
 // Those are the keys and the buttons until a player gives the controls
 // others (Controls, and the settings a menu lists them as).
@@ -101,7 +107,14 @@ struct Controls {
     int sight = nico::Sight::RingCross;   // how the sights are drawn (nico::Sight::Look; Off: not at all)
     int sight_size = 5;                   // 1..10
     int sight_hide = 0;    // a sight left still is hidden after: 0 never, 1 three seconds, 2 five, 3 ten
+    int second_mouse = 1;  // 1: a second mouse (or a light gun seen as one) can be player 2's gun; 0: every mouse is player 1's
+    int confine = 0;       // 1: the pointer is kept in the window while the game plays (with two mice it always is)
+    int gun[2] = {0, 0};   // the guns picked on "Gun test", player 1's and 2's: mouse_key() of each; 0: none
 };
+
+// A mouse as a number a setting can keep (its id is a long name): 1..999999.
+// Two devices could share one; no player has that many
+int mouse_key(const std::string& id);
 
 class Shooters {
 public:
@@ -119,9 +132,22 @@ public:
     // another or the game is held, and nothing is (the pads neither).
     // `devices`: the pads, nullptr: none. `pointer`: where the mouse points,
     // across and down the game's own screen, 0..1 each (beyond: in the sides
-    // of a wider picture, or outside it); nullptr: nowhere known. `now`:
-    // seconds, of any clock
-    const Guns& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer, const Seen& seen, double now);
+    // of a wider picture, or outside it); nullptr: nowhere known. `mice`:
+    // every mouse read by itself, each where it points as the pointer is
+    // (nullptr: none read so). `now`: seconds, of any clock
+    const Guns& step(const std::function<bool(int)>* keys, const nico::Devices* devices, const float* pointer,
+                     const std::vector<nico::Mouse>* mice, const Seen& seen, double now);
+    // The mice while the game is not given its controls (a menu over it):
+    // what they did meanwhile is not taken as the game's (a click does not
+    // make a second mouse player 2's gun)
+    void seen(const std::vector<nico::Mouse>& mice);
+    // Whose gun a mouse is now: 0, 1; -1 nobody's (not a second mouse yet,
+    // all of them player 1's pointer)
+    int player_of(const std::string& id) const;
+    // Two mice are the two guns
+    bool two_mice() const { return !mouse_of_[1].empty(); }
+    // Whether the pointer is to be kept in the window while the game plays
+    bool confines() const { return controls.mouse && (controls.confine || two_mice()); }
     // The sights to draw, as the last step left them: player 1's once
     // something has aimed it, player 2's while that player is in a game or
     // a pad of theirs is in their hands; none outside the picture, none
@@ -154,8 +180,25 @@ private:
     double moved_[2] = {-1e9, -1e9};                      // ... and when (or fired, or reloaded)
     float reach_ = 0;                     // at the last step
     int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
+    int second_pad_aims_ = -1;            // ... for player 2, while a second mouse is theirs; -1: that mouse
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
     bool mouse_blocked_ = false;          // its buttons are not read until let go
+    // The mice read by themselves: whose each is, by its id ("": none), the
+    // last to fire while there was one gun, what each did as last seen, and
+    // each player's mouse's sight (a mouse that moves: moved by as much as
+    // the mouse, from where the pointer was when it became a gun)
+    struct MouseSeen {
+        std::string id;
+        unsigned presses = 0;
+        double heard = -1;
+    };
+    std::string mouse_of_[2], last_fired_;
+    std::vector<MouseSeen> mice_seen_;
+    int picked_[2] = {0, 0};              // the guns picked, as the last step had them
+    float mouse_at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}}, mouse_was_[2][2] = {};
+    bool mouse_placed_[2] = {false, false}, gun_blocked_[2] = {false, false};
+    double gun_moved_[2] = {-1e9, -1e9};   // when each player's mouse last moved (or fired)
+    MouseSeen& seen_mouse(const nico::Mouse& m, bool& first);
     double coin_until_ = -1;              // a pad's coin stays in for a moment
     PadState pad_[nico::Devices::PADS];
 };

@@ -2,6 +2,7 @@
 // and how it is written, the file they are kept in, and the menu that lists
 // them and changes them, with no game and no window: the keys and the pads
 // are made up here.
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -710,7 +711,31 @@ void test_pointer() {
 
 }   // namespace
 
+// A number kept in the file for a page of the game's own (the guns picked on
+// "Gun test"): any value, never on the menu's pages, not a page of its own
+void test_kept() {
+    std::vector<Setting> all = some();
+    Setting kept;
+    kept.id = "gun_p1", kept.group = all[0].group, kept.label = "Player 1's gun", kept.kind = Setting::Kind::Kept, kept.value = 424242;
+    Setting alone = kept;
+    alone.id = "gun_p2", alone.group = "Hidden";
+    CHECK(kept.takes(-7) && kept.takes(999999) && kept.text() == "424242");
+    all.insert(all.begin() + 1, kept);
+    all.push_back(alone);
+    nico::Menu menu;
+    menu.open(all);
+    CHECK(std::find(menu.pages().begin(), menu.pages().end(), "Hidden") == menu.pages().end());
+    for (int page = 0; page < int(menu.pages().size()); page++) {
+        menu.go_to(page);
+        for (int i : menu.listed()) CHECK(menu.settings()[size_t(i)].kind != Setting::Kind::Kept);
+    }
+    // (kept in the file as any other)
+    const nico::SettingValues values = nico::read_settings(nico::write_settings({{"gun_p1", 424242}, {"gun_p2", -5}}, all));
+    CHECK(values.at("gun_p1") == 424242 && values.at("gun_p2") == -5);
+}
+
 int main() {
+    test_kept();
     test_values();
     test_file();
     test_menu();

@@ -47,6 +47,7 @@ bool Setting::takes(int v) const {
     case Kind::Level: return v >= least && v <= most && step > 0 && (v - least) % step == 0;
     case Kind::Key: return v >= 0 && v <= 255;
     case Kind::PadInput: return v >= -1 && v < Pad::INPUTS;
+    case Kind::Kept: return true;
     }
     return false;
 }
@@ -58,6 +59,7 @@ std::string Setting::text() const {
     case Kind::Level: return std::to_string(value) + unit;
     case Kind::Key: return value == none() ? "none" : key_name(value);
     case Kind::PadInput: return value == none() ? "none" : pad_input_name(value);
+    case Kind::Kept: return std::to_string(value);
     }
     return {};
 }
@@ -158,7 +160,7 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
     taken_ = std::move(taken);
     pages_.clear();
     for (const Setting& s : settings_)
-        if (std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
+        if (s.kind != Setting::Kind::Kept && std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
     own_ = int(own.size());
     for (std::string& name : own) pages_.push_back(std::move(name));
     rows_.clear();
@@ -212,7 +214,7 @@ std::vector<int> Menu::listed() const {
     std::vector<int> out;
     if (pages_.empty()) return out;
     for (size_t i = 0; i < settings_.size(); i++)
-        if (settings_[i].group == pages_[size_t(page_)]) out.push_back(int(i));
+        if (settings_[i].group == pages_[size_t(page_)] && settings_[i].kind != Setting::Kind::Kept) out.push_back(int(i));
     return out;
 }
 

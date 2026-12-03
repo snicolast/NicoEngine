@@ -24,6 +24,8 @@ struct Setting {
         Level,      // a number from `least` to `most`, `step` at a time
         Key,        // a key of the keyboard, by its Windows virtual-key code (as Live::controls has them); 0: none
         PadInput,   // a pad's button or trigger (Pad::Input); -1: none
+        Kept,       // a number the menu never lists, kept in the file for whoever sets it
+                    // (a page of the game's own sets it: the guns picked on "Gun test")
     };
     std::string id;      // its name in the file and to whoever it is set through: small letters, digits and '_'
     std::string group;   // the page of the menu it is on
@@ -84,6 +86,13 @@ struct Row {
     float fill = -1;     // a bar for the value, 0..1 (-1: none)
     Meter meter = Meter::None;   // what the control it stands for reads now
     float live = 0;
+    // Where the control points, across and down the game's screen, 0..1 (a
+    // gun on a page of guns: a mark drawn there over the picture, with the
+    // row's number); `mark`: in whose colour, 0 player 1's, 1 player 2's,
+    // -1 nobody's. `points` false: it points nowhere
+    bool points = false;
+    float at[2] = {0, 0};
+    int mark = -1;
     bool operator==(const Row&) const = default;
 };
 struct Prompt {
@@ -133,8 +142,9 @@ public:
     const std::vector<Setting>& settings() const { return settings_; }
     const std::vector<std::string>& pages() const { return pages_; }
     int page() const { return page_; }
-    // The settings of the page in hand and the chosen one of them (-1: the
-    // page has none that can be changed), as places in settings()
+    // The settings of the page in hand (never a Kept one) and the chosen
+    // one of them (-1: the page has none that can be changed), as places in
+    // settings()
     std::vector<int> listed() const;
     int chosen() const { return chosen_; }
 

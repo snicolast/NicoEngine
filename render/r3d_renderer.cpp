@@ -643,6 +643,10 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, d.vs, "main"};
     stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, d.fs, "main"};
+    const VkBool32 prepass = VK_TRUE;
+    const VkSpecializationMapEntry prepass_entry{0, 0, sizeof(VkBool32)};
+    const VkSpecializationInfo prepass_info{1, &prepass_entry, sizeof(VkBool32), &prepass};
+    if (d.prepass) stages[1].pSpecializationInfo = &prepass_info;
 
     VkVertexInputBindingDescription binding{0, sizeof(R3DVertex), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attrs[9] = {
@@ -693,8 +697,10 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     // Motion vectors: written by the opaque pass; translucent surfaces keep what
     // is behind, except the dust where it is dense (its own laid over it by its
     // w, r3d.frag; 0 for the rest). As Sega Rally 2's own renderer
-    // (A pass of its own with no depth writes it whole: ao_history's second target)
-    cbas[1].colorWriteMask = d.depth_write || d.blend || !d.depth ? VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT : 0;
+    // (The opaque colour after their depth, opaque_shaded_, writes them with
+    // no depth writes; so does a pass of its own with no depth at all:
+    // ao_history's second target)
+    cbas[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
     if (d.blend && !d.depth_write) {
         cbas[1].blendEnable = VK_TRUE;
         cbas[1].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
@@ -819,13 +825,25 @@ bool R3DRenderer::create_pipelines() {
     // made (make_pipeline)
     bool kept = vk_->pipelines_kept(shaders);
     wait_made_ = 0;
-    wait_of_ = starting_ && !kept ? 16 : 0;
+    wait_of_ = starting_ && !kept ? 19 : 0;
     if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
                        .depth = true, .depth_write = true, .vertex_input = true, .samples = samples_,
                        .motion = motion, .glow = true, .stencil = true};
     opaque_ = make_pipeline(world);
+    // Their depth first (what decides it only: r3d.frag's DEPTH_PREPASS),
+    // then their colour where the depth is theirs, without writing it: each
+    // pixel shaded once, its nearest surface. Drawn the other way, every
+    // surface was shaded as it came and traced its rays to the sun, and in a
+    // jungle most of them, leaves behind leaves, were then drawn over
+    PipelineDesc prepass = world;
+    prepass.depth_only = true;
+    prepass.prepass = true;
+    opaque_prepass_ = make_pipeline(prepass);
+    PipelineDesc shaded = world;
+    shaded.depth_write = false;
+    opaque_shaded_ = make_pipeline(shaded);
     PipelineDesc translucent = world;
     translucent.depth_write = false;
     translucent.blend = true;
@@ -881,7 +899,8 @@ bool R3DRenderer::create_pipelines() {
     wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
     bool ok = true;
-    for (auto [p, name] : {std::pair{opaque_, "opaque"}, {translucent_, "translucent"}, {blob_, "blob"},
+    for (auto [p, name] : {std::pair{opaque_, "opaque"}, {opaque_prepass_, "opaque_prepass"}, {opaque_shaded_, "opaque_shaded"},
+                           {translucent_, "translucent"}, {blob_, "blob"},
                            {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
                            {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
                            {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
@@ -894,7 +913,7 @@ bool R3DRenderer::create_pipelines() {
 }
 
 void R3DRenderer::destroy_pipelines() {
-    for (VkPipeline* p : {&opaque_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
+    for (VkPipeline* p : {&opaque_, &opaque_prepass_, &opaque_shaded_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
                           &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &ao_history_, &alpha_taa_,
                           &sky_fields_pipe_, &car_probe_pass_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
@@ -2609,6 +2628,11 @@ void R3DRenderer::record_world(const Frame& f) {
         float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
         float widen = lay.view_w / SCREEN_W;
         const auto& vps = scene_->viewports;
+        // The opaque surfaces' depth drawn first (opaque_prepass_), unless
+        // NICO_DEPTH_PREPASS=0 (debugging aid: every surface shaded as it
+        // comes, as before)
+        static const char* prepass_env = nico::env("NICO_DEPTH_PREPASS");
+        const bool prepass = opaque_prepass_ && opaque_shaded_ && !(prepass_env && atoi(prepass_env) == 0);
         size_t i = 0;
         bool first_priority = true;
         while (i < vps.size()) {
@@ -2746,6 +2770,11 @@ void R3DRenderer::record_world(const Frame& f) {
                     vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                        sizeof(pc), &pc);
                     if (pass == 0) {
+                        if (prepass) {   // its depth, then its colour where that depth is its own
+                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_prepass_);
+                            vkCmdDraw(cmd, count, 1, v.opaque_first, 0);
+                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_shaded_);
+                        }
                         vkCmdDraw(cmd, count, 1, v.opaque_first, 0);
                         continue;
                     }

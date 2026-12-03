@@ -132,6 +132,13 @@ ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px
     return l;
 }
 
+// Whether the vertices may go to the GPU's own memory (debugging aid:
+// NICO_VERTICES_SYSTEM_MEMORY keeps them in the system's, to compare)
+static bool vertices_in_gpu() {
+    static const bool system_only = nico::env("NICO_VERTICES_SYSTEM_MEMORY") != nullptr;
+    return !system_only;
+}
+
 bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage, bool device_local) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
@@ -277,11 +284,22 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         return false;
     // What the GPU reads every image (the vertices, several times a frame)
     // goes to its own memory when there is some the host can write
-    if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true)) return false;
+    // (NICO_VERTICES_SYSTEM_MEMORY: the system's, to compare)
+    if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu())) return false;
     if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
         return false;
     memset(atmosphere_uniform_.mapped, 0, sizeof(AtmosphereUniform));
-    printf("[vulkan] vertices in %s memory\n", vertices_.device_local ? "the GPU's own" : "system");
+    {   // (and how much of the GPU's memory the CPU can write: 256 MB without resizable BAR)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(vk.gpu(), &mp);
+        VkDeviceSize bar = 0;
+        const VkMemoryPropertyFlags writable = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+            if ((mp.memoryTypes[i].propertyFlags & writable) == writable)
+                bar = std::max(bar, mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size);
+        printf("[vulkan] vertices in %s memory (the CPU can write %llu MB of the GPU's)\n",
+               vertices_.device_local ? "the GPU's own" : "system", (unsigned long long)(bar >> 20));
+    }
 
     // Clear the texture RAM and the 2D layers once
     if (!create_image(shadow_map_, SHADOW_SIZE, SHADOW_SIZE, VK_FORMAT_D32_SFLOAT,
@@ -2140,7 +2158,7 @@ void R3DRenderer::record_uploads(const Frame& f) {
     if (total * sizeof(R3DVertex) > vertices_.size) {
         vkDeviceWaitIdle(dev_);
         destroy_buffer(vertices_);
-        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu());
     }
     if (vcount) memcpy(vertices_.mapped, scene_->vertices.data(), vcount * sizeof(R3DVertex));
     if (nbacks)

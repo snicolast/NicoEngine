@@ -1,6 +1,7 @@
 #version 450
 // Ambient occlusion, second step: the raw occlusion (half resolution, each
-// texel taken at the top left pixel of its 2x2 block) is smoothed over the
+// texel taken at the top left pixel of its 2x2 block; or, traced with motion
+// vectors, the same gathered over time by ao_history.frag) is smoothed over the
 // 5x5 texels around, without mixing across depth edges, and multiplied into
 // the image of the game world (the colour target blends with dst * src), and
 // with it the bounced light of the global illumination, smoothed the same way.

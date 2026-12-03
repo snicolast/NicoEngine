@@ -30,13 +30,12 @@ written once and every game gets it.
 
 ## Where it stands
 
-The games do not all use it yet. Each of the three is still released with
-its own renderer:
+The games do not all use it yet:
 
-- **Lost World Native (TLW)** is the first to migrate: it is moving onto
-  this renderer now.
-- **Sega Rally 2 Native** and **Star Wars Trilogy Native** draw with their
-  own and follow later.
+- **Lost World Native (TLW)** is the first to migrate: it already draws with
+  this renderer, and no longer has one of its own.
+- **Sega Rally 2 Native** and **Star Wars Trilogy Native** still draw with
+  their own and follow later.
 
 The editor is a development tool for now. Players meet the engine only
 through a game that has migrated:

@@ -14,6 +14,7 @@
 
 #include "extras.h"
 #include "frame_scene.h"
+#include "lamp_turns.h"
 #include "nico_frame.h"
 #include "real3d_textures.h"
 #include "switches.h"
@@ -328,6 +329,7 @@ static void test_extras() {
         soft.ao_actors = true;
         soft.actors_solid = false;
         soft.alpha_dlaa = true;
+        soft.lamp_turns = true;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
@@ -343,6 +345,7 @@ static void test_extras() {
         CHECK(!levels_of(none).ao_actors && levels_of(none, soft).ao_actors);
         CHECK(levels_of(none).actors_solid && !levels_of(none, soft).actors_solid);
         CHECK(!levels_of(none).alpha_dlaa && levels_of(none, soft).alpha_dlaa);
+        CHECK(!levels_of(none).lamp_turns && levels_of(none, soft).lamp_turns);
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -363,6 +366,7 @@ static void test_extras() {
         CHECK(text.find("constexpr bool AO_ACTORS = true;") != std::string::npos);
         CHECK(text.find("constexpr bool ACTORS_SOLID = false;") != std::string::npos);
         CHECK(text.find("constexpr bool ALPHA_DLAA = true;") != std::string::npos);
+        CHECK(text.find("constexpr bool LAMP_TURNS = true;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))
             CHECK(text.find('.', at) < text.find("f;", at) && text.find("f;", at) < text.find('\n', at));
@@ -1041,6 +1045,64 @@ static void test_sharp() {
 
 // The renderer's switches (render/switches.h): each once, named NICO_ and
 // after no game; the new name wins over the old, the old is still read
+// Two players' torches taking turns with the one spotlight (lamp_turns.h):
+// one player's lamp on even frames, the other's on odd ones
+static void test_lamp_turns() {
+    const float r[2] = {0.16f, 0.15f}, mid[2] = {0, 0}, aim[2] = {-0.37f, 0.02f}, away[2] = {-6.7f, 0.03f}, beside[2] = {-0.36f, 0.02f};
+    LampTurns::Lamp out[2];
+    auto at = [](const LampTurns::Lamp& l, const float c[2]) { return std::fabs(l.centre[0] - c[0]) < 1e-6f && std::fabs(l.centre[1] - c[1]) < 1e-6f; };
+    {
+        // Two players: both lamps in every picture, this frame's first
+        LampTurns t;
+        CHECK(t.lamps(out) == 0);
+        const float other[2] = {0.30f, -0.10f};
+        t.feed(100, true, aim, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], aim));
+        t.feed(101, true, other, r);
+        CHECK(t.lamps(out) == 2 && at(out[0], other) && at(out[1], aim));
+        t.feed(101, true, aim, r);   // (the same frame again changes nothing)
+        CHECK(t.lamps(out) == 2 && at(out[0], other));
+        t.feed(102, true, beside, r);
+        CHECK(t.lamps(out) == 2 && at(out[0], beside) && at(out[1], other));
+        // A frame the game skipped: the other lamp still counts, then no longer
+        t.feed(104, true, aim, r);
+        CHECK(t.lamps(out) == 2 && at(out[1], other));
+        t.feed(106, true, aim, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], aim));
+        // The two lamps together: drawn once
+        t.feed(107, true, beside, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], beside));
+        // Lamps off (daylight): none of them
+        t.feed(108, false, aim, r);
+        t.feed(109, false, aim, r);
+        CHECK(t.lamps(out) == 0);
+        // Back to an earlier frame (the fight again): nothing left of the later ones
+        t.feed(50, true, aim, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], aim));
+    }
+    {
+        // One player: the other's lamp left at the exact middle is no one's,
+        // whichever frame is the latest
+        LampTurns t;
+        for (uint64_t f = 200; f < 210; f++) {
+            t.feed(f, true, f & 1 ? mid : aim, r);
+            CHECK(t.lamps(out) == 1 && at(out[0], aim));
+        }
+        // ... also with the player's lamp out of sight
+        t.feed(210, true, away, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], away));
+        t.feed(211, true, mid, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], away));
+        // ... but a player aiming at the middle keeps the light there
+        t.feed(212, true, mid, r);
+        CHECK(t.lamps(out) == 1 && at(out[0], mid));
+        // ... and so does the middle's lamp alone
+        LampTurns alone;
+        alone.feed(300, true, mid, r);
+        CHECK(alone.lamps(out) == 1 && at(out[0], mid));
+    }
+}
+
 static void set_env(const char* name, const char* value) {
 #ifdef _WIN32
     _putenv_s(name, value ? value : "");
@@ -1092,7 +1154,8 @@ int main() {
     test_layers();
     test_textures();
     test_switches();
+    test_lamp_turns();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures, its textures and its switches all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures, its textures, its switches and the lamps taking turns all as expected\n");
     return 0;
 }

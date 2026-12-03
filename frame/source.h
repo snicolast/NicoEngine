@@ -90,6 +90,12 @@ struct Look {
     // colour of what is behind it (a game whose fog hides scenery against a
     // fogged backdrop)
     bool alpha_dlaa = false;
+    // The world's spotlight (the hardware's one lamp) takes turns between two
+    // players' torches, a game frame each (a game for two light guns): both
+    // are drawn in every picture, steady instead of flickering, and a lamp
+    // left at the exact middle of the view, by a player not in the game, is
+    // left out (render/lamp_turns.h)
+    bool lamp_turns = false;
     bool operator==(const Look&) const = default;
 };
 

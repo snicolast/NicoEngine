@@ -78,6 +78,7 @@ struct AtmosphereUniform {
     float bolt_seg[R3DRenderer::BOLT_SEGMENTS * 4];
     float weather[4];
     float tone[4];   // x: the contrast curve's share (set_contrast)
+    float spot2[4];  // the other player's lamp (set_lamp_turns): as spot (z 0: none)
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2002,12 +2003,32 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     night_level_ += 0.06f * ((night ? 1.0f : 0.0f) - night_level_);
     if (!night_sky_) night_level_ = 0;
     u.looks[2] = night_level_;
-    // The world viewport's spotlight (spec 7.1), applied to the game world
+    // The world viewport's spotlight (spec 7.1), applied to the game world:
+    // this frame's, or the lamps of the players taking turns with it
+    // (set_lamp_turns), the second in spot2
+    LampTurns::Lamp lamps[2];
+    int lamp_count = 0;
     if (w && w->spot_radius[0] > 0 && w->spot_radius[1] > 0) {
-        u.spot[0] = w->spot_center[0];
-        u.spot[1] = w->spot_center[1];
-        u.spot[2] = 1.0f / w->spot_radius[0];
-        u.spot[3] = 1.0f / w->spot_radius[1];
+        for (int i = 0; i < 2; i++)
+            lamps[0].centre[i] = w->spot_center[i], lamps[0].radius[i] = w->spot_radius[i];
+        lamp_count = 1;
+    }
+    if (w && lamp_turns_on_) {
+        const bool lit = lamp_count > 0 && w->spot_color[0] + w->spot_color[1] + w->spot_color[2] > 0;
+        lamp_turns_.feed(scene_->frame, lit, w->spot_center, w->spot_radius);
+        lamp_count = lit || lamp_count == 0 ? lamp_turns_.lamps(lamps) : lamp_count;
+    }
+    if (lamp_count > 1) {
+        u.spot2[0] = lamps[1].centre[0];
+        u.spot2[1] = lamps[1].centre[1];
+        u.spot2[2] = 1.0f / lamps[1].radius[0];
+        u.spot2[3] = 1.0f / lamps[1].radius[1];
+    }
+    if (lamp_count > 0) {
+        u.spot[0] = lamps[0].centre[0];
+        u.spot[1] = lamps[0].centre[1];
+        u.spot[2] = 1.0f / lamps[0].radius[0];
+        u.spot[3] = 1.0f / lamps[0].radius[1];
         for (int i = 0; i < 3; i++) {
             u.spot_color[i] = w->spot_color[i];
             u.spot_fog[i] = w->spot_fog_color[i] * w->fog_attenuation * w->fog_color[i];

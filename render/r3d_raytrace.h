@@ -4,9 +4,13 @@
 // ambient occlusion (ao.frag).
 //
 // The scene arrives as a triangle soup already in view space, rebuilt every
-// game frame, so the world is rebuilt from scratch every image (a few
-// thousand triangles: a fraction of a millisecond). Two bottom levels, two
-// instances: what stands near the ground (instance mask RT_LOW, the only
+// game frame, so the world is built from scratch for each new game frame.
+// The images between two game frames only move the same triangles
+// (interpolation): the bottom levels are then refitted in place, and an image
+// just like the last builds nothing. (Built anew for every image, as it was,
+// the structures took three full builds per game frame at 180 Hz:
+// NICO_RT_REBUILD does that again, to compare.) Bottom levels, one instance
+// each: what stands near the ground (instance mask RT_LOW, the only
 // shadow casters, as with the shadow map) and what is higher up (RT_HIGH:
 // canopies and roofs, which the ambient occlusion also sees). Each has two
 // geometries: solid triangles, which stop a ray at once, and cut-out ones
@@ -49,7 +53,10 @@ public:
     bool ready() const { return tlas_ != VK_NULL_HANDLE; }
 
     // Collects the triangles of the world viewport for this image: positions
-    // between the previous and the current game frame (interp). What stands up
+    // between the previous and the current game frame (interp). `serial`: the
+    // game frame's, which changes with each new scene: the triangles are
+    // sorted anew then; for the other images of the same game frame they are
+    // the same ones, only moved (a refit). What stands up
     // to max_height above the ground (height of a view-space point:
     // dot(p, up) + camera_height) goes into the low level; with `high`, the
     // rest goes into the high one, otherwise it is left out. actors_solid:
@@ -58,10 +65,22 @@ public:
     // see-through polygons (a car's glass) as solid as the rest; false: they
     // are in that level as the scenery is in its own, up to max_height (the
     // rest in the high one), cut-outs by their texture, nothing see-through
-    void prepare(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
+    void prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
                  float camera_height, float max_height, bool high, bool actors_solid = true);
-    // Builds the structures; afterwards fragment shaders can trace through them
+    // Builds the structures (or refits them, or nothing when they are as they
+    // were); afterwards fragment shaders can trace through them
     void record(VkCommandBuffer cmd);
+    // What the images since the last call did: full builds, refits, kept as
+    // they were; and the milliseconds prepare() took on the CPU
+    struct Work {
+        uint32_t builds = 0, refits = 0, kept = 0;
+        double cpu_ms = 0;
+    };
+    Work take_work() {
+        Work w = work_;
+        work_ = Work{};
+        return w;
+    }
 
     VkAccelerationStructureKHR tlas() const { return tlas_; }
     VkBuffer cutouts() const { return cutouts_.buffer; }
@@ -81,16 +100,29 @@ private:
         VkDeviceSize size = 0;
         VkDeviceAddress address = 0;
     };
+    // A triangle of the scene: its first vertex, in scene.vertices or (BACKS)
+    // scene.backs, and how it is placed (MOVES: between the two game frames;
+    // CARD: turned to face the sun; WIDEN: its edges moved out a little)
+    struct Source {
+        uint32_t index;
+        uint8_t how;
+    };
+    enum : uint8_t { BACKS = 1, MOVES = 2, CARD = 4, WIDEN = 8 };
     struct Level {
         Buffer storage;
         VkAccelerationStructureKHR blas = VK_NULL_HANDLE;
         VkDeviceAddress address = 0;
         VkDeviceSize scratch_offset = 0;
-        uint32_t solid = 0, cut = 0;   // triangles this image
+        uint32_t solid = 0, cut = 0;   // triangles this game frame
         uint32_t first = 0;            // where its positions start (in triangles)
         std::vector<float> solid_pos, cut_pos;
         std::vector<Cutout> solid_data, cut_data;
+        std::vector<Source> solid_src, cut_src;   // where each triangle comes from, to move it again
     };
+    // A triangle placed for this image (the 9 floats of its corners)
+    void place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3], float* p) const;
+    static bool turn_card(float* p, const float sun[3], const float up[3]);
+    static void widen(float* p, float seal);
     bool create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host);
     void destroy_buffer(Buffer& b);
     bool reserve(uint32_t triangles);   // capacity of each bottom level and of the inputs
@@ -108,4 +140,23 @@ private:
     Level levels_[LEVELS];
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     uint32_t generation_ = 0;
+    // What the structures hold: the arguments of the last prepare(), and what
+    // the next record() does with them
+    struct Key {
+        uint64_t serial = ~0ull;
+        const R3DScene* scene = nullptr;
+        const R3DViewport* world = nullptr;
+        float interp = 0, up[3] = {}, camera_height = 0, max_height = 0;
+        bool high = false, actors_solid = false;
+        // The same game frame, sorted the same way: only interp may differ
+        bool same_frame(const Key& o) const {
+            return serial == o.serial && scene == o.scene && world == o.world && up[0] == o.up[0] && up[1] == o.up[1] &&
+                   up[2] == o.up[2] && camera_height == o.camera_height && max_height == o.max_height && high == o.high &&
+                   actors_solid == o.actors_solid;
+        }
+    } key_;
+    enum class Todo { Nothing, Refit, Build } todo_ = Todo::Build;
+    bool built_ = false;                 // the structures hold key_'s game frame, built with these counts
+    uint32_t built_generation_ = ~0u;    // ... in these buffers
+    Work work_;
 };

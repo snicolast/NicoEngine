@@ -32,6 +32,7 @@ const std::vector<Switch>& switches() {
         {"NICO_RT_SEAL", "SR2_RT_SEAL", "number: how far the traced shadows' triangles are widened (0: not at all, as before)"},
         {"NICO_RT_BACKS", "SR2_RT_BACKS", "0: the world's culled faces left out of the rays, as before"},
         {"NICO_RT_FAST_BUILD", "SR2_RT_FAST_BUILD", "set: the ray structures built fast rather than traced fast, as before"},
+        {"NICO_RT_REBUILD", "", "set: the ray structures built anew for every image, not refitted between game frames, as before"},
         {"NICO_FLAT_SHADOWS", "SR2_FLAT_SHADOWS", "set: flat figures cast shadows as before, to compare"},
         {"NICO_LOD_SHADOWS", "SR2_LOD_SHADOWS", "0: shadows not from the last level of detail, as before (they popped in)"},
         {"NICO_AO_ALL_RAYS", "SR2_AO_ALL_RAYS", "set: the ambient occlusion without its probing rays first"},

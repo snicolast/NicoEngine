@@ -2815,10 +2815,12 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     // (Once an image: a second world viewport traces them all.) Debugging
     // aids: NICO_AO_OVER_TIME=0, every ray in every image as before;
     // NICO_AO_IMAGE_RAYS, how many each image; NICO_AO_IMAGES, the most
-    // images a texel gathers (16)
+    // images a texel gathers (16); NICO_AO_SHOW_HISTORY=1, how many each
+    // texel holds in place of the occlusion (dark where it is short)
     static const char* over_env = nico::env("NICO_AO_OVER_TIME");
     static const char* per_env = nico::env("NICO_AO_IMAGE_RAYS");
     static const char* images_env = nico::env("NICO_AO_IMAGES");
+    static const char* show_env = nico::env("NICO_AO_SHOW_HISTORY");
     const bool over_time = rt_ao_ && motion_pass_ && !msaa && ao_history_ && ao_hist_[0].image && !gpu_ao_marked_ &&
                            !(over_env && atoi(over_env) == 0);
     const int all_rays = int(ao_rays);
@@ -2902,7 +2904,8 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
         // towards it, which the motion vectors do not say; a surface uncovered,
         // behind a post or a car, is mostly much farther)
         const float hp[8] = {float(out_w), float(out_h), ao_hist_valid_ ? ao_prev_w_ : float(out_w),
-                             ao_hist_valid_ ? ao_prev_h_ : float(out_h), images, ao_hist_valid_ ? 0.0f : 1.0f, 0.1f, 0.0f};
+                             ao_hist_valid_ ? ao_prev_h_ : float(out_h), images, ao_hist_valid_ ? 0.0f : 1.0f, 0.1f,
+                             show_env && atoi(show_env) != 0 ? 1.0f : 0.0f};
         vkCmdPushConstants(cmd, ao_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hp), hp);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);

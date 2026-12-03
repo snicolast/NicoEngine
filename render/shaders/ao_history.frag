@@ -12,9 +12,12 @@
 // image wherever the history was left (the edges of the leaves, a jungle of
 // them, moving with DLAA's jitter). The history is left where that surface
 // was not there before (its distance from the camera differs: it was
-// hidden, or off screen), and kept near the new average (within four times
-// how much the texels around differ), so that what moves away does not
-// leave its shade behind. Out: as ao.frag writes it (this image's bounced
+// hidden, or off screen), and kept near the new average (within a quarter,
+// or four times how much the texels around differ), so that what moves away
+// does not leave its shade behind. (Kept within their range alone, with a
+// few rays each the history went every time those rays all missed what
+// casts a faint shade, and came back over the next images: the shading
+// flickered wherever there was some) Out: as ao.frag writes it (this image's bounced
 // light; the occlusion, gathered), for ao_apply.frag; and, for the next
 // image, how many images the texel holds and its distance.
 layout(set = 0, binding = 0) uniform sampler2D depth_tex;      // reverse Z: near / -z_view, 0 = nothing
@@ -66,7 +69,7 @@ void main() {
             total += w;
         }
     float mean = sum / total;   // (total >= 1: this texel's own)
-    float spread = 4.0 * sqrt(max(sum2 / total - mean * mean, 0.0)) + 0.05;
+    float spread = 4.0 * sqrt(max(sum2 / total - mean * mean, 0.0)) + 0.25;
     // How far the distance may be off: a share of it, or more on a surface
     // seen at a slant (a road going away), whose distance changes fast from
     // texel to texel

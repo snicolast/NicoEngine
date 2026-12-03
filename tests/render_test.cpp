@@ -330,6 +330,7 @@ static void test_extras() {
         soft.actors_solid = false;
         soft.alpha_dlaa = true;
         soft.lamp_turns = true;
+        soft.ao_rays = 6, soft.shadow_rays = 4;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
@@ -346,6 +347,15 @@ static void test_extras() {
         CHECK(levels_of(none).actors_solid && !levels_of(none, soft).actors_solid);
         CHECK(!levels_of(none).alpha_dlaa && levels_of(none, soft).alpha_dlaa);
         CHECK(!levels_of(none).lamp_turns && levels_of(none, soft).lamp_turns);
+        // (the rays: the engine's own counts where a game says nothing, and
+        // never none: a count of 0 would divide by it in the shaders)
+        CHECK(levels_of(none).ao_rays == 20 && levels_of(none).shadow_rays == 24);
+        CHECK(levels_of(none, soft).ao_rays == 6 && levels_of(none, soft).shadow_rays == 4);
+        {
+            Look none_rays;
+            none_rays.ao_rays = 0, none_rays.shadow_rays = 0;
+            CHECK(levels_of(none, none_rays).ao_rays == 1 && levels_of(none, none_rays).shadow_rays == 4);
+        }
         const char* path = "render_test_look.h";
         CHECK(save_look(path, soft));
         std::string text;
@@ -367,6 +377,7 @@ static void test_extras() {
         CHECK(text.find("constexpr bool ACTORS_SOLID = false;") != std::string::npos);
         CHECK(text.find("constexpr bool ALPHA_DLAA = true;") != std::string::npos);
         CHECK(text.find("constexpr bool LAMP_TURNS = true;") != std::string::npos);
+        CHECK(text.find("constexpr int AO_RAYS = 6;") != std::string::npos && text.find("constexpr int SHADOW_RAYS = 4;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))
             CHECK(text.find('.', at) < text.find("f;", at) && text.find("f;", at) < text.find('\n', at));

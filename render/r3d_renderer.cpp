@@ -1897,10 +1897,11 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                 u.rt[0] = split ? 2.0f : 1.0f;
                 // A little more than the real sun's 0.27 degrees: softer edges. Only
                 // the penumbra traces them all (r3d.frag traced_shadow): 4 left its
-                // edges grainy, 16 grade them smoothly
+                // edges grainy, 16 grade them smoothly; the game's count (set_ray_counts)
                 u.rt[1] = 0.016f;
                 static const bool probe_alone = nico::env("NICO_SHADOW_FOUR") != nullptr;   // debugging aid: every pixel its own four rim rays
-                static const float sun_rays = nico::env("NICO_SHADOW_RAYS") ? float(atoi(nico::env("NICO_SHADOW_RAYS"))) : 24.0f;   // debugging aid
+                static const char* sun_env = nico::env("NICO_SHADOW_RAYS");   // debugging aid: instead of the game's count
+                const float sun_rays = float(sun_env ? std::clamp(atoi(sun_env), 4, 64) : sun_rays_);
                 // (.5: debugging; .25: the rays inside the disc every pixel's own. Shared
                 // across blocks of 2x2 pixels, they need DLAA to tell the pixels apart again)
                 static const bool disc_shared = !nico::env("NICO_SHADOW_DISC_ALONE");   // debugging aid
@@ -2745,7 +2746,10 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     // (A game that names its radius has it everywhere, at full strength: set_occlusion_look)
     if (ao_look_radius_ > 0) ao_radius = ao_look_radius_, ao_gain = 1.0f;
     static const bool rt_split = nico::env("NICO_RT_SPLIT") != nullptr;   // debugging aid: traced left, shadow map right
-    static const float ao_rays = nico::env("NICO_AO_ALL_RAYS") ? 20.5f : 20.0f;   // debugging aid: no probing rays first (ao.frag)
+    // The game's count of rays (set_ray_counts)
+    static const char* ao_env = nico::env("NICO_AO_RAYS");   // debugging aid: instead of the game's count
+    static const bool ao_all = nico::env("NICO_AO_ALL_RAYS") != nullptr;   // debugging aid: no probing rays first (ao.frag)
+    const float ao_rays = float(ao_env ? std::clamp(atoi(ao_env), 1, 64) : ao_rays_) + (ao_all ? 0.5f : 0.0f);
     const GiTune gi = gi_tune();
     // The occlusion fades with the fog actually drawn, the weather's included
     float ao_sun, ao_ambient, ao_fog, ao_fog_color[4];

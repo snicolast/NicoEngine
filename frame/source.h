@@ -96,6 +96,15 @@ struct Look {
     // left at the exact middle of the view, by a player not in the game, is
     // left out (render/lamp_turns.h)
     bool lamp_turns = false;
+    // Ray tracing: how many rays each pixel of the traced ambient occlusion
+    // sends (9 or more: about half of them first, the rest only where one of
+    // those meets something), and how many cover the sun's disc where a
+    // shadow's edge is soft (under 8: only the four on its rim, shared
+    // between neighbouring pixels). More are smoother; fewer cost the
+    // graphics card less, most in a world full of foliage, where nearly
+    // every ray meets something and nearly all the shade is half-light
+    int ao_rays = 20;
+    int shadow_rays = 24;
     bool operator==(const Look&) const = default;
 };
 

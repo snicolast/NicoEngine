@@ -146,6 +146,8 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.actors_solid = look.actors_solid;
     l.alpha_dlaa = look.alpha_dlaa;
     l.lamp_turns = look.lamp_turns;
+    l.ao_rays = std::clamp(look.ao_rays, 1, 64);
+    l.shadow_rays = std::clamp(look.shadow_rays, 4, 64);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
@@ -196,10 +198,15 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr bool ALPHA_DLAA = %s;\n\n"
                "// LAMP_TURNS: two players' torches take turns with the spotlight, a game frame each: both drawn steady\n"
                "constexpr bool LAMP_TURNS = %s;\n\n"
+               "// AO_RAYS: ambient occlusion with ray tracing: the rays each pixel sends (fewer cost the graphics card less)\n"
+               "constexpr int AO_RAYS = %d;\n\n"
+               "// SHADOW_RAYS: traced sun shadows: the rays over the sun's disc at a soft edge (under 8: the four on its rim)\n"
+               "constexpr int SHADOW_RAYS = %d;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
-            look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false");
+            look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false",
+            look.ao_rays, look.shadow_rays);
     return fclose(f) == 0;
 }
 

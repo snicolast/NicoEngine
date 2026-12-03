@@ -74,6 +74,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_actors_solid(l.actors_solid);
     r3d_.set_alpha_through_dlaa(l.alpha_dlaa);
     r3d_.set_lamp_turns(l.lamp_turns);
+    r3d_.set_ray_counts(l.ao_rays, l.shadow_rays);
     r3d_.set_shadows(l.shadows);
     r3d_.set_car_light(l.car_probes, l.car_shadows);
     r3d_.set_ray_tracing(l.ray_tracing);

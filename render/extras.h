@@ -95,6 +95,7 @@ struct ExtraLevels {
     bool actors_solid = true;   // R3DRenderer::set_actors_solid: the game's
     bool alpha_dlaa = false;    // R3DRenderer::set_alpha_through_dlaa: the game's
     bool lamp_turns = false;    // R3DRenderer::set_lamp_turns: the game's
+    int ao_rays = 20, shadow_rays = 24;   // R3DRenderer::set_ray_counts: the game's
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;

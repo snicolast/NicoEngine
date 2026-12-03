@@ -703,33 +703,39 @@ void test_aim_assist() {
 void test_settings() {
     Shooters s;
     const std::vector<nico::Setting> all = s.settings();
-    const char* ids[] = {"key_coin",   "key_start",  "key_coin_2", "key_start_2",  "key_test",     "key_service",  "mouse_aim", "pad_stick_speed", "pad_aim_assist",
-                         "pad_fire",   "pad_fire_2", "pad_fire_3", "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
-                         "sight",      "sight_size"};
+    const char* ids[] = {"key_coin",   "key_start",    "key_coin_2",   "key_start_2",  "key_test",  "key_service", "mouse_aim", "edge_reload",
+                         "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed",
+                         "pad_fire",   "pad_fire_2",   "pad_fire_3",   "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
+                         "sight",      "sight_size",   "sight_hide"};
     CHECK(all.size() == std::size(ids));
     for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
-        CHECK(a.group == (i < 6 ? "Keyboard" : i == 6 ? "Mouse" : i < 17 ? "Pad" : "Crosshair"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 8 ? "Mouse" : i < 20 ? "Pad" : "Crosshair"));
         CHECK(a.fixed == (i >= 2 && i < 6));
     }
     CHECK(all[0].value == '5' && all[1].value == '1' && all[2].value == '6' && all[3].value == '2' && all[4].value == KEY_F2 && all[5].value == KEY_F3);
     CHECK(all[6].kind == nico::Setting::Kind::Switch && all[6].value == 1);
-    CHECK(all[7].kind == nico::Setting::Kind::Level && all[7].value == 5 && all[7].least == 1 && all[7].most == 10);
-    CHECK(all[8].kind == nico::Setting::Kind::Choice && all[8].value == 2 && all[8].choices.size() == 4);
-    CHECK(all[9].value == Pad::RightTrigger && all[10].value == Pad::RightShoulder && all[11].value == Pad::South);
-    CHECK(all[12].value == Pad::LeftTrigger && all[13].value == Pad::LeftShoulder && all[14].value == Pad::West);
-    CHECK(all[15].value == Pad::Back && all[16].value == Pad::Start);
-    CHECK(all[17].kind == nico::Setting::Kind::Choice && all[17].value == nico::Sight::RingCross && all[17].choices.size() == nico::Sight::LOOKS);
-    CHECK(all[18].kind == nico::Setting::Kind::Level && all[18].value == 5 && all[18].least == 1 && all[18].most == 10);
+    CHECK(all[7].kind == nico::Setting::Kind::Switch && all[7].value == 1);
+    CHECK(all[8].kind == nico::Setting::Kind::Level && all[8].value == 5 && all[8].least == 1 && all[8].most == 10);
+    CHECK(all[9].kind == nico::Setting::Kind::Choice && all[9].value == 2 && all[9].choices.size() == 4);
+    CHECK(all[10].kind == nico::Setting::Kind::Switch && all[10].value == 0);
+    CHECK(all[11].kind == nico::Setting::Kind::Level && all[11].value == 5 && all[11].least == 1 && all[11].most == 10);
+    CHECK(all[12].value == Pad::RightTrigger && all[13].value == Pad::RightShoulder && all[14].value == Pad::South);
+    CHECK(all[15].value == Pad::LeftTrigger && all[16].value == Pad::LeftShoulder && all[17].value == Pad::West);
+    CHECK(all[18].value == Pad::Back && all[19].value == Pad::Start);
+    CHECK(all[20].kind == nico::Setting::Kind::Choice && all[20].value == nico::Sight::RingCross && all[20].choices.size() == nico::Sight::LOOKS);
+    CHECK(all[21].kind == nico::Setting::Kind::Level && all[21].value == 5 && all[21].least == 1 && all[21].most == 10);
+    CHECK(all[22].kind == nico::Setting::Kind::Choice && all[22].value == 0 && all[22].choices.size() == 4);
 
     // Set by its id, with a value of its own; the ones that are always the same are not set
     CHECK(s.set("key_coin", 'C') && s.set("key_start", 'S') && s.set("pad_reload_3", Pad::East) && s.set("pad_fire_2", -1));
     CHECK(!s.set("key_coin_2", 'X') && !s.set("key_test", 'T') && !s.set("no_such", 1));
     CHECK(!s.set("pad_stick_speed", 0) && !s.set("pad_stick_speed", 11) && !s.set("pad_aim_assist", 4) && !s.set("mouse_aim", 2) && !s.set("pad_fire", Pad::INPUTS));
+    CHECK(!s.set("pad_gyro", 2) && !s.set("pad_gyro_speed", 0) && !s.set("sight_hide", 4) && !s.set("edge_reload", -1));
     const std::vector<nico::Setting> now = s.settings();
-    CHECK(now[0].value == 'C' && now[0].initial == '5' && now[1].value == 'S' && now[14].value == Pad::East && now[14].initial == Pad::West && now[10].value == -1);
-    CHECK(now[7].value == 5 && now[8].value == 2 && now[6].value == 1);
+    CHECK(now[0].value == 'C' && now[0].initial == '5' && now[1].value == 'S' && now[17].value == Pad::East && now[17].initial == Pad::West && now[13].value == -1);
+    CHECK(now[8].value == 5 && now[9].value == 2 && now[6].value == 1 && now[10].value == 0);
 
     // ... and the controls are then those
     Bench b;
@@ -790,6 +796,100 @@ void test_sights() {
     CHECK(b.shooters.set("sight", nico::Sight::Off) && b.shooters.sights().empty());
 }
 
+// A pad with a gyroscope: turning it moves its sight, once the players turn that on
+void test_gyro() {
+    Bench b;
+    Pad& pad = b.pads.pads[0];
+    pad.connected = true, pad.gyro = true;
+    b.step();
+    // Off at first: a turn does nothing
+    pad.turn[0] = -0.1f;
+    Guns d = b.step();
+    CHECK(!d.gun[0].aims && near(d.gun[0].x, 0.5f));
+    // On: a turn to the right moves the sight right, a screen width for 0.8 radians at speed 5
+    CHECK(b.shooters.set("pad_gyro", 1));
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.5f + 0.1f / 0.8f) && near(d.gun[0].y, 0.5f));
+    // Its front tilted up: the sight goes up, as many pixels as across
+    pad.turn[0] = 0, pad.turn[1] = 0.05f;
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + 0.1f / 0.8f) && near(d.gun[0].y, 0.5f - 0.05f / 0.8f * ASPECT));
+    // Faster at a higher speed: twice as fast every 2.5 steps
+    CHECK(b.shooters.set("pad_gyro_speed", 10));
+    pad.turn[0] = 0.01f, pad.turn[1] = 0;
+    const float x = d.gun[0].x;
+    d = b.step();
+    CHECK(near(d.gun[0].x, x - 0.01f / 0.8f * std::exp2(5.0f / 2.5f)));
+    CHECK(b.shooters.set("pad_gyro_speed", 5));
+    // A pad with no gyroscope: nothing, whatever it says
+    pad.gyro = false;
+    pad.turn[0] = 0.2f;
+    CHECK(near(b.step().gun[0].x, d.gun[0].x));
+    pad.gyro = true;
+    pad.turn[0] = 0;
+
+    // The mouse aims: a pad lying on the desk, whose gyroscope barely moves, does not take the gun from it
+    b.point(0.25f, 0.25f);
+    b.step();
+    pad.turn[0] = 0.0003f;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.25f) && near(d.gun[0].y, 0.25f));
+    // ... a real turn does
+    pad.turn[0] = -0.05f;
+    d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.25f + 0.05f / 0.8f));
+    pad.turn[0] = 0;
+}
+
+// The mouse's shot off the picture reloads, unless the players turn that off
+void test_edge_reload() {
+    Bench b;
+    b.point(-0.1f, 0.5f);
+    b.keys.down = {MOUSE_LEFT};
+    Guns d = b.step();
+    CHECK(!d.gun[0].trigger && d.gun[0].reload);
+    b.keys.down.clear();
+    b.step();
+    CHECK(b.shooters.set("edge_reload", 0));
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload);
+    b.keys.down.clear();
+    b.point(0.5f, 1.0f);   // (its very edge: a shot there too)
+    b.keys.down = {MOUSE_LEFT};
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload);
+}
+
+// A sight left still is hidden after the time the players chose, until its gun moves, fires or reloads
+void test_sight_hide() {
+    Bench b;
+    b.point(0.5f, 0.5f);
+    b.step();
+    CHECK(b.shooters.sights().size() == 1);
+    b.step(5);
+    CHECK(b.shooters.sights().size() == 1);   // (never, at first)
+    CHECK(b.shooters.set("sight_hide", 1));   // after 3 seconds
+    CHECK(b.shooters.sights().empty());
+    b.point(0.6f, 0.5f);
+    b.step();
+    CHECK(b.shooters.sights().size() == 1);
+    b.point(0.605f, 0.5f);   // (a hand's tremor is not a move)
+    b.step(2);
+    CHECK(b.shooters.sights().size() == 1);
+    b.step(2);
+    CHECK(b.shooters.sights().empty());
+    b.keys.down = {MOUSE_LEFT};   // a shot where it is
+    b.step();
+    CHECK(b.shooters.sights().size() == 1);
+    b.keys.down.clear();
+    CHECK(b.shooters.set("sight_hide", 3));   // after 10 seconds
+    b.step(5);
+    CHECK(b.shooters.sights().size() == 1);
+    b.step(6);
+    CHECK(b.shooters.sights().empty());
+}
+
 }   // namespace
 
 int main() {
@@ -802,6 +902,9 @@ int main() {
     test_aim_assist();
     test_settings();
     test_sights();
+    test_gyro();
+    test_edge_reload();
+    test_sight_hide();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;

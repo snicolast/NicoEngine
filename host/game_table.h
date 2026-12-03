@@ -67,6 +67,7 @@ private:
     static void host_rumble(void* self, int player, float low, float high, float seconds);
     static void host_wheel_force(void* self, float constant, float spring, float damper);
     float vibration() const;
+    float trigger_vibration() const;
 
     const NicoGame* game_;
     NicoHost host_{};
@@ -75,6 +76,7 @@ private:
     const std::function<bool(int)>* held_ = nullptr;   // during controls(): the keys
     gun::Shooters guns_;
     int vibration_ = 2;   // a pad's: off, low, medium, high
+    int trigger_percent_ = 100;   // its triggers' motors, % of that
     std::vector<std::string> log_;
 };
 

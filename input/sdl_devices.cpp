@@ -70,7 +70,13 @@ void SdlDevices::open(uint32_t id) {
     pad_[i].connected = true;
     const char* name = SDL_GetGamepadName(p);
     pad_[i].name = name ? name : "Gamepad";
-    printf("[pads] %d: %s%s\n", i + 1, pad_[i].name.c_str(), slot_[i].trigger_motors ? " (trigger rumble)" : "");
+    // (a Nintendo pad prints B on its bottom button)
+    pad_[i].nintendo = SDL_GetGamepadButtonLabel(p, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;
+    // Its gyroscope, and the accelerometer that tells it which way is up
+    pad_[i].gyro = SDL_GamepadHasSensor(p, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_GYRO, true);
+    if (pad_[i].gyro && SDL_GamepadHasSensor(p, SDL_SENSOR_ACCEL)) SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_ACCEL, true);
+    printf("[pads] %d: %s%s%s%s\n", i + 1, pad_[i].name.c_str(), pad_[i].gyro ? " (gyroscope)" : "", pad_[i].nintendo ? " (Nintendo buttons)" : "",
+           slot_[i].trigger_motors ? " (trigger rumble)" : "");
 }
 
 void SdlDevices::close(int i) {
@@ -112,6 +118,12 @@ void SdlDevices::poll(bool focused) {
         case SDL_EVENT_JOYSTICK_REMOVED:
             if (client_) client_->removed(e.jdevice.which);
             break;
+        case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
+            if (int i = slot_of(e.gsensor.which); i >= 0) {
+                if (e.gsensor.sensor == SDL_SENSOR_GYRO) slot_[i].gyro.gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
+                else if (e.gsensor.sensor == SDL_SENSOR_ACCEL) slot_[i].gyro.accel(e.gsensor.data);
+            }
+            break;
         default: break;
         }
     }
@@ -124,6 +136,8 @@ void SdlDevices::poll(bool focused) {
             continue;
         }
         Pad& now = pad_[i];
+        // (the turn since the last read: gone, with the window behind another)
+        s.gyro.take(now.turn[0], now.turn[1]);
         if (!focused) {
             now.let_go();
             continue;

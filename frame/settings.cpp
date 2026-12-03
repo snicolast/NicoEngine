@@ -77,10 +77,13 @@ std::string pad_input_name(int input) {
 
 Pad any_pad(const Devices& all) {
     Pad out;
+    // (Nintendo's when the ones that pressed A or B just now are all Nintendo pads)
+    int nintendo = 0, others = 0;
     for (int i = 0; i < Devices::PADS; i++) {
         const Pad& p = all.pad(i);
         if (!p.connected) continue;
         out.connected = true;
+        if (p.pressed[Pad::South] || p.pressed[Pad::East]) (p.nintendo ? nintendo : others)++;
         for (int s = 0; s < 2; s++) {
             for (int a = 0; a < 2; a++)
                 if (std::fabs(p.stick[s][a]) > std::fabs(out.stick[s][a])) out.stick[s][a] = p.stick[s][a];
@@ -88,6 +91,7 @@ Pad any_pad(const Devices& all) {
         }
         for (int b = 0; b < Pad::BUTTONS; b++) out.down[b] |= p.down[b], out.pressed[b] |= p.pressed[b];
     }
+    out.nintendo = nintendo > 0 && others == 0;
     return out;
 }
 
@@ -399,12 +403,13 @@ void Menu::pad(const Pad& p) {
                    {Pad::Right, 3, Key::Right},
                    {Pad::LeftShoulder, -1, Key::PrevPage},
                    {Pad::RightShoulder, -1, Key::NextPage},
-                   {Pad::West, -1, Key::Reset},
-                   {Pad::East, -1, Key::Back},
-                   {Pad::South, -1, Key::Accept}};
-    // (A last: what it makes listen is heard from the next time on)
+                   {Pad::West, -1, Key::Reset}};
     for (const auto& k : KEYS_OF)
         if (p.pressed[k.button] || (k.stick >= 0 && went[k.stick])) key(k.key);
+    // A accepts and B goes back, where the pad prints them: on a Nintendo pad
+    // A is on the right. (A last: what it makes listen is heard from the next time on)
+    if (p.pressed[p.nintendo ? Pad::South : Pad::East]) key(Key::Back);
+    if (p.pressed[p.nintendo ? Pad::East : Pad::South]) key(Key::Accept);
 }
 
 void Menu::wait(float seconds) {

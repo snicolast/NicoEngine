@@ -1,6 +1,7 @@
 #include "r3d_raytrace.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -60,13 +61,15 @@ void R3DRayTracer::build_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
     geo[1].flags = VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
     info = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
     info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    // Rebuilt every image, yet built for the rays rather than for the build:
-    // with some 15000 triangles it takes 0.1 ms more to build, and the tens
-    // of millions of rays of an image (shadows, ambient occlusion) go through
-    // it 0.2 to 0.6 ms sooner. NICO_RT_FAST_BUILD: as before, for comparing
+    // Built for the rays rather than for the build: with some 15000
+    // triangles it takes 0.1 ms more to build, and the tens of millions of
+    // rays of an image (shadows, ambient occlusion) go through it 0.2 to
+    // 0.6 ms sooner. NICO_RT_FAST_BUILD: built for the build, for comparing.
+    // Refitted between game frames (ALLOW_UPDATE)
     static const bool fast_build = nico::env("NICO_RT_FAST_BUILD") != nullptr;
-    info.flags = fast_build ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
-                            : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    info.flags = (fast_build ? VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
+                             : VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR) |
+                 VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
     info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
     info.geometryCount = 2;
     info.pGeometries = geo;
@@ -110,9 +113,9 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
         VkAccelerationStructureDeviceAddressInfoKHR ai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
         ai.accelerationStructure = l.blas;
         l.address = vkGetAccelerationStructureDeviceAddressKHR(dev_, &ai);
-        // Their own parts of the scratch buffer: they are built side by side
+        // Their own parts of the scratch buffer: they are built (or refitted) side by side
         l.scratch_offset = scratch;
-        scratch = align(scratch + sizes.buildScratchSize);
+        scratch = align(scratch + std::max(sizes.buildScratchSize, sizes.updateScratchSize));
     }
 
     // The top level: its part of the scratch buffer after the bottom levels'
@@ -191,14 +194,137 @@ void R3DRayTracer::shutdown() {
     dev_ = VK_NULL_HANDLE;
 }
 
-void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
+namespace {
+
+// NICO_RT_SEAL: how far the scenery's solid polygons are widened for the rays (1: as it is; 0: not at all)
+float rt_seal() {
+    static const float seal = nico::env("NICO_RT_SEAL") ? float(atof(nico::env("NICO_RT_SEAL"))) : 1.0f;
+    return seal;
+}
+
+float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+}   // namespace
+
+// The scenery's solid polygons, a little wider for the rays: its pieces meet
+// at edges that are not quite closed (corners of separate models a hair
+// apart, more so while the camera turns and each moves between frames on its
+// own), and the sun shone through the cracks, white lines flickering between
+// the chunks of a cliff's shadow. Each edge moves out by a few centimetres, a
+// little more far off; less than the rays' own lift off the surface (r3d.frag
+// sun_rays), so nothing shades itself. NICO_RT_SEAL=0: as before
+void R3DRayTracer::widen(float* p, float seal) {
+    float q[9];
+    for (int k = 0; k < 3; k++) {
+        const float *a = p + k * 3, *b = p + ((k + 1) % 3) * 3, *c = p + ((k + 2) % 3) * 3;
+        float u[3], w[3];
+        for (int i = 0; i < 3; i++) u[i] = b[i] - a[i], w[i] = c[i] - a[i];
+        float lu = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+        float lw = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        if (lu < 1e-5f || lw < 1e-5f) return;
+        float in[3], half[3];
+        for (int i = 0; i < 3; i++) u[i] /= lu, w[i] /= lw, in[i] = u[i] + w[i], half[i] = u[i] - w[i];
+        float li = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
+        if (li < 1e-5f) return;
+        // sin of half the corner's angle: the corner moves e / that for each edge to move e
+        float s = 0.5f * std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+        float dist = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        float e = seal * (0.03f + 0.001f * dist) / std::max(s, 0.25f);
+        for (int i = 0; i < 3; i++) q[k * 3 + i] = a[i] - in[i] / li * e;
+    }
+    memcpy(p, q, sizeof(q));
+}
+
+// The spectators (and the other flat figures that turn to face the camera:
+// self-lit, alpha tested pictures on an upright card) cast the shadow of the
+// card they are drawn on, a solid rectangle, and the card is edge-on to the
+// sun while it is ahead (the sun is always to one side of the view): no
+// shadow at all, then, as the car passes it and the card turns with the
+// camera, a black bar that opens out across the ground in an instant: at
+// speed, a black flash by the roadside. For the rays the card is turned about
+// its upright middle to face the sun, and it is the figure's outline (its
+// texture's alpha) that stops them: a person's shadow, there from afar and
+// steady. false: not an upright card, or no sun to turn it to (as it is)
+bool R3DRayTracer::turn_card(float* p, const float sun[3], const float up[3]) {
+    float e1[3], e2[3];
+    for (int c = 0; c < 3; c++) e1[c] = p[3 + c] - p[c], e2[c] = p[6 + c] - p[c];
+    float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+    float len = std::sqrt(dot3(n, n));
+    // The sun's direction along the ground, and across it: where the card's width goes
+    float s_up = dot3(sun, up);
+    float flat[3] = {sun[0] - up[0] * s_up, sun[1] - up[1] * s_up, sun[2] - up[2] * s_up};
+    float flat_len = std::sqrt(dot3(flat, flat));
+    if (!(len > 0 && std::fabs(dot3(n, up)) < 0.3f * len && flat_len > 0.1f)) return false;
+    // the card's own width: level, in its plane
+    float h[3] = {up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]};
+    float h_len = std::sqrt(dot3(h, h));
+    float to[3] = {up[1] * flat[2] - up[2] * flat[1], up[2] * flat[0] - up[0] * flat[2], up[0] * flat[1] - up[1] * flat[0]};
+    float to_len = std::sqrt(dot3(to, to));
+    if (!(h_len > 0 && to_len > 0)) return false;
+    for (int c = 0; c < 3; c++) h[c] /= h_len, to[c] /= to_len;
+    // (the two triangles of a card must turn the same way: one sense for the width)
+    if (h[0] < 0 || (h[0] == 0 && h[2] < 0))
+        for (float& x : h) x = -x;
+    if (dot3(to, h) < 0)
+        for (float& x : to) x = -x;
+    float a[3] = {dot3(p, h), dot3(p + 3, h), dot3(p + 6, h)};
+    float mid = 0.5f * (std::min({a[0], a[1], a[2]}) + std::max({a[0], a[1], a[2]}));
+    for (int k = 0; k < 3; k++)
+        for (int c = 0; c < 3; c++) p[k * 3 + c] += (to[c] - h[c]) * (a[k] - mid);
+    return true;
+}
+
+void R3DRayTracer::place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3],
+                         float* p) const {
+    const R3DVertex* v = (s.how & BACKS) ? &scene.backs[s.index] : &scene.vertices[s.index];
+    const bool moves = (s.how & MOVES) != 0;
+    for (int k = 0; k < 3; k++)
+        for (int c = 0; c < 3; c++) p[k * 3 + c] = moves ? v[k].prev[c] + (v[k].pos[c] - v[k].prev[c]) * interp : v[k].pos[c];
+    if (s.how & CARD) turn_card(p, world.sun, up);
+    if (s.how & WIDEN) widen(p, rt_seal());
+}
+
+void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
                            float camera_height, float max_height, bool high, bool actors_solid) {
+    const auto t0 = std::chrono::steady_clock::now();
+    struct Timed {
+        const std::chrono::steady_clock::time_point t0;
+        double& into;
+        ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+    } timed{t0, work_.cpu_ms};
+    const Key key{serial, &scene, &world, interp, {up[0], up[1], up[2]}, camera_height, max_height, high, actors_solid};
+    // The same game frame as the structures hold: the same triangles, moved
+    // to this image's place in it (a refit), or not at all when the image is
+    // the last one again. NICO_RT_REBUILD: built anew for every image
+    static const bool rebuild_all = nico::env("NICO_RT_REBUILD") != nullptr;
+    if (!rebuild_all && todo_ != Todo::Build && built_ && built_generation_ == generation_ && key.same_frame(key_)) {
+        if (interp == key_.interp) {
+            todo_ = Todo::Nothing;
+            work_.kept++;
+            return;
+        }
+        float* pos = static_cast<float*>(positions_.mapped);
+        for (const Level& l : levels_) {
+            for (uint32_t j = 0; j < l.solid; j++) place(scene, world, l.solid_src[j], interp, up, pos + size_t(l.first + j) * 9);
+            for (uint32_t j = 0; j < l.cut; j++) place(scene, world, l.cut_src[j], interp, up, pos + size_t(l.first + l.solid + j) * 9);
+        }
+        key_.interp = interp;
+        todo_ = Todo::Refit;
+        work_.refits++;
+        return;
+    }
+    key_ = key;
+    todo_ = Todo::Build;
+    work_.builds++;
     for (Level& l : levels_) {
         l.solid_pos.clear();
         l.cut_pos.clear();
         l.solid_data.clear();
         l.cut_data.clear();
+        l.solid_src.clear();
+        l.cut_src.clear();
     }
+    const float seal = rt_seal();
     // The world and the viewports drawn with its camera (Star Wars Trilogy's ships beside its planets)
     for (const R3DViewport& vp : scene.viewports) {
         // and Sega Rally 2's own car, drawn in a viewport of its own (R3D_CAR):
@@ -206,37 +332,9 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         bool car = vp.opaque_count > 0 && vp.opaque_first < scene.vertices.size() &&
                    (scene.vertices[vp.opaque_first].flags & R3D_CAR);
         if (&vp != &world && !car) continue;
-        // The scenery's solid polygons, a little wider for the rays: its
-        // pieces meet at edges that are not quite closed (corners of separate
-        // models a hair apart, more so while the camera turns and each moves
-        // between frames on its own), and the sun shone through the cracks,
-        // white lines flickering between the chunks of a cliff's shadow. Each
-        // edge moves out by a few centimetres, a little more far off; less
-        // than the rays' own lift off the surface (r3d.frag sun_rays), so
-        // nothing shades itself. NICO_RT_SEAL=0: as before
-        static const float seal = nico::env("NICO_RT_SEAL") ? float(atof(nico::env("NICO_RT_SEAL"))) : 1.0f;
-        auto widen = [&](float* p) {
-            float q[9];
-            for (int k = 0; k < 3; k++) {
-                const float *a = p + k * 3, *b = p + ((k + 1) % 3) * 3, *c = p + ((k + 2) % 3) * 3;
-                float u[3], w[3];
-                for (int i = 0; i < 3; i++) u[i] = b[i] - a[i], w[i] = c[i] - a[i];
-                float lu = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-                float lw = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-                if (lu < 1e-5f || lw < 1e-5f) return;
-                float in[3], half[3];
-                for (int i = 0; i < 3; i++) u[i] /= lu, w[i] /= lw, in[i] = u[i] + w[i], half[i] = u[i] - w[i];
-                float li = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
-                if (li < 1e-5f) return;
-                // sin of half the corner's angle: the corner moves e / that for each edge to move e
-                float s = 0.5f * std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
-                float dist = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-                float e = seal * (0.03f + 0.001f * dist) / std::max(s, 0.25f);
-                for (int i = 0; i < 3; i++) q[k * 3 + i] = a[i] - in[i] / li * e;
-            }
-            memcpy(p, q, sizeof(q));
-        };
-        auto add = [&](const R3DVertex* v, bool moves) {
+        auto add = [&](size_t index, bool backs, bool moves) {
+            const R3DVertex* v = backs ? &scene.backs[index] : &scene.vertices[index];
+            Source src{uint32_t(index), uint8_t((backs ? BACKS : 0) | (moves ? MOVES : 0))};
             float p[9], lowest = 1e30f;
             for (int k = 0; k < 3; k++) {
                 for (int c = 0; c < 3; c++)
@@ -259,51 +357,12 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             bool above = lowest > max_height || (flags & R3D_CASTS_NO_SHADOW);
             if (above && !high && !whole) return;
             Level& l = levels_[whole ? 2 : above ? 1 : actor ? 2 : 0];
-            // The spectators (and the other flat figures that turn to face the
-            // camera: self-lit, alpha tested pictures on an upright card) cast
-            // the shadow of the card they are drawn on, a solid rectangle, and
-            // the card is edge-on to the sun while it is ahead (the sun is
-            // always to one side of the view): no shadow at all, then, as the
-            // car passes it and the card turns with the camera, a black bar that
-            // opens out across the ground in an instant: at speed, a black flash
-            // by the roadside. For the rays the card is turned about its upright
-            // middle to face the sun, and it is the figure's outline (its
-            // texture's alpha) that stops them: a person's shadow, there from
-            // afar and steady. NICO_FLAT_SHADOWS: as before, to compare
+            // The flat figures that turn to face the camera (turn_card).
+            // NICO_FLAT_SHADOWS: as before, to compare
             static const bool flat_shadows = nico::env("NICO_FLAT_SHADOWS") != nullptr;
             const uint32_t figure = R3D_ACTOR | R3D_LUMINOUS | R3D_ALPHA_TEST | R3D_TEXTURED;
-            bool card = false;
-            if (!flat_shadows && !car && (flags & figure) == figure) {
-                auto dot3 = [](const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
-                float e1[3], e2[3];
-                for (int c = 0; c < 3; c++) e1[c] = p[3 + c] - p[c], e2[c] = p[6 + c] - p[c];
-                float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
-                float len = std::sqrt(dot3(n, n));
-                // The sun's direction along the ground, and across it: where the card's width goes
-                float s_up = dot3(world.sun, up);
-                float flat[3] = {world.sun[0] - up[0] * s_up, world.sun[1] - up[1] * s_up, world.sun[2] - up[2] * s_up};
-                float flat_len = std::sqrt(dot3(flat, flat));
-                if (len > 0 && std::fabs(dot3(n, up)) < 0.3f * len && flat_len > 0.1f) {
-                    // the card's own width: level, in its plane
-                    float h[3] = {up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]};
-                    float h_len = std::sqrt(dot3(h, h));
-                    float to[3] = {up[1] * flat[2] - up[2] * flat[1], up[2] * flat[0] - up[0] * flat[2], up[0] * flat[1] - up[1] * flat[0]};
-                    float to_len = std::sqrt(dot3(to, to));
-                    if (h_len > 0 && to_len > 0) {
-                        for (int c = 0; c < 3; c++) h[c] /= h_len, to[c] /= to_len;
-                        // (the two triangles of a card must turn the same way: one sense for the width)
-                        if (h[0] < 0 || (h[0] == 0 && h[2] < 0))
-                            for (float& x : h) x = -x;
-                        if (dot3(to, h) < 0)
-                            for (float& x : to) x = -x;
-                        float a[3] = {dot3(p, h), dot3(p + 3, h), dot3(p + 6, h)};
-                        float mid = 0.5f * (std::min({a[0], a[1], a[2]}) + std::max({a[0], a[1], a[2]}));
-                        for (int k = 0; k < 3; k++)
-                            for (int c = 0; c < 3; c++) p[k * 3 + c] += (to[c] - h[c]) * (a[k] - mid);
-                        card = true;
-                    }
-                }
-            }
+            bool card = !flat_shadows && !car && (flags & figure) == figure && turn_card(p, world.sun, up);
+            if (card) src.how |= CARD;
             Cutout c;
             for (int k = 0; k < 3; k++) {
                 c.uv[k * 2] = v[k].uv[0];
@@ -324,10 +383,12 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
             if (card || glow || fading || ((flags & R3D_TEXTURED) && (flags & (R3D_ALPHA_TEST | R3D_TEX_ALPHA)) && !whole)) {
                 l.cut_pos.insert(l.cut_pos.end(), p, p + 9);
                 l.cut_data.push_back(c);
+                l.cut_src.push_back(src);
             } else {
-                if (!actor && seal > 0) widen(p);
+                if (!actor && seal > 0) widen(p, seal), src.how |= WIDEN;
                 l.solid_pos.insert(l.solid_pos.end(), p, p + 9);
                 l.solid_data.push_back(c);
+                l.solid_src.push_back(src);
             }
         };
         // The solid polygons, the cars' see-through textured ones (their
@@ -344,7 +405,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
                     bool fading = lod_shadows && (v[0].flags & R3D_LOD_FADE) && !(v[0].flags & (R3D_ACTOR | R3D_CAR));
                     if (!glass && !fading) continue;
                 }
-                add(v, true);
+                add(i, false, true);
             }
         }
         // The player's car is a shell seen from behind: its sides turned away
@@ -353,7 +414,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         // are (no motion between frames: the car keeps its place on screen)
         if (car) {
             size_t end = std::min<size_t>(size_t(vp.back_first) + vp.back_count, scene.backs.size());
-            for (size_t i = vp.back_first; i + 2 < end; i += 3) add(&scene.backs[i], false);
+            for (size_t i = vp.back_first; i + 2 < end; i += 3) add(i, true, false);
         }
         // So is the world: about half of its polygons face away from the
         // camera, and which do changes as it turns. Left out, the scenery
@@ -365,13 +426,14 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
         static const bool world_backs = !(nico::env("NICO_RT_BACKS") && atoi(nico::env("NICO_RT_BACKS")) == 0);
         if (&vp == &world && world_backs) {
             size_t end = std::min<size_t>(size_t(vp.back_first) + vp.back_count, scene.backs.size());
-            for (size_t i = vp.back_first; i + 2 < end; i += 3) add(&scene.backs[i], true);
+            for (size_t i = vp.back_first; i + 2 < end; i += 3) add(i, true, true);
         }
     }
     uint32_t total = 0;
     for (Level& l : levels_) total += uint32_t((l.solid_pos.size() + l.cut_pos.size()) / 9);
     if (!reserve(total)) {
         for (Level& l : levels_) l.solid = l.cut = 0;
+        key_.serial = ~0ull;   // (tried again at the next image)
         return;
     }
     float* pos = static_cast<float*>(positions_.mapped);
@@ -405,6 +467,9 @@ void R3DRayTracer::prepare(const R3DScene& scene, const R3DViewport& world, floa
 }
 
 void R3DRayTracer::record(VkCommandBuffer cmd) {
+    if (todo_ == Todo::Nothing) return;   // (as they were)
+    const bool refit = todo_ == Todo::Refit && built_ && built_generation_ == generation_;
+    todo_ = Todo::Nothing;
     VkDeviceAddress scratch = (scratch_.address + scratch_align_ - 1) / scratch_align_ * scratch_align_;
     VkAccelerationStructureBuildGeometryInfoKHR infos[LEVELS];
     VkAccelerationStructureGeometryKHR geos[LEVELS][2];
@@ -414,12 +479,17 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
         const Level& l = levels_[i];
         build_info(infos[i], geos[i], l);
         infos[i].dstAccelerationStructure = l.blas;
+        if (refit) {   // the same triangles, moved: updated in place
+            infos[i].mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+            infos[i].srcAccelerationStructure = l.blas;
+        }
         infos[i].scratchData.deviceAddress = scratch + l.scratch_offset;
         ranges[i][0] = {l.solid, 0, 0, 0};
         ranges[i][1] = {l.cut, 0, 0, 0};
         pr[i] = ranges[i];
     }
     vkCmdBuildAccelerationStructuresKHR(cmd, LEVELS, infos, pr);
+    if (!refit) built_ = true, built_generation_ = generation_;
 
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     mb.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;

@@ -2238,7 +2238,7 @@ void R3DRenderer::record_sky_fields(const Frame& f) {
 void R3DRenderer::record_ray_tracing(const Frame& f) {
     if (!rt_frame_ || !rt_world_) return;
     // the high level too: the cars' reflections (r3d.frag) see the canopies and roofs
-    rt_.prepare(*scene_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f, true, actors_solid_);
+    rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f, true, actors_solid_);
     if (rt_.generation() != rt_generation_) {
         rt_generation_ = rt_.generation();
         VkDescriptorBufferInfo cut{rt_.cutouts(), 0, VK_WHOLE_SIZE};
@@ -3375,6 +3375,13 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
            out_w, out_h, avg(0), avg(GPU_UPLOADS), avg(GPU_RT), avg(GPU_SHADOWS), world, avg(GPU_AO_TO), avg(GPU_DLAA),
            avg(GPU_BLOOM), avg(GPU_DIFFUSION), avg(GPU_EXPOSURE), avg(GPU_COMPOSE),
            rt_frame_ ? rt_.triangles() : size_t(0));
+    // ... and what the traced structure took: built anew for a new game
+    // frame, refitted for an image between two, kept for one like the last;
+    // and the CPU's share (sorting or moving its triangles)
+    const R3DRayTracer::Work w = rt_.take_work();
+    if (w.builds + w.refits + w.kept)
+        printf("[gpu] rt: %u builds, %u refits, %u kept in %d images; CPU %.2f ms per image\n", w.builds, w.refits, w.kept, gpu_frames_,
+               w.cpu_ms / double(w.builds + w.refits + w.kept));
     fflush(stdout);
     std::fill(std::begin(gpu_sum_), std::end(gpu_sum_), 0.0);
     gpu_frames_ = 0;

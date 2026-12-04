@@ -60,6 +60,7 @@ public:
     std::vector<Setting> settings() const;
     bool set(const std::string& id, int value);
     std::vector<Sight> sights() const;
+    float gun_border() const { return uses(NICO_MODULE_GUN) ? guns_.border() : 0.0f; }
     // The weather the game asks for (NicoWeather; NICO_WEATHER_OWN: a game
     // before version 3, or one that asks for none), and what it hears of it
     int weather() const;

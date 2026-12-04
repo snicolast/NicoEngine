@@ -50,7 +50,6 @@ endif()
 # copies are used, so the engine builds the same whichever games are there.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
 set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
-set(LW_DIR "${CMAKE_SOURCE_DIR}/../LostWorldNative" CACHE PATH "A checkout of LostWorldNative")
 option(NICO_TESTS "Build the unit tests" ON)
 if(NICO_TESTS)
     enable_testing()
@@ -329,11 +328,12 @@ endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
 nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
-nico_model3_game(lw "${LW_DIR}")   # (its side: its src/engine/nico_game.cmake)
+# (a game that makes its own module, by cmake/nico_game_module.cmake, is
+# not compiled in: the engine opens it with its folder)
 
 if(NOT NICO_GAMES)
     message(FATAL_ERROR "No game found. The adapters are built with a game's scene builder: give the folder of "
-                        "SegaRally2Native (-DSR2_DIR=...), StarWarsTrilogyNative (-DSWT_DIR=...) or LostWorldNative (-DLW_DIR=...), "
+                        "SegaRally2Native (-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), "
                         "or put them next to this one.")
 endif()
 
@@ -656,9 +656,6 @@ nico_model3_live(swt "${SWT_DIR}"
     C_SOURCES third_party/z80/z80.c
     INCLUDE third_party/z80 third_party/minimp3
     MUSASHI third_party/musashi)
-
-# (what of it, its side says: its src/engine/nico_game.cmake)
-nico_model3_live(lw "${LW_DIR}")
 
 # The games the viewer is built with: nico_games() in nico_games.h
 set(text "// Made by CMakeLists.txt: the games this build has an adapter for.\n#pragma once\n#include <memory>\n#include <vector>\n\n#include \"source.h\"\n\n")

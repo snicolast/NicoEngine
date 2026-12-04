@@ -1170,6 +1170,9 @@ bool Viewer::run(viewer::Cmd cmd) {
         case Cmd::Shot: shot(); break;
         case Cmd::SmoothCheck: smooth_check(); break;
         case Cmd::ShadeNext: next_shading(); break;
+        case Cmd::PlayPlace:
+            if (!play_place()) return false;
+            break;
         default: return false;
         }
         return true;
@@ -1239,9 +1242,6 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::Play: play(); break;
     case Cmd::Width: next_width(); break;
     case Cmd::Editor: show_editor_ = !show_editor_; break;
-    case Cmd::PlayPlace:
-        if (!play_place()) return false;
-        break;
     case Cmd::Shot: shot(); break;
     case Cmd::FullScreen: PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0); return true;   // (the window's own)
     case Cmd::LetGo:

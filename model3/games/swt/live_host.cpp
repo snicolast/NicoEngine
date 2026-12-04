@@ -30,6 +30,14 @@ void stats_frame() {
 void stats_game_cheated() {}
 void stats_enter(Ctx&, uint32_t) {}
 
+// The OGS-TS telemetry (its runtime/telemetry.cpp) and GUN OUTPUTS, the
+// light guns' recoil (runtime/gun_outputs.cpp), are turned on in the game's
+// own window, which opens their sockets: a game run here sends neither. The
+// game calls these every vblank, and at each sound command, all the same
+void telemetry_frame(bool) {}
+void gun_outputs_frame() {}
+void gun_outputs_midi(uint8_t) {}
+
 // A game being played, as the game's own records tell it (its
 // src/runtime/stats.cpp): the mode byte at 6..9 and the main loop at the
 // game. The emulator asks while it widens the game's view

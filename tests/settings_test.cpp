@@ -80,6 +80,19 @@ void test_values() {
     CHECK(nico::key_name(0x5F) == "key 95" && nico::key_name(0x2F) == "key 47" && nico::key_name(0x3A) == "key 58" && nico::key_name(0x5B) == "key 91");
     CHECK(nico::pad_input_name(Pad::South) == "A" && nico::pad_input_name(Pad::Right) == "D-pad right" && nico::pad_input_name(Pad::LeftTrigger) == "LT");
     CHECK(nico::pad_input_name(Pad::RightTrigger) == "RT" && nico::pad_input_name(Pad::INPUTS) == "input 16" && nico::pad_input_name(-1) == "input -1");
+    // ... as a PlayStation pad has them marked, and in the style set for all
+    using nico::PadStyle;
+    CHECK(nico::pad_input_name(Pad::South, PadStyle::PlayStation) == "Cross" && nico::pad_input_name(Pad::North, PadStyle::PlayStation) == "Triangle");
+    CHECK(nico::pad_input_name(Pad::LeftShoulder, PadStyle::PlayStation) == "L1" && nico::pad_input_name(Pad::RightTrigger, PadStyle::PlayStation) == "R2");
+    CHECK(nico::pad_input_name(Pad::Up, PadStyle::PlayStation) == "D-pad up" && nico::pad_input_name(Pad::Start, PadStyle::Xbox) == "START");
+    CHECK(nico::pad_style() == PadStyle::Xbox);
+    nico::set_pad_style(PadStyle::PlayStation);
+    CHECK(nico::pad_input_name(Pad::South) == "Cross" && nico::pad_input_name(Pad::Back) == "SHARE");
+    nico::set_pad_style(PadStyle::Xbox);
+    CHECK(nico::pad_input_name(Pad::South) == "A");
+    // The players' choice: Auto as the pad, or one style whatever the pad
+    CHECK(nico::pad_style_of(0, true) == PadStyle::PlayStation && nico::pad_style_of(0, false) == PadStyle::Xbox);
+    CHECK(nico::pad_style_of(1, true) == PadStyle::Xbox && nico::pad_style_of(2, false) == PadStyle::PlayStation);
 
     // A pad's inputs: how far each is pressed
     Pad pad;
@@ -475,6 +488,46 @@ void test_nintendo_pad() {
     CHECK(!m.is_open());
 }
 
+// A PlayStation pad: the pads that did something just now are all
+// PlayStation's. And a pad drives the menu once it did something in it,
+// until a key or the pointer does
+void test_playstation_pad() {
+    Pads pads;
+    pads.pads[0].connected = true, pads.pads[0].playstation = true;
+    pads.pads[1].connected = true;
+    CHECK(!nico::any_pad(pads).playstation);   // (nothing done)
+    pads.pads[0].pressed[Pad::Down] = true;
+    CHECK(nico::any_pad(pads).playstation);
+    pads.pads[1].stick[0][0] = 1.0f;   // (the other pad's stick at the same time: not all PlayStation's)
+    CHECK(!nico::any_pad(pads).playstation);
+    pads.pads[0].pressed[Pad::Down] = false, pads.pads[1].stick[0][0] = 0;
+
+    Menu m;
+    Pad p;
+    p.connected = true;
+    m.open(some());
+    CHECK(!m.by_pad());
+    m.pad(p);   // (nothing done: nothing said)
+    CHECK(!m.by_pad());
+    p.pressed[Pad::Down] = p.down[Pad::Down] = true;
+    m.pad(p);
+    CHECK(m.by_pad());
+    p.pressed[Pad::Down] = p.down[Pad::Down] = false;
+    m.pad(p);
+    CHECK(m.by_pad());
+    m.key(Menu::Key::Down);   // a key: the keys' again
+    CHECK(!m.by_pad());
+    p.stick[0][1] = 1.0f;     // a stick
+    m.pad(p);
+    CHECK(m.by_pad());
+    m.go_to(0);               // the pointer
+    CHECK(!m.by_pad());
+    m.driven(true);           // opened by a pad's sticks
+    CHECK(m.by_pad());
+    m.driven(false);
+    CHECK(!m.by_pad());
+}
+
 void test_own_pages() {
     using Key = Menu::Key;
     using nico::Ask;
@@ -741,6 +794,7 @@ int main() {
     test_menu();
     test_pad();
     test_nintendo_pad();
+    test_playstation_pad();
     test_own_pages();
     test_pointer();
     if (g_failed) {

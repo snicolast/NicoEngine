@@ -70,13 +70,14 @@ void SdlDevices::open(uint32_t id) {
     pad_[i].connected = true;
     const char* name = SDL_GetGamepadName(p);
     pad_[i].name = name ? name : "Gamepad";
-    // (a Nintendo pad prints B on its bottom button)
+    // (a Nintendo pad prints B on its bottom button, a PlayStation one a cross)
     pad_[i].nintendo = SDL_GetGamepadButtonLabel(p, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;
+    pad_[i].playstation = SDL_GetGamepadButtonLabel(p, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_CROSS;
     // Its gyroscope, and the accelerometer that tells it which way is up
     pad_[i].gyro = SDL_GamepadHasSensor(p, SDL_SENSOR_GYRO) && SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_GYRO, true);
     if (pad_[i].gyro && SDL_GamepadHasSensor(p, SDL_SENSOR_ACCEL)) SDL_SetGamepadSensorEnabled(p, SDL_SENSOR_ACCEL, true);
-    printf("[pads] %d: %s%s%s%s\n", i + 1, pad_[i].name.c_str(), pad_[i].gyro ? " (gyroscope)" : "", pad_[i].nintendo ? " (Nintendo buttons)" : "",
-           slot_[i].trigger_motors ? " (trigger rumble)" : "");
+    printf("[pads] %d: %s%s%s%s%s\n", i + 1, pad_[i].name.c_str(), pad_[i].gyro ? " (gyroscope)" : "", pad_[i].nintendo ? " (Nintendo buttons)" : "",
+           pad_[i].playstation ? " (PlayStation buttons)" : "", slot_[i].trigger_motors ? " (trigger rumble)" : "");
 }
 
 void SdlDevices::close(int i) {

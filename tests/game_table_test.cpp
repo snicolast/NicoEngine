@@ -163,6 +163,11 @@ void test_life() {
     g.fail = false;
     CHECK(t.start("D:/made/data", "save", "", error) && g.started && g.data_dir == "D:/made/data");
     CHECK(g.host && g.host->api_version == NICO_GAME_API_VERSION && !strcmp(g.host->save_dir, "save") && !strcmp(g.host->pack_dir, ""));
+    // How a pad's buttons are named, as the program sets it (version 5)
+    CHECK(g.host->pad_style && g.host->pad_style(g.host->self) == NICO_PAD_XBOX);
+    nico::set_pad_style(nico::PadStyle::PlayStation);
+    CHECK(g.host->pad_style(g.host->self) == NICO_PAD_PLAYSTATION);
+    nico::set_pad_style(nico::PadStyle::Xbox);
     CHECK(!t.log().empty() && t.log().back() == "Made Up: started");
     CHECK(t.shown());
     t.hold(true);

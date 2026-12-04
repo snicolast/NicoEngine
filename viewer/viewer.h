@@ -236,7 +236,7 @@ private:
     void set_kept(const nico::Setting& s, int value);   // a setting as it was kept, or as --set gives it
     bool set_given();                                    // --set's settings (false: one of them is not one)
     bool set_failed_ = false;                            // ...and one of them was not
-    void toggle_menu();
+    void toggle_menu(bool by_pad = false);   // (by_pad: opened by a pad's sticks)
     bool menu_key(WPARAM vk, bool repeat);
     void menu_done();
     void menu_game();
@@ -279,6 +279,15 @@ private:
     void draw_options();
     bool draw_setting_rows();
     bool draw_own_rows();
+    // A pad's button as the options' help draws it while a pad drives them:
+    // its picture, `h` pixels tall, in the style the pads are named in (none:
+    // its name in a keycap). Each picture is made once for each size
+    void pad_button(int input, float h);
+    struct PadPicture {
+        int input = -1, style = 0, h = 0, w = 0;
+        ImTextureRef picture;
+    };
+    std::vector<PadPicture> pad_pictures_;
     void draw_mark(const nico::Row& r, int number);
     bool draw_game_window(ImVec2 over_min, ImVec2 over_max);
     void say(const std::string& message, bool warning = false) {
@@ -386,6 +395,12 @@ private:
     int text_size_drawn_ = TEXT_SIZE;   // ...and as they are drawn now (the size set, once the mouse's button is up)
     int editor_font_ = Editor::Inter;   // their typeface (Editor::Font)
     bool play_in_editor_ = false;   // a game plays in the editor's picture, not in the whole window
+    // Button prompts: a pad's buttons named and drawn as the pad in the
+    // players' hands has them (0), as an Xbox pad's (1) or a PlayStation
+    // pad's (2); and the pad that last did something (-1: none yet)
+    int button_prompts_ = 0;
+    int last_pad_ = -1;
+    void note_pad_style();
     float screen_hz_ = 0;     // the refresh rate of the screen the window is on (0: unknown)
     int hz_check_ = 0;        // pictures until it is looked at again
     // The players' own sights (nico::Sight::Picture): the file, when it was

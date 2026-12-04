@@ -191,7 +191,7 @@ int main() {
         devices.poll(true);
         devices.poll(true);
         const Pad& g = devices.pad(0);
-        CHECK(g.connected && g.name == "Pad with a gyroscope" && g.gyro && !g.nintendo && g.turn[0] == 0 && g.turn[1] == 0);
+        CHECK(g.connected && g.name == "Pad with a gyroscope" && g.gyro && !g.nintendo && !g.playstation && g.turn[0] == 0 && g.turn[1] == 0);
         // Half a second lying still (its drift learnt), then turned to the left at 1 rad/s for a tenth of a second
         Uint64 t = 1'000'000'000;
         const float rest[3] = {0, 9.81f, 0}, still[3] = {0, 0, 0}, turning[3] = {0, 1.0f, 0};
@@ -217,6 +217,28 @@ int main() {
         CHECK(g.turn[0] == 0);
         SDL_CloseJoystick(gjoy);
         CHECK(SDL_DetachVirtualJoystick(gid));
+        devices.poll(true);
+        devices.poll(true);
+        CHECK(!devices.pad(0).connected);
+    }
+
+    // A PlayStation pad (Sony's DualSense, by its ids): a cross on its bottom
+    // button, which the menus show as such
+    {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = Uint16(SDL_JOYSTICK_TYPE_GAMEPAD);
+        desc.vendor_id = 0x054C, desc.product_id = 0x0CE6;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "A DualSense";
+        const SDL_JoystickID sid = SDL_AttachVirtualJoystick(&desc);
+        CHECK(sid != 0);
+        devices.poll(true);
+        devices.poll(true);
+        const Pad& ps = devices.pad(0);
+        CHECK(ps.connected && ps.playstation && !ps.nintendo);
+        CHECK(SDL_DetachVirtualJoystick(sid));
         devices.poll(true);
         devices.poll(true);
         CHECK(!devices.pad(0).connected);

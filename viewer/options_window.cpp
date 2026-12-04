@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "imgui_internal.h"
+#include "pad_icons.h"
 
 // The options (F1), as a window of the editor's over the picture (which
 // stays in sight around it: what a switch does to it shows at once). The
@@ -173,6 +174,25 @@ void Viewer::draw_options() {
     } else if (menu_.listening()) {
         ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "%s", chosen && chosen->kind == nico::Setting::Kind::Key ? "Press a key for it...   Esc: it keeps what it had"
                                                                                                                  : "Press a button or a trigger of the pad...");
+    } else if (menu_.by_pad()) {
+        // A pad drives it: its buttons, as they are named (Button prompts), and what each does
+        using nico::Pad;
+        const bool binds = chosen && (chosen->kind == nico::Setting::Kind::Key || chosen->kind == nico::Setting::Kind::PadInput);
+        auto buttons = [&](std::initializer_list<int> inputs, const char* what, bool more = true) {
+            for (const int b : inputs) {
+                pad_button(b, ImGui::GetFontSize() + 6);
+                ImGui::SameLine(0, 3);
+            }
+            ImGui::SameLine(0, 6);
+            ImGui::TextDisabled("%s", what);
+            if (more) ImGui::SameLine(0, 18);
+        };
+        buttons({Pad::Up}, menu_.own() >= 0 || binds ? "choose" : "choose, change");
+        if (menu_.own() >= 0) buttons({Pad::South}, "change"), buttons({Pad::West}, "none");
+        else if (binds) buttons({Pad::South}, "give it another"), buttons({Pad::West}, "as at first");
+        else buttons({Pad::South}, "change"), buttons({Pad::West}, "as at first");
+        buttons({Pad::LeftShoulder, Pad::RightShoulder}, "page");
+        buttons({Pad::East}, "close", false);
     } else {
         const bool binds = chosen && (chosen->kind == nico::Setting::Kind::Key || chosen->kind == nico::Setting::Kind::PadInput);
         // (each key as its cap, and what it does after it)
@@ -190,12 +210,19 @@ void Viewer::draw_options() {
         else if (binds) keys({"Enter"}, "give it another"), keys({"Backspace"}, "as at first");
         else keys({"left", "right"}, "change"), keys({"Backspace"}, "as at first");
         keys({"Q", "E"}, "page");
-        ImGui::TextDisabled("%s", menu_.own() >= 0 ? "Pad: cross, A, B, X, LB RB" : binds ? "Pad: A, X, LB RB" : "Pad: cross, A, X, LB RB");
+        // (and a pad's, by their names: its buttons drawn once it drives the menu)
+        using nico::Pad;
+        const std::string a = nico::pad_input_name(Pad::South), x = nico::pad_input_name(Pad::West), b = nico::pad_input_name(Pad::East),
+                          pages = nico::pad_input_name(Pad::LeftShoulder) + " " + nico::pad_input_name(Pad::RightShoulder);
+        const std::string pad = menu_.own() >= 0 ? "Pad: D-pad, " + a + ", " + b + ", " + x + ", " + pages
+                                : binds          ? "Pad: " + a + ", " + x + ", " + pages
+                                                 : "Pad: D-pad, " + a + ", " + x + ", " + pages;
+        ImGui::TextDisabled("%s", pad.c_str());
     }
     ImGui::PopFont();
     ImGui::EndGroup();
     {
-        const char* close_name = "Close   Esc";
+        const char* close_name = menu_.by_pad() ? "Close" : "Close   Esc";
         const float w = ImGui::CalcTextSize(close_name).x + 28;
         ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 12, page_w - w - 16));
         ImGui::SetCursorPosY((foot_h - ImGui::GetFrameHeight()) / 2);
@@ -405,6 +432,53 @@ bool Viewer::draw_setting_rows() {
 // A page the game keeps by itself: its rows under their headings, each with
 // its value (arrows to change it) and what its control reads now; the
 // chosen one's line under it
+void Viewer::pad_button(int input, float h) {
+    const int style = int(nico::pad_style()), tall = std::max(8, int(h + 0.5f));
+    auto it = std::find_if(pad_pictures_.begin(), pad_pictures_.end(),
+                           [&](const PadPicture& p) { return p.input == input && p.style == style && p.h == tall; });
+    if (it == pad_pictures_.end()) {
+        PadPicture made;
+        made.input = input, made.style = style, made.h = tall;
+        const nico::PadIcon icon = nico::pad_icon(input, nico::PadStyle(style));
+        int w = 0, ih = 0;
+        std::vector<uint32_t> px;
+        if (icon.png && image_decode_bgra(icon.png, icon.size, w, ih, px) && w > 0 && ih > 0) {
+            // Made as small as it is drawn, each pixel the average of the
+            // ones it covers (the editor's pictures have no smaller copies)
+            const int wide = std::max(1, (w * tall + ih / 2) / ih);
+            std::vector<uint8_t> rgba(size_t(wide) * size_t(tall) * 4);
+            for (int y = 0; y < tall; y++)
+                for (int x = 0; x < wide; x++) {
+                    const int x0 = x * w / wide, x1 = std::max(x0 + 1, (x + 1) * w / wide);
+                    const int y0 = y * ih / tall, y1 = std::max(y0 + 1, (y + 1) * ih / tall);
+                    double sum[4] = {};   // (red, green and blue by their alpha: no dark fringes)
+                    for (int yy = y0; yy < y1; yy++)
+                        for (int xx = x0; xx < x1; xx++) {
+                            const uint32_t c = px[size_t(yy) * size_t(w) + size_t(xx)];
+                            const double a = double(c >> 24);
+                            sum[0] += double((c >> 16) & 255) * a, sum[1] += double((c >> 8) & 255) * a, sum[2] += double(c & 255) * a, sum[3] += a;
+                        }
+                    uint8_t* out = &rgba[(size_t(y) * size_t(wide) + size_t(x)) * 4];
+                    for (int k = 0; k < 3; k++) out[k] = uint8_t(sum[3] > 0 ? sum[k] / sum[3] + 0.5 : 0);
+                    out[3] = uint8_t(sum[3] / double((x1 - x0) * (y1 - y0)) + 0.5);
+                }
+            made.w = wide;
+            made.picture = editor_.kept_picture(rgba.data(), wide, tall);
+        }
+        pad_pictures_.push_back(made);
+        it = pad_pictures_.end() - 1;
+    }
+    if (it->picture._TexData) {
+        ImVec2 at = ImGui::GetCursorScreenPos();
+        at.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset - 3;   // (on the line of the text beside it, as a keycap)
+        ImGui::GetWindowDrawList()->AddImage(it->picture, at, {at.x + float(it->w), at.y + float(it->h)});
+        ImGui::Dummy({float(it->w), ImGui::GetFontSize()});
+    } else {   // (no picture: the d-pad)
+        const bool dpad = input == nico::Pad::Up || input == nico::Pad::Down || input == nico::Pad::Left || input == nico::Pad::Right;
+        ui::keycap(dpad ? "D-pad" : nico::pad_input_name(input).c_str());
+    }
+}
+
 bool Viewer::draw_own_rows() {
     using Key = nico::Menu::Key;
     const Editor::Colors& c = Editor::colors();

@@ -50,11 +50,28 @@ struct Setting {
 
 // A key's name by its code ("Space", "A", "Left", "F2"; one with no name: "key 255")
 std::string key_name(int vk);
-// A pad's input as an Xbox pad has it marked: "A", "LB", "RT", "D-pad up"
+
+// How a pad's buttons are named and drawn: as on an Xbox pad (A, B, LB, RT),
+// or as on a PlayStation pad (cross, circle, L1, R2). The buttons are
+// positions: South is A on the one and the cross on the other
+enum class PadStyle : uint8_t { Xbox, PlayStation };
+// The players' choice of it (0 Auto: as the pad in their hands, 1 Xbox, 2
+// PlayStation), for a pad that has PlayStation's buttons or not
+PadStyle pad_style_of(int choice, bool playstation_pad);
+// The style the menus and the lines about the controls name a pad's buttons
+// in now: the program sets it, as the players chose (Xbox until it does).
+// Read from any thread
+void set_pad_style(PadStyle style);
+PadStyle pad_style();
+// A pad's input as such a pad has it marked: "A" / "Cross", "LB" / "L1",
+// "RT" / "R2", "D-pad up"; without a style, in pad_style()
+std::string pad_input_name(int input, PadStyle style);
 std::string pad_input_name(int input);
 
 // Every pad that is plugged in as one, for a menu any of them may drive (a
-// Nintendo one when the pads that pressed A or B just now are all Nintendo's)
+// Nintendo one when the pads that pressed A or B just now are all Nintendo's;
+// a PlayStation one when the pads that did anything just now are all
+// PlayStation's)
 Pad any_pad(const Devices& all);
 
 // The values a file keeps, by the settings' ids
@@ -195,6 +212,12 @@ public:
     // listening for a pad's input, the first
     // button or trigger that goes down is it
     void pad(const Pad& p);
+    // Who drives the menu: a pad, once it did something in it (then its
+    // buttons are what the menu's help shows, in pad_style()), until a key
+    // or the pointer does. `driven` says so as the menu opens (by a pad's
+    // sticks, or a key)
+    bool by_pad() const { return by_pad_; }
+    void driven(bool by_pad) { by_pad_ = by_pad; }
     // Time going by: a listening nobody answers ends by itself (a pad alone
     // has no button left to stop it with)
     void wait(float seconds);
@@ -226,6 +249,7 @@ private:
     std::vector<std::string> changed_;
     std::string note_;
     bool trigger_was_[2] = {true, true}, stick_was_[4] = {true, true, true, true};
+    bool by_pad_ = false, from_pad_ = false;
 };
 
 }   // namespace nico

@@ -356,6 +356,10 @@ std::vector<nico::Setting> Viewer::own_settings() const {
                             "the space between them as the font has it. Sharp: their stems on whole pixels too, which sets them a little wider");
         text.choices = {"Sharp", "Natural", "Soft"};
     }
+    Setting& prompts = add("button_prompts", "Button prompts", Setting::Kind::Choice, button_prompts_, 0,
+                           "How a pad's buttons are named and drawn in the menus and the help. Auto: as the pad in hand has them "
+                           "(cross, circle, square and triangle on a DualShock or a DualSense; A, B, X and Y on any other)");
+    prompts.choices = {"Auto", "Xbox", "PlayStation"};
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
     return out;
@@ -405,6 +409,11 @@ bool Viewer::set_own(const std::string& id, int value) {
     }
     if (id == "editor_text") {
         if (value >= 0 && value < Editor::TEXTS) editor_.set_text(text_look_ = value);
+        return true;
+    }
+    if (id == "button_prompts") {
+        if (value >= 0 && value <= 2) button_prompts_ = value;
+        note_pad_style();
         return true;
     }
     if (nico::set_extra(extras_, id, value)) {
@@ -542,7 +551,7 @@ void Viewer::keep(const std::string& id, int value) {
 
 // F1: the menu, over the game (which stands still under it) or over a frame
 // that is held or a snapshot's
-void Viewer::toggle_menu() {
+void Viewer::toggle_menu(bool by_pad) {
     if (menu_.is_open()) {
         menu_.close();
         return menu_done();
@@ -559,7 +568,9 @@ void Viewer::toggle_menu() {
         if (c.flags & viewer::Game)
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
+    note_pad_style();   // (the pads' buttons named as they will be shown)
     menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
+    menu_.driven(by_pad);
     options_focused_ = options_take_focus_ = true;
     session_.under_menu(true);
 }
@@ -622,6 +633,26 @@ void Viewer::menu_game() {
     if (page >= 0)
         for (const nico::Setting& s : live->settings())
             if (s.kind == nico::Setting::Kind::Kept && (s.value != 0 || saved_.count(s.id))) keep(s.id, s.value);
+}
+
+// The style a pad's buttons are named and drawn in (Button prompts), for the
+// menus, the lines about the controls and a game that asks: as the players
+// chose, or as the pad in their hands has them (the last to press a button;
+// before any did, the first plugged in)
+void Viewer::note_pad_style() {
+    int pressed = -1, first = -1;
+    for (int i = 0; i < nico::Devices::PADS; i++) {
+        const nico::Pad& p = devices_.pad(i);
+        if (!p.connected) continue;
+        if (first < 0) first = i;
+        for (const bool b : p.pressed)
+            if (b) pressed = i;
+    }
+    if (pressed >= 0) last_pad_ = pressed;
+    else if (last_pad_ < 0 || !devices_.pad(last_pad_).connected) last_pad_ = first;
+    const bool playstation = last_pad_ >= 0 && devices_.pad(last_pad_).playstation;
+    // (a pad's input a setting has is written by its name as it is drawn: Setting::text)
+    nico::set_pad_style(nico::pad_style_of(button_prompts_, playstation));
 }
 
 // A game that never started and had the devices for the menu lets them go
@@ -1429,6 +1460,7 @@ int Viewer::run(const Args& args) {
         // Held, the frame it stopped on comes once more (the last it made)
         const bool in_front = GetForegroundWindow() == presenter_.hwnd();
         devices_.poll(in_front);
+        note_pad_style();
         give_mice(in_front);
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
@@ -1446,7 +1478,7 @@ int Viewer::run(const Args& args) {
             else menu_game();
         } else if (pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
                    (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
-            toggle_menu();
+            toggle_menu(true);
         }
         if (session_.playing() && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
             // (the mouse's buttons are among the keys, as the hand has them:

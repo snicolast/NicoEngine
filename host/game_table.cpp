@@ -17,6 +17,7 @@ constexpr const char* TRIGGERS_ID = "pad_trigger_vibration";
 // The light guns' force feedback, on or off: set on "Gun test" and kept in the file
 constexpr const char* OUTPUTS_ID = "gun_outputs";
 constexpr int OUTPUTS_ROW = 1;   // its row on "Gun test", after the players' guns
+static_assert(int(PadStyle::Xbox) == NICO_PAD_XBOX && int(PadStyle::PlayStation) == NICO_PAD_PLAYSTATION);
 
 std::string text(const char* s) { return s ? s : ""; }
 
@@ -84,6 +85,7 @@ bool GameTable::start(const std::string& data_dir, const std::string& save_dir, 
     host_.save_dir = save_dir_.c_str();
     host_.pack_dir = pack_dir_.c_str();
     host_.gun_outputs = host_gun_outputs;
+    host_.pad_style = host_pad_style;
     if (gives_outputs()) {   // (before the game's thread can give a frame)
         const uint32_t have = game_->gun_outputs_have;
         outputs_.game(game_->gun_outputs_game, (have & NICO_OUTPUTS_SHOTS ? gun_outputs::SHOTS : 0u) |
@@ -468,6 +470,9 @@ void GameTable::host_rumble(void* self, int player, float low, float high, float
 
 // (no wheel module yet: a game played with one is still the engine's own code)
 void GameTable::host_wheel_force(void*, float, float, float) {}
+
+// How a pad's buttons are named now: as the program set it (settings.h)
+int GameTable::host_pad_style(void*) { return int(pad_style()); }
 
 // One of the game's frames, on its own thread: what it shows of its players
 // for the light guns' force feedback (not read while it is off)

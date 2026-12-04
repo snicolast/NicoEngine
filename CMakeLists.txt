@@ -826,10 +826,27 @@ foreach(font Regular SemiBold)
     list(APPEND NICO_FONT_SOURCES ${out})
 endforeach()
 
+# The pads' buttons as the menus' help draws them (res/pad: an Xbox pad's, and
+# a PlayStation pad's in ps/; input/pad_icons.h), kept inside the exe the same way
+set(NICO_PAD_ICON_SOURCES)
+foreach(icon a b x y lb rb lt rt ls rs menu view
+             ps/cross ps/circle ps/square ps/triangle ps/l1 ps/r1 ps/l2 ps/r2 ps/l3 ps/r3 ps/options ps/share)
+    string(REPLACE "/" "_" name ${icon})
+    set(out ${CMAKE_BINARY_DIR}/pad/pad_${name}.cpp)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/pad
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/res/pad/${icon}.png -DOUT=${out}
+                -DNAME=nico_pad_${name}_png -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+        DEPENDS res/pad/${icon}.png cmake/embed.cmake
+        COMMENT "Pad icon ${icon}")
+    list(APPEND NICO_PAD_ICON_SOURCES ${out})
+endforeach()
+
 # NicoEngine.exe: the editor, the viewer and the host of a running game, with every game that was found. A console
 # program: what it loads and what is selected is also printed
 add_executable(NicoEngine
     ${NICO_FONT_SOURCES}
+    ${NICO_PAD_ICON_SOURCES}
     viewer/viewer_main.cpp
     viewer/editor_window.cpp
     viewer/panel_scene.cpp
@@ -869,6 +886,7 @@ add_executable(NicoEngine
     render/sky_motion.cpp
     input/raw_mice.cpp
     input/sdl_devices.cpp
+    input/pad_icons.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )
 add_dependencies(NicoEngine shaders)
@@ -945,6 +963,10 @@ if(NICO_TESTS)
     target_include_directories(input_test PRIVATE frame input)
     target_link_libraries(input_test PRIVATE SDL3::SDL3-static)
     add_test(NAME input COMMAND input_test)
+    # A pad's buttons' pictures kept inside the program (input/pad_icons.h): their headers read, nothing drawn
+    add_executable(pad_icons_test tests/pad_icons_test.cpp input/pad_icons.cpp ${NICO_PAD_ICON_SOURCES})
+    target_include_directories(pad_icons_test PRIVATE frame input)
+    add_test(NAME pad_icons COMMAND pad_icons_test)
     # A pad's gyroscope made into turns (input/gyro.h): readings made up by the test
     add_executable(gyro_test tests/gyro_test.cpp)
     target_include_directories(gyro_test PRIVATE input)
@@ -1011,6 +1033,7 @@ if(NICO_TESTS)
         target_compile_options(render_test PRIVATE /W4 /utf-8)
         target_compile_options(input_test PRIVATE /W4 /utf-8)
         target_compile_options(gyro_test PRIVATE /W4 /utf-8)
+        target_compile_options(pad_icons_test PRIVATE /W4 /utf-8)
         target_compile_options(sr2_drive_test PRIVATE /W4 /utf-8)
         target_compile_options(settings_test PRIVATE /W4 /utf-8)
         target_compile_options(commands_test PRIVATE /W4 /utf-8)

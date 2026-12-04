@@ -89,6 +89,7 @@ private:
     static void host_rumble(void* self, int player, float low, float high, float seconds);
     static void host_wheel_force(void* self, float constant, float spring, float damper);
     static void host_gun_outputs(void* self, const NicoGunOutputs* now);
+    static int host_pad_style(void* self);
     float vibration() const;
     float trigger_vibration() const;
 

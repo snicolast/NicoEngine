@@ -87,6 +87,8 @@ static void test_find() {
     CHECK(found(VK_F12, false, false, true) == Cmd::Shot);
     CHECK(found('M', false, false, true) == Cmd::ModOn);
     CHECK(found('T', false, false, true) == Cmd::Pack);
+    CHECK(found('P', false, false, true) == Cmd::PlayPlace);
+    CHECK(found('P', false, false, false) == Cmd::None);   // (a held frame: the editor's picture is there already)
     CHECK(found('3', false, false, true) == Cmd::None);
     CHECK(found('Z', true, false, true) == Cmd::None);
     CHECK(found(VK_F2, false, false, true) == Cmd::None);

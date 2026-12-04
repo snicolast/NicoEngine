@@ -10,11 +10,15 @@
 // 3's is model3/) makes the snapshot into a Nico Frame (frame/nico_frame.h);
 // the camera, the view modes and the selection work on that (free_view.h),
 // and the engine's own renderer draws it (render/frame_renderer.h). Nothing
-// here knows a game: the ones this build has are a list (nico_games.h, made
-// by CMakeLists.txt).
+// here knows a game: a game is a module of its own, loaded when its project
+// is opened (host/game_module.h), or one of a list this build has compiled
+// in (nico_games.h, made by CMakeLists.txt).
 //
-// A snapshot does not say which game it is from: its folder does (the
-// game's out/snap). The viewer works in that game's folder, where
+// A project is a game's folder, one at a time (viewer/projects.h): opened
+// from File, from the start screen's recent ones, or given on the command
+// line (NicoEngine.exe <the game's folder>). A snapshot does not say which
+// game it is from: its folder does (the game's out/snap), and opening one
+// opens its project. The viewer works in that game's folder, where
 // data/vrom.bin is (the models kept in ROM), which it needs as the game
 // does; what it writes (screenshots, exported textures) goes to the game's
 // out/ too: nothing taken from a ROM is left in this repository.
@@ -34,18 +38,22 @@
 #include "viewer.h"
 #include "smooth_check.h"
 
+#include <shobjidl.h>
+
 std::string usage() {
     std::string games;
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
-    return "NicoEngine [snapshot.bin] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE] [--msaa N]\n"
-           "           [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
+    return "NicoEngine [snapshot.bin | FOLDER] [--play] [--game DIR] [--data DIR] [--textures DIR] [--mod FILE]\n"
+           "           [--msaa N] [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
            "           [--shot FILE [--frames N] [--size WxH]] [--set ID=VALUE]...\n"
            "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
-           "                  Without it: the newest one of the games that are found, or a file dialog\n"
-           "  --play          run the game itself at once, as F5 does (the snapshot's game; with no\n"
-           "                  snapshot, the first game found that this build can run)\n"
+           "                  Without it: the newest one of the projects opened last and the games that\n"
+           "                  are found, or the start screen\n"
+           "  FOLDER          a game's folder: its project opened, with its newest snapshot or none\n"
+           "  --play          run the game itself at once, as F5 does (the snapshot's or the folder's\n"
+           "                  game; with neither, the first game found that can run)\n"
            "  --game DIR      the folder of the game the snapshot is from, for one kept outside that\n"
            "                  game's own folder (default: the folder the snapshot is in)\n"
            "  --data DIR      the folder with vrom.bin (default: the game's data)\n"
@@ -112,13 +120,87 @@ std::string full_path(const std::string& path) {
     return n > 0 && n < MAX_PATH ? std::string(full, n) : path;
 }
 
-// The game a folder is: the one whose own program is there, or is named in
-// the folder's hub.toml (a checkout that was never built). nullptr: none this build knows
+// The game a folder is, of the ones compiled in: the one whose own program
+// is there, or is named in the folder's hub.toml (a checkout that was never
+// built). nullptr: none this build has
 const nico::Game* game_in(const std::string& dir) {
     if (dir.empty() || !dir_exists(dir)) return nullptr;
     for (const nico::Game* g : nico_games())
         if (file_exists(dir + "/" + g->exe) || file_has(dir + "/hub.toml", std::string("\"") + g->exe + "\"")) return g;
     return nullptr;
+}
+
+// The text of a small file ("" when there is none)
+static std::string read_text(const std::string& path) {
+    std::string all;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        char buf[4096];
+        for (size_t n; all.size() < (1u << 20) && (n = fread(buf, 1, sizeof(buf), f)) > 0;) all.append(buf, n);
+        fclose(f);
+    }
+    return all;
+}
+
+std::string module_of(const std::string& dir) {
+    if (dir.empty()) return "";
+    std::string named = viewer::module_named(read_text(dir + "\\" + viewer::PROJECT_FILE));
+    if (named.empty()) return "";
+    std::replace(named.begin(), named.end(), '/', '\\');
+    const bool whole = named.size() > 1 && (named[1] == ':' || (named[0] == '\\' && named[1] == '\\'));
+    return full_path(whole ? named : dir + "\\" + named);
+}
+
+bool is_project(const std::string& dir) { return dir_exists(dir) && (!module_of(dir).empty() || game_in(dir)); }
+
+// (beside the program: the projects are the engine's, not a game's)
+static std::string recent_file() { return exe_folder() + "NicoEngine-projects.txt"; }
+
+std::vector<viewer::Recent> recent_projects() { return viewer::read_recent(read_text(recent_file())); }
+
+// Windows' own dialog for a folder: IFileOpenDialog, picking folders. Its
+// names are written out here, so any compiler's libraries do
+std::string pick_folder(HWND owner, const std::string& start, const char* title) {
+    static const GUID file_open_dialog = {0xDC1C5A9C, 0xE88A, 0x4DDE, {0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7}};
+    static const GUID i_file_open_dialog = {0xD57C7288, 0xD4AD, 0x4768, {0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60}};
+    static const GUID i_shell_item = {0x43826D1E, 0xE718, 0x42EE, {0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE}};
+    auto wide = [](const std::string& text) {
+        std::wstring out(size_t(MultiByteToWideChar(CP_ACP, 0, text.c_str(), -1, nullptr, 0)), L'\0');
+        if (!out.empty()) MultiByteToWideChar(CP_ACP, 0, text.c_str(), -1, out.data(), int(out.size()));
+        if (!out.empty()) out.pop_back();
+        return out;
+    };
+    IFileOpenDialog* dialog = nullptr;
+    if (FAILED(CoCreateInstance(file_open_dialog, nullptr, CLSCTX_INPROC_SERVER, i_file_open_dialog, reinterpret_cast<void**>(&dialog))))
+        return "";
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    // (the current folder stays: the game's, where its files are looked for)
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
+    dialog->SetTitle(wide(title).c_str());
+    if (!start.empty()) {
+        IShellItem* folder = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(wide(start).c_str(), nullptr, i_shell_item, reinterpret_cast<void**>(&folder)))) {
+            dialog->SetFolder(folder);
+            folder->Release();
+        }
+    }
+    std::string picked;
+    IShellItem* item = nullptr;
+    if (SUCCEEDED(dialog->Show(owner)) && SUCCEEDED(dialog->GetResult(&item))) {
+        PWSTR path = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            const int n = WideCharToMultiByte(CP_ACP, 0, path, -1, nullptr, 0, nullptr, nullptr);
+            if (n > 1) {
+                picked.resize(size_t(n));
+                WideCharToMultiByte(CP_ACP, 0, path, -1, picked.data(), n, nullptr, nullptr);
+                picked.pop_back();
+            }
+            CoTaskMemFree(path);
+        }
+        item->Release();
+    }
+    dialog->Release();
+    return picked;
 }
 
 std::string parent_of(const std::string& path) {
@@ -132,7 +214,7 @@ std::string parent_of(const std::string& path) {
 std::string game_folder_of(const std::string& file) {
     std::string dir = parent_of(file);
     for (int up = 0; up < 6 && !dir.empty(); up++, dir = parent_of(dir))
-        if (game_in(dir)) return dir;
+        if (is_project(dir)) return dir;
     return "";
 }
 
@@ -144,20 +226,21 @@ std::string unknown_game_folder_of(const std::string& file) {
     const std::string snap = parent_of(file), out = parent_of(snap);
     if (_stricmp(base_name(snap).c_str(), "snap") != 0 || _stricmp(base_name(out).c_str(), "out") != 0) return "";
     const std::string dir = parent_of(out);
-    return dir.empty() || game_in(dir) ? "" : dir;
+    return dir.empty() || is_project(dir) ? "" : dir;
 }
 
 // The folders of the games, where they can be found without being told: the
-// ones build_engine.bat wrote down (viewer_game_<game>.txt next to the
-// program), each game's usual folder beside the program's, and the current
-// folder or the program's when a game is there
+// projects opened last, the ones build_engine.bat wrote down
+// (viewer_game_<game>.txt next to the program), each game's usual folder
+// beside the program's, and the current folder or the program's when a game is there
 std::vector<std::string> known_folders() {
     std::vector<std::string> found;
     auto add = [&](const std::string& dir) {
-        if (!game_in(dir)) return;
+        if (!is_project(dir)) return;
         std::string full = full_path(dir);
-        if (std::find(found.begin(), found.end(), full) == found.end()) found.push_back(full);
+        if (std::none_of(found.begin(), found.end(), [&](const std::string& had) { return viewer::same_folder(had, full); })) found.push_back(full);
     };
+    for (const viewer::Recent& r : recent_projects()) add(r.dir);
     std::string here = exe_folder();
     for (const nico::Game* g : nico_games()) {
         std::string noted;
@@ -195,15 +278,6 @@ std::string newest_snapshot(const std::vector<std::string>& dirs) {
     return best;
 }
 
-
-// The dialog before there is a window: nothing to keep alive, so it is waited for
-static std::string ask_for_capture(const std::string& start) {
-    CaptureDialog dialog;
-    dialog.ask(nullptr, start);
-    std::string picked;
-    while (!dialog.done(picked)) Sleep(20);
-    return picked;
-}
 
 static bool g_no_boxes = false;   // --shot: an error is said in the console alone (a script waits for the program)
 
@@ -555,6 +629,7 @@ void Viewer::keep(const std::string& id, int value) {
     if (menu_.is_open()) menu_.refresh(id, value);   // (changed by a key while the options are open beside)
     if (const auto it = saved_.find(id); it != saved_.end() && it->second == value) return;
     saved_[id] = value;
+    if (!game_) return;   // (no project: no game's folder to keep it in)
     CreateDirectoryA("save", nullptr);
     CreateDirectoryA("save/nico_engine", nullptr);
     if (!nico::save_settings(SETTINGS_FILE, saved_, all_settings())) printf("The settings could not be written to %s\n", SETTINGS_FILE);
@@ -678,19 +753,48 @@ void Viewer::drop_spare() {
 }
 
 // The game whose folder this is becomes the one the viewer works with: its
-// adapter, its files, its texture pack. false (and the game in hand stays)
-// when the folder is no game's this build knows
+// module loaded (or the one compiled in), its adapter, its files, its texture
+// pack. false (and the game in hand stays) when the folder is no game's, or
+// its module cannot be loaded (said)
 bool Viewer::use_game(const std::string& folder) {
-    const nico::Game* game = game_in(folder);
-    if (!game) return false;
-    std::string full = full_path(folder);
-    if (source_ && game == game_ && full == game_dir_) return true;
+    const std::string full = full_path(folder);
+    if (source_ && game_ && viewer::same_folder(full, game_dir_)) return true;
+    // Its module, named in its nicoengine.toml, when it has been built; a game compiled in otherwise
+    std::unique_ptr<nico::GameModule> module;
+    const nico::Game* game = nullptr;
+    const std::string named = module_of(full);
+    if (!named.empty() && file_exists(named)) {
+        std::string error;
+        module = nico::GameModule::load(named, error);
+        if (!module) {
+            report("The project in " + full + " cannot be opened:\n" + error, true);
+            return false;
+        }
+        game = &module->game();
+    } else {
+        game = game_in(full);
+    }
+    if (!game) {
+        report(named.empty() ? "There is no game this engine knows in " + full + "."
+                             : "The project in " + full + " cannot be opened: its game's module, " + named + ", is not there. Build the game first.",
+               true);
+        return false;
+    }
+    std::unique_ptr<nico::Source> source = game->source();
+    if (!source) {
+        report(std::string("The project in ") + full + " cannot be opened: " + game->name + "'s module made no frames of its snapshots.", true);
+        return false;
+    }
     if (!SetCurrentDirectoryA(full.c_str())) return false;
+    // (what the game in hand made goes before its module does: a spare game, its adapter)
+    drop_spare();
+    session_.use(nullptr);
+    source_ = std::move(source);
+    module_ = std::move(module);
     game_ = game;
     game_dir_ = full;
-    source_ = game->source();
+    printf("Game: %s (%s)%s\n", game->name, full.c_str(), module_ ? (" from its module, " + module_->path()).c_str() : "");
     source_->wide(wide_);
-    printf("Game: %s (%s)\n", game->name, full.c_str());
     // The game's own files: the same ones the game reads
     std::string note;
     data_ok_ = source_->load_data(args_.data_dir.empty() ? "data" : args_.data_dir, note);
@@ -702,18 +806,86 @@ bool Viewer::use_game(const std::string& folder) {
     extras_ = first_extras();
     // (how strong they are, as the game is calibrated: its look.h, compiled in)
     look_ = look_saved_ = source_->look();
+    remember_project();
     say(strf("Calibration: sun %.2f, self-lit %.2f, contrast %.2f, HDR %.2f and %.2f, sky glow %.2f, shadows %.2f to %.0f (Game > Calibrate the effects)",
              look_.sun, look_.self_lit, look_.contrast, look_.hdr_knee, look_.hdr_least, look_.sky_glow, look_.shadow_depth, look_.shadow_range));
     scene_dirty_ = true;
     printf("Texture pack: %s (%s)\n", textures_dir_.c_str(), has_pack_ ? "found" : "none");
-    drop_spare();
-    session_.use(game);
+    session_.use(game, module_.get());
     if (menu_.is_open()) menu_.close(), menu_game();
     load_settings();
     if (!set_given()) set_failed_ = true;
     load_mod();
     fflush(stdout);
     return true;
+}
+
+// The project in hand goes first in the list of the ones opened last (not
+// for --shot, which keeps nothing)
+void Viewer::remember_project() {
+    if (!args_.shot.empty() || !game_) return;
+    recent_ = viewer::recent_after(recent_projects(), {game_dir_, game_->name});
+    const std::string text = viewer::write_recent(recent_);
+    if (FILE* f = fopen(recent_file().c_str(), "wb")) {
+        fwrite(text.data(), 1, text.size(), f);
+        fclose(f);
+    }
+}
+
+bool Viewer::open_project(const std::string& folder) {
+    const std::string full = full_path(folder);
+    // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
+    if (session_.started() && !viewer::same_folder(full, session_.dir())) {
+        say(strf("%s is running: close the engine to open another project", game_->name), true);
+        return false;
+    }
+    if (!is_project(full)) {
+        report(full + " is no game's folder: a project is a game's folder, with its " + viewer::PROJECT_FILE +
+               " (or its program, for a game\nthis engine has inside it).", true);
+        return false;
+    }
+    // Its newest snapshot, or the project with no frame yet
+    if (const std::string snap = newest_snapshot({full + "\\out\\snap"}); !snap.empty() && viewer::same_folder(game_folder_of(snap), full))
+        return open(snap);
+    if (!use_game(full)) return false;
+    capture_path_.clear();
+    if (!session_.on_frame()) {
+        const float w = base_.screen_w, h = base_.screen_h;
+        base_.clear();
+        base_.screen_w = w, base_.screen_h = h;
+    }
+    camera_.reset();
+    opt_.selected = -1;
+    opt_.solo = -1;
+    textures_.clear();
+    scene_dirty_ = true;
+    set_title();
+    say(strf("%s: no snapshot yet (F9 in the game saves one)%s", game_->name, session_.can_run() ? ". F5 runs it" : ""));
+    return true;
+}
+
+void Viewer::close_project() {
+    if (!game_) return;
+    if (session_.started()) return say(strf("%s ran: it ends with the engine, and its project with it", game_->name), true);
+    edits_.end_move();
+    drop_spare();
+    session_.use(nullptr);
+    source_.reset();
+    module_.reset();   // (after what was made of it)
+    game_ = nullptr;
+    game_dir_.clear();
+    capture_path_.clear();
+    base_.clear();
+    objects_.clear();
+    object_picked_ = -1;
+    camera_.reset();
+    opt_.selected = -1;
+    opt_.solo = -1;
+    textures_.clear();
+    scene_dirty_ = true;
+    recent_ = recent_projects();
+    set_title();
+    say("No project open: File > Open a project, or one of the recent ones");
 }
 
 // The Mod of the game in hand, from its file: the one given with --mod, or
@@ -774,7 +946,8 @@ void Viewer::move_selected(float dt, float right, float rise, float ahead, float
 
 // The window's title: the game, and the snapshot or what the game is doing
 void Viewer::set_title() {
-    std::string what = session_.on_frame() ? (session_.playing() ? "running" : "held") : base_name(capture_path_);
+    if (!game_) return (void)SetWindowTextA(presenter_.hwnd(), APP_NAME);
+    std::string what = session_.on_frame() ? (session_.playing() ? "running" : "held") : capture_path_.empty() ? "no snapshot" : base_name(capture_path_);
     SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
 }
 
@@ -826,6 +999,7 @@ bool Viewer::take_live_frame() {
 // seen through its own camera and the keyboard is its controls; held, the
 // frame it stopped on is the viewer's
 void Viewer::play() {
+    if (!game_) return say("No project open: File > Open a project (Ctrl+O)", true);
     if (!session_.started()) {
         // What the game keeps goes to a folder of the engine's own inside the
         // game's save folder: the game's own program keeps its settings and records
@@ -835,7 +1009,7 @@ void Viewer::play() {
                                full_path("save/nico_engine"), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;
         case viewer::GameSession::Start::NoProgram:
-            say(strf("This build cannot run %s: it has no program of that game", game_->name), true);
+            say(strf(module_ ? "%s's module gives no game to run: its snapshots alone" : "This build cannot run %s: it has no program of that game", game_->name), true);
             return;
         case viewer::GameSession::Start::Failed:
             report(std::string("Cannot run ") + game_->name + ":\n" + error, true);
@@ -876,7 +1050,7 @@ bool Viewer::open(const std::string& given) {
     if (folder.empty()) folder = args_.game_dir;
     // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
     if (session_.started() && !folder.empty() && _stricmp(full_path(folder).c_str(), session_.dir().c_str()) != 0) {
-        say(strf("%s is running: close the viewer to open another game's snapshot", game_->name), true);
+        say(strf("%s is running: close the engine to open another game's snapshot", game_->name), true);
         return false;
     }
     if (folder.empty()) {
@@ -893,17 +1067,13 @@ bool Viewer::open(const std::string& given) {
                "Open it from the game's own out\\snap folder, or give the game's folder with --game.", true);
         return false;
     }
-    const nico::Game* was = game_;
     const std::string was_dir = game_dir_;
-    if (!folder.empty() && !use_game(folder)) {
-        report("There is no game this viewer knows in " + folder + ".\n\n" + usage(), true);
-        return false;
-    }
+    if (!folder.empty() && !use_game(folder)) return false;   // (said)
     std::string error;
     if (!source_->open(path, error)) {
         report("Cannot open the snapshot: " + error, true);
         // (a snapshot of another game that could not be read: back to the one in hand, whose frame is still shown)
-        if (was && (game_ != was || game_dir_ != was_dir) && use_game(was_dir) && !capture_path_.empty()) source_->open(capture_path_, error);
+        if (!was_dir.empty() && !viewer::same_folder(game_dir_, was_dir) && use_game(was_dir) && !capture_path_.empty()) source_->open(capture_path_, error);
         return false;
     }
     capture_path_ = path;
@@ -1068,6 +1238,7 @@ bool Viewer::play_place() {
 }
 
 void Viewer::shot() {
+    if (!game_) return say("No project open: a picture goes to the game's out folder", true);
     CreateDirectoryA("out", nullptr);
     std::string path = strf("out/viewer_%llu_%d.bmp", (unsigned long long)base_.number, ++shots_);
     presenter_.capture_next(path);
@@ -1225,6 +1396,7 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::Focus: focus(); break;
     case Cmd::SaveTextures: export_textures(); break;
     case Cmd::Open: ask_open_ = true; break;
+    case Cmd::OpenProject: ask_project_ = true; break;
     case Cmd::ModOn:
         edits_.end_move();
         edits_.toggle_on();
@@ -1378,20 +1550,28 @@ void Viewer::poll(float dt) {
 
 int Viewer::run(const Args& args) {
     args_ = args;
-    // The first snapshot: the one given, or the newest of the games that are
-    // found (of the one given with --game alone), or one picked in a dialog
-    std::vector<std::string> folders = args.game_dir.empty() ? known_folders() : std::vector<std::string>{args.game_dir};
+    recent_ = recent_projects();
+    // The first snapshot: the one given, or the newest of the project given,
+    // or of the ones opened last and the games that are found (of the one
+    // given with --game alone). None: the project given with no frame, or
+    // the start screen
+    const std::string given = !args.project.empty() ? args.project : args.game_dir;
+    std::vector<std::string> folders = given.empty() ? known_folders() : std::vector<std::string>{given};
     std::vector<std::string> snaps;
     for (const std::string& dir : folders) snaps.push_back(dir + "\\out\\snap");
     std::string path = args.capture;
     if (path.empty()) path = newest_snapshot(snaps);
-    // --play wants no snapshot: the game is run from its folder
-    std::string play_dir;
-    if (path.empty() && args.play)
-        for (const std::string& dir : folders)
-            if (const nico::Game* g = game_in(dir); g && nico_can_run(g) && play_dir.empty()) play_dir = dir;
-    if (path.empty() && play_dir.empty() && args.shot.empty()) path = ask_for_capture(snaps.empty() ? "" : snaps[0]);
-    if (path.empty() && play_dir.empty()) {
+    // (a project given, or --play, which wants no snapshot: the game is run from its folder)
+    std::string project_dir = args.project;
+    if (path.empty() && project_dir.empty() && args.play)
+        for (const std::string& dir : folders) {
+            const nico::Game* g = game_in(dir);
+            if (!module_of(dir).empty() || (g && nico_can_run(g))) {
+                project_dir = dir;
+                break;
+            }
+        }
+    if (path.empty() && !args.shot.empty()) {
         report(std::string("No snapshot to open. In a game, F9 saves the frame on screen to its out\\snap.\n\n") + usage(), true);
         return 1;
     }
@@ -1436,10 +1616,12 @@ int Viewer::run(const Args& args) {
     presenter_.save_pipeline_cache();   // what start-up compiled, kept even if the run ends without shutdown()
     presenter_.set_cursor_visible(true);
 
-    if (!path.empty() ? !open(path) : !use_game(play_dir)) return 1;
-    if (path.empty()) set_title();
-    if (args.play) play();
-    if (path.empty() && !session_.started()) return 1;   // (no snapshot and no game: nothing to show)
+    const bool opened = !path.empty() ? open(path) : !project_dir.empty() && open_project(project_dir);
+    // (what was given and cannot be opened ends the run, as a script expects; what was found by itself leaves the start screen)
+    if (!opened && (!args.capture.empty() || !args.project.empty() || !args.shot.empty())) return 1;
+    set_title();
+    if (game_ && args.play) play();
+    if (!game_) say(recent_.empty() ? "No project open: File > Open a project (a game's folder)" : "No project open: one of the recent ones, or File > Open a project");
     // --shot: the picture alone, and no setting that is not one
     if (!args.shot.empty()) {
         if (set_failed_) return 2;
@@ -1478,13 +1660,25 @@ int Viewer::run(const Args& args) {
         // the dialog disables it)
         if (ask_open_) {
             ask_open_ = false;
-            dialog_.ask(presenter_.hwnd(), game_dir_ + "\\out\\snap");
+            dialog_.ask(presenter_.hwnd(), game_dir_.empty() ? "" : game_dir_ + "\\out\\snap");
         }
         if (std::string picked; dialog_.done(picked)) pending_open_ = picked;
         if (!pending_open_.empty()) {
             std::string next;
             next.swap(pending_open_);
             open(next);   // (one that cannot be read leaves the frame in hand)
+        }
+        // (and Ctrl+O's, for a folder: the one above the project in hand to start in, where the games' folders are)
+        if (ask_project_) {
+            ask_project_ = false;
+            const std::string around = !game_dir_.empty() ? game_dir_ : !recent_.empty() ? recent_[0].dir : "";
+            project_dialog_.ask(presenter_.hwnd(), around.empty() ? "" : parent_of(around), true);
+        }
+        if (std::string picked; project_dialog_.done(picked)) pending_project_ = picked;
+        if (!pending_project_.empty()) {
+            std::string next;
+            next.swap(pending_project_);
+            open_project(next);   // (one that cannot be opened leaves the one in hand)
         }
 
         RECT rc;
@@ -1734,12 +1928,18 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
         } else if (a.rfind("--", 0) == 0) {
             error = "unknown option " + a;
             return false;
-        } else if (args.capture.empty()) {
+        } else if (dir_exists(a) && args.project.empty() && args.capture.empty()) {
+            args.project = a;   // (a game's folder: its project)
+        } else if (args.capture.empty() && args.project.empty()) {
             args.capture = a;
         } else {
-            error = "one snapshot at a time";
+            error = "one snapshot or one game's folder at a time";
             return false;
         }
+    }
+    if (!args.project.empty() && !args.game_dir.empty()) {
+        error = "a game's folder, or --game for the snapshot's: not both";
+        return false;
     }
     if (!args.shot.empty() && args.play) {
         error = "--shot takes a snapshot's picture: not with --play";
@@ -1761,14 +1961,15 @@ int main(int argc, char** argv) {
     }
     // (as they are from here: the viewer goes to work in the game's folder)
     args.capture = full_path(args.capture);
+    args.project = full_path(args.project);
     args.game_dir = full_path(args.game_dir);
     args.data_dir = full_path(args.data_dir);
     args.textures_dir = full_path(args.textures_dir);
     args.mod = full_path(args.mod);
     args.shot = full_path(args.shot);
     g_no_boxes = !args.shot.empty();
-    if (!args.game_dir.empty() && !game_in(args.game_dir)) {
-        report("There is no game this viewer knows in " + args.game_dir + ".\n\n" + usage(), true);
+    if (!args.game_dir.empty() && !is_project(args.game_dir)) {
+        report("There is no game this engine knows in " + args.game_dir + ".\n\n" + usage(), true);
         return 1;
     }
     // On the heap: the 3D renderer alone is larger than is comfortable on the stack

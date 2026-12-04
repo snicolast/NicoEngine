@@ -84,6 +84,53 @@ void Viewer::draw_editor() {
     if (show_console_) draw_console();
     if (show_help_) draw_help();
     if (show_look_) draw_look();
+    if (!game_) draw_start();
+}
+
+// No project open: in the middle of the picture, the projects opened last
+// (the newest first) and the ways to open one. A click opens it as Ctrl+O's
+// dialog would, once the picture is drawn
+void Viewer::draw_start() {
+    const Editor::Colors& c = Editor::colors();
+    const float fs = ImGui::GetFontSize();
+    ImGui::SetNextWindowPos({scene_[0] + scene_[2] / 2, scene_[1] + scene_[3] / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSize({fs * 30, 0}, ImGuiCond_Always);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {fs * 1.5f, fs * 1.25f});
+    if (!ImGui::Begin("##start", nullptr, flags)) {
+        ImGui::End();
+        return ImGui::PopStyleVar();
+    }
+    ImGui::PushFont(editor_.bold(), ui::em(1.35f));
+    ImGui::TextUnformatted("Open a project");
+    ImGui::PopFont();
+    ImGui::PushStyleColor(ImGuiCol_Text, c.dim);
+    ImGui::TextWrapped("A project is a game's folder: its snapshots, its pack, and the game itself to run.");
+    ImGui::PopStyleColor();
+    ImGui::Dummy({0, fs * 0.4f});
+    if (ui::icon_button("##open_project", ui::Icon::Folder, "Ctrl+O: a game's folder", "Open a project...", c.accent, c.accent_ink))
+        run(viewer::Cmd::OpenProject);
+    ImGui::SameLine(0, fs * 0.6f);
+    if (ui::icon_button("##open_snapshot", ui::Icon::Camera, "O: a snapshot a game saved with F9 (its project opens with it)", "Open a snapshot..."))
+        run(viewer::Cmd::Open);
+    if (!recent_.empty()) {
+        ImGui::Dummy({0, fs * 0.6f});
+        ui::caption("RECENT PROJECTS");
+        for (const viewer::Recent& r : recent_) {
+            ImGui::PushID(r.dir.c_str());
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const float line = ImGui::GetTextLineHeightWithSpacing();
+            if (ImGui::Selectable("##recent", false, 0, {0, line * 2})) pending_project_ = r.dir;
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            const std::string name = r.name.empty() ? base_name(r.dir) : r.name;
+            draw->AddText({at.x + fs * 0.4f, at.y}, c.text, name.c_str());
+            draw->AddText({at.x + fs * 0.4f, at.y + line}, c.dim, r.dir.c_str());
+            ImGui::PopID();
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
 }
 
 // The bar along the top: the menus (each item does what its key does), what
@@ -104,6 +151,21 @@ void Viewer::draw_top_bar() {
     const bool playing = session_.playing();   // (in the editor: a frame's menus wait, as its panels do)
     ImGui::BeginDisabled(playing);
     if (ImGui::BeginMenu("File")) {
+        // (a game that ran ends with the engine: its project stays until then)
+        const bool may_change = !session_.started();
+        if (ImGui::MenuItem("Open a project...", viewer::keys(viewer::Cmd::OpenProject), false, may_change)) run(viewer::Cmd::OpenProject);
+        if (ImGui::BeginMenu("Recent projects", may_change && !recent_.empty())) {
+            for (const viewer::Recent& r : recent_) {
+                const bool here = game_ && viewer::same_folder(r.dir, game_dir_);
+                const std::string label = (r.name.empty() ? base_name(r.dir) : r.name) + "##" + r.dir;
+                if (ImGui::MenuItem(label.c_str(), nullptr, here)) pending_project_ = r.dir;
+                ImGui::SetItemTooltip("%s", r.dir.c_str());
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::MenuItem("Close the project", nullptr, false, game_ && may_change)) close_project();
+        if (session_.started()) ImGui::SetItemTooltip("A game that ran ends with the engine, and its project with it");
+        ImGui::Separator();
         if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
         if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
         if (ImGui::MenuItem("Save a picture of the window", viewer::keys(viewer::Cmd::Shot))) run(viewer::Cmd::Shot);
@@ -199,10 +261,11 @@ void Viewer::draw_top_bar() {
     }
 
     // In the middle: what is in hand, and the game's button
-    const std::string what = strf("%s  ·  %s", game_->name,
-                                  snapshot  ? base_name(capture_path_).c_str()
-                                  : playing ? "playing"
-                                            : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
+    const std::string what = !game_ ? std::string("No project open")
+                             : strf("%s  ·  %s", game_->name,
+                                    snapshot  ? (capture_path_.empty() ? "no snapshot" : base_name(capture_path_).c_str())
+                                    : playing ? "playing"
+                                              : strf("held at frame %llu", (unsigned long long)base_.number).c_str());
     const bool can_run = session_.can_run();
     const char* play_name = playing ? "Hold" : session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Play";
     const float what_w = ImGui::CalcTextSize(what.c_str()).x + h * 0.9f;
@@ -271,9 +334,11 @@ void Viewer::draw_status_bar() {
     if (open && ImGui::BeginMenuBar()) {
         ImGui::PushFont(nullptr, ui::em(0.85f));
         const ImVec4 dim = ImGui::ColorConvertU32ToFloat4(c.dim);
-        ImGui::TextColored(dim, "%s", session_.playing()    ? "The game is playing  ·  F5 or Esc holds it"
+        ImGui::TextColored(dim, "%s", !game_                 ? "No project open  ·  Ctrl+O opens one"
+                                      : session_.playing()  ? "The game is playing  ·  F5 or Esc holds it"
                                       : session_.on_frame() ? "The game is held  ·  F5 goes on"
-                                                            : "A snapshot  ·  O opens another");
+                                      : capture_path_.empty() ? "No snapshot yet  ·  O opens one"
+                                                              : "A snapshot  ·  O opens another");
         ImGui::SameLine(0, 24);
         if (!status_.empty()) {
             ImGui::TextColored(status_warning_ ? ImVec4(1.0f, 0.44f, 0.38f, 1.0f) : ImVec4(0.47f, 0.85f, 0.56f, 1.0f), "%s", status_.c_str());
@@ -508,7 +573,7 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("With ray tracing: per pixel of the occlusion, and over the sun's disc at a soft shadow edge. Fewer cost the graphics card less");
     ImGui::Separator();
     const bool changed = !(look_ == look_saved_);
-    ImGui::BeginDisabled(!changed);
+    ImGui::BeginDisabled(!changed || !game_);   // (no project: no game's source to save it in)
     if (ImGui::Button("Save to the game")) {
         if (nico::save_look(nico::LOOK_FILE, look_)) {
             look_saved_ = look_;

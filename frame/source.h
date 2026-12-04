@@ -3,10 +3,11 @@
 // that was on screen; a Live is the game itself, running, and makes each
 // frame as the game does.
 //
-// Whoever uses a source (the viewer) knows no game: the adapters are compiled
-// into the program and found in a list (the viewer's is made by
-// CMakeLists.txt). Their frames reach it through the game API's tables of
-// them (frame_tables.h), as a game's module will give them.
+// Whoever uses a source (the viewer) knows no game: an adapter is a game's
+// module the engine loaded (host/game_module.h), or compiled into the
+// program and found in a list (the viewer's is made by CMakeLists.txt).
+// Their frames reach it through the game API's tables of them
+// (frame_tables.h), the same either way.
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -283,13 +284,14 @@ public:
     virtual void stop() = 0;
 };
 
-// A game the engine has an adapter for
+// A game the engine has an adapter for: one compiled into it, or one of a
+// game's module it loaded (host/game_module.h)
 struct Game {
     const char* name;   // "Sega Rally 2"
     const char* id;     // "sr2": in file names and options
     const char* repo;   // its folder's name, where nothing says otherwise
     const char* exe;    // the game's own program: what tells its folder from another game's
-    std::unique_ptr<Source> (*source)();
+    std::function<std::unique_ptr<Source>()> source;
     // What a renderer may add to the game's frames that the game did not
     // draw (shadows, haze, a glow) is on where a player never said: it was
     // made for this game. false: off until a player turns it on

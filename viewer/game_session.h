@@ -4,24 +4,26 @@
 // until the program ends (nico::Live: a game is started once).
 //
 // The viewer asks this for the game and tells it what F5, the menu and the
-// window do; what it shows and how is the viewer's. This is where the
-// engine's common host for a game (docs/GAME_API.md, the game as a module)
-// takes the place of nico_live(). No game is named in it.
+// window do; what it shows and how is the viewer's. The game is a module the
+// engine loaded (host/game_module.h), which makes it through its table, or
+// one compiled in (nico_live()). No game is named in it.
 #pragma once
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "game_module.h"
 #include "source.h"
 
 namespace viewer {
 
 class GameSession {
 public:
-    // The game in hand from now on (nullptr: none): a spare one of the game
+    // The game in hand from now on (nullptr: none), of `module` when it is a
+    // module's (which outlives what is made of it): a spare one of the game
     // that was in hand goes. (A game started stays: one game's folder at a time)
-    void use(const nico::Game* game);
+    void use(const nico::Game* game, nico::GameModule* module = nullptr);
     // The game in hand as one that can run, started or not: nullptr when this
     // build has no program of it
     nico::Live* live();
@@ -64,7 +66,10 @@ public:
     void stop();
 
 private:
+    std::unique_ptr<nico::Live> make() const;
+
     const nico::Game* game_ = nullptr;
+    nico::GameModule* module_ = nullptr;   // the module the game is of (nullptr: compiled in)
     std::unique_ptr<nico::Live> live_;    // started
     std::unique_ptr<nico::Live> spare_;   // before it is started: F5 starts this one
     std::string dir_;

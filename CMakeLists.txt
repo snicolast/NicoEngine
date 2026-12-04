@@ -869,6 +869,7 @@ add_executable(NicoEngine
     viewer/camera_control.cpp
     viewer/commands.cpp
     viewer/game_session.cpp
+    viewer/projects.cpp
     viewer/mod_editing.cpp
     viewer/editor.cpp
     viewer/widgets.cpp
@@ -882,6 +883,7 @@ add_executable(NicoEngine
     modules/light_gun_outputs.cpp
     host/game_table.cpp
     host/hosted_live.cpp
+    host/game_module.cpp
     render/extras.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
@@ -978,6 +980,34 @@ if(NICO_TESTS)
     target_include_directories(game_table_test PRIVATE host api frame modules)
     target_link_libraries(game_table_test PRIVATE ws2_32)
     add_test(NAME game_table COMMAND game_table_test)
+    # A game's module loaded (host/game_module.h): a library made up in plain C (tests/test_game.c), built
+    # as a game's own, and again of other versions of the API and as no game's at all
+    set(test_modules)
+    foreach(variant game old new none)
+        add_library(nico_test_${variant} MODULE tests/test_game.c)
+        target_include_directories(nico_test_${variant} PRIVATE api)
+        set_target_properties(nico_test_${variant} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+        list(APPEND test_modules nico_test_${variant})
+    endforeach()
+    target_compile_definitions(nico_test_old PRIVATE TEST_API_VERSION=5)
+    target_compile_definitions(nico_test_new PRIVATE TEST_API_VERSION=999)
+    target_compile_definitions(nico_test_none PRIVATE TEST_NO_ENTRY)
+    add_executable(game_module_test tests/game_module_test.cpp host/game_module.cpp host/game_table.cpp host/hosted_live.cpp
+                   modules/light_guns.cpp modules/light_gun_outputs.cpp frame/settings.cpp)
+    target_include_directories(game_module_test PRIVATE host api frame modules)
+    target_link_libraries(game_module_test PRIVATE nico_frames ${CMAKE_DL_LIBS})
+    if(WIN32)
+        target_link_libraries(game_module_test PRIVATE ws2_32)
+    endif()
+    target_compile_definitions(game_module_test PRIVATE
+        TEST_GAME_PATH="$<TARGET_FILE:nico_test_game>" TEST_OLD_PATH="$<TARGET_FILE:nico_test_old>"
+        TEST_NEW_PATH="$<TARGET_FILE:nico_test_new>" TEST_NO_ENTRY_PATH="$<TARGET_FILE:nico_test_none>")
+    add_dependencies(game_module_test ${test_modules})
+    add_test(NAME game_module COMMAND game_module_test)
+    # The projects as text (viewer/projects.h): the module a game's folder names, the recent ones. No file, no game
+    add_executable(projects_test tests/projects_test.cpp viewer/projects.cpp)
+    target_include_directories(projects_test PRIVATE viewer)
+    add_test(NAME projects COMMAND projects_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
     target_include_directories(input_test PRIVATE frame input)

@@ -89,6 +89,9 @@ static void test_find() {
     CHECK(found('T', false, false, true) == Cmd::Pack);
     CHECK(found('P', false, false, true) == Cmd::PlayPlace);
     CHECK(found('P', false, false, false) == Cmd::None);   // (a held frame: the editor's picture is there already)
+    CHECK(found('O', false, false, false) == Cmd::Open);
+    CHECK(found('O', true, false, false) == Cmd::OpenProject);   // (Ctrl+O: a project, O alone a snapshot)
+    CHECK(found('O', true, false, true) == Cmd::None);
     CHECK(found('3', false, false, true) == Cmd::None);
     CHECK(found('Z', true, false, true) == Cmd::None);
     CHECK(found(VK_F2, false, false, true) == Cmd::None);

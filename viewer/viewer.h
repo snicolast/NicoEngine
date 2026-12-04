@@ -40,6 +40,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "frame_renderer.h"
+#include "game_module.h"
 #include "game_session.h"
 #include "image_io.h"
 #include "mod.h"
@@ -47,6 +48,7 @@
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
+#include "projects.h"
 #include "real3d_textures.h"
 #include "raw_mice.h"
 #include "sdl_devices.h"
@@ -95,6 +97,7 @@ inline constexpr double GAME_FRAME_SECONDS = 1.0 / 57.524;
 
 struct Args {
     std::string capture;
+    std::string project;                  // a game's folder: its project opened (its newest snapshot, or none)
     std::string game_dir;                 // empty: the one the snapshot is in, or found (known_folders)
     std::string data_dir, textures_dir;   // empty: data/ and textures/ of the game
     std::string mod;                      // empty: mods/<game>.txt beside the program
@@ -126,6 +129,17 @@ std::string base_name(const std::string& path);
 bool file_has(const std::string& path, const std::string& text);
 std::string full_path(const std::string& path);
 const nico::Game* game_in(const std::string& dir);
+// The module a game's folder names in its nicoengine.toml, as a full path:
+// "" when it names none (viewer/projects.h)
+std::string module_of(const std::string& dir);
+// A folder is a project: a game's module is named in it, or a game this
+// build has compiled in is there (nothing is loaded to tell)
+bool is_project(const std::string& dir);
+// The projects opened last, newest first (NicoEngine-projects.txt beside the program)
+std::vector<viewer::Recent> recent_projects();
+// Windows' own dialog for a folder (on the thread that asks: a
+// single-threaded COM apartment), "" when none was chosen
+std::string pick_folder(HWND owner, const std::string& start, const char* title);
 std::string parent_of(const std::string& path);
 std::string game_folder_of(const std::string& file);
 std::vector<std::string> known_folders();
@@ -149,13 +163,20 @@ public:
         if (thread_.joinable()) thread_.join();
     }
     bool open() const { return thread_.joinable(); }
-    // `start`: the folder it opens in ("": wherever Windows last was)
-    void ask(HWND owner, const std::string& start) {
+    // `start`: the folder it opens in ("": wherever Windows last was).
+    // `folder`: a folder is chosen, a project (a game's folder), not a snapshot
+    void ask(HWND owner, const std::string& start, bool folder = false) {
         if (open()) return;
         finished_ = false;
         picked_.clear();
-        thread_ = std::thread([this, owner, start] {
+        thread_ = std::thread([this, owner, start, folder] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            if (folder) {
+                picked_ = pick_folder(owner, start, "Open a project: a game's folder");
+                CoUninitialize();
+                finished_ = true;
+                return;
+            }
             char file[MAX_PATH] = "";
             OPENFILENAMEA ofn{};
             ofn.lStructSize = sizeof(ofn);
@@ -196,6 +217,13 @@ public:
 private:
     bool open(const std::string& path);
     bool use_game(const std::string& folder);
+    // A game's folder made the project in hand: its newest snapshot opened,
+    // or none. false: it is no game's, or its game cannot be loaded (said)
+    bool open_project(const std::string& folder);
+    // No project in hand: the start screen (not while a game runs)
+    void close_project();
+    void remember_project();
+    void draw_start();   // what the editor shows with no project: the recent ones, and ways to open one
     void build_scene();
     void play();
     bool take_live_frame();   // false: the game had none new
@@ -343,7 +371,10 @@ private:
     float gizmo_at_[2] = {0, 0};
 
     Args args_;
-    // The game the snapshot in hand is from: its adapter, and its folder (the current one)
+    // The game the snapshot in hand is from: its module (nullptr: compiled
+    // in; before what is made of it, which goes first), its adapter, and its
+    // folder (the current one). No game: no project is open
+    std::unique_ptr<nico::GameModule> module_;
     const nico::Game* game_ = nullptr;
     std::unique_ptr<nico::Source> source_;
     std::string game_dir_;
@@ -461,6 +492,10 @@ private:
     std::string pending_open_;   // a file to open once the frame in hand is done
     bool ask_open_ = false;
     CaptureDialog dialog_;       // the file dialog of the O key, while it is open
+    std::string pending_project_;   // a project to open, the same way (Ctrl+O, the recent ones)
+    bool ask_project_ = false;
+    CaptureDialog project_dialog_;   // the folder dialog of Ctrl+O, while it is open
+    std::vector<viewer::Recent> recent_;   // the projects opened last, as the File menu and the start screen list them
 
     // The Mod of the game in hand: laid over every frame that is shown
     // (refresh), changed by the edits and written to its file at each one

@@ -11,3 +11,6 @@ out/
 data/
 # The Mods made with the viewer (mods/<game>.txt): each one's own
 mods/
+# Game > Write a report (viewer/panel_scene.cpp): what a running game's frame
+# was made of, read from its ROM's tables, so never committed either
+reports/

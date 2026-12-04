@@ -109,6 +109,12 @@ public:
 #endif
 
     void pointer(float x, float y) override { pointer_[0] = x, pointer_[1] = y, pointed_ = true; }
+#ifdef NICO_GAME_TABLE
+    void mice(const std::vector<nico::Mouse>& all) override {
+        if (!stopped_) table_.mice(all);
+    }
+    bool confine_pointer() const override { return started_ && !stopped_ && table_.confine_pointer(); }
+#endif
 
     void controls(const std::function<bool(int)>* held) override {
 #ifdef NICO_GAME_TABLE
@@ -181,7 +187,11 @@ public:
         again_ = true;
         return true;
     }
-    // (a menu's pages of a game's own: not in the table yet)
+    // (a menu's pages kept by itself: the host's, for the modules the game is played with)
+    std::vector<std::string> pages() const override { return table_.pages(); }
+    std::vector<nico::Row> rows(int page) const override { return table_.rows(page); }
+    nico::Prompt prompt() const override { return table_.prompt(); }
+    void ask(const nico::Ask& what) override { table_.ask(what); }
 #else
     std::vector<std::string> keys() const override { return game::live_keys(); }
     std::vector<nico::Setting> settings() const override { return game::live_settings(); }

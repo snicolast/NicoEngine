@@ -366,6 +366,7 @@ bool Viewer::draw_setting_rows() {
             ImGui::SetItemTooltip("Click, then press the one it is to have");
             break;
         }
+        case nico::Setting::Kind::Kept: break;   // (never listed)
         }
         if (!s.fixed && s.value != s.initial && !listens) {   // (back to its first value: an arrow before the control)
             const float bw = ImGui::GetFrameHeight();
@@ -417,8 +418,10 @@ bool Viewer::draw_own_rows() {
     }
     const float w = ImGui::GetContentRegionAvail().x, value_w = std::min(fs * 12, w * 0.32f), meter_w = std::min(fs * 9, w * 0.22f);
     ImDrawList* draw = ImGui::GetWindowDrawList();
+    int marks = 0;
     for (size_t k = 0; k < rows.size(); k++) {
         const nico::Row& r = rows[k];
+        if (r.points) draw_mark(r, ++marks);
         const bool is = int(k) == menu_.row();
         if (k == 0 || r.group != rows[k - 1].group) {
             ImGui::Dummy({0, 6});
@@ -474,6 +477,30 @@ bool Viewer::draw_own_rows() {
     }
     options_row_seen_ = menu_.row();
     return changed;
+}
+
+// A row's mark where its control points on the game's picture (a gun on
+// "Gun test"): a ring in its player's colour, filled while it fires, and its
+// number, drawn over everything
+void Viewer::draw_mark(const nico::Row& r, int number) {
+    const nico::Layout lay = layout();
+    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+    if (!(lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)) return;
+    const ImGuiViewport* main = ImGui::GetMainViewport();
+    const float x = main->Pos.x + lay.ox + (r.at[0] * screen_w + lay.game_x0) * lay.scale * lay.px_aspect;
+    const float y = main->Pos.y + lay.oy + r.at[1] * screen_h * lay.scale;
+    if (x < main->Pos.x || y < main->Pos.y || x >= main->Pos.x + main->Size.x || y >= main->Pos.y + main->Size.y) return;
+    // (the game's own rings: player 1's yellow, player 2's cyan)
+    const ImU32 col = r.mark == 0 ? IM_COL32(0xFF, 0xF2, 0x33, 255) : r.mark == 1 ? IM_COL32(0x33, 0xE6, 0xFF, 255) : IM_COL32_WHITE;
+    const float radius = std::max(12.0f, main->Size.y / 45.0f), thick = std::max(2.0f, radius / 5);
+    ImDrawList* fg = ImGui::GetForegroundDrawList(const_cast<ImGuiViewport*>(main));
+    if (r.live > 0.5f) fg->AddCircleFilled({x, y}, radius, (col & 0x00FFFFFF) | 0x8C000000u);
+    fg->AddCircle({x, y}, radius + 1, IM_COL32(0, 0, 0, 160), 0, thick + 2);
+    fg->AddCircle({x, y}, radius, col, 0, thick);
+    const std::string n = std::to_string(number);
+    const ImVec2 at{x + radius + thick + 4, y - radius - ImGui::GetFontSize() * 0.6f};
+    fg->AddText(nullptr, ImGui::GetFontSize() * 1.3f, {at.x + 1, at.y + 1}, IM_COL32(0, 0, 0, 200), n.c_str());
+    fg->AddText(nullptr, ImGui::GetFontSize() * 1.3f, at, col, n.c_str());
 }
 
 // The game's window over its page (a step of a wheel's setup...): what it is

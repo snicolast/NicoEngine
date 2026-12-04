@@ -866,6 +866,7 @@ add_executable(NicoEngine
     render/r3d_rain.cpp
     render/r3d_shelter.cpp
     render/sky_motion.cpp
+    input/raw_mice.cpp
     input/sdl_devices.cpp
     ${NICO_THIRD_PARTY}/volk/volk.c
 )
@@ -892,7 +893,7 @@ foreach(id ${NICO_LIVE_GAMES})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 target_compile_definitions(NicoEngine PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32)
+target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32 hid)
 if(NICO_DLSS_LIB)
     target_link_libraries(NicoEngine PRIVATE ${NICO_DLSS_LIB})
     # (NGX loads NVIDIA's DLL from the program's own folder)

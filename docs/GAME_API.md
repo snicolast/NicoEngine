@@ -133,8 +133,32 @@ for the three games compiled into the engine, and the engine reads them with
 `frame/frame_tables.h` (`table_source`, `TableFrames`) and
 `host/hosted_live.h`, which joins a game's table to its frames. So the
 boundary is tried before any module is loaded. No game keeps version 6 yet:
-the engine reads the three new members of `NicoGame` once it loads modules,
-and The Lost World gives them first, as the pilot.
+The Lost World gives the three new members of `NicoGame` first, as the pilot.
+
+### A game's module, and its project
+
+A game's module is a library of its own (`nico_<id>.dll`) that exports one
+name, `nico_game_entry`, and is of version 6 or later: the engine loads it
+with [`host/game_module.h`](../host/game_module.h), which refuses, with the
+reason, a library that is no game's, a game of an older version ("build the
+game again") or of a newer one ("update the engine"), and a table that gives
+no `new_source`. It speaks to it through the tables alone; a module whose
+game was started stays loaded until the engine ends, since a game's threads
+may outlive its stop.
+
+A project is a game's folder, one open at a time. The game says where its
+module is in a file of the engine's at the top of its folder,
+`nicoengine.toml` (not in its `hub.toml`: NicoLauncher reads that one, and
+a key it does not know is an error there):
+
+```toml
+module = "build/nico_lw.dll"
+```
+
+When that file is there the engine opens the game from it; when it is not, a
+game compiled into the engine is opened as before, and a folder that names a
+module but has none built says so. `tests/test_game.c` is such a module,
+made up in plain C for the engine's tests.
 
 ## What version 5 adds: how a pad's buttons are named
 

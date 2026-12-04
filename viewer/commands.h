@@ -22,7 +22,7 @@ enum class Cmd : uint8_t {
     // View
     ShadeNormal, ShadeFlat, ShadeWire, ShadeNext, Culled, Hud, Backdrop, Pack, Viewport, Whole, Objects, Width, FullScreen, Shot, SmoothCheck,
     // Program
-    Play, Hold, Options, Editor, PlayPlace, Panel, Open,
+    Play, Hold, Options, Editor, PlayPlace, Panel, Open, OpenProject,
     None,   // (a line of the help with no key of its own: the mouse's)
 };
 

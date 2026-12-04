@@ -62,6 +62,7 @@ const Command COMMANDS[] = {
      "moves the game between the editor and full screen"},
     {Cmd::Panel, "Tab", {{VK_TAB}}, G, "Program", "the card of the game's controls, while it plays", "hides the card"},
     {Cmd::Open, "O", {{'O'}}, F, "Program", "open a snapshot", nullptr},
+    {Cmd::OpenProject, "Ctrl+O", {{'O', Ctrl}}, F, "Program", "open a project: a game's folder", nullptr},
 };
 
 int count(uint8_t mods) { return ((mods & Ctrl) ? 1 : 0) + ((mods & Shift) ? 1 : 0); }

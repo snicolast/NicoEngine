@@ -5,25 +5,34 @@
 
 namespace viewer {
 
-void GameSession::use(const nico::Game* game) {
-    if (game != game_) drop_spare();
+void GameSession::use(const nico::Game* game, nico::GameModule* module) {
+    if (game != game_ || module != module_) drop_spare();
     game_ = game;
+    module_ = module;
+}
+
+// (the game as one that can run, made anew: by its module, or compiled in)
+std::unique_ptr<nico::Live> GameSession::make() const {
+    if (!game_) return nullptr;
+    return module_ ? module_->live() : nico_live(game_);
 }
 
 nico::Live* GameSession::live() {
     if (live_) return live_.get();
-    if (!spare_ && game_) spare_ = nico_live(game_);
+    if (!spare_) spare_ = make();
     return spare_.get();
 }
 
-bool GameSession::can_run() const { return live_ || (game_ && nico_can_run(game_)); }
+bool GameSession::can_run() const { return live_ || (game_ && (module_ ? module_->can_run() : nico_can_run(game_))); }
 
 GameSession::Start GameSession::start(const std::string& game_dir, const std::string& textures, uint32_t slots,
                                       const std::string& data_dir, const std::string& save_dir, float wide, nico::Devices* devices,
                                       std::string& error) {
     if (live_) return Start::Started;
-    std::unique_ptr<nico::Live> live = spare_ ? std::move(spare_) : nico_live(game_);
+    std::unique_ptr<nico::Live> live = spare_ ? std::move(spare_) : make();
     if (!live) return Start::NoProgram;
+    // (a game's threads may outlive it, even one that failed to start: its module stays loaded)
+    if (module_) module_->keep();
     live->set_texture_pack(textures, slots);
     if (!live->start(data_dir, save_dir, error)) return Start::Failed;   // (a new one is made for the next try)
     live_ = std::move(live);

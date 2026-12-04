@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 4: what a game gives, which game gives it today, and how each piece
+version 5: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -87,6 +87,21 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 5 adds: how a pad's buttons are named
+
+The engine names and draws a pad's buttons as on an Xbox pad (A, B, LB, RT)
+or as on a PlayStation pad (cross, circle, L1, R2): as the players chose on
+the Editor page (Button prompts), or, left on Auto, as the pad in their hands
+has them (SDL tells a DualShock's or a DualSense's by the cross on its bottom
+button). Its menus' help shows the pad's buttons, drawn (`res/pad`), once a
+pad drives them, and every setting or line that names one follows the style.
+
+`NicoHost::pad_style` (`NicoPadStyle`), read only of a host whose
+`api_version` is 5 or more, tells a game that writes or draws a pad's
+buttons the style to name them in now, from any thread. The buttons are
+still positions: `NicoPadState`'s bit 0 is A on the one and the cross on the
+other.
 
 ## What version 4 adds: the light guns' force feedback
 

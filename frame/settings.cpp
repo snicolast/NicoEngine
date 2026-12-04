@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +28,11 @@ constexpr Named KEYS[] = {
 
 constexpr const char* PAD_INPUTS[Pad::INPUTS] = {"A",  "B",  "X",        "Y",          "BACK",       "START",       "LB", "RB",
                                                  "LS", "RS", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "LT", "RT"};
+// ... as a PlayStation pad has them marked (its d-pad as any other's)
+constexpr const char* PS_INPUTS[Pad::INPUTS] = {"Cross", "Circle", "Square",   "Triangle",   "SHARE",      "OPTIONS",     "L1", "R1",
+                                                "L3",    "R3",     "D-pad up", "D-pad down", "D-pad left", "D-pad right", "L2", "R2"};
+
+std::atomic<uint8_t> g_pad_style{uint8_t(PadStyle::Xbox)};
 
 std::string trimmed(const std::string& s) {
     const size_t from = s.find_first_not_of(" \t\r");
@@ -73,19 +79,37 @@ std::string key_name(int vk) {
     return "key " + std::to_string(vk);
 }
 
-std::string pad_input_name(int input) {
-    return input >= 0 && input < Pad::INPUTS ? PAD_INPUTS[input] : "input " + std::to_string(input);
+PadStyle pad_style_of(int choice, bool playstation_pad) {
+    if (choice == 1) return PadStyle::Xbox;
+    if (choice == 2) return PadStyle::PlayStation;
+    return playstation_pad ? PadStyle::PlayStation : PadStyle::Xbox;
 }
+
+void set_pad_style(PadStyle style) { g_pad_style = uint8_t(style); }
+
+PadStyle pad_style() { return PadStyle(g_pad_style.load()); }
+
+std::string pad_input_name(int input, PadStyle style) {
+    if (input < 0 || input >= Pad::INPUTS) return "input " + std::to_string(input);
+    return style == PadStyle::PlayStation ? PS_INPUTS[input] : PAD_INPUTS[input];
+}
+
+std::string pad_input_name(int input) { return pad_input_name(input, pad_style()); }
 
 Pad any_pad(const Devices& all) {
     Pad out;
-    // (Nintendo's when the ones that pressed A or B just now are all Nintendo pads)
-    int nintendo = 0, others = 0;
+    // (Nintendo's when the ones that pressed A or B just now are all Nintendo
+    // pads; PlayStation's when the ones that did anything are all PlayStation pads)
+    int nintendo = 0, others = 0, playstation = 0, not_playstation = 0;
     for (int i = 0; i < Devices::PADS; i++) {
         const Pad& p = all.pad(i);
         if (!p.connected) continue;
         out.connected = true;
         if (p.pressed[Pad::South] || p.pressed[Pad::East]) (p.nintendo ? nintendo : others)++;
+        bool did = p.trigger[0] > 0.5f || p.trigger[1] > 0.5f;
+        for (int s = 0; s < 2; s++) did |= std::fabs(p.stick[s][0]) > 0.6f || std::fabs(p.stick[s][1]) > 0.6f;
+        for (int b = 0; b < Pad::BUTTONS; b++) did |= p.pressed[b];
+        if (did) (p.playstation ? playstation : not_playstation)++;
         for (int s = 0; s < 2; s++) {
             for (int a = 0; a < 2; a++)
                 if (std::fabs(p.stick[s][a]) > std::fabs(out.stick[s][a])) out.stick[s][a] = p.stick[s][a];
@@ -94,6 +118,7 @@ Pad any_pad(const Devices& all) {
         for (int b = 0; b < Pad::BUTTONS; b++) out.down[b] |= p.down[b], out.pressed[b] |= p.pressed[b];
     }
     out.nintendo = nintendo > 0 && others == 0;
+    out.playstation = playstation > 0 && not_playstation == 0;
     return out;
 }
 
@@ -265,6 +290,7 @@ void Menu::step(int dir) {
 
 void Menu::key(Key k) {
     if (!open_) return;
+    if (!from_pad_) by_pad_ = false;
     if (listening_) {   // (only the way out of it)
         if (k == Key::Back) listening_ = false, note_.clear();
         return;
@@ -319,6 +345,7 @@ void Menu::key(Key k) {
 
 void Menu::go_to(int page) {
     if (!open_ || prompt_.on || page < 0 || page >= int(pages_.size())) return;
+    by_pad_ = false;
     note_.clear();
     turn(page - page_);
 }
@@ -328,6 +355,7 @@ void Menu::choose(int setting) {
     const std::vector<int> here = listed();
     if (std::find(here.begin(), here.end(), setting) == here.end()) return;
     listening_ = false;
+    by_pad_ = false;
     note_.clear();
     chosen_ = setting;
 }
@@ -346,6 +374,7 @@ void Menu::refresh(const std::string& id, int value) {
 
 void Menu::choose_row(int row) {
     if (!open_ || prompt_.on || own() < 0 || row < 0 || row >= int(rows_.size())) return;
+    by_pad_ = false;
     note_.clear();
     row_ = row;
 }
@@ -388,6 +417,10 @@ void Menu::pad(const Pad& p) {
     for (int i = 0; i < 2; i++) trigger_was_[i] = trigger[i];
     for (int i = 0; i < 4; i++) stick_was_[i] = stick[i];
     if (!open_) return;
+    // (it did something: the menu is the pad's, in its style)
+    bool did = went[0] || went[1] || went[2] || went[3] || pulled[0] || pulled[1];
+    for (int b = 0; b < Pad::BUTTONS; b++) did |= p.pressed[b];
+    if (did) by_pad_ = true;
     if (listening_) {
         if (chosen_ < 0 || settings_[size_t(chosen_)].kind != Setting::Kind::PadInput) return;
         for (int b = 0; b < Pad::BUTTONS; b++)
@@ -406,12 +439,14 @@ void Menu::pad(const Pad& p) {
                    {Pad::LeftShoulder, -1, Key::PrevPage},
                    {Pad::RightShoulder, -1, Key::NextPage},
                    {Pad::West, -1, Key::Reset}};
+    from_pad_ = true;
     for (const auto& k : KEYS_OF)
         if (p.pressed[k.button] || (k.stick >= 0 && went[k.stick])) key(k.key);
     // A accepts and B goes back, where the pad prints them: on a Nintendo pad
     // A is on the right. (A last: what it makes listen is heard from the next time on)
     if (p.pressed[p.nintendo ? Pad::South : Pad::East]) key(Key::Back);
     if (p.pressed[p.nintendo ? Pad::East : Pad::South]) key(Key::Accept);
+    from_pad_ = false;
 }
 
 void Menu::wait(float seconds) {

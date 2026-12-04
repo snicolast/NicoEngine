@@ -39,6 +39,10 @@ struct Pad {
     // A Nintendo pad: its A is East and its B South (a menu accepts with
     // East and goes back with South; the buttons are still positions)
     bool nintendo = false;
+    // A PlayStation pad (a DualShock, a DualSense): cross, circle, square and
+    // triangle on its buttons, L1 and R2 on its shoulders (the menus name
+    // and draw them so, settings.h's PadStyle)
+    bool playstation = false;
 
     // Anything of a pad that can be pressed, for a control a player gives to
     // whichever he likes (settings.h): the buttons by their numbers, then

@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 4: what a game gives the engine.
+/* Nico Engine's game API, version 5: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 4
+#define NICO_GAME_API_VERSION 5
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -178,6 +178,13 @@ typedef struct NicoGunOutputs {
     int jumped;                 /* nonzero: a game state was put back since the last frame (no shot or hit read from the jump) */
 } NicoGunOutputs;
 
+/* How a pad's buttons are named and drawn (version 5): as on an Xbox pad (A,
+ * B, LB, RT) or as on a PlayStation pad (cross, circle, L1, R2). The buttons
+ * are positions: NicoPadState's bit 0 is A on the one and the cross on the
+ * other. What the players see now: as they chose (the engine's Button
+ * prompts), or as the pad in their hands has them (NicoHost::pad_style) */
+typedef enum NicoPadStyle { NICO_PAD_XBOX = 0, NICO_PAD_PLAYSTATION = 1 } NicoPadStyle;
+
 /* ---- 11. Settings ------------------------------------------------------ */
 typedef enum NicoSettingKind {
     NICO_SETTING_SWITCH = 0, NICO_SETTING_CHOICE = 1, NICO_SETTING_LEVEL = 2,
@@ -250,6 +257,10 @@ typedef struct NicoHost {
      * what it shows of its players for the light guns' force feedback, a game
      * whose table gives gun_outputs_game */
     void (*gun_outputs)(void* self, const NicoGunOutputs* now);
+    /* From version 5 on (a game reads it only of a host whose api_version is
+     * 5 or more). The style a game that writes or draws a pad's buttons
+     * names them in now (NicoPadStyle). From any thread */
+    int (*pad_style)(void* self);
 } NicoHost;
 
 /* ---- What the game gives the engine ------------------------------------ */

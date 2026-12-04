@@ -81,6 +81,11 @@ public:
     // Arrow pointer over the window instead of none (menus); takes effect at
     // once, without waiting for the mouse to move
     void set_cursor_visible(bool visible);
+    // A white frame along the window's edges, over everything the owner drew
+    // (its menus too), `of_height` of the window's height thick (0: none):
+    // the border a light gun with a camera (a Sinden) finds the screen by.
+    // Its own border program cannot draw over a full-screen game
+    void set_gun_border(float of_height) { gun_border_ = of_height; }
 
     VkInstance instance() const { return instance_; }
     VkDevice device() const { return device_; }
@@ -215,6 +220,12 @@ private:
     std::shared_mutex swapchain_mutex_;   // wait_present() against the swapchain being replaced
     VkBuffer capture_buffer_ = VK_NULL_HANDLE;
     VkDeviceMemory capture_memory_ = VK_NULL_HANDLE;
+    float gun_border_ = 0;   // set_gun_border
+    // White pixels the border is copied from, as many as its widest band takes
+    VkBuffer border_buffer_ = VK_NULL_HANDLE;
+    VkDeviceMemory border_memory_ = VK_NULL_HANDLE;
+    VkDeviceSize border_bytes_ = 0;
+    void draw_gun_border(VkCommandBuffer cmd);
 };
 
 // Simple image barrier (all stages)

@@ -41,6 +41,7 @@
 // them on the menu's page "Crosshair", where a sight left still can also be
 // hidden after a few seconds.
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -109,6 +110,7 @@ struct Controls {
     int sight_hide = 0;    // a sight left still is hidden after: 0 never, 1 three seconds, 2 five, 3 ten
     int second_mouse = 1;  // 1: a second mouse (or a light gun seen as one) can be player 2's gun; 0: every mouse is player 1's
     int confine = 0;       // 1: the pointer is kept in the window while the game plays (with two mice it always is)
+    int border = 0;        // a white frame along the window's edges for a light gun with a camera (a Sinden): 0 none, 1..5 that many hundredths of its height
     int gun[2] = {0, 0};   // the guns picked on "Gun test", player 1's and 2's: mouse_key() of each; 0: none
 };
 
@@ -148,6 +150,8 @@ public:
     bool two_mice() const { return !mouse_of_[1].empty(); }
     // Whether the pointer is to be kept in the window while the game plays
     bool confines() const { return controls.mouse && (controls.confine || two_mice()); }
+    // The white frame the window is to draw along its edges (Controls::border), a fraction of its height; 0: none
+    float border() const { return float(std::clamp(controls.border, 0, 5)) / 100.0f; }
     // The sights to draw, as the last step left them: player 1's once
     // something has aimed it, player 2's while that player is in a game or
     // a pad of theirs is in their hands; none outside the picture, none

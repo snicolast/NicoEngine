@@ -148,6 +148,7 @@ public:
     std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
 #ifdef NICO_GAME_TABLE
     std::vector<nico::Sight> sights() const override { return started_ && !stopped_ ? table_.sights() : std::vector<nico::Sight>{}; }
+    float gun_border() const override { return started_ && !stopped_ ? table_.gun_border() : 0.0f; }
     int weather() const override { return started_ && !stopped_ ? table_.weather() : -1; }
     void weather_heard(float rain, int strikes, int last_strike) override {
         if (started_ && !stopped_) table_.weather_heard(rain, strikes, last_strike);

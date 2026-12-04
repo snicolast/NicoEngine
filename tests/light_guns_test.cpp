@@ -734,7 +734,7 @@ void test_settings() {
                          "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed",
                          "pad_fire",   "pad_fire_2",   "pad_fire_3",   "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
                          "sight",      "sight_size",   "sight_hide",
-                         "second_mouse", "mouse_confine", "gun_p1", "gun_p2"};
+                         "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"};
     CHECK(all.size() == std::size(ids));
     for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
         const nico::Setting& a = all[i];
@@ -757,7 +757,12 @@ void test_settings() {
     CHECK(all[22].kind == nico::Setting::Kind::Choice && all[22].value == 0 && all[22].choices.size() == 4);
     CHECK(all[23].kind == nico::Setting::Kind::Switch && all[23].value == 1);
     CHECK(all[24].kind == nico::Setting::Kind::Switch && all[24].value == 0);
-    CHECK(all[25].kind == nico::Setting::Kind::Kept && all[25].value == 0 && all[26].kind == nico::Setting::Kind::Kept && all[26].value == 0);
+    CHECK(all[25].kind == nico::Setting::Kind::Choice && all[25].value == 0 && all[25].choices.size() == 6);
+    CHECK(all[26].kind == nico::Setting::Kind::Kept && all[26].value == 0 && all[27].kind == nico::Setting::Kind::Kept && all[27].value == 0);
+    // (the white border: none at first, then hundredths of the window's height, five at most)
+    CHECK(s.border() == 0.0f);
+    CHECK(s.set("gun_border", 3) && near(s.border(), 0.03f));
+    CHECK(!s.set("gun_border", 6) && near(s.border(), 0.03f));
     // (a gun picked is kept as a number: any)
     CHECK(s.set("gun_p1", nico::gun::mouse_key("a mouse")) && s.controls.gun[0] == nico::gun::mouse_key("a mouse") && s.set("gun_p1", 0));
 

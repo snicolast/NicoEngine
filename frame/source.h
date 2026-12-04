@@ -231,6 +231,10 @@ public:
     // The guns' sights to draw over the picture now (controls.h, Sight):
     // a game played with light guns. Empty: none
     virtual std::vector<Sight> sights() const { return {}; }
+    // A white frame the window is to draw along its edges, a fraction of its
+    // height (VkPresenter::set_gun_border): the border a light gun with a
+    // camera finds the screen by. 0: none
+    virtual float gun_border() const { return 0; }
     // The weather the game asks for (NicoWeather: -1 its own light, else a
     // kind of R3DWeather::NAMES), where the player leaves it to the game;
     // and after each picture what of the renderer's weather it hears: how

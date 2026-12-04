@@ -36,6 +36,7 @@ constexpr struct {
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
 constexpr const char* HIDE[] = {"Never", "After 3 s", "After 5 s", "After 10 s"};
 constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
+constexpr const char* BORDER[] = {"Off", "1%", "2%", "3%", "4%", "5%"};
 constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
 
 // Every setting of the controls with where its value is kept (nullptr: one that is always the same)
@@ -104,6 +105,11 @@ void each_setting(C& c, const Controls& first, F&& f) {
     Setting confine = setting("mouse_confine", "Mouse", "Keep the pointer in the window", Setting::Kind::Switch, c.confine, first.confine);
     confine.hint = "While the game plays, the pointer cannot leave the window (with two mice as two guns it never can: both move it)";
     f(std::move(confine), &c.confine);
+    Setting border = setting("gun_border", "Mouse", "White border", Setting::Kind::Choice, c.border, first.border);
+    border.choices.assign(std::begin(BORDER), std::end(BORDER));
+    border.hint = "A white frame along the edges of the window, over everything, the menus too, this much of its height thick: "
+                  "the border a Sinden light gun finds the screen by. Its own border program cannot draw over a full-screen game";
+    f(std::move(border), &c.border);
     for (int p = 0; p < 2; p++) {
         Setting gun = setting(p ? "gun_p2" : "gun_p1", "Mouse", p ? "Player 2's gun" : "Player 1's gun", Setting::Kind::Kept, c.gun[p], first.gun[p]);
         gun.hint = "The mouse or light gun picked on the page Gun test (0: none)";

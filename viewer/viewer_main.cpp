@@ -1548,6 +1548,8 @@ int Viewer::run(const Args& args) {
         editor_.begin(float(text_size_drawn_) * k);
         // (a game's window keeps its size; the editor's may be stretched, for its panels)
         presenter_.set_resizable(editor_on());
+        // (the light guns' white border while a game fills the window, its menus over it too)
+        presenter_.set_gun_border(session_.running() && !editor_on() ? session_.running()->gun_border() : 0.0f);
         if (editor_on()) draw_editor();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();

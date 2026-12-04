@@ -61,7 +61,8 @@ public:
     // A game's window keeps its size: no borders to drag, no maximise (its
     // size is the options' RESOLUTION, or full screen). true lets it be
     // stretched, for a tool that wants room (the editor's panels); back to
-    // false, a maximised window goes back to the size it had
+    // false, a maximised window goes back to the size it had, and true again
+    // maximises it again (also when it was full screen in between)
     void set_resizable(bool on);
     // VSYNC: on, FIFO (no tearing); off, MAILBOX if the driver has it, else
     // IMMEDIATE (less latency, may tear without G-SYNC / FreeSync)
@@ -174,6 +175,7 @@ private:
     void restore_display();
     void on_activate(bool active);   // exclusive full screen: the desktop's mode while another window has the focus
     WINDOWPLACEMENT placement_{sizeof(WINDOWPLACEMENT)};
+    bool zoom_back_ = false;   // a maximised window a fixed one took the place of: maximised again once it can be stretched
 
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;

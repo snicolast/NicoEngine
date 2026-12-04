@@ -1060,6 +1060,9 @@ bool Viewer::play_place() {
         set_own("play_in_editor", to_editor);
         keep("play_in_editor", to_editor);
     }
+    // (back in the editor: its window as it was before full screen, maximised
+    // or not; a game's fixed one would come back at its own size)
+    if (to_editor) presenter_.set_resizable(true);
     if (presenter_.fullscreen() == to_editor) presenter_.toggle_fullscreen();
     return true;
 }

@@ -136,6 +136,17 @@ std::string game_folder_of(const std::string& file) {
     return "";
 }
 
+// The folder of a game this build was made without, when the file is in a
+// game's out/snap (where every game saves its snapshots with F9) and that
+// folder is no game's it has. "" otherwise. Read as the game in hand's, such
+// a snapshot would take its models from another game's ROM: broken polygons
+std::string unknown_game_folder_of(const std::string& file) {
+    const std::string snap = parent_of(file), out = parent_of(snap);
+    if (_stricmp(base_name(snap).c_str(), "snap") != 0 || _stricmp(base_name(out).c_str(), "out") != 0) return "";
+    const std::string dir = parent_of(out);
+    return dir.empty() || game_in(dir) ? "" : dir;
+}
+
 // The folders of the games, where they can be found without being told: the
 // ones build_engine.bat wrote down (viewer_game_<game>.txt next to the
 // program), each game's usual folder beside the program's, and the current
@@ -867,6 +878,15 @@ bool Viewer::open(const std::string& given) {
     if (session_.started() && !folder.empty() && _stricmp(full_path(folder).c_str(), session_.dir().c_str()) != 0) {
         say(strf("%s is running: close the viewer to open another game's snapshot", game_->name), true);
         return false;
+    }
+    if (folder.empty()) {
+        if (const std::string other = unknown_game_folder_of(path); !other.empty()) {
+            std::string have;
+            for (const nico::Game* g : nico_games()) have += std::string(have.empty() ? "" : ", ") + g->name;
+            report(base_name(path) + " is a snapshot of the game in " + other + ", which this NicoEngine was built without.\n"
+                   "It has: " + (have.empty() ? "no game" : have) + ".", true);
+            return false;
+        }
     }
     if (folder.empty() && !source_) {
         report("Cannot tell which game " + base_name(path) + " is from: a snapshot does not say.\n"

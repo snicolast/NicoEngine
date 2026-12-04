@@ -115,11 +115,19 @@ exit /b 1
 
 :which_game
 rem Sets SR2, SWT or LW to the folder %1 if it is that game's (the first one
-rem given stays); fails if it is none of them
+rem given stays); fails if it is none of them. A game that keeps its side for
+rem the engine (src\engine\nico_game.cmake) names itself there; the others are
+rem told by their own renderer's sources
+if exist "%~1\src\engine\nico_game.cmake" goto by_side
 if not exist "%~1\src\video\r3d_renderer.cpp" exit /b 1
 if exist "%~1\src\video\r3d_dust.cpp" goto is_sr2
 if exist "%~1\src\video\r3d_explosions.cpp" goto is_swt
 if exist "%~1\src\video\r3d_rain.cpp" goto is_lw
+exit /b 1
+:by_side
+findstr /b /c:"set(NICO_GAME_ID sr2)" "%~1\src\engine\nico_game.cmake" >nul && goto is_sr2
+findstr /b /c:"set(NICO_GAME_ID swt)" "%~1\src\engine\nico_game.cmake" >nul && goto is_swt
+findstr /b /c:"set(NICO_GAME_ID lw)" "%~1\src\engine\nico_game.cmake" >nul && goto is_lw
 exit /b 1
 :is_sr2
 if not defined SR2 set "SR2=%~f1"

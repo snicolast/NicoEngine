@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 3: what a game gives, which game gives it today, and how each piece
+version 4: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -58,7 +58,7 @@ it for the game today · **–** = not for that game.
 | 7 | Packs and skies | the game reads art packs in the common format from `NicoHost::pack_dir` | game | – | game |
 | 8 | Life | `start`, `hold`, `shown`, `stop` | engine | engine | game |
 | 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | engine (2) | game (14 stand-ins, its `live_host.cpp`) |
-| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds` | engine + the game's wheel | engine | game, with the engine's gun module (`modules/light_guns.h`) |
+| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4) | engine + the game's wheel | engine | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
 | 11 | Settings | `NicoSetting`, set by id | engine | engine | game |
 | 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h` | game | game | game |
 | 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
@@ -87,6 +87,34 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 4 adds: the light guns' force feedback
+
+The programs that fire a light gun's recoil and rumble (a GUN4IR's, an
+OpenFIRE's, a Sinden's), Hook Of The Reaper and QMamehook, listen to MAME's
+network outputs. The engine's `modules/light_gun_outputs.h` speaks them for
+any game played with the light guns, as Virtua Cop 2's and The Lost World's
+own windows do (their `game_outputs.h`, which it unites): the recoil at each
+bullet, a jolt at each life lost, the lives, the bullets and the START
+lamps, with DemulShooter's names. The players turn it on with Gun outputs,
+on the page Gun test; the host opens its server on 127.0.0.1:8000 while the
+game runs.
+
+- Two members at the end of `NicoGame`, read only from a game whose
+  `NicoGameInfo::api_version` is 4 or more: `gun_outputs_game`, the name the
+  programs know the game by (its ROM set's, as MAME's and Supermodel's;
+  `NULL`: it gives none), and `gun_outputs_have`, what it shows beyond the
+  lives, the hits and the lamps (`NICO_OUTPUTS_SHOTS`: the bullets it counts,
+  which the recoil follows; `NICO_OUTPUTS_AMMO`: the bullets in each gun,
+  whose fall the recoil follows when it counts none; `NICO_OUTPUTS_CREDITS`).
+- `NicoHost::gun_outputs`, which the game calls at each of its frames, on
+  its own thread, with what it shows of its players (`NicoGunOutputs`), and
+  whether a game state was put back since the last one (no shot or hit is
+  read from the jump). The pulses are timed in those frames, as in the
+  games' own windows.
+
+No game gives it yet: The Lost World's comes with its controls' move into
+the engine.
 
 ## What version 3 adds: the weather
 

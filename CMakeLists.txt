@@ -575,7 +575,7 @@ const int g_fn_count = 1;
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
         add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp modules/light_guns.cpp
-                       ${NICO_IMAGE_IO_${id}})
+                       modules/light_gun_outputs.cpp ${NICO_IMAGE_IO_${id}})
         target_include_directories(${test} PRIVATE ${include})
         # (a game that gives its table: the test's stands in for it, by the game's own name of it)
         if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
@@ -586,7 +586,7 @@ const int g_fn_count = 1;
                 set_source_files_properties(${test_source} PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/live-${id}/c_names.h")
             endif()
         endif()
-        target_link_libraries(${test} PRIVATE live_${id} model3_${id} SDL3::SDL3-static winmm ole32 windowscodecs)
+        target_link_libraries(${test} PRIVATE live_${id} model3_${id} SDL3::SDL3-static winmm ole32 windowscodecs ws2_32)
         if(MSVC)
             target_compile_options(${test} PRIVATE /W4 /utf-8)
             target_compile_definitions(${test} PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -849,6 +849,7 @@ add_executable(NicoEngine
     frame/model_log.cpp
     frame/settings.cpp
     modules/light_guns.cpp
+    modules/light_gun_outputs.cpp
     host/game_table.cpp
     render/extras.cpp
     render/frame_renderer.cpp
@@ -893,7 +894,8 @@ foreach(id ${NICO_LIVE_GAMES})
 endforeach()
 # volk loads vulkan-1.dll at runtime: the SDK is not needed
 target_compile_definitions(NicoEngine PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32 hid)
+# (ws2_32: the light guns' force feedback speaks to its programs over TCP, modules/light_gun_outputs.cpp)
+target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32 hid ws2_32)
 if(NICO_DLSS_LIB)
     target_link_libraries(NicoEngine PRIVATE ${NICO_DLSS_LIB})
     # (NGX loads NVIDIA's DLL from the program's own folder)
@@ -934,8 +936,9 @@ if(NICO_TESTS)
     target_include_directories(pace_test PRIVATE viewer frame)
     add_test(NAME pace COMMAND pace_test)
     # The engine's host of a game's table (host/game_table.h): a game made up by the test, no window, no board
-    add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp frame/settings.cpp)
+    add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp modules/light_gun_outputs.cpp frame/settings.cpp)
     target_include_directories(game_table_test PRIVATE host api frame modules)
+    target_link_libraries(game_table_test PRIVATE ws2_32)
     add_test(NAME game_table COMMAND game_table_test)
     # The devices as SDL gives them, with a gamepad made up by SDL itself: no pad has to be plugged in
     add_executable(input_test tests/input_test.cpp input/sdl_devices.cpp)
@@ -958,6 +961,11 @@ if(NICO_TESTS)
     add_executable(light_guns_test tests/light_guns_test.cpp modules/light_guns.cpp frame/settings.cpp)
     target_include_directories(light_guns_test PRIVATE frame modules)
     add_test(NAME light_guns COMMAND light_guns_test)
+    # ... and their force feedback, the recoil and the hits a game's values make, as a light gun's program hears them: no game, no gun
+    add_executable(light_gun_outputs_test tests/light_gun_outputs_test.cpp modules/light_gun_outputs.cpp)
+    target_include_directories(light_gun_outputs_test PRIVATE modules)
+    target_link_libraries(light_gun_outputs_test PRIVATE ws2_32)
+    add_test(NAME light_gun_outputs COMMAND light_gun_outputs_test)
     # Sega Rally 2's wheel as a page of the menu: the game's own code for it as it
     # is, the engine's devices, and a wheel that SDL makes up. No game runs
     if("sr2" IN_LIST NICO_LIVE_GAMES)
@@ -1017,5 +1025,7 @@ if(NICO_TESTS)
         target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(light_guns_test PRIVATE /W4 /utf-8)
         target_compile_definitions(light_guns_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(light_gun_outputs_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(light_gun_outputs_test PRIVATE _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
     endif()
 endif()

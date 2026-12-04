@@ -2,7 +2,8 @@
 // here gives its table as a real one would (api/nico_game_api.h), and what
 // it is given back is checked: its settings and the gun module's on the
 // menu, its controls from the keys, the mouse and a pad, the pads that shake
-// for a player who is hit, its switches. No window, no board, no game.
+// for a player who is hit, its switches, the light guns' force feedback.
+// No window, no board, no game.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,18 @@
 #include <set>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include "game_table.h"
 
@@ -106,12 +119,17 @@ void made_weather_heard(const NicoWeatherHeard* now) { g.heard = *now; }
 
 const NicoGame GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
                        made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
-                       made_weather,  made_weather_heard};
+                       made_weather,  made_weather_heard, nullptr, 0};
 // The same game written for version 2: its table ends before the weather
 const NicoGameInfo OLD_INFO = {2, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
 const NicoGame OLD_GAME = {&OLD_INFO,     made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
                            made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
-                           made_weather,  made_weather_heard};
+                           made_weather,  made_weather_heard, nullptr, 0};
+// ... and one that gives the light guns' force feedback (version 4): its
+// shots counted, by the name "madeup"
+const NicoGame OUT_GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                           made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                           made_weather,  made_weather_heard, "madeup", NICO_OUTPUTS_SHOTS};
 
 // ---- The devices: pads made up by hand, and what shook ---------------------
 class Pads final : public nico::Devices {
@@ -363,15 +381,130 @@ void test_gun_test() {
     CHECK(t.set("gun_p2", nico::gun::mouse_key("b")) && setting("gun_p2") == nico::gun::mouse_key("b"));
 }
 
+#ifdef _WIN32
+using Sock = SOCKET;
+void close_socket(Sock s) { closesocket(s); }
+#else
+using Sock = int;
+void close_socket(Sock s) { close(s); }
+#endif
+
+// What a light gun's program hears from the server until `until` comes (or
+// it closes), `poll` called meanwhile
+std::string hear(Sock s, const char* until, const std::function<void()>& poll) {
+    std::string got;
+    for (int tries = 0; tries < 200 && got.find(until) == std::string::npos; tries++) {
+        poll();
+        fd_set r;
+        FD_ZERO(&r);
+        FD_SET(s, &r);
+        timeval t = {0, 10000};
+        if (select(int(s) + 1, &r, nullptr, nullptr, &t) <= 0) continue;
+        char buf[1024];
+        const auto n = recv(s, buf, sizeof buf, 0);
+        if (n <= 0) break;
+        got.append(buf, size_t(n));
+    }
+    return got;
+}
+
+// The light guns' force feedback: "Gun outputs" on "Gun test", for a game
+// that gives it; its server open while the game runs, fed by the game's frames
+void test_gun_outputs() {
+    g = Made{};
+    {   // (a game that gives none: no row, no setting)
+        GameTable none(&GAME);
+        CHECK(!none.gives_outputs() && !none.set("gun_outputs", 1) && find(none.settings(), "gun_outputs") == nullptr);
+    }
+    GameTable t(&OUT_GAME);
+    CHECK(t.gives_outputs());
+    std::vector<nico::Row> rows = t.rows(0);
+    CHECK(rows.size() == 3 && rows[1].label == "Gun outputs" && rows[1].value == "Off" && rows[1].hint.find("Hook Of The Reaper") != std::string::npos);
+    const Setting* kept = find(t.settings(), "gun_outputs");
+    CHECK(kept && kept->kind == Setting::Kind::Kept && kept->value == 0);
+    // A port nobody has, for the test (the game's would be MAME's, 8000)
+    int port = 0;
+    for (int p = 18300; p < 18400 && !port; p++) {
+        nico::gun_outputs::Server probe;
+        std::string why;
+        if (probe.open(p, "probe", why)) port = p;
+    }
+    CHECK(port != 0);
+    if (!port) return;
+    t.outputs_port(port);
+    // On before the game starts: open once it has
+    CHECK(t.set("gun_outputs", 1) && find(t.settings(), "gun_outputs")->value == 1);
+    CHECK(t.rows(0)[1].value == "On" && t.rows(0)[1].hint.find("opens when the game starts") != std::string::npos);
+    std::string error;
+    CHECK(t.start("data", "save", "", error) && g.host && g.host->gun_outputs);
+    CHECK(t.rows(0)[1].hint.find("Waiting on port " + std::to_string(port)) != std::string::npos);
+    CHECK(t.rows(0)[1].hint.find("game \"madeup\"") != std::string::npos);
+
+    const Sock c = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(uint16_t(port));
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(connect(c, (const sockaddr*)&a, sizeof a) == 0);
+    // The game's frames: player 1 in a game, then a shot
+    NicoGunOutputs now{};
+    now.status[0] = 1, now.lives[0] = 3;
+    auto frame = [&] { g.host->gun_outputs(g.host->self, &now); };
+    const std::string hello = hear(c, "P2_Damaged = ", frame);
+    CHECK(hello.rfind("mame_stop = 1\rmame_start = madeup\r", 0) == 0 && hello.find("P1_Ammo") == std::string::npos);
+    CHECK(t.rows(0)[1].hint.find("Connected: 1 program") != std::string::npos);
+    now.shots[0] = 1;
+    const std::string shot = hear(c, "P1_CtmRecoil = 1\r", frame);
+    CHECK(shot.find("P1_CtmRecoil = 1\r") != std::string::npos);
+    // A game state put back: its shots are none
+    now.shots[0] = 30, now.jumped = 1;
+    frame();
+    now.jumped = 0;
+    std::string after = hear(c, "never", [&] { frame(); });
+    CHECK(after.find("P1_CtmRecoil = 1\r") == std::string::npos);
+    // Held with a hit on: off at once
+    now.lives[0] = 2;
+    frame();
+    t.hold(true);
+    const std::string held = hear(c, "P1_Damaged = 0\r", [&] { t.mice({}); });
+    CHECK(held.find("P1_Damaged = 1\r") != std::string::npos && held.find("P1_Damaged = 0\r") != std::string::npos);
+    t.hold(false);
+    // A second game on the same port: said why not
+    {
+        GameTable other(&OUT_GAME);
+        other.outputs_port(port);
+        CHECK(other.set("gun_outputs", 1) && other.start("data", "save", "", error));
+        CHECK(other.rows(0)[1].hint.find("Not available: port " + std::to_string(port) + " is taken") != std::string::npos);
+        other.ask({nico::Ask::What::Change, 0, 1, 1});   // (off)
+        CHECK(other.rows(0)[1].value == "Off" && find(other.settings(), "gun_outputs")->value == 0);
+    }
+    // Off from the page: "mame_stop" to the program
+    t.ask({nico::Ask::What::Change, 0, 1, 1});
+    CHECK(t.rows(0)[1].value == "Off" && find(t.settings(), "gun_outputs")->value == 0);
+    const std::string bye = hear(c, "mame_stop = 1\r", [] {});
+    CHECK(bye.find("mame_stop = 1\r") != std::string::npos);
+    close_socket(c);
+    // On again, and the game stopped: closed
+    t.ask({nico::Ask::What::Change, 0, 1, 1});
+    CHECK(t.rows(0)[1].hint.find("Waiting on port") != std::string::npos);
+    t.stop();
+    CHECK(t.rows(0)[1].hint.find("opens when the game starts") != std::string::npos);
+}
+
 }   // namespace
 
 int main() {
+#ifdef _WIN32
+    WSADATA d;
+    WSAStartup(MAKEWORD(2, 2), &d);
+#endif
     test_life();
     test_settings();
     test_controls();
     test_weather();
     test_gun_test();
+    test_gun_outputs();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears, the page Gun test: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
     return 0;
 }

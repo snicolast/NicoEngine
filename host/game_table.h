@@ -2,8 +2,9 @@
 // version 2 on): its life, its controls, its settings and its switches go
 // through the table's plain C, and the engine's control modules a game is
 // played with are run here, not by the game (today the light guns,
-// modules/light_guns.h). The board's adapter still reads its frames (for
-// the Model 3, model3/live_source.cpp, which holds one of these).
+// modules/light_guns.h, and their force feedback, modules/light_gun_outputs.h).
+// The board's adapter still reads its frames (for the Model 3,
+// model3/live_source.cpp, which holds one of these).
 //
 // The start of the one host every game will have (docs/GAME_API.md, Order
 // 4). Nothing of a board or of Windows in it: it is tried with a game made
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "controls.h"
+#include "light_gun_outputs.h"
 #include "light_guns.h"
 #include "nico_game_api.h"
 #include "settings.h"
@@ -40,13 +42,16 @@ public:
     void stop();
     void devices(Devices* all) { devices_ = all; }
     // As nico::Live's: the mice are kept for the controls() that comes next
-    // and for the page "Gun test"
+    // and for the page "Gun test". Called at every picture: while the game
+    // is held, the light guns' programs that connect are welcomed here
     void mice(const std::vector<Mouse>& all);
     void controls(const std::function<bool(int)>* held, const float* pointer, double now);
     bool confine_pointer() const { return uses(NICO_MODULE_GUN) && guns_.confines(); }
     // The pages of a menu the host keeps by itself, as nico::Live's: a game
     // played with the light guns has "Gun test", every mouse and light gun
-    // with what it does now, where the players' guns are picked by firing them
+    // with what it does now, where the players' guns are picked by firing
+    // them, and the guns' force feedback turned on (Gun outputs, for a game
+    // that gives them)
     std::vector<std::string> pages() const;
     std::vector<Row> rows(int page) const;
     Prompt prompt() const;
@@ -72,11 +77,18 @@ public:
     // kept for whoever shows it, and printed)
     const std::vector<std::string>& log() const { return log_; }
 
+    // The light guns' force feedback: whether the game gives it (version 4
+    // on), and the port its server listens on (MAME's, gun_outputs::PORT,
+    // unless a test picks another before the game starts)
+    bool gives_outputs() const;
+    void outputs_port(int port) { outputs_port_ = port; }
+
 private:
     static void host_log(void* self, const char* line);
     static int host_key_down(void* self, int vk);
     static void host_rumble(void* self, int player, float low, float high, float seconds);
     static void host_wheel_force(void* self, float constant, float spring, float damper);
+    static void host_gun_outputs(void* self, const NicoGunOutputs* now);
     float vibration() const;
     float trigger_vibration() const;
 
@@ -98,6 +110,16 @@ private:
     int vibration_ = 2;   // a pad's: off, low, medium, high
     int trigger_percent_ = 100;   // its triggers' motors, % of that
     std::vector<std::string> log_;
+    // The light guns' force feedback (Gun outputs): on as the players set
+    // it, its server opened while the game runs, why it could not be, and
+    // the game's frames given (on the game's thread)
+    bool started_ = false, holding_ = false;
+    gun_outputs::Live outputs_;
+    int outputs_on_ = 0;
+    int outputs_port_ = gun_outputs::PORT;
+    std::string outputs_error_;
+    uint64_t outputs_frames_ = 0;
+    void apply_outputs();
 };
 
 }   // namespace nico

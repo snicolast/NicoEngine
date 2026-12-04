@@ -14,6 +14,9 @@ namespace {
 constexpr float VIBRATION[4] = {0.0f, 0.5f, 0.85f, 1.0f};
 constexpr const char* VIBRATION_ID = "pad_vibration";
 constexpr const char* TRIGGERS_ID = "pad_trigger_vibration";
+// The light guns' force feedback, on or off: set on "Gun test" and kept in the file
+constexpr const char* OUTPUTS_ID = "gun_outputs";
+constexpr int OUTPUTS_ROW = 1;   // its row on "Gun test", after the players' guns
 
 std::string text(const char* s) { return s ? s : ""; }
 
@@ -80,8 +83,19 @@ bool GameTable::start(const std::string& data_dir, const std::string& save_dir, 
     host_.data_dir = data_dir_.c_str();
     host_.save_dir = save_dir_.c_str();
     host_.pack_dir = pack_dir_.c_str();
+    host_.gun_outputs = host_gun_outputs;
+    if (gives_outputs()) {   // (before the game's thread can give a frame)
+        const uint32_t have = game_->gun_outputs_have;
+        outputs_.game(game_->gun_outputs_game, (have & NICO_OUTPUTS_SHOTS ? gun_outputs::SHOTS : 0u) |
+                                                   (have & NICO_OUTPUTS_AMMO ? gun_outputs::AMMO : 0u) |
+                                                   (have & NICO_OUTPUTS_CREDITS ? gun_outputs::CREDITS : 0u));
+    }
     char why[512] = {};
-    if (game_->start(&host_, why, sizeof why)) return true;
+    if (game_->start(&host_, why, sizeof why)) {
+        started_ = true;
+        apply_outputs();
+        return true;
+    }
     why[sizeof why - 1] = 0;
     error = why[0] ? why : "the game did not start";
     return false;
@@ -89,13 +103,43 @@ bool GameTable::start(const std::string& data_dir, const std::string& save_dir, 
 
 void GameTable::hold(bool on) {
     if (game_ && game_->hold) game_->hold(on ? 1 : 0);
+    holding_ = on;
+    if (on) outputs_.held();   // (no recoil or rumble left on while it stands still)
 }
 
 bool GameTable::shown() const { return game_ && game_->shown && game_->shown() != 0; }
 
 void GameTable::stop() {
     if (game_ && game_->stop) game_->stop();
+    outputs_.end();   // ("mame_stop" to the light guns' programs)
+    started_ = false;
     devices_ = nullptr;
+}
+
+// (members a game's table has from version 4 on: a table of version 3 ends before them)
+bool GameTable::gives_outputs() const {
+    return uses(NICO_MODULE_GUN) && version() >= 4 && game_->gun_outputs_game && game_->gun_outputs_game[0];
+}
+
+// The light guns' force feedback as the players set it: its server open
+// while the game runs (and why not, when it cannot be)
+void GameTable::apply_outputs() {
+    if (!gives_outputs()) return;
+    if (started_ && outputs_on_) {
+        if (outputs_.clients() >= 0) return;
+        std::string why;
+        if (outputs_.open(outputs_port_, why)) {
+            outputs_error_.clear();
+            printf("[outputs] MAME network outputs on 127.0.0.1:%d (game \"%s\")\n", outputs_port_, outputs_.name().c_str());
+        } else {
+            outputs_error_ = why;
+            printf("[outputs] %s\n", why.c_str());
+        }
+    } else {
+        if (outputs_.clients() >= 0) printf("[outputs] off\n");
+        outputs_.close();
+        outputs_error_.clear();
+    }
 }
 
 float GameTable::vibration() const { return VIBRATION[std::clamp(vibration_, 0, 3)]; }
@@ -164,6 +208,7 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
 
 void GameTable::mice(const std::vector<Mouse>& all) {
     if (!uses(NICO_MODULE_GUN)) return;
+    if (holding_) outputs_.held();   // (the game's frames welcome them while it runs)
     // (a menu over the game: what the mice did there is not the game's)
     if (mice_given_ && !stepped_) guns_.seen(all);
     stepped_ = false;
@@ -218,6 +263,26 @@ std::vector<Row> GameTable::rows(int page) const {
     else if (heard.size() == 1)
         guns.hint += ". Only one has moved so far: two guns that move this same mark reach the game as one (set each as a mouse of its own in its software)";
     out.push_back(guns);
+    if (gives_outputs()) {   // (OUTPUTS_ROW)
+        Row r;
+        r.group = "Recoil and rumble";
+        r.label = "Gun outputs";
+        r.value = outputs_on_ ? "On" : "Off";
+        const std::string port = std::to_string(outputs_port_), game = std::string("game \"") + game_->gun_outputs_game + "\"";
+        const int n = outputs_.clients();
+        if (!outputs_on_)
+            r.hint = "Enter: on, for the recoil and rumble of light guns (GUN4IR, OpenFIRE, Sinden...) through Hook Of The Reaper or QMamehook";
+        else if (!outputs_error_.empty())
+            r.hint = "Not available: " + outputs_error_ + ". Enter: off";
+        else if (n < 0)
+            r.hint = "Port " + port + " opens when the game starts, for Hook Of The Reaper or QMamehook (MAME network outputs, " + game + "). Enter: off";
+        else if (n == 0)
+            r.hint = "Waiting on port " + port + " for Hook Of The Reaper or QMamehook (MAME network outputs, " + game + "). Enter: off";
+        else
+            r.hint = "Connected: " + std::to_string(n) + (n == 1 ? " program receives" : " programs receive") + " the recoil, hits and lives (" + game +
+                     "). Enter: off";
+        out.push_back(std::move(r));
+    }
     const double newest = heard.empty() ? 0 : (*std::max_element(heard.begin(), heard.end(), [](const Mouse* a, const Mouse* b) { return a->heard < b->heard; }))->heard;
     for (size_t i = 0; i < heard.size(); i++) {
         const Mouse& m = *heard[i];
@@ -270,6 +335,12 @@ void GameTable::ask(const Ask& what) {
         picking_ = 0;
         return;
     }
+    if (what.row == OUTPUTS_ROW && gives_outputs()) {
+        if (what.what == Ask::What::Change) outputs_on_ = !outputs_on_;
+        else if (what.what == Ask::What::Clear) outputs_on_ = 0;
+        apply_outputs();
+        return;
+    }
     if (what.row != 0) return;
     if (what.what == Ask::What::Change) {
         picked_before_[0] = c.gun[0], picked_before_[1] = c.gun[1];
@@ -318,6 +389,12 @@ std::vector<Setting> GameTable::settings() const {
         out.push_back(std::move(s));
     }
     if (!placed) out.push_back(vibration), out.push_back(triggers);
+    if (gives_outputs()) {   // (set on "Gun test")
+        Setting outputs;
+        outputs.id = OUTPUTS_ID, outputs.group = "Gun test", outputs.label = "Gun outputs", outputs.kind = Setting::Kind::Kept;
+        outputs.value = outputs_on_, outputs.initial = 0;
+        out.push_back(outputs);
+    }
     return out;
 }
 
@@ -331,6 +408,12 @@ bool GameTable::set(const std::string& id, int value) {
         if (id == TRIGGERS_ID) {
             if (value < 0 || value > 100 || value % 10) return false;
             trigger_percent_ = value;
+            return true;
+        }
+        if (id == OUTPUTS_ID && gives_outputs()) {
+            if (value < 0 || value > 1) return false;
+            outputs_on_ = value;
+            apply_outputs();
             return true;
         }
         if (guns_.set(id, value)) return true;
@@ -385,5 +468,21 @@ void GameTable::host_rumble(void* self, int player, float low, float high, float
 
 // (no wheel module yet: a game played with one is still the engine's own code)
 void GameTable::host_wheel_force(void*, float, float, float) {}
+
+// One of the game's frames, on its own thread: what it shows of its players
+// for the light guns' force feedback (not read while it is off)
+void GameTable::host_gun_outputs(void* self, const NicoGunOutputs* now) {
+    auto* t = static_cast<GameTable*>(self);
+    if (!now || !t->gives_outputs()) return;
+    gun_outputs::Players p;
+    for (int i = 0; i < 2; i++) {
+        p.status[i] = now->status[i], p.lives[i] = now->lives[i];
+        p.shots[i] = now->shots[i], p.ammo[i] = now->ammo[i];
+        p.lamp[i] = now->lamp[i] != 0;
+    }
+    p.credits = now->credits;
+    if (now->jumped) t->outputs_.rebase();
+    t->outputs_.frame(p, ++t->outputs_frames_);
+}
 
 }   // namespace nico

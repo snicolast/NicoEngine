@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 3: what a game gives the engine.
+/* Nico Engine's game API, version 4: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 3
+#define NICO_GAME_API_VERSION 4
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -154,6 +154,30 @@ typedef struct NicoGunNeeds {
     float target[NICO_TARGETS][4];   /* boxes across and down the game's screen, 0..1: x0, y0, x1, y1 */
 } NicoGunNeeds;
 
+/* The light guns' force feedback (version 4): what a game shows of its
+ * players for the programs that fire a light gun's recoil and rumble (Hook
+ * Of The Reaper, QMamehook), which the engine speaks to as MAME does (its
+ * network outputs, with DemulShooter's names: modules/light_gun_outputs.h).
+ * A game played with the light guns gives it at each of its frames, on its
+ * own thread, through NicoHost::gun_outputs; the engine turns it into the
+ * recoil at each bullet, a jolt at each life lost, the lives and the START
+ * lamps, as the players turn it on. What it shows beyond those: */
+enum {
+    NICO_OUTPUTS_SHOTS = 1u << 0,     /* shots: the recoil follows the bullets the game counts */
+    NICO_OUTPUTS_AMMO = 1u << 1,      /* ammo: the bullets in each gun; without SHOTS the recoil follows their fall */
+    NICO_OUTPUTS_CREDITS = 1u << 2,   /* credits */
+};
+
+typedef struct NicoGunOutputs {
+    int status[NICO_PLAYERS];   /* 0 not playing, 1 playing, 2 on its CONTINUE screen */
+    int lives[NICO_PLAYERS];    /* lives (or shield) left */
+    int shots[NICO_PLAYERS];    /* NICO_OUTPUTS_SHOTS: bullets fired, as the game counts them (they only go up; a fall: counted anew) */
+    int ammo[NICO_PLAYERS];     /* NICO_OUTPUTS_AMMO: bullets in the gun */
+    int lamp[NICO_PLAYERS];     /* the cabinet's START lamps: nonzero, lit */
+    int credits;                /* NICO_OUTPUTS_CREDITS */
+    int jumped;                 /* nonzero: a game state was put back since the last frame (no shot or hit read from the jump) */
+} NicoGunOutputs;
+
 /* ---- 11. Settings ------------------------------------------------------ */
 typedef enum NicoSettingKind {
     NICO_SETTING_SWITCH = 0, NICO_SETTING_CHOICE = 1, NICO_SETTING_LEVEL = 2,
@@ -221,6 +245,11 @@ typedef struct NicoHost {
     const char* data_dir;
     const char* save_dir;
     const char* pack_dir;
+    /* From version 4 on (a game reads it only of a host whose api_version is
+     * 4 or more; NULL: none). Each of the game's frames, on its own thread:
+     * what it shows of its players for the light guns' force feedback, a game
+     * whose table gives gun_outputs_game */
+    void (*gun_outputs)(void* self, const NicoGunOutputs* now);
 } NicoHost;
 
 /* ---- What the game gives the engine ------------------------------------ */
@@ -260,6 +289,13 @@ typedef struct NicoGame {
      * after each picture, what of it is heard, for the game's own sound */
     int (*weather)(void);
     void (*weather_heard)(const NicoWeatherHeard* now);
+    /* 10. The light guns' force feedback, from version 4 on (read only of a
+     * game whose NicoGameInfo::api_version is 4 or more): the name the
+     * programs know the game by, its ROM set's as MAME's and Supermodel's
+     * ("lostwsga"; NULL: it gives none), and what it shows of its players
+     * (NICO_OUTPUTS_*), given through NicoHost::gun_outputs */
+    const char* gun_outputs_game;
+    uint32_t gun_outputs_have;
 } NicoGame;
 
 /* The one name a game's module exports */

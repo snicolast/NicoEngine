@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 5: what a game gives, which game gives it today, and how each piece
+version 6: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -10,8 +10,11 @@ Version 1 was a draft nothing called: a game's side in C++ against the
 engine's own classes. From version 2 the engine's host
 ([`host/game_table.h`](../host/game_table.h)) calls a game's table
 (`nico_game_entry`): its life, its controls, its settings and its switches,
-in plain C, and it runs the control modules the game is played with. What
-the board's adapter reads around each frame is still C++. The Lost World
+in plain C, and it runs the control modules the game is played with. From
+version 6 the frames cross in plain C too, so that a game can be a module
+the engine loads (the design doc "Juegos como módulos", agreed with Sergi
+on 2026-12-04); what the board's adapter reads around each frame stays its
+C++, compiled into the game's module with it. The Lost World
 keeps version 2 (since 2026-11-28); a game not audited yet keeps its side in
 the engine's `model3/games/<game>/`, through the C++ of version 1. Agreed
 with Sergi on 2026-11-27 (the design doc "API de Nico Engine para los
@@ -87,6 +90,51 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 6 adds: a game's frames
+
+A game is to be a module (a DLL) that the engine loads when the game's
+folder is opened as a project, with the board's adapter compiled into it
+from the engine the game keeps. So its frames cross the API too, in plain C:
+
+- **A frame** crosses as a view of the adapter's Nico Frame
+  (`NicoFrameView`): a pointer and a count for each of its lists
+  (`NicoVertex`, `NicoMaterial`, `NicoView`, `NicoModel`, `NicoBand`,
+  `NicoLetter`, `NicoPlaced`), and the parts a frame shares with the ones
+  made after it (the pictures behind and over the views, `NicoPicture`; the
+  drawn skies, `NicoSkies`; the scroll of the picture behind, `NicoScroll`;
+  the texture memory, `NicoTexels`), each named by a `serial`. A part given
+  again with the same serial is the same as before, and the engine keeps the
+  copy it made of it, so frames made one after the other share it on the
+  engine's side as they did on the game's. What a view points to is the
+  module's until its next call of the same kind: the engine copies what it
+  keeps and frees nothing of it. The structs of numbers are laid out as the
+  engine's own (`frame/frame_view.cpp` checks the place of every member), so
+  a list of them is copied whole.
+- **The pack's pictures** (`NicoImage`), **the game's calibration of the
+  extras** (`NicoLook`) and **what it places in its world by itself**
+  (`NicoWorldObject`).
+- **Its snapshots** (`NicoSource`): a table for each source, with the calls
+  of `nico::Source`.
+- **Its frames while it runs** (`NicoLiveFrames`): the calls of `nico::Live`
+  that are about frames. The engine starts, holds and stops the game through
+  `NicoGame`, and tells this table when it has started it (`started`) and
+  before it stops it (`stop`). A setting of the game's is changed between
+  `pause` on and off, while no frame is made, and `again` has the frame in
+  hand made again with it.
+- Three members at the end of `NicoGame`, read only from a game whose
+  `NicoGameInfo::api_version` is 6 or more: `new_source` and
+  `new_live_frames`, which give those tables, and `extras` (the renderer's
+  extras are on where a player never said: they were made for that game).
+
+The Model 3 adapter gives its frames through these tables alone already
+(`model3/model3_tables.h`: `model3_new_source`, `model3_new_live_frames`),
+for the three games compiled into the engine, and the engine reads them with
+`frame/frame_tables.h` (`table_source`, `TableFrames`) and
+`host/hosted_live.h`, which joins a game's table to its frames. So the
+boundary is tried before any module is loaded. No game keeps version 6 yet:
+the engine reads the three new members of `NicoGame` once it loads modules,
+and The Lost World gives them first, as the pilot.
 
 ## What version 5 adds: how a pad's buttons are named
 
@@ -178,8 +226,9 @@ Still open:
 
 - **The board's moments**: before each build, how wide the picture is and
   its light; after it, the built scene (The Lost World tells its stage
-  select screen from it). They stay the Model 3 adapter's, in C++, until a
-  board-level part of the header has them.
+  select screen from it). They stay the Model 3 adapter's, in C++: from
+  version 6 the adapter is compiled into the game's module with them, and
+  only its frames cross.
 - **Debugging switches**: the game's `LW_*` read by the files the engine
   compiles keep working; the host lists and sets a table's `NicoSwitch`es,
   but The Lost World gives none yet and nothing shows them. The

@@ -3,8 +3,8 @@
 // through the table's plain C, and the engine's control modules a game is
 // played with are run here, not by the game (today the light guns,
 // modules/light_guns.h, and their force feedback, modules/light_gun_outputs.h).
-// The board's adapter still reads its frames (for the Model 3,
-// model3/live_source.cpp, which holds one of these).
+// Its frames are the board adapter's, through their own table: hosted_live.h
+// holds one of these and that table, as the game's nico::Live.
 //
 // The start of the one host every game will have (docs/GAME_API.md, Order
 // 4). Nothing of a board or of Windows in it: it is tried with a game made

@@ -1038,7 +1038,7 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing());
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
-    // which hold the game, the card, the shot, F7's width, M and T, which are
+    // which hold the game, the card, the shot, F7's width, M, T and P, which are
     // no keys of the cabinet's, and F11's full screen)
     if (session_.playing()) {
         if (!repeat && c && !(c->flags & viewer::Window)) run(c->cmd);
@@ -1047,6 +1047,21 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     if (repeat && !(c && (c->flags & viewer::Repeats))) return vk != VK_ESCAPE && vk != VK_F11;
     if (!c || (c->flags & viewer::Window)) return false;
     return run(c->cmd);
+}
+
+// P while the game plays: from the editor's picture to the whole screen (full
+// screen, the editor hidden), or back into the editor's picture and the window.
+// Play in the editor follows, and is kept as the menu keeps it
+bool Viewer::play_place() {
+    if (!editor_.ok()) return false;
+    const bool to_editor = !editor_on();
+    if (to_editor) show_editor_ = true;
+    if (play_in_editor_ != to_editor) {
+        set_own("play_in_editor", to_editor);
+        keep("play_in_editor", to_editor);
+    }
+    if (presenter_.fullscreen() == to_editor) presenter_.toggle_fullscreen();
+    return true;
 }
 
 void Viewer::shot() {
@@ -1224,6 +1239,9 @@ bool Viewer::run(viewer::Cmd cmd) {
     case Cmd::Play: play(); break;
     case Cmd::Width: next_width(); break;
     case Cmd::Editor: show_editor_ = !show_editor_; break;
+    case Cmd::PlayPlace:
+        if (!play_place()) return false;
+        break;
     case Cmd::Shot: shot(); break;
     case Cmd::FullScreen: PostMessageA(presenter_.hwnd(), WM_KEYDOWN, VK_F11, 0); return true;   // (the window's own)
     case Cmd::LetGo:

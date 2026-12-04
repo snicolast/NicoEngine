@@ -215,6 +215,7 @@ private:
     bool key(WPARAM vk, bool repeat);
     bool run(viewer::Cmd cmd);
     void shot();
+    bool play_place();
     void click(int x, int y, bool let_go);
     // A model the camera can go to: in the world's space, not far away or over the picture
     bool in_world(const nico::Model& m) const {

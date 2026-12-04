@@ -174,7 +174,8 @@ void Viewer::draw_top_bar() {
             set_own("play_in_editor", !play_in_editor_);
             keep("play_in_editor", play_in_editor_);
         }
-        ImGui::SetItemTooltip("A game that plays stays in this picture, the panels around it; off: it has the whole window");
+        ImGui::SetItemTooltip("A game that plays stays in this picture, the panels around it; off: it has the whole window.  "
+                              "P while it plays: out to full screen, or back in here");
         if (ImGui::MenuItem("Options...", viewer::keys(viewer::Cmd::Options))) run(viewer::Cmd::Options);
         ImGui::MenuItem("Calibrate the effects...", nullptr, &show_look_);
         ImGui::Separator();

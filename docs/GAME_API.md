@@ -144,7 +144,9 @@ reason, a library that is no game's, a game of an older version ("build the
 game again") or of a newer one ("update the engine"), and a table that gives
 no `new_source`. It speaks to it through the tables alone; a module whose
 game was started stays loaded until the engine ends, since a game's threads
-may outlive its stop.
+may outlive its stop. Closing a project whose game was started stops the game
+(the engine asks first): what it keeps is written, its thread stays parked, and
+it is not started again until the engine is.
 
 A project is a game's folder, one open at a time. The game says where its
 module is in a file of the engine's at the top of its folder,

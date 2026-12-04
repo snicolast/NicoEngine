@@ -1,7 +1,9 @@
 // The game itself in the viewer: the one in hand as a program that can run,
 // before it is started (for what a player may set of it, and the menu's pages
-// about its devices) and once F5 has started it, going or held. It runs
-// until the program ends (nico::Live: a game is started once).
+// about its devices) and once F5 has started it, going or held. A game is
+// started once in a run of the program (nico::Live): ended before then, when
+// its project closes, its thread stands still until the program ends, and it
+// cannot be started again until the next run.
 //
 // The viewer asks this for the game and tells it what F5, the menu and the
 // window do; what it shows and how is the viewer's. The game is a module the
@@ -32,6 +34,10 @@ public:
     bool started() const { return live_ != nullptr; }
     // F5 can start the game in hand, or it is started already
     bool can_run() const;
+    // The game ran in this run of the program and was ended: it cannot be started again
+    bool ended(const nico::Game* game) const;
+    // A game was started in this run, ended or not: its thread is left behind when the program ends
+    bool any_ran() const { return live_ || !ended_.empty(); }
     // Going (with the keyboard the cabinet's), or held
     bool playing() const { return playing_; }
     // The frame in hand is the game's (not a snapshot opened while it is held)
@@ -44,8 +50,9 @@ public:
     // F5 the first time: the game starts, held, with the pack in `textures`
     // (for a renderer that keeps `slots` pictures at most), its own files in
     // `data_dir`, what it keeps in `save_dir`. NoProgram: this build has none
-    // of it; Failed: the reason in `error`. Nothing is started either way
-    enum class Start { Started, NoProgram, Failed };
+    // of it; Failed: the reason in `error`; Ended: it ran in this run and was
+    // ended (ended()). Nothing is started but in the first case
+    enum class Start { Started, NoProgram, Failed, Ended };
     Start start(const std::string& game_dir, const std::string& textures, uint32_t slots, const std::string& data_dir,
                 const std::string& save_dir, float wide, nico::Devices* devices, std::string& error);
     // Going on (true) or held (false). Going, the frames are the game's
@@ -64,6 +71,10 @@ public:
     void drop_spare();
     // Before the program ends: a game started stops, and what it keeps is written
     void stop();
+    // The game started ends before the program does (its project closes):
+    // it stops as above, and is kept as it is, never made anew (its module,
+    // whose code its thread is parked in, stays loaded)
+    void end();
 
 private:
     std::unique_ptr<nico::Live> make() const;
@@ -72,7 +83,10 @@ private:
     nico::GameModule* module_ = nullptr;   // the module the game is of (nullptr: compiled in)
     std::unique_ptr<nico::Live> live_;    // started
     std::unique_ptr<nico::Live> spare_;   // before it is started: F5 starts this one
+    std::vector<std::unique_ptr<nico::Live>> ended_;   // started and ended: left as they are until the program ends
+    std::vector<std::string> ended_ids_;               // the games they are of
     std::string dir_;
+    std::string id_;   // of the game started
     bool playing_ = false, on_frame_ = false, seen_ = false;
 };
 

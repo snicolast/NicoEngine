@@ -23,12 +23,21 @@ nico::Live* GameSession::live() {
     return spare_.get();
 }
 
-bool GameSession::can_run() const { return live_ || (game_ && (module_ ? module_->can_run() : nico_can_run(game_))); }
+bool GameSession::can_run() const {
+    return live_ || (game_ && !ended(game_) && (module_ ? module_->can_run() : nico_can_run(game_)));
+}
+
+bool GameSession::ended(const nico::Game* game) const {
+    for (const std::string& id : ended_ids_)
+        if (game && id == game->id) return true;
+    return false;
+}
 
 GameSession::Start GameSession::start(const std::string& game_dir, const std::string& textures, uint32_t slots,
                                       const std::string& data_dir, const std::string& save_dir, float wide, nico::Devices* devices,
                                       std::string& error) {
     if (live_) return Start::Started;
+    if (ended(game_)) return Start::Ended;
     std::unique_ptr<nico::Live> live = spare_ ? std::move(spare_) : make();
     if (!live) return Start::NoProgram;
     // (a game's threads may outlive it, even one that failed to start: its module stays loaded)
@@ -39,6 +48,7 @@ GameSession::Start GameSession::start(const std::string& game_dir, const std::st
     live_->wide(wide);
     live_->devices(devices);
     dir_ = game_dir;
+    id_ = game_->id;
     return Start::Started;
 }
 
@@ -75,6 +85,15 @@ void GameSession::drop_spare() {
 
 void GameSession::stop() {
     if (live_) live_->stop();
+}
+
+void GameSession::end() {
+    if (!live_) return;
+    live_->stop();
+    ended_ids_.push_back(id_);
+    ended_.push_back(std::move(live_));
+    playing_ = on_frame_ = seen_ = false;
+    dir_.clear();
 }
 
 }   // namespace viewer

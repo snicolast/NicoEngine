@@ -181,8 +181,9 @@ public:
 // program, which goes at its own pace on a thread of its own; whoever shows
 // the game asks for the newest frame as often as it draws one.
 //
-// A game is started once and runs until the program ends: it cannot be
-// stopped half way and started again, only held.
+// A game is started once: it cannot be stopped half way and started again,
+// only held. Stopped before the program ends (its project closed), it stands
+// still until then, and is not started again in that run.
 class Live {
 public:
     virtual ~Live() = default;

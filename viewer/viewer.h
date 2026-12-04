@@ -220,9 +220,19 @@ private:
     // A game's folder made the project in hand: its newest snapshot opened,
     // or none. false: it is no game's, or its game cannot be loaded (said)
     bool open_project(const std::string& folder);
-    // No project in hand: the start screen (not while a game runs)
+    // No project in hand: the start screen (a game that runs is ended first, asked)
     void close_project();
     void remember_project();
+    // What waits on the game that runs ending, which is asked first: its
+    // project closed, another one opened, another game's snapshot opened
+    enum class AfterEnd { None, Close, Project, Snapshot };
+    // Asks (the game held first), and does `then` once the player is sure
+    void ask_end(AfterEnd then, const std::string& path = {});
+    void draw_end_ask();   // the question, while it is asked
+    // The game that runs ends: what it keeps is written, and it cannot run
+    // again until the engine is started again (viewer::GameSession::end)
+    void end_game();
+    void hold_game();   // a game going is held (F5), one held stays so
     void draw_start();   // what the editor shows with no project: the recent ones, and ways to open one
     void build_scene();
     void play();
@@ -495,6 +505,11 @@ private:
     std::string pending_project_;   // a project to open, the same way (Ctrl+O, the recent ones)
     bool ask_project_ = false;
     CaptureDialog project_dialog_;   // the folder dialog of Ctrl+O, while it is open
+    struct EndAsk {
+        AfterEnd then = AfterEnd::None;   // None: nothing is asked
+        std::string path;                 // the project or snapshot to open then
+        bool sure = false;                // the player said yes: done once the frame in hand is
+    } end_ask_;
     std::vector<viewer::Recent> recent_;   // the projects opened last, as the File menu and the start screen list them
 
     // The Mod of the game in hand: laid over every frame that is shown

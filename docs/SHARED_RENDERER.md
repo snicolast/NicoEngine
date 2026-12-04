@@ -113,6 +113,8 @@ then) with `NICO_IN_ENGINE` defined, which every game source wrapped for the eng
 under it the form of its scene that its adapter reads. *Done (2026-12-03):* The Lost World draws with
 `render/` alone, at this repository's commit `1448579` (LostWorldNative's pull request 245, its
 `tools/pin_engine.py` moves it to another), and `.github/games.lock` builds the engine with that game.
+Since 2026-12-05 the engine no longer compiles it in: the game builds its own module, `nico_lw.dll`, which the
+engine opens with its folder (`docs/GAME_API.md`, "A game's module, and its project").
 
 ## Part 3: what is in the way (read from both, 2026-12-02; nothing measured yet)
 

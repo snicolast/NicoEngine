@@ -3,5 +3,5 @@
 # name under snicolast/ and the commit. Moving a game on is a pull request
 # that changes its line here. The weekly build takes each game's head instead.
 SegaRally2Native 8589032bdd1445010d227f917ecdeb063319ba2b
-StarWarsTrilogyNative 2d873b74b354a0080bb991aa0776f4c042b1c48e
+StarWarsTrilogyNative d9bb432645ddcb96c0e37159a62ea5ce2cb16771
 LostWorldNative b8a4faeb639783d40da1bf27e1ea0710acf895ab

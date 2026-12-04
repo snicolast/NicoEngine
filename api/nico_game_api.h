@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 5: what a game gives the engine.
+/* Nico Engine's game API, version 6: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -12,12 +12,13 @@
  * needs through these pieces; the engine gives the same to every game.
  *
  * The engine's host (host/game_table.h) calls a game's table from version
- * 2 on: its life, its controls, its settings and its switches. What the
- * board's adapter reads of a running game (its frames, and the moments
- * before and after each is built) is still C++, the board's own, until a
- * board-level part of this header has it. A game says the version it keeps
- * in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API) and in
- * NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
+ * 2 on: its life, its controls, its settings and its switches. From version
+ * 6 its frames cross here too, as views of the board adapter's Nico Frame
+ * (NicoFrameView): the adapter is compiled into the game's module from the
+ * engine the game keeps, and gives its snapshots (NicoSource) and the
+ * frames of the game running (NicoLiveFrames). A game says the version it
+ * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
+ * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
 #ifndef NICO_GAME_API_H
 #define NICO_GAME_API_H
@@ -29,7 +30,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 5
+#define NICO_GAME_API_VERSION 6
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -237,6 +238,267 @@ typedef struct NicoWeatherHeard {
     int last_strike;
 } NicoWeatherHeard;
 
+/* ---- 2. 3. 5. 6. Frames (version 6) ------------------------------------ */
+/* A frame crosses as a view of the board adapter's Nico Frame
+ * (frame/nico_frame.h, docs/NICO_FRAME.md, where each member is told): a
+ * pointer and a count for each of its lists. What a view points to is the
+ * module's, and stays as it is until the next call that gives a view of the
+ * same kind (or its source closes): the engine copies what it keeps, and
+ * frees nothing of it. The structs of numbers are laid out as the engine's
+ * own (tests/frame_view_test.cpp checks they agree), so a list of them is
+ * copied whole; a bool of the engine's is a uint8_t here, 0 or 1 */
+#define NICO_NO_INDEX 0xFFFFFFFFu
+
+typedef struct NicoRange { uint32_t first, count; } NicoRange;
+
+typedef struct NicoVertex {
+    float pos[3];
+    float normal[3];
+    float uv[2];
+    uint32_t color;         /* RGBA, 8 bits each, red in the low byte */
+    uint32_t material;      /* index in the frame's materials */
+    float shade;
+    uint32_t source;        /* the adapter's number for it (NICO_NO_INDEX: none) */
+    float moved[3];         /* how far it went since the frame before (Motion Smooth) */
+} NicoVertex;
+
+typedef struct NicoMaterial {
+    uint32_t flags;         /* NICO_MAT_* */
+    uint32_t texture;       /* the adapter's name for its texture */
+    uint32_t replacement;   /* the pack's picture drawn in its place (NicoImage::slot), 0: none */
+    float fog, specular;
+    uint8_t shininess;      /* 0 the widest to 3 */
+} NicoMaterial;
+
+typedef struct NicoFog {
+    float color[3];
+    float density, start, ambient;
+    float behind, behind_fade;
+} NicoFog;
+
+typedef struct NicoLamp {
+    float color[3];
+    float centre[2], radius[2];
+    float start, extent;
+    float fog_color[3];
+    float fog_strength;
+} NicoLamp;
+
+/* What a camera that leaves the game's does with a view */
+typedef enum NicoViewRole {
+    NICO_VIEW_WORLD = 0,
+    NICO_VIEW_WITH_WORLD = 1,   /* drawn apart, in the world's space (a car in a view of its own) */
+    NICO_VIEW_BACKDROP = 2,     /* infinitely far away: turns with the camera */
+    NICO_VIEW_OVERLAY = 3       /* over the picture (the HUD): stays */
+} NicoViewRole;
+
+typedef struct NicoView {
+    uint8_t role;           /* NicoViewRole */
+    int32_t layer;
+    float x, y, w, h;       /* on the screen, origin top left */
+    float lens[4];
+    float light[3];
+    float light_strength, ambient;
+    NicoFog fog;
+    NicoLamp lamp;
+    float world_axes[9];
+    float eye[3];
+    uint8_t game_space;
+    float game_origin[3];
+    float game_axes[9];
+    float ground, reach;
+    NicoRange opaque, translucent, culled;
+    float game_eye[3];
+    uint32_t source;
+} NicoView;
+
+typedef struct NicoModel {
+    uint32_t view, id, key, polygons;
+    float origin[3];
+    float axes[9];
+    NicoRange opaque, translucent, culled;
+    float moved[3];
+    uint8_t hidden;
+} NicoModel;
+
+typedef struct NicoBand { float y0, y1, left, right; } NicoBand;
+
+typedef struct NicoLetter {
+    uint16_t x, y, glyph;
+    uint32_t top, bottom, edge;   /* 0xAARRGGBB */
+} NicoLetter;
+
+typedef struct NicoPlaced {
+    float x, y, w, h;
+    uint32_t image;         /* the NicoImage (NICO_IMAGE_SCREEN) of that slot */
+    int32_t behind;
+    size_t only_count;      /* 0: all of it is drawn */
+    const uint8_t* only;
+    size_t blocks_count;
+    const uint16_t* blocks;
+    size_t numbered_count;
+    const uint8_t* numbered;
+    uint32_t segments;
+    uint8_t lit_to;
+} NicoPlaced;
+
+#define NICO_SKY_BANDS 32
+#define NICO_SKIES 8
+typedef struct NicoDrawnSky {
+    uint32_t clear[NICO_SKY_BANDS], lit[NICO_SKY_BANDS];   /* 0xAARRGGBB, from the top */
+    uint8_t upper;
+    uint32_t image;
+    uint8_t picture;
+} NicoDrawnSky;
+
+/* The parts a frame shares with the frames made after it, while they stay
+ * the same (the pictures behind and over the views, the drawn skies, the
+ * scroll of the picture behind, the texture memory). `serial` names one: a
+ * part given again with the same serial is the same as before, and the
+ * engine keeps the copy it made of it. 0: copied each time */
+typedef struct NicoPicture {
+    uint64_t serial;
+    uint32_t w, h;
+    const uint32_t* pixels;   /* rows from the top, 0xAARRGGBB */
+} NicoPicture;
+
+typedef struct NicoSkies {
+    uint64_t serial;
+    size_t sky_count;         /* NICO_SKIES at most */
+    const NicoDrawnSky* skies;
+    uint32_t w, h;
+    const uint32_t* at;       /* w by h */
+    float fade[2][3];
+} NicoSkies;
+
+typedef struct NicoScroll {
+    uint64_t serial;
+    uint64_t number;
+    size_t row_count;
+    const int32_t* rows;      /* layer, x, y of each row */
+} NicoScroll;
+
+typedef struct NicoTexels {
+    uint64_t serial;
+    uint32_t w, h;
+    const uint16_t* data;
+} NicoTexels;
+
+typedef struct NicoFrameView {
+    uint64_t number, number_before;
+    double ready;             /* seconds on the steady clock; 0: not said */
+    float screen_w, screen_h;
+    size_t polygons;
+    size_t vertex_count;
+    const NicoVertex* vertices;
+    size_t material_count;
+    const NicoMaterial* materials;
+    size_t view_count;
+    const NicoView* views;
+    size_t model_count;
+    const NicoModel* models;
+    const NicoPicture* behind;   /* NULL: none (so for each of these) */
+    const NicoPicture* over;
+    const NicoSkies* skies;
+    const NicoScroll* behind_scroll;
+    float behind_moves, behind_turn;
+    const NicoTexels* texels;
+    size_t band_count;
+    const NicoBand* bands;
+    size_t letter_count;
+    const NicoLetter* letters;
+    size_t placed_count;
+    const NicoPlaced* placed;
+    float fade;
+} NicoFrameView;
+
+/* A picture of a pack, for the renderer to keep: a material's texture
+ * (NicoMaterial::replacement), a part of the screen (NicoPlaced::image) or
+ * the sheet of the screen's sharp letters */
+typedef enum NicoImageUse { NICO_IMAGE_TEXTURE = 0, NICO_IMAGE_SCREEN = 1, NICO_IMAGE_LETTERS = 2 } NicoImageUse;
+typedef struct NicoImage {
+    uint32_t slot;
+    int32_t w, h;
+    const uint8_t* rgba;      /* rows from the top, 4 bytes a pixel */
+    int32_t use;              /* NicoImageUse */
+} NicoImage;
+
+/* The game's calibration of the renderer's extras (its src/video/look.h;
+ * nico::Look in frame/source.h tells each one) */
+typedef struct NicoLook {
+    float sun, self_lit, contrast, hdr_knee, hdr_least, sky_glow;
+    float shadow_depth, shadow_range, shadow_indoors;
+    float ao_radius, ao_low, ao_high, ao_traced;
+    int32_t ao_actors, actors_solid, alpha_dlaa, lamp_turns;
+    int32_t ao_rays, shadow_rays;
+} NicoLook;
+
+/* A thing the game places in its world by itself, from a table of its own
+ * (nico::WorldObject): `kind` lives as long as the list it is in */
+typedef struct NicoWorldObject {
+    const char* kind;
+    uint32_t type;
+    float place[3];           /* in the game's own numbers */
+    int32_t track;            /* -1: none */
+    int32_t shown, off;
+} NicoWorldObject;
+
+/* The snapshots a game saves (F9: out/snap/snap_<frame>.bin), made into
+ * frames: nico::Source (frame/source.h) tells what each call does. Each
+ * table is one source, `self` its own; close lets go of it and the table */
+typedef struct NicoSource {
+    void* self;
+    void (*close)(void* self);
+    /* nonzero: found; else what is missing, in `note`, frames made all the same */
+    int (*load_data)(void* self, const char* dir, char* note, size_t note_size);
+    int (*set_texture_pack)(void* self, const char* dir, uint32_t slots);
+    /* nonzero: opened; else why not, in `error`, and the one open stays */
+    int (*open)(void* self, const char* path, char* error, size_t error_size);
+    void (*wide)(void* self, float by);
+    void (*skies)(void* self, int on);
+    void (*lighting)(void* self, int sun, int shadows);
+    void (*look)(void* self, NicoLook* out);
+    void (*whole)(void* self, int on, int discarded);
+    /* The open snapshot's frame (all zero: none open), made with what of
+     * the pack is asked: its pictures in the place of the textures, its
+     * letters and pictures in the 2D (nico::PackUse) */
+    void (*frame)(void* self, int pack_textures, int pack_screen, NicoFrameView* out);
+    /* The pack's pictures the frames made since the last call need: the count, the list in `out` */
+    size_t (*take_images)(void* self, const NicoImage** out);
+} NicoSource;
+
+/* The frames of the game as it runs, made by the board's adapter as the
+ * game closes each one (nico::Live's frame calls, frame/source.h). The
+ * engine starts, holds and stops the game through NicoGame, and tells this
+ * table when it has started it and before it stops it. Its calls are made
+ * from the engine's own thread; the frames may be made ahead on one of the
+ * module's. close lets go of it and the table */
+typedef struct NicoLiveFrames {
+    void* self;
+    void (*close)(void* self);
+    int (*set_texture_pack)(void* self, const char* dir, uint32_t slots);
+    void (*started)(void* self);   /* NicoGame::start said it started */
+    void (*stop)(void* self);      /* before NicoGame::stop: no frame is made from now on */
+    void (*wide)(void* self, float by);
+    void (*lighting)(void* self, int sun, int shadows);
+    void (*whole)(void* self, int on, int discarded);
+    void (*ahead)(void* self, int on);
+    /* on: once no frame is being made, and none is until off (a setting of
+     * the game is changed in between); again: the frame in hand is made
+     * again, though nothing it is made from changed */
+    void (*pause)(void* self, int on);
+    void (*again)(void* self);
+    int (*skies)(void* self);
+    size_t (*objects)(void* self, const NicoWorldObject** out);
+    /* Text that lives until the next call of the same ("": nothing to tell) */
+    const char* (*report)(void* self);
+    const char* (*times)(void* self);
+    /* The newest frame, if there is one the last call did not give (or the
+     * same again, when what is asked of the pack changed): nonzero, in `out` */
+    int (*frame)(void* self, int pack_textures, int pack_screen, NicoFrameView* out);
+    size_t (*take_images)(void* self, const NicoImage** out);
+} NicoLiveFrames;
+
 /* ---- What the engine gives the game ------------------------------------ */
 typedef struct NicoHost {
     uint32_t api_version;
@@ -267,9 +529,10 @@ typedef struct NicoHost {
 /* 8. its life, 9. its runtime hooks (inside the game: the engine sees none
  * of them; a game's own window and the engine are two hosts of the same
  * runtime), 10. 11. its controls and settings, 7. its packs. The frames
- * (pieces 2, 3, 5, 6) go through the board's adapter (`board`), which reads
- * the game's scene builder: for the Model 3, R3DSceneBuilder with
- * instances() and R3DViewport::build_index, and R3DFrameState */
+ * (pieces 2, 3, 5, 6) are made by the board's adapter (`board`), which reads
+ * the game's scene builder (for the Model 3, R3DSceneBuilder with
+ * instances() and R3DViewport::build_index, and R3DFrameState) inside the
+ * game's module, and given through the tables of version 6 */
 typedef struct NicoGame {
     const NicoGameInfo* info;
     /* 8. Life. start: nonzero when started; `error` holds why not */
@@ -307,6 +570,16 @@ typedef struct NicoGame {
      * (NICO_OUTPUTS_*), given through NicoHost::gun_outputs */
     const char* gun_outputs_game;
     uint32_t gun_outputs_have;
+    /* 2. 3. 5. 6. Its frames, from version 6 on (read only of a game whose
+     * NicoGameInfo::api_version is 6 or more): the board's adapter, compiled
+     * into the game's module from the engine it keeps. new_source: a source
+     * of its snapshots, a new one each call; new_live_frames: the frames of
+     * the game as it runs (NULL: the module cannot run it); extras: nonzero,
+     * the renderer's extras are on where a player never said (they were made
+     * for this game) */
+    const NicoSource* (*new_source)(void);
+    const NicoLiveFrames* (*new_live_frames)(void);
+    int extras;
 } NicoGame;
 
 /* The one name a game's module exports */

@@ -76,6 +76,17 @@ The Model 3 adapter's source is `model3/snapshot_source.cpp`. It is compiled
 once for each game, with that game's own scene builder, and the build writes
 the list of games (`nico_games()`), which is all the viewer sees of them.
 
+A frame reaches the engine across the game API (version 6,
+`api/nico_game_api.h`), so that a game can be a module the engine loads:
+the adapter gives a view of each frame it made (`NicoFrameView`, a pointer
+and a count for each list, laid out as the engine's own) through the tables
+of a source (`NicoSource`) and of a running game's frames
+(`NicoLiveFrames`), and the engine makes a `Frame` of its own of each view
+(`frame/frame_view.h`, `frame/frame_tables.h`). The pictures and the texture
+memory a frame shares with the ones after it cross once: each is named by a
+serial, and the engine keeps its copy while the serial stays, so its frames
+share them as the game's did.
+
 ## A frame is whole
 
 A frame holds all that is drawn of it: nothing has to be asked of the game

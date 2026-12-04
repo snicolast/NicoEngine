@@ -4,6 +4,10 @@
 // drawn by the game's own tile generator (screen_pack.h), and its texture
 // memory goes into the frame as it is.
 //
+// It reaches the engine through the game API's table of a source
+// (model3_new_source, NicoSource), read by frame/frame_tables.h: the same
+// way a game's module will give it.
+//
 // Compiled once for each game, inside that game's namespace: game_entry() is
 // what the rest of the program knows of it.
 #include <cstdio>
@@ -14,8 +18,10 @@
 
 #include "game_look.h"
 #include "capture.h"
+#include "frame_tables.h"
 #include "game_scene.h"
 #include "game_space.h"
+#include "model3_tables.h"
 #include "nico_frame.h"
 #include "real3d_frame.h"
 #include "source.h"
@@ -140,9 +146,12 @@ private:
     bool shadows_ = false;   // the renderer casts the sun's shadows (lighting)
 };
 
-std::unique_ptr<nico::Source> make_source() { return std::make_unique<SnapshotSource>(); }
+// (through the table, as from a game's module)
+std::unique_ptr<nico::Source> make_source() { return nico::table_source(model3_new_source()); }
 
 }   // namespace
+
+const NicoSource* model3_new_source() { return nico::source_table(std::make_unique<SnapshotSource>()); }
 
 const nico::Game& game_entry() {
     static const nico::Game entry{game::NAME, game::ID, game::REPO, game::EXE, make_source, game::EXTRAS};

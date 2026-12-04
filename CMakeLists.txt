@@ -195,7 +195,8 @@ macro(nico_game_side id dir)
         endif()
         if(NICO_GAME_API LESS NICO_GAME_API_VERSION)
             message(WARNING "The game in ${dir} keeps the game API version ${NICO_GAME_API}; the engine's is "
-                            "${NICO_GAME_API_VERSION} (docs/GAME_API.md). Update that folder (git pull).")
+                            "${NICO_GAME_API_VERSION} (docs/GAME_API.md): it is read as a game of ${NICO_GAME_API}. "
+                            "A git pull of that folder brings the newest it has.")
         endif()
     elseif(EXISTS ${CMAKE_SOURCE_DIR}/model3/games/${id})
         set(NICO_SIDE ${CMAKE_SOURCE_DIR}/model3/games/${id})
@@ -204,6 +205,17 @@ macro(nico_game_side id dir)
                             "(src/engine/, docs/NICOENGINE.md) is not there. Update that folder (git pull) and build again.")
     endif()
 endmacro()
+
+# The game API's frames (version 6): a Nico Frame as the API's view of it
+# and back (frame/frame_view.h), and the tables a game's adapter gives its
+# frames through (frame/frame_tables.h). Every adapter gives its frames
+# through them, and the engine reads them so, whether the game is compiled
+# in or a module of its own. No game in it
+add_library(nico_frames STATIC frame/frame_view.cpp frame/frame_tables.cpp)
+target_include_directories(nico_frames PUBLIC frame api)
+if(MSVC)
+    target_compile_options(nico_frames PRIVATE /W4 /utf-8)
+endif()
 
 # nico_model3_game(<id> <folder> [SOURCES <the game's own files, from its src/video>...])
 # (SOURCES: for a game whose side is still the engine's; one that keeps the
@@ -248,7 +260,7 @@ function(nico_model3_game id dir)
     # (the game's side before the engine's: both have files of the same name.
     # The engine's own folder last: a game that draws with the engine's
     # renderer asks for that renderer's headers by <render/...>)
-    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR})
+    set(include ${NICO_SIDE} ${CMAKE_SOURCE_DIR}/model3 ${video} ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/api ${CMAKE_SOURCE_DIR})
     # The reading of pictures (image_io.h, which the adapter asks for too):
     # the game's own, or, for a game that draws with the engine's renderer,
     # that renderer's, which the engine has already (render/image_io.cpp;
@@ -284,6 +296,8 @@ function(nico_model3_game id dir)
             ${own})
     add_library(model3_${id} OBJECT ${sources})
     target_include_directories(model3_${id} PRIVATE ${include})
+    # (its frames go out through the API's tables: whatever links it has them)
+    target_link_libraries(model3_${id} PUBLIC nico_frames)
     if(MSVC)
         target_compile_options(model3_${id} PRIVATE /W4 /wd4146 /fp:strict /utf-8)
         target_compile_definitions(model3_${id} PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -501,6 +515,7 @@ const int g_fn_count = 1;
         INCLUDE ${include}
         SOURCES
             model3/live_source.cpp
+            model3/live_frames.cpp
             ${NICO_SIDE}/${NICO_GAME_HOST}
             ${L_ENGINE_SOURCES}
             ${own})
@@ -541,6 +556,7 @@ const int g_fn_count = 1;
         target_include_directories(${lib} PRIVATE ${include})
         # (a game's own code for its wheel reads it with SDL)
         target_link_libraries(${lib} PRIVATE SDL3::SDL3-static)
+        target_link_libraries(${lib} PUBLIC nico_frames)
         if(WIN32)
             # (Sega Rally 2's telemetry sends by UDP: runtime/telemetry.cpp, telemetry_ogs.cpp)
             target_link_libraries(${lib} PRIVATE ws2_32)
@@ -571,8 +587,8 @@ const int g_fn_count = 1;
             INCLUDE ${include}
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp modules/light_guns.cpp
-                       modules/light_gun_outputs.cpp ${NICO_IMAGE_IO_${id}})
+        add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp host/hosted_live.cpp
+                       modules/light_guns.cpp modules/light_gun_outputs.cpp ${NICO_IMAGE_IO_${id}})
         target_include_directories(${test} PRIVATE ${include})
         # (a game that gives its table: the test's stands in for it, by the game's own name of it)
         if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
@@ -865,6 +881,7 @@ add_executable(NicoEngine
     modules/light_guns.cpp
     modules/light_gun_outputs.cpp
     host/game_table.cpp
+    host/hosted_live.cpp
     render/extras.cpp
     render/frame_renderer.cpp
     render/frame_scene.cpp
@@ -902,6 +919,7 @@ target_include_directories(NicoEngine PRIVATE
     ${NICO_THIRD_PARTY}/volk
     ${NICO_DLSS_INCLUDE}
 )
+target_link_libraries(NicoEngine PRIVATE nico_frames)
 foreach(id ${NICO_GAMES})
     target_link_libraries(NicoEngine PRIVATE model3_${id})
 endforeach()
@@ -931,6 +949,10 @@ if(NICO_TESTS)
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp frame/gizmo.cpp)
     target_include_directories(frame_test PRIVATE frame api)
     add_test(NAME frame COMMAND frame_test)
+    # A frame across the game API, both ways, and its tables (frame/frame_view.h, frame_tables.h): no game
+    add_executable(frame_view_test tests/frame_view_test.cpp)
+    target_link_libraries(frame_view_test PRIVATE nico_frames)
+    add_test(NAME frame_view COMMAND frame_view_test)
     # The settings a player may change, their file and the menu that lists them: no game, no window
     add_executable(settings_test tests/settings_test.cpp frame/settings.cpp)
     target_include_directories(settings_test PRIVATE frame)

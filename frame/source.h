@@ -5,7 +5,8 @@
 //
 // Whoever uses a source (the viewer) knows no game: the adapters are compiled
 // into the program and found in a list (the viewer's is made by
-// CMakeLists.txt).
+// CMakeLists.txt). Their frames reach it through the game API's tables of
+// them (frame_tables.h), as a game's module will give them.
 #pragma once
 #include <cstdint>
 #include <functional>

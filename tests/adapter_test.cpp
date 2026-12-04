@@ -595,7 +595,9 @@ static void test_vrom_backs() {
 // what a renderer that casts the cars' shadows leaves out
 static void test_drawn_shadow() {
     const bool sr2 = strcmp(game::ID, "sr2") == 0;
-    CHECK(game_entry().extras == sr2);   // (the renderer's extras are on from the first for the game they were made for)
+    // (the renderer's extras are on from the first for the game they were
+    // made for, and for Star Wars Trilogy, whose side asks for them too)
+    CHECK(game_entry().extras == (sr2 || strcmp(game::ID, "swt") == 0));
     R3DScene scene;
     const uint32_t patch = R3D_WORLD | R3D_LUMINOUS;
     // The patch, then what is like it but for one thing: not in the world,

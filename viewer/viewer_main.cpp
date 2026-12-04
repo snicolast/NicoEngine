@@ -834,16 +834,18 @@ void Viewer::remember_project() {
 
 bool Viewer::open_project(const std::string& folder) {
     const std::string full = full_path(folder);
-    // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
-    if (session_.started() && !viewer::same_folder(full, session_.dir())) {
-        say(strf("%s is running: close the engine to open another project", game_->name), true);
-        return false;
-    }
     if (!is_project(full)) {
         report(full + " is no game's folder: a project is a game's folder, with its " + viewer::PROJECT_FILE +
                " (or its program, for a game\nthis engine has inside it).", true);
         return false;
     }
+    // (a game that runs works in its own folder, and so does the viewer: one
+    // game's at a time. Another project: the game ends first, asked)
+    if (session_.started() && !viewer::same_folder(full, session_.dir())) {
+        ask_end(AfterEnd::Project, full);
+        return false;
+    }
+    hold_game();
     // Its newest snapshot, or the project with no frame yet
     if (const std::string snap = newest_snapshot({full + "\\out\\snap"}); !snap.empty() && viewer::same_folder(game_folder_of(snap), full))
         return open(snap);
@@ -866,7 +868,7 @@ bool Viewer::open_project(const std::string& folder) {
 
 void Viewer::close_project() {
     if (!game_) return;
-    if (session_.started()) return say(strf("%s ran: it ends with the engine, and its project with it", game_->name), true);
+    if (session_.started()) return ask_end(AfterEnd::Close);
     edits_.end_move();
     drop_spare();
     session_.use(nullptr);
@@ -886,6 +888,25 @@ void Viewer::close_project() {
     recent_ = recent_projects();
     set_title();
     say("No project open: File > Open a project, or one of the recent ones");
+}
+
+void Viewer::ask_end(AfterEnd then, const std::string& path) {
+    hold_game();
+    end_ask_ = {then, path, false};
+    if (!editor_.ok()) end_ask_.sure = true;   // (no window to ask in)
+}
+
+void Viewer::end_game() {
+    if (!session_.started()) return;
+    edits_.end_move();
+    session_.end();
+    say(strf("%s ended: what it keeps is written. It runs again once the engine is started again", game_->name));
+    set_title();
+    scene_dirty_ = true;
+}
+
+void Viewer::hold_game() {
+    if (session_.playing()) play();
 }
 
 // The Mod of the game in hand, from its file: the one given with --mod, or
@@ -1014,6 +1035,9 @@ void Viewer::play() {
         case viewer::GameSession::Start::Failed:
             report(std::string("Cannot run ") + game_->name + ":\n" + error, true);
             return;
+        case viewer::GameSession::Start::Ended:
+            say(strf("%s ran in this run of the engine: it runs again once the engine is started again (its snapshots open as ever)", game_->name), true);
+            return;
         }
         printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
         // (nothing of the snapshot stays on screen while the game gets to its first picture)
@@ -1050,9 +1074,10 @@ bool Viewer::open(const std::string& given) {
     if (folder.empty()) folder = args_.game_dir;
     // (a game that runs works in its own folder, and so does the viewer: one game's at a time)
     if (session_.started() && !folder.empty() && _stricmp(full_path(folder).c_str(), session_.dir().c_str()) != 0) {
-        say(strf("%s is running: close the engine to open another game's snapshot", game_->name), true);
+        ask_end(AfterEnd::Snapshot, path);   // (the game ends first, asked)
         return false;
     }
+    hold_game();   // (a snapshot of the game that runs: looked at with it held)
     if (folder.empty()) {
         if (const std::string other = unknown_game_folder_of(path); !other.empty()) {
             std::string have;
@@ -1662,6 +1687,15 @@ int Viewer::run(const Args& args) {
             ask_open_ = false;
             dialog_.ask(presenter_.hwnd(), game_dir_.empty() ? "" : game_dir_ + "\\out\\snap");
         }
+        // (the player sure that the game that runs ends: it does, then what waited on it)
+        if (end_ask_.sure) {
+            const EndAsk ask = end_ask_;
+            end_ask_ = {};
+            end_game();
+            if (ask.then == AfterEnd::Close) close_project();
+            else if (ask.then == AfterEnd::Project) open_project(ask.path);
+            else if (ask.then == AfterEnd::Snapshot) open(ask.path);
+        }
         if (std::string picked; dialog_.done(picked)) pending_open_ = picked;
         if (!pending_open_.empty()) {
             std::string next;
@@ -1766,6 +1800,7 @@ int Viewer::run(const Args& args) {
         // (the light guns' white border while a game fills the window, its menus over it too)
         presenter_.set_gun_border(session_.running() && !editor_on() ? session_.running()->gun_border() : 0.0f);
         if (editor_on()) draw_editor();
+        if (editor_.ok()) draw_end_ask();
         if (menu_.is_open() && editor_.ok()) draw_options();
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
@@ -1835,7 +1870,8 @@ int Viewer::run(const Args& args) {
         }
     }
     // A game that ran is parked first: its sound stops, what it keeps is written
-    const bool ran = session_.started();
+    // (one that ended before has been)
+    const bool ran = session_.any_ran();
     if (log_) fclose(log_), log_ = nullptr;
     drop_spare();
     if (ran) session_.stop();

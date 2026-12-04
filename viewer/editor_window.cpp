@@ -87,6 +87,35 @@ void Viewer::draw_editor() {
     if (!game_) draw_start();
 }
 
+// Before the game that runs ends (its project closed, another one opened):
+// what then, and what it costs. Esc or Cancel leaves it running
+void Viewer::draw_end_ask() {
+    if (end_ask_.then == AfterEnd::None || end_ask_.sure) return;
+    const char* id = "End the game?";
+    if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove)) return;
+    ImGui::Text("%s is running.", game_ ? game_->name : "The game");
+    ImGui::PushStyleColor(ImGuiCol_Text, Editor::colors().dim);
+    ImGui::TextUnformatted("It ends here: what it keeps is written, and it cannot run again\n"
+                           "until the engine is started again. Its snapshots still open.");
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+    const char* yes = end_ask_.then == AfterEnd::Close     ? "End it and close the project"
+                      : end_ask_.then == AfterEnd::Project ? "End it and open the other project"
+                                                           : "End it and open the snapshot";
+    if (ImGui::Button(yes)) {
+        end_ask_.sure = true;   // (done once this frame is: viewer_main.cpp's loop)
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        end_ask_ = {};
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 // No project open: in the middle of the picture, the projects opened last
 // (the newest first) and the ways to open one. A click opens it as Ctrl+O's
 // dialog would, once the picture is drawn
@@ -148,31 +177,35 @@ void Viewer::draw_top_bar() {
     const float h = ImGui::GetFrameHeight(), top = ImGui::GetCursorPosY();
     // (no mark or name of the engine's here: the window's own bar, just over this one, has them)
     const bool snapshot = !session_.on_frame();
-    const bool playing = session_.playing();   // (in the editor: a frame's menus wait, as its panels do)
-    ImGui::BeginDisabled(playing);
+    const bool playing = session_.playing();
+    constexpr const char* HOLD_FIRST = "The game is playing: hold it first (F5 or Esc)";
+    // (the projects' items while the game plays: it is held first. Another
+    // project, or none, ends it, asked: what it keeps is written, and it runs
+    // again once the engine is started again)
     if (ImGui::BeginMenu("File")) {
-        // (a game that ran ends with the engine: its project stays until then)
-        const bool may_change = !session_.started();
-        if (ImGui::MenuItem("Open a project...", viewer::keys(viewer::Cmd::OpenProject), false, may_change)) run(viewer::Cmd::OpenProject);
-        if (ImGui::BeginMenu("Recent projects", may_change && !recent_.empty())) {
+        const char* ends = session_.started() ? "Ends the game that runs (asked first): it runs again once the engine is started again" : nullptr;
+        if (ImGui::MenuItem("Open a project...", viewer::keys(viewer::Cmd::OpenProject))) hold_game(), run(viewer::Cmd::OpenProject);
+        if (ImGui::BeginMenu("Recent projects", !recent_.empty())) {
             for (const viewer::Recent& r : recent_) {
                 const bool here = game_ && viewer::same_folder(r.dir, game_dir_);
                 const std::string label = (r.name.empty() ? base_name(r.dir) : r.name) + "##" + r.dir;
-                if (ImGui::MenuItem(label.c_str(), nullptr, here)) pending_project_ = r.dir;
+                if (ImGui::MenuItem(label.c_str(), nullptr, here)) hold_game(), pending_project_ = r.dir;
                 ImGui::SetItemTooltip("%s", r.dir.c_str());
             }
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Close the project", nullptr, false, game_ && may_change)) close_project();
-        if (session_.started()) ImGui::SetItemTooltip("A game that ran ends with the engine, and its project with it");
+        if (ImGui::MenuItem("Close the project", nullptr, false, game_ != nullptr)) close_project();
+        if (ends) ImGui::SetItemTooltip("%s", ends);
         ImGui::Separator();
-        if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open))) run(viewer::Cmd::Open);
-        if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !textures_.empty())) run(viewer::Cmd::SaveTextures);
+        if (ImGui::MenuItem("Open a snapshot...", viewer::keys(viewer::Cmd::Open), false, !playing)) run(viewer::Cmd::Open);
+        if (playing) ImGui::SetItemTooltip("%s", HOLD_FIRST);
+        if (ImGui::MenuItem("Save the textures", viewer::keys(viewer::Cmd::SaveTextures), false, !playing && !textures_.empty())) run(viewer::Cmd::SaveTextures);
         if (ImGui::MenuItem("Save a picture of the window", viewer::keys(viewer::Cmd::Shot))) run(viewer::Cmd::Shot);
         ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Alt+F4")) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
         ImGui::EndMenu();
     }
+    ImGui::BeginDisabled(playing);   // (in the editor: a frame's menus wait, as its panels do)
     if (ImGui::BeginMenu("Edit")) {
         if (ImGui::MenuItem("Undo", viewer::keys(viewer::Cmd::Undo), false, !edits_.bad())) run(viewer::Cmd::Undo);
         if (ImGui::MenuItem("Redo", viewer::keys(viewer::Cmd::Redo), false, !edits_.bad())) run(viewer::Cmd::Redo);
@@ -202,6 +235,7 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("Empty the Mod", viewer::keys(viewer::Cmd::ClearMod), false, !edits_.mod().empty())) run(viewer::Cmd::ClearMod);
         ImGui::EndMenu();
     }
+    if (playing) ImGui::SetItemTooltip("%s", HOLD_FIRST);
     if (ImGui::BeginMenu("View")) {
         if (ImGui::MenuItem("As the game draws it", viewer::keys(viewer::Cmd::ShadeNormal), opt_.mode == nico::Shading::Normal)) run(viewer::Cmd::ShadeNormal);
         if (ImGui::MenuItem("No textures", viewer::keys(viewer::Cmd::ShadeFlat), opt_.mode == nico::Shading::Flat)) run(viewer::Cmd::ShadeFlat);
@@ -226,12 +260,15 @@ void Viewer::draw_top_bar() {
         if (ImGui::MenuItem("Full screen", viewer::keys(viewer::Cmd::FullScreen))) run(viewer::Cmd::FullScreen);
         ImGui::EndMenu();
     }
+    if (playing) ImGui::SetItemTooltip("%s", HOLD_FIRST);
     ImGui::EndDisabled();
+    const char* ran = game_ && session_.ended(game_) ? "It ran in this run of the engine: it runs again once the engine is started again" : nullptr;
     if (ImGui::BeginMenu("Game")) {
         const bool can_run = session_.can_run();
         if (ImGui::MenuItem(playing ? "Hold the game" : session_.started() ? (session_.on_frame() ? "Go on" : "Back to the game") : "Run the game",
                             viewer::keys(viewer::Cmd::Play), false, can_run))
             run(viewer::Cmd::Play);
+        if (ran) ImGui::SetItemTooltip("%s", ran);
         if (ImGui::MenuItem("Play in the editor", nullptr, play_in_editor_)) {
             set_own("play_in_editor", !play_in_editor_);
             keep("play_in_editor", play_in_editor_);
@@ -288,7 +325,7 @@ void Viewer::draw_top_bar() {
         ImGui::SetCursorPosY(top + 5);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {10, (h - 10 - ImGui::GetFontSize()) / 2});
         if (ui::icon_button("##play", playing ? ui::Icon::Pause : ui::Icon::Play,
-                            playing ? "F5 or Esc: hold the game at this frame" : session_.started() ? "F5: the game goes on from this frame" : "F5: run the game in the engine",
+                            playing ? "F5 or Esc: hold the game at this frame" : session_.started() ? "F5: the game goes on from this frame" : ran ? ran : "F5: run the game in the engine",
                             play_name, c.accent, c.accent_ink))
             run(viewer::Cmd::Play);
         ImGui::PopStyleVar();

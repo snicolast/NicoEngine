@@ -399,15 +399,20 @@ std::vector<std::pair<int, int>> VkPresenter::display_modes() const {
 
 bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) {
     HINSTANCE inst = GetModuleHandleA(nullptr);
-    WNDCLASSA wc{};
+    WNDCLASSEXA wc{};
+    wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
-    wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));  // res/app.rc
+    // The program's icon, its resource 1 (the engine's res/nicoengine.rc, a
+    // game's own): the large one, and the title bar's from the size made for it
+    wc.hIcon = LoadIconA(inst, MAKEINTRESOURCEA(1));
+    wc.hIconSm = static_cast<HICON>(LoadImageA(inst, MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                               GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     wc.hCursor = LoadCursor(nullptr, IDC_CROSS);
     // Dark from the moment it opens (wait_picture's ground), not white
     wc.hbrBackground = CreateSolidBrush(RGB(0x0E, 0x0F, 0x12));
     wc.lpszClassName = window_class_.c_str();
-    RegisterClassA(&wc);
+    RegisterClassExA(&wc);
     RECT r{0, 0, width, height};
     AdjustWindowRect(&r, window_style(), FALSE);   // (a game's window: its size fixed, set_resizable)
     // Debugging aid: NICO_BACKGROUND, the window behind all the others, never

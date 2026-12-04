@@ -11,8 +11,8 @@ rem called.
 rem The renderer is the engine's own (render\). What reads a game's snapshot
 rem is still compiled from that game's sources, so the game has to be there,
 rem built once with its own build.bat. The tools are the game's too (Visual
-rem Studio 2022 with the C++ tools: its install.bat), and so are the libraries
-rem (the first game's third_party).
+rem Studio 2022 with the C++ tools: its install.bat). The libraries are the
+rem engine's own (third_party).
 rem A game that was built in its folder (its build\gen, made from the ROM) can
 rem also be run by the viewer, F5. Its recompiled program is
 rem compiled again for that, the first time.

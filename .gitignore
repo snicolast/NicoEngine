@@ -14,3 +14,5 @@ mods/
 # Game > Write a report (viewer/panel_scene.cpp): what a running game's frame
 # was made of, read from its ROM's tables, so never committed either
 reports/
+# The libraries third_party/deps.txt names, when saved by hand (a download that failed)
+third_party/downloads/

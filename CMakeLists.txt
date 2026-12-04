@@ -45,8 +45,9 @@ endif()
 # one program, each game's sources are compiled inside a namespace of its own
 # (nico_wrap below).
 #
-# The libraries the renderer needs (glslang, volk, the Vulkan headers) are the
-# first game's copies too.
+# The libraries are the engine's own: glslang, volk and the Vulkan headers in
+# third_party/, SDL3 downloaded as third_party/deps.txt names it. No game's
+# copies are used, so the engine builds the same whichever games are there.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
 set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
 set(LW_DIR "${CMAKE_SOURCE_DIR}/../LostWorldNative" CACHE PATH "A checkout of LostWorldNative")
@@ -74,7 +75,6 @@ set(NICO_ENGINE_DIRS ${CMAKE_SOURCE_DIR}/frame ${CMAKE_SOURCE_DIR}/render ${CMAK
 # types from it, ::ogs::...)
 set(NICO_OUTSIDE "/third_party/ogs_telemetry/")
 set(NICO_GAMES)         # the games found, by id
-set(NICO_THIRD_PARTY)   # the first one's third_party
 
 # nico_wrap(<out variable> <namespace> <folder for the generated files>
 #           SOURCES <file>... INCLUDE <folder>... [MAIN <function>])
@@ -311,9 +311,6 @@ function(nico_model3_game id dir)
     endif()
     list(APPEND NICO_GAMES ${id})
     set(NICO_GAMES ${NICO_GAMES} PARENT_SCOPE)
-    if(NOT NICO_THIRD_PARTY)
-        set(NICO_THIRD_PARTY ${dir}/third_party PARENT_SCOPE)
-    endif()
 endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
@@ -327,18 +324,18 @@ if(NOT NICO_GAMES)
 endif()
 
 # SDL3, for the gamepads and the wheels only (no window, sound or drawing of
-# its own), linked statically. The same one the games use, as the first
-# game's third_party/deps.txt names it (file, URL, SHA256): downloaded once
-# at configure time, or taken from that game's third_party/downloads when its
-# own build left it there
+# its own), linked statically: the version the games use, as this
+# repository's third_party/deps.txt names it (file, URL, SHA256). Downloaded
+# once at configure time, or taken from third_party/downloads when it was
+# saved there by hand
 include(FetchContent)
+set(NICO_THIRD_PARTY ${CMAKE_SOURCE_DIR}/third_party)
 file(STRINGS ${NICO_THIRD_PARTY}/deps.txt sdl REGEX "^SDL3 ")
 string(STRIP "${sdl}" sdl)
 string(REGEX REPLACE "[ \t]+" ";" sdl "${sdl}")
 list(LENGTH sdl sdl_words)
 if(NOT sdl_words EQUAL 4)
-    message(FATAL_ERROR "No SDL3 in ${NICO_THIRD_PARTY}/deps.txt: the game in that folder is older than the engine needs. "
-                        "Update it (git pull) and build again.")
+    message(FATAL_ERROR "No SDL3 line (name, file, URL, SHA256) in ${NICO_THIRD_PARTY}/deps.txt")
 endif()
 list(GET sdl 1 sdl_file)
 list(GET sdl 2 sdl_url)

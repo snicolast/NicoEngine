@@ -279,16 +279,22 @@ DWORD VkPresenter::window_style() const {
 void VkPresenter::set_resizable(bool on) {
     if (on == resizable_) return;
     resizable_ = on;
-    if (!hwnd_ || fullscreen_) return;   // (full screen: taken when it is a window again)
+    if (!hwnd_) return;
+    if (fullscreen_) {   // (full screen: taken when it is a window again, maximised as it was)
+        if (on && zoom_back_) placement_.showCmd = SW_SHOWMAXIMIZED, zoom_back_ = false;
+        return;
+    }
     const DWORD style = (DWORD(GetWindowLongA(hwnd_, GWL_STYLE)) & ~WS_OVERLAPPEDWINDOW) | window_style();
     if (IsIconic(hwnd_)) {   // (minimised: the frame alone, and not maximised when it comes back)
         SetWindowLongA(hwnd_, GWL_STYLE, LONG(style));
         WINDOWPLACEMENT wp{sizeof(wp)};
-        if (!on && GetWindowPlacement(hwnd_, &wp) && (wp.flags & WPF_RESTORETOMAXIMIZED))
-            wp.flags &= ~WPF_RESTORETOMAXIMIZED, SetWindowPlacement(hwnd_, &wp);
+        if (GetWindowPlacement(hwnd_, &wp)) {
+            if (!on && (wp.flags & WPF_RESTORETOMAXIMIZED)) wp.flags &= ~WPF_RESTORETOMAXIMIZED, zoom_back_ = true, SetWindowPlacement(hwnd_, &wp);
+            else if (on && zoom_back_) wp.flags |= WPF_RESTORETOMAXIMIZED, zoom_back_ = false, SetWindowPlacement(hwnd_, &wp);
+        }
         return;
     }
-    if (!on && IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+    if (!on && IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE), zoom_back_ = true;
     // The same inside, where it was: only the frame around it changes (a
     // fixed one has no borders to drag)
     RECT inside;
@@ -300,6 +306,10 @@ void VkPresenter::set_resizable(bool on) {
     AdjustWindowRect(&r, window_style(), FALSE);
     SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (on && zoom_back_) {   // (a maximised window again, as it was before a fixed one took its place)
+        zoom_back_ = false;
+        ShowWindow(hwnd_, SW_MAXIMIZE);
+    }
 }
 
 void VkPresenter::toggle_fullscreen() {
@@ -358,7 +368,7 @@ void VkPresenter::set_mode(int mode, int w, int h) {
     if (mode == 0) {
         if (fullscreen_) {
             SetWindowLongA(hwnd_, GWL_STYLE, LONG(style | window_style()));
-            if (!resizable_ && placement_.showCmd == SW_SHOWMAXIMIZED) placement_.showCmd = SW_SHOWNORMAL;
+            if (!resizable_ && placement_.showCmd == SW_SHOWMAXIMIZED) placement_.showCmd = SW_SHOWNORMAL, zoom_back_ = true;
             SetWindowPlacement(hwnd_, &placement_);
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);

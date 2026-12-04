@@ -1,0 +1,4 @@
+// Windows resources for NicoEngine.exe: the program's icon (Explorer, the
+// taskbar, the window's title bar), the engine's logo at the sizes Windows asks
+// for (res/nicoengine.ico). render/vk_presenter.cpp takes it as resource 1.
+1 ICON "nicoengine.ico"

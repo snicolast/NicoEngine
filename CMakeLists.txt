@@ -878,6 +878,7 @@ add_executable(NicoEngine
     render/wait_picture.cpp
     render/logo_png.cpp
     render/ui_overlay.cpp
+    res/nicoengine.rc
     render/switches.cpp
     render/r3d_renderer.cpp
     render/r3d_raytrace.cpp

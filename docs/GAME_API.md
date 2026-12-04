@@ -160,6 +160,18 @@ game compiled into the engine is opened as before, and a folder that names a
 module but has none built says so. `tests/test_game.c` is such a module,
 made up in plain C for the engine's tests.
 
+A Model 3 game builds its module with its own build, from the engine it
+pins (as it takes the renderer): its `CMakeLists.txt` includes the engine's
+[`cmake/nico_game_module.cmake`](../cmake/nico_game_module.cmake) and calls
+`nico_model3_module(<id>)`, which compiles its side (`src/engine/`, the same
+lists of its `nico_game.cmake`), its scene builder and emulator as the
+engine runs them, the engine's Model 3 adapter and the API's frames into
+`nico_<id>.dll`. Its table gives its frames with the adapter's
+`model3_new_source` and `model3_new_live_frames` (`model3/model3_tables.h`).
+Its recompiled program can be the same objects as its own program's, so
+that it is compiled once. Nothing in the module is put in a namespace or
+renamed: one game is in it.
+
 ## What version 5 adds: how a pad's buttons are named
 
 The engine names and draws a pad's buttons as on an Xbox pad (A, B, LB, RT)

@@ -49,7 +49,6 @@ endif()
 # third_party/, SDL3 downloaded as third_party/deps.txt names it. No game's
 # copies are used, so the engine builds the same whichever games are there.
 set(SR2_DIR "${CMAKE_SOURCE_DIR}/../SegaRally2Native" CACHE PATH "A checkout of SegaRally2Native")
-set(SWT_DIR "${CMAKE_SOURCE_DIR}/../StarWarsTrilogyNative" CACHE PATH "A checkout of StarWarsTrilogyNative")
 option(NICO_TESTS "Build the unit tests" ON)
 if(NICO_TESTS)
     enable_testing()
@@ -327,14 +326,12 @@ function(nico_model3_game id dir)
 endfunction()
 
 nico_model3_game(sr2 "${SR2_DIR}" SOURCES r3d_dust.cpp)
-nico_model3_game(swt "${SWT_DIR}" SOURCES r3d_explosions.cpp ../audio/explosion_sound.cpp ../runtime/env_switches.cpp)
 # (a game that makes its own module, by cmake/nico_game_module.cmake, is
 # not compiled in: the engine opens it with its folder)
 
 if(NOT NICO_GAMES)
     message(FATAL_ERROR "No game found. The adapters are built with a game's scene builder: give the folder of "
-                        "SegaRally2Native (-DSR2_DIR=...) or StarWarsTrilogyNative (-DSWT_DIR=...), "
-                        "or put them next to this one.")
+                        "SegaRally2Native (-DSR2_DIR=...), or put it next to this one.")
 endif()
 
 # SDL3, for the gamepads and the wheels only (no window, sound or drawing of
@@ -625,29 +622,6 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/pad_rumble.cpp
         runtime/telemetry.cpp
         runtime/telemetry_ogs.cpp
-        audio/audio_out.cpp
-        audio/audio_stream.cpp
-        audio/scsp.cpp
-        audio/sound_board.cpp
-        audio/dsb2.cpp
-    C_SOURCES third_party/z80/z80.c
-    INCLUDE third_party/z80 third_party/minimp3
-    MUSASHI third_party/musashi)
-
-# (its video's r3d_explosions.cpp, which the adapter has, plays its sounds
-# through audio/explosion_sound.cpp, and its switches are runtime/env_switches.cpp:
-# those are the adapter's already. Its Step 2.1 board has no 53C810)
-nico_model3_live(swt "${SWT_DIR}"
-    ENGINE_SOURCES model3/games/swt/live_lever.cpp
-    SOURCES
-        runtime/runtime.cpp
-        runtime/eeprom.cpp
-        runtime/disk_writer.cpp
-        runtime/jtag.cpp
-        runtime/drive_board.cpp
-        runtime/inputs.cpp
-        runtime/game_flow.cpp
-        runtime/aim_hooks.cpp
         audio/audio_out.cpp
         audio/audio_stream.cpp
         audio/scsp.cpp
@@ -1023,14 +997,11 @@ if(NICO_TESTS)
     add_executable(sr2_drive_test tests/sr2_drive_test.cpp model3/games/sr2/live_drive.cpp frame/settings.cpp)
     target_include_directories(sr2_drive_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_drive COMMAND sr2_drive_test)
-    # ... and the keyboard, the mouse and a pad to Star Wars Trilogy's: no game, no device
-    add_executable(swt_lever_test tests/swt_lever_test.cpp model3/games/swt/live_lever.cpp frame/settings.cpp)
-    target_include_directories(swt_lever_test PRIVATE frame model3/games/swt)
-    add_test(NAME swt_lever COMMAND swt_lever_test)
-    # ... and the mouse, the keyboard and the pads to The Lost World's two guns: no game, no device
+    # ... and the keyboard, the mouse and a pad to a game flown with a lever: no game, no device
     add_executable(lever_test tests/lever_test.cpp modules/lever.cpp frame/settings.cpp)
     target_include_directories(lever_test PRIVATE frame modules)
     add_test(NAME lever COMMAND lever_test)
+    # ... and the mouse, the keyboard and the pads to a game's two light guns: no game, no device
     add_executable(light_guns_test tests/light_guns_test.cpp modules/light_guns.cpp frame/settings.cpp)
     target_include_directories(light_guns_test PRIVATE frame modules)
     add_test(NAME light_guns COMMAND light_guns_test)
@@ -1095,8 +1066,6 @@ if(NICO_TESTS)
         target_compile_definitions(mod_editing_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: a Mod's file)
         target_compile_definitions(settings_test PRIVATE _CRT_SECURE_NO_WARNINGS)   # (fopen: the settings' file)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
-        target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)
-        target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(lever_test PRIVATE /W4 /utf-8)
         target_compile_definitions(lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(light_guns_test PRIVATE /W4 /utf-8)

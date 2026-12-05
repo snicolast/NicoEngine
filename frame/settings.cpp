@@ -441,7 +441,7 @@ SettingValues read_controls(const std::string& text) {
 
 std::string write_controls(const SettingValues& values, const std::vector<Setting>& known) {
     std::string out =
-        "; Nico Engine: the inputs of the controls that are keys, set in the menu (F1).\n"
+        "; The players' keys, set in the options (Nico Engine's F1, or the game's own).\n"
         "; They can be edited here too: up to two for a control, with a comma between\n"
         "; them; empty for none; a line taken out goes back to its first value.\n"
         "; Names: A..Z, 0..9, NUM 0..NUM 9, F1..F24, LEFT, RIGHT, UP, DOWN, SPACE,\n"

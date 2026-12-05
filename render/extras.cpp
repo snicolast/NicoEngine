@@ -14,7 +14,7 @@ namespace {
 // (Sega Rally 2's own: its settings_bridge.cpp and app.cpp)
 constexpr float BLOOM[4] = {0.0f, 0.6f, 1.0f, 1.6f};
 constexpr float SHARPEN = 0.5f;
-constexpr const char* NEEDS_RAYS = "Needs ray tracing on the card: NVIDIA RTX 30, AMD RX 7000 or newer, Intel Arc";
+constexpr const char* NEEDS_RAYS = "Needs ray tracing on the card: NVIDIA RTX, AMD RX 6000 or newer, Intel Arc";
 
 // A switch of the page: its id and the value it is
 struct Switch {

@@ -18,7 +18,7 @@ const std::vector<Switch>& switches() {
         {"NICO_DISPLAY_DRY_RUN", "SR2_DISPLAY_DRYRUN", "set: full screen and display modes change nothing on the screen (tests)"},
         {"NICO_ALL_MODES", "LW_ALL_MODES", "set: every display mode the monitor lists, before the usual shapes are picked"},
         {"NICO_NO_VSYNC", "LW_NO_VSYNC", "set: no adaptive vsync and no mailbox, as when the driver forces vsync off"},
-        {"NICO_RT_ANY_GPU", "", "1: ray tracing on any graphics card that has it, integrated or weak ones too"},
+        {"NICO_RT_ANY_GPU", "", "1: ray tracing on any graphics card that has it, integrated ones and those with no RT cores too"},
         // Timing
         {"NICO_GPU_TIME", "SR2_GPUTIME,LW_GPUTIME", "set: what each part of the frame takes on the GPU, in the console now and then"},
         {"NICO_GPU_LOG", "SR2_GPULOG", "file: the same, every frame, written to that file"},

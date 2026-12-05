@@ -15,10 +15,14 @@
 #pragma once
 #include <windows.h>
 
+#include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nico {
+
+class Devices;
 
 class RawMice {
 public:
@@ -64,6 +68,25 @@ private:
     RECT area_{};                  // the client area, screen pixels
     bool have_area_ = false, confined_ = false;
     std::vector<Device> out_;
+};
+
+// What a menu waiting for a key hears besides the keyboard (frame/settings.h's
+// inputs, as Virtua Cop 2's controls.ini names them): a joystick's button (a
+// gamepad's too, a GUN4IR in gamepad or hybrid mode) or a mouse's or light
+// gun's middle, 4 or 5 button, each by its device. Asked once a picture, also
+// while nobody listens: it keeps what every mouse had pressed so far
+class InputListener {
+public:
+    // A press since the last call, as an input (0: none). `refused`: a left
+    // or right button was pressed, which stay the gun's trigger and reload:
+    // the line that says so ("" none). `devices`: the joysticks (nullptr:
+    // none); `mice` nullptr or with no devices: the mouse's buttons of any
+    // mouse, as keys (VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2)
+    int hear(const Devices* devices, RawMice* mice, std::string* refused = nullptr);
+
+private:
+    std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs_;
+    bool keys_were_[3] = {false, false, false};
 };
 
 }   // namespace nico

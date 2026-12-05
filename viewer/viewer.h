@@ -558,10 +558,8 @@ private:
     void give_mice(bool in_front);
     std::vector<nico::Mouse> mice_now_;   // as give_mice last gave them (a player's key may be one mouse's button)
     // A key's row of the menu listening: the next key, joystick's button, or
-    // mouse's or light gun's middle, 4 or 5 button pressed is it (the
-    // presses of each mouse as last seen, and the mouse's buttons as keys,
-    // for a computer without raw input)
+    // mouse's or light gun's middle, 4 or 5 button pressed is it (input/raw_mice.h,
+    // InputListener, asked every picture)
     void listen_inputs(bool for_menu);
-    std::vector<std::pair<std::string, std::array<unsigned, 5>>> mouse_downs_;
-    bool mouse_keys_were_[3] = {false, false, false};
+    nico::InputListener listener_;
 };

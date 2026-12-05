@@ -1196,47 +1196,9 @@ void Viewer::give_mice(bool in_front) {
 }
 
 void Viewer::listen_inputs(bool for_menu) {
-    const bool listening = for_menu && menu_.listens_for_key();
-    int heard = 0;
     std::string refused;
-    // A joystick's button, a gamepad's too: by the device's name ("BUTTON 9 @ GUN4IR Pro Micro")
-    const std::vector<nico::Joystick>& sticks = devices_.joystick_buttons();
-    std::vector<nico::DeviceName> stick_names;
-    for (const nico::Joystick& j : sticks) stick_names.push_back({j.name, j.vendor, j.product});
-    const std::vector<std::string> stick_labels = nico::device_labels(stick_names);
-    for (size_t i = 0; i < sticks.size() && !heard; i++)
-        if (!sticks[i].pressed.empty()) heard = nico::joy_input(stick_labels[i], sticks[i].pressed.front());
-    // A mouse's or a light gun's button, by its device (raw input: even
-    // pointing off the window). Left and right stay the gun's trigger and reload
-    const std::vector<nico::RawMice::Device>& mice = mice_.devices();
-    std::vector<nico::DeviceName> mouse_names;
-    for (const nico::RawMice::Device& d : mice) mouse_names.push_back({d.name, 0, 0});
-    const std::vector<std::string> mouse_labels = nico::device_labels(mouse_names);
-    static constexpr const char* BUTTON[5] = {"left", "right", "middle", "4", "5"};
-    static constexpr int KEY_OF[5] = {0, 0, nico::KEY_MOUSE_MIDDLE, nico::KEY_MOUSE_4, nico::KEY_MOUSE_5};
-    std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs;
-    for (size_t i = 0; i < mice.size(); i++) {
-        const nico::RawMice::Device& d = mice[i];
-        std::array<unsigned, 5> now{};
-        std::copy(std::begin(d.downs), std::end(d.downs), now.begin());
-        const auto was = std::find_if(mouse_downs_.begin(), mouse_downs_.end(), [&](const auto& m) { return m.first == d.id; });
-        for (int b = 0; was != mouse_downs_.end() && b < 5 && !heard && refused.empty(); b++) {
-            if (now[size_t(b)] == was->second[size_t(b)]) continue;
-            if (KEY_OF[b]) heard = nico::mouse_input(mouse_labels[i], KEY_OF[b]);
-            else refused = "That was the " + std::string(BUTTON[b]) + " button of " + mouse_labels[i] + (b ? ": it reloads" : ": the gun's trigger") +
-                           ", kept. Press another";
-        }
-        downs.push_back({d.id, now});
-    }
-    mouse_downs_ = std::move(downs);
-    // Without raw input, the mouse's buttons as keys: of any mouse
-    static constexpr int MOUSE_KEYS[3] = {VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
-    for (int b = 0; b < 3; b++) {
-        const bool down = (GetAsyncKeyState(MOUSE_KEYS[b]) & 0x8000) != 0;
-        if (down && !mouse_keys_were_[b] && mice.empty() && !heard) heard = MOUSE_KEYS[b];
-        mouse_keys_were_[b] = down;
-    }
-    if (!listening) return;
+    const int heard = listener_.hear(&devices_, &mice_, &refused);   // (also while nobody listens: what each mouse had)
+    if (!for_menu || !menu_.listens_for_key()) return;
     if (heard > 0) menu_.heard(heard);
     else if (!refused.empty()) menu_.refuse(refused);
 }

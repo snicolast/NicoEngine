@@ -34,7 +34,7 @@ endif()
 #             a snapshot or from the game itself, running
 #   input/    the gamepads a game is played with, read once for every game
 #   modules/  the control modules a game is played with (NICO_MODULE_*): the
-#             light guns, so far. Compiled with no game
+#             light guns and the lever. Compiled with no game
 #   api/      the game API (docs/GAME_API.md): what a game gives the engine
 #   viewer/   NicoEngine.exe, the editor and viewer: one program for every game
 #
@@ -588,7 +588,7 @@ const int g_fn_count = 1;
             SOURCES tests/live_test.cpp
             MAIN live_test_main)
         add_executable(${test} ${test_source} frame/free_view.cpp frame/settings.cpp host/game_table.cpp host/hosted_live.cpp
-                       modules/light_guns.cpp modules/light_gun_outputs.cpp ${NICO_IMAGE_IO_${id}})
+                       modules/light_guns.cpp modules/light_gun_outputs.cpp modules/lever.cpp ${NICO_IMAGE_IO_${id}})
         target_include_directories(${test} PRIVATE ${include})
         # (a game that gives its table: the test's stands in for it, by the game's own name of it)
         if(NOT "${NICO_GAME_API}" STREQUAL "" AND NOT NICO_GAME_API LESS 2)
@@ -878,6 +878,7 @@ add_executable(NicoEngine
     frame/settings.cpp
     modules/light_guns.cpp
     modules/light_gun_outputs.cpp
+    modules/lever.cpp
     host/game_table.cpp
     host/hosted_live.cpp
     host/game_module.cpp
@@ -973,7 +974,7 @@ if(NICO_TESTS)
     target_include_directories(pace_test PRIVATE viewer frame)
     add_test(NAME pace COMMAND pace_test)
     # The engine's host of a game's table (host/game_table.h): a game made up by the test, no window, no board
-    add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp modules/light_gun_outputs.cpp frame/settings.cpp)
+    add_executable(game_table_test tests/game_table_test.cpp host/game_table.cpp modules/light_guns.cpp modules/light_gun_outputs.cpp modules/lever.cpp frame/settings.cpp)
     target_include_directories(game_table_test PRIVATE host api frame modules)
     target_link_libraries(game_table_test PRIVATE ws2_32)
     add_test(NAME game_table COMMAND game_table_test)
@@ -990,7 +991,7 @@ if(NICO_TESTS)
     target_compile_definitions(nico_test_new PRIVATE TEST_API_VERSION=999)
     target_compile_definitions(nico_test_none PRIVATE TEST_NO_ENTRY)
     add_executable(game_module_test tests/game_module_test.cpp host/game_module.cpp host/game_table.cpp host/hosted_live.cpp
-                   modules/light_guns.cpp modules/light_gun_outputs.cpp frame/settings.cpp)
+                   modules/light_guns.cpp modules/light_gun_outputs.cpp modules/lever.cpp frame/settings.cpp)
     target_include_directories(game_module_test PRIVATE host api frame modules)
     target_link_libraries(game_module_test PRIVATE nico_frames ${CMAKE_DL_LIBS})
     if(WIN32)
@@ -1027,6 +1028,9 @@ if(NICO_TESTS)
     target_include_directories(swt_lever_test PRIVATE frame model3/games/swt)
     add_test(NAME swt_lever COMMAND swt_lever_test)
     # ... and the mouse, the keyboard and the pads to The Lost World's two guns: no game, no device
+    add_executable(lever_test tests/lever_test.cpp modules/lever.cpp frame/settings.cpp)
+    target_include_directories(lever_test PRIVATE frame modules)
+    add_test(NAME lever COMMAND lever_test)
     add_executable(light_guns_test tests/light_guns_test.cpp modules/light_guns.cpp frame/settings.cpp)
     target_include_directories(light_guns_test PRIVATE frame modules)
     add_test(NAME light_guns COMMAND light_guns_test)
@@ -1093,6 +1097,8 @@ if(NICO_TESTS)
         target_compile_definitions(sr2_drive_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(swt_lever_test PRIVATE /W4 /utf-8)
         target_compile_definitions(swt_lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(lever_test PRIVATE /W4 /utf-8)
+        target_compile_definitions(lever_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(light_guns_test PRIVATE /W4 /utf-8)
         target_compile_definitions(light_guns_test PRIVATE _CRT_SECURE_NO_WARNINGS)
         target_compile_options(light_gun_outputs_test PRIVATE /W4 /utf-8)

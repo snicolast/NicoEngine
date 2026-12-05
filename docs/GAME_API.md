@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 6: what a game gives, which game gives it today, and how each piece
+version 7: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -61,7 +61,7 @@ it for the game today · **–** = not for that game.
 | 7 | Packs and skies | the game reads art packs in the common format from `NicoHost::pack_dir` | game | – | game |
 | 8 | Life | `start`, `hold`, `shown`, `stop` | engine | engine | game |
 | 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | engine (2) | game (14 stand-ins, its `live_host.cpp`) |
-| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4) | engine + the game's wheel | engine | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
+| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4); the lever's `NicoLeverNeeds` (version 7) | engine + the game's wheel | engine (its lever: the engine's lever module, `modules/lever.h`, from version 7) | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
 | 11 | Settings | `NicoSetting`, set by id | engine | engine | game |
 | 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h` | game | game | game |
 | 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
@@ -90,6 +90,35 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 7 adds: the lever
+
+The engine's lever module ([`modules/lever.h`](../modules/lever.h),
+`NICO_MODULE_LEVER`) is what the keyboard, the mouse and a gamepad do to a
+cabinet's flight lever, its buttons and the cabinet's coin, START, TEST and
+SERVICE, the same for every game played with one. It was Star Wars
+Trilogy's own code in the engine (`model3/games/swt/live_lever.h`), as that
+game's window reads its lever; the host runs it now, as it runs the light
+guns, and shows its pages (Keyboard, Mouse, Pad) with the pad's Vibration.
+
+A game played with it says so in `NicoGame::modules` and gives
+`NicoGame::lever_needs` (`NicoLeverNeeds`, read only of a game whose
+`api_version` is 7 or more): how wide its view is now and how far the
+lever's travel takes its sight there (the mouse holds the lever where the
+sight meets the pointer), the shape of its screen (a pad's sticks move the
+sight as many pixels up as across), and its buttons' names, at most three.
+It gets where the lever is held (`NicoControls::lever`, -1..1), its buttons
+(`lever_buttons`, bit n its button n) and a pad's coin and START pressed
+just now (`lever_coin`, `lever_start`), which a game holds for a moment as
+it does a credit. These three members end `NicoControls`: a game of an
+older version reads the struct up to `keys_held`, as before. A pad's first
+two buttons give a jolt each as they are pressed; what the lever feels
+besides, the game asks of `NicoHost::rumble` with player 0: the pad that
+flies shakes.
+
+The settings keep the ids they had as Star Wars Trilogy's code
+(`key_fire`, `pad_second_2`, `mouse_aim`...), so what a player set then is
+still theirs.
 
 ## What version 6 adds: a game's frames
 

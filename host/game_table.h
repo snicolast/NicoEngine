@@ -2,7 +2,8 @@
 // version 2 on): its life, its controls, its settings and its switches go
 // through the table's plain C, and the engine's control modules a game is
 // played with are run here, not by the game (today the light guns,
-// modules/light_guns.h, and their force feedback, modules/light_gun_outputs.h).
+// modules/light_guns.h, and their force feedback, modules/light_gun_outputs.h;
+// and the lever, modules/lever.h).
 // Its frames are the board adapter's, through their own table: hosted_live.h
 // holds one of these and that table, as the game's nico::Live.
 //
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "controls.h"
+#include "lever.h"
 #include "light_gun_outputs.h"
 #include "light_guns.h"
 #include "nico_game_api.h"
@@ -93,6 +95,10 @@ private:
     static int host_pad_style(void* self);
     float vibration() const;
     float trigger_vibration() const;
+    // Whether a pad shakes for the modules the game is played with (its Vibration settings)
+    bool vibrates() const { return uses(NICO_MODULE_GUN) || uses(NICO_MODULE_LEVER); }
+    // What the lever module needs of the game now (and its buttons named, as the game names them)
+    lever::Seen lever_seen();
 
     const NicoGame* game_;
     NicoHost host_{};
@@ -100,6 +106,8 @@ private:
     Devices* devices_ = nullptr;
     const std::function<bool(int)>* held_ = nullptr;   // during controls(): the keys
     gun::Shooters guns_;
+    lever::Pilot lever_;
+    std::vector<std::string> lever_names_ = {"(none said)"};   // its buttons, as the game last named them
     std::vector<Mouse> mice_;
     bool mice_given_ = false, stepped_ = true;   // stepped_: the controls were given since the mice last were
     // "Gun test": picking the guns (1: player 1's is fired next, 2: player

@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 6: what a game gives the engine.
+/* Nico Engine's game API, version 7: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -16,7 +16,9 @@
  * 6 its frames cross here too, as views of the board adapter's Nico Frame
  * (NicoFrameView): the adapter is compiled into the game's module from the
  * engine the game keeps, and gives its snapshots (NicoSource) and the
- * frames of the game running (NicoLiveFrames). A game says the version it
+ * frames of the game running (NicoLiveFrames). Version 7 adds the lever
+ * module (NICO_MODULE_LEVER: its buttons, and what it needs of the game,
+ * NicoLeverNeeds). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -30,7 +32,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 6
+#define NICO_GAME_API_VERSION 7
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -140,8 +142,15 @@ typedef struct NicoControls {
     NicoPadState pad[NICO_PLAYERS];
     NicoWheelState wheel;
     NicoGunState gun[NICO_PLAYERS];
-    float lever[2];         /* x and y, -1..1 */
+    float lever[2];         /* NICO_MODULE_LEVER: where it is held, across and down, -1..1 (0: let go) */
     int keys_held;          /* nonzero: the game may read keys through NicoHost::key_down */
+    /* From version 7 on (the engine gives them to a game whose
+     * NicoGameInfo::api_version is 7 or more; an older game's struct ends
+     * before them). NICO_MODULE_LEVER: its buttons held, bit n the game's
+     * button n (NicoLeverNeeds::button), and a pad's coin and START, pressed
+     * just now (the game holds each for a moment, as it does a credit) */
+    uint32_t lever_buttons;
+    int lever_coin, lever_start;
 } NicoControls;
 
 /* What the gun module needs from the game at each step (NICO_MODULE_GUN):
@@ -154,6 +163,24 @@ typedef struct NicoGunNeeds {
     size_t target_count;    /* at most NICO_TARGETS */
     float target[NICO_TARGETS][4];   /* boxes across and down the game's screen, 0..1: x0, y0, x1, y1 */
 } NicoGunNeeds;
+
+/* What the lever module needs from the game (NICO_MODULE_LEVER, version
+ * 7), whenever the engine asks (at each step, and for its menus): how wide
+ * the game's view is now and how far the lever takes its sight there, for
+ * the mouse, which holds the lever where its sight meets the pointer; the
+ * shape of its screen, for a pad's sticks, which move the sight as many
+ * pixels up as across; and its buttons' names, in the menus and the lines
+ * of what each control does. A pad's first two buttons give a jolt each as
+ * they are pressed; what the lever feels besides goes through
+ * NicoHost::rumble (player 0: the pad that flies) */
+#define NICO_LEVER_BUTTONS 3
+typedef struct NicoLeverNeeds {
+    float wide;             /* how much wider than its screen the game's view is now (1: as wide) */
+    float travel;           /* the lever's whole travel takes the sight over 1 / travel of the view (0: the mouse does not aim) */
+    float aspect;           /* the game's screen, its width over its height */
+    size_t button_count;    /* at most NICO_LEVER_BUTTONS */
+    const char* button[NICO_LEVER_BUTTONS];   /* their names ("Trigger"), living as long as the game */
+} NicoLeverNeeds;
 
 /* The light guns' force feedback (version 4): what a game shows of its
  * players for the programs that fire a light gun's recoil and rumble (Hook
@@ -580,6 +607,11 @@ typedef struct NicoGame {
     const NicoSource* (*new_source)(void);
     const NicoLiveFrames* (*new_live_frames)(void);
     int extras;
+    /* 10. The lever, from version 7 on (read only of a game whose
+     * NicoGameInfo::api_version is 7 or more): what its module needs of
+     * the game (NICO_MODULE_LEVER; NULL: a lever of three buttons, its
+     * view as wide as its 4:3 screen, the mouse taking the sight where it points) */
+    void (*lever_needs)(NicoLeverNeeds* out);
 } NicoGame;
 
 /* The one name a game's module exports */

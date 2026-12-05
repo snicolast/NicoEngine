@@ -40,7 +40,7 @@ using nico::Setting;
 
 namespace {
 
-constexpr int MOUSE_LEFT = 0x01;
+constexpr int MOUSE_LEFT = 0x01, KEY_F2_TEST = 0x71;
 
 // ---- The game made up for the test ----------------------------------------
 struct Made {
@@ -130,6 +130,25 @@ const NicoGame OLD_GAME = {&OLD_INFO,     made_start, made_hold,          made_s
 const NicoGame OUT_GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
                            made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
                            made_weather,  made_weather_heard, "madeup", NICO_OUTPUTS_SHOTS};
+
+// ... and one played with a lever (version 7): two buttons of its own, a view
+// half as wide again as its screen, the lever's travel taking its sight
+// over 1 / 1.2 of it (as Star Wars Trilogy's)
+int lever_needs_calls = 0;
+void made_lever_needs(NicoLeverNeeds* out) {
+    lever_needs_calls++;
+    out->wide = 1.5f, out->travel = 1.2f, out->aspect = 496.0f / 384.0f;
+    out->button_count = 2;
+    out->button[0] = "Trigger", out->button[1] = "Thumb";
+}
+const NicoGame LEVER_GAME = {&INFO,      made_start, made_hold, made_shown, made_stop, NICO_MODULE_LEVER, made_controls, nullptr,
+                             made_keys,  made_setting_count, made_setting, made_set, nullptr, nullptr, nullptr, nullptr,
+                             nullptr,    nullptr, nullptr, 0, nullptr, nullptr, 0, made_lever_needs};
+// The same written for version 6: no lever_needs read (its table ends before it)
+const NicoGameInfo SIX_INFO = {6, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+const NicoGame LEVER_SIX = {&SIX_INFO,  made_start, made_hold, made_shown, made_stop, NICO_MODULE_LEVER, made_controls, nullptr,
+                            made_keys,  made_setting_count, made_setting, made_set, nullptr, nullptr, nullptr, nullptr,
+                            nullptr,    nullptr, nullptr, 0, nullptr, nullptr, 0, made_lever_needs};
 
 // ---- The devices: pads made up by hand, and what shook ---------------------
 class Pads final : public nico::Devices {
@@ -301,6 +320,78 @@ void test_controls() {
     t.stop();
 }
 
+// A game played with the lever: its buttons named as it names them, its
+// settings beside the game's own, where the lever is held, its buttons and
+// the cabinet's, a pad's jolts and what the lever feels
+void test_lever() {
+    g = Made{};
+    lever_needs_calls = 0;
+    GameTable t(&LEVER_GAME);
+    CHECK(lever_needs_calls == 1);   // (named before it starts: the menus list them)
+    const std::vector<Setting> all = t.settings();
+    CHECK(find(all, "volume") && find(all, "key_fire") && find(all, "key_second") && !find(all, "key_event") && find(all, "mouse_aim"));
+    CHECK(find(all, "key_fire")->label == "Trigger" && find(all, "pad_second")->label == "Thumb");
+    CHECK(find(all, "pad_vibration") && find(all, "pad_trigger_vibration") && !find(all, "gun_outputs"));
+    CHECK(t.pages().empty() && t.sights().empty() && !t.confine_pointer());
+    // (the Pad page: the vibration first)
+    size_t vib = 0, sticks = 0;
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].id == "pad_vibration") vib = i;
+        if (all[i].id == "pad_sticks") sticks = i;
+    }
+    CHECK(vib && vib < sticks);
+    CHECK(t.set("key_fire", 'F') && t.set("pad_vibration", 3) && !t.set("pad_vibration", 4) && t.set("volume", 7) && g.volume == 7);
+    bool fire_line = false;
+    for (const std::string& line : t.keys()) fire_line = fire_line || line.find("F: Trigger") != std::string::npos;
+    CHECK(fire_line);
+
+    std::string error;
+    CHECK(t.start("data", "save", "", error));
+    Pads pads;
+    t.devices(&pads);
+    std::set<int> down;
+    const std::function<bool(int)> held = [&](int vk) { return down.count(vk) != 0; };
+    double now = 10;
+    down = {'5', 'F', 0x11, KEY_F2_TEST};
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.last.modules == NICO_MODULE_LEVER && g.last.lever_buttons == 3u && g.last.cabinet.coin[0] && g.last.cabinet.test);
+    CHECK(g.last.lever[0] == 0.0f && g.last.lever[1] == 0.0f && !g.last.gun[0].present);
+    // The mouse: the lever where the sight meets it, in a view 1.5 times as wide
+    down = {MOUSE_LEFT};
+    const float at[2] = {1.0f, 0.75f};
+    t.controls(&held, at, now += 1.0 / 60);
+    CHECK(std::fabs(g.last.lever[0] - (0.9f * 2 - 1)) < 1e-4f && std::fabs(g.last.lever[1] - (0.8f * 2 - 1)) < 1e-4f && g.last.lever_buttons == 1u);
+    // A pad: the first button pressed, a jolt (high vibration), and the right trigger's
+    down.clear();
+    pads.pads[1].connected = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    pads.pads[1].down[nico::Pad::South] = true;
+    pads.shook.clear(), pads.triggers.clear();
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.last.lever_buttons == 1u && pads.shook.size() == 1 && pads.shook[0].pad == 1 && std::fabs(pads.shook[0].high - 0.5f) < 1e-4f);
+    CHECK(pads.triggers.size() == 1 && pads.triggers[0].pad == 1);
+    pads.pads[1].down[nico::Pad::South] = false;
+    // Its START pressed: the game is told, once
+    pads.pads[1].pressed[nico::Pad::Start] = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.last.lever_start == 1 && g.last.lever_coin == 0 && !g.last.cabinet.start[0]);
+    pads.pads[1].pressed[nico::Pad::Start] = false;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(g.last.lever_start == 0);
+    // What the lever feels (player 0): the pad that flies shakes, no other
+    pads.pads[0].connected = false;
+    pads.shook.clear();
+    g.hit = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(pads.shook.size() == 1 && pads.shook[0].pad == 1);
+    t.stop();
+
+    // A game of version 6 is not asked: three buttons of its own, by number
+    lever_needs_calls = 0;
+    GameTable six(&LEVER_SIX);
+    CHECK(lever_needs_calls == 0 && find(six.settings(), "key_event") && find(six.settings(), "key_fire")->label == "Button 1");
+}
+
 // The weather it asks for and hears (version 3); none from a game of version 2
 void test_weather() {
     GameTable t(&GAME);
@@ -425,7 +516,8 @@ void test_gun_outputs() {
     CHECK(t.gives_outputs());
     std::vector<nico::Row> rows = t.rows(0);
     CHECK(rows.size() == 3 && rows[1].label == "Gun outputs" && rows[1].value == "Off" && rows[1].hint.find("Hook Of The Reaper") != std::string::npos);
-    const Setting* kept = find(t.settings(), "gun_outputs");
+    const std::vector<Setting> settings = t.settings();   // (kept: what find gives points into it)
+    const Setting* kept = find(settings, "gun_outputs");
     CHECK(kept && kept->kind == Setting::Kind::Kept && kept->value == 0);
     // A port nobody has, for the test (the game's would be MAME's, 8000)
     int port = 0;
@@ -506,10 +598,11 @@ int main() {
     test_life();
     test_settings();
     test_controls();
+    test_lever();
     test_weather();
     test_gun_test();
     test_gun_outputs();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
     return 0;
 }

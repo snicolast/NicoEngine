@@ -9,11 +9,13 @@
 // readings into Pad::turn).
 #pragma once
 #include <cstdint>
+#include <vector>
 
 #include "controls.h"
 #include "gyro.h"
 
 struct SDL_Gamepad;
+struct SDL_Joystick;
 
 namespace nico {
 
@@ -32,6 +34,7 @@ public:
     void rumble(int pad, float low, float high, int ms) override;
     void rumble_triggers(int pad, float left, float right, int ms) override;
     bool joysticks(Joysticks* client) override;
+    const std::vector<Joystick>& joystick_buttons() const override { return sticks_; }
 
 private:
     struct Slot {
@@ -43,6 +46,17 @@ private:
     void open(uint32_t id);
     void close(int slot);
     int slot_of(uint32_t id) const;
+
+    // Every joystick, pads too, opened for its buttons alone (a key's row
+    // may take one: settings.h), in the order they were plugged in
+    struct Stick {
+        uint32_t id = 0;
+        SDL_Joystick* joy = nullptr;
+    };
+    void open_stick(uint32_t id);
+    void close_stick(uint32_t id);
+    std::vector<Stick> stick_;
+    std::vector<Joystick> sticks_;
 
     bool ok_ = false;
     Slot slot_[PADS];

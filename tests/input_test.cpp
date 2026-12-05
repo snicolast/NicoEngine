@@ -173,6 +173,49 @@ int main() {
     devices.poll(true);
     CHECK(!devices.pad(0).connected);
 
+    // A light gun that says it is a joystick (a GUN4IR in gamepad mode): its
+    // buttons by their numbers, with its name and numbers, for a key's row
+    // ("BUTTON 9 @ GUN4IR"); the pads' too
+    {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = Uint16(SDL_JOYSTICK_TYPE_UNKNOWN);
+        desc.nbuttons = 12;
+        desc.name = "GUN4IR Pro Micro";
+        desc.vendor_id = 0x2341, desc.product_id = 0x8042;
+        const SDL_JoystickID gun = SDL_AttachVirtualJoystick(&desc);
+        SDL_Joystick* gjoy = gun ? SDL_OpenJoystick(gun) : nullptr;
+        CHECK(gun != 0 && gjoy != nullptr);
+        devices.poll(true);
+        devices.poll(true);
+        auto find = [&](const char* name) -> const nico::Joystick* {
+            for (const nico::Joystick& j : devices.joystick_buttons())
+                if (j.name == name) return &j;
+            return nullptr;
+        };
+        const nico::Joystick* j = find("GUN4IR Pro Micro");
+        CHECK(j && j->vendor == 0x2341 && j->product == 0x8042 && j->down.size() == 12 && j->pressed.empty());
+        CHECK(find("Made-up pad") != nullptr);   // (a pad's buttons too, the one the wheel's code took as well)
+        if (gjoy && j) {
+            SDL_SetJoystickVirtualButton(gjoy, 9, true);
+            devices.poll(true);
+            j = find("GUN4IR Pro Micro");
+            CHECK(j && j->down[9] && j->pressed == std::vector<int>({9}));
+            devices.poll(true);
+            j = find("GUN4IR Pro Micro");
+            CHECK(j && j->down[9] && j->pressed.empty());
+            devices.poll(false);   // (the window behind another: nothing is held)
+            j = find("GUN4IR Pro Micro");
+            CHECK(j && !j->down[9]);
+            SDL_SetJoystickVirtualButton(gjoy, 9, false);
+            SDL_CloseJoystick(gjoy);
+        }
+        CHECK(SDL_DetachVirtualJoystick(gun));
+        devices.poll(true);
+        devices.poll(true);
+        CHECK(find("GUN4IR Pro Micro") == nullptr);
+    }
+
     // A pad with a gyroscope and an accelerometer: they are turned on as it is
     // plugged in, and its turns are read (and it is no Nintendo pad: its A is South)
     {

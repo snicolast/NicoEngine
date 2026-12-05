@@ -9,6 +9,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace nico {
 
@@ -79,6 +80,16 @@ public:
     virtual bool owns(uint32_t id) const = 0;
 };
 
+// A joystick's buttons, a gamepad's too, by their numbers: for a key's row
+// of a menu that a player gives a button (settings.h, "BUTTON 9 @ GUN4IR"),
+// which may be a light gun's that says it is a joystick
+struct Joystick {
+    std::string name;   // as the system names it
+    uint16_t vendor = 0, product = 0;
+    std::vector<bool> down;    // held, by number
+    std::vector<int> pressed;  // the ones that went down since the devices were last read
+};
+
 class Devices {
 public:
     static constexpr int PADS = 4;
@@ -93,6 +104,12 @@ public:
     // already plugged in first, the next time the devices are read. false:
     // these devices know of no joysticks
     virtual bool joysticks(Joysticks* client) = 0;
+    // Every joystick plugged in (the pads too), its buttons as they are now,
+    // in the order they were plugged in (none: these devices know of none)
+    virtual const std::vector<Joystick>& joystick_buttons() const {
+        static const std::vector<Joystick> none;
+        return none;
+    }
 };
 
 // A mouse read by itself, one of several, or a light gun that reports as a
@@ -107,6 +124,7 @@ struct Mouse {
     bool placed = false;     // where it points is known (a mouse that has not moved yet: not)
     float at[2] = {0, 0};
     bool left = false, right = false, middle = false;   // held
+    bool x1 = false, x2 = false;   // its buttons 4 and 5, held (a light gun's START or SELECT)
     unsigned presses = 0;    // its left button's presses since it was first seen
     double heard = -1;       // when it last reported anything, in seconds (only compared with itself); -1: not yet
 };

@@ -126,12 +126,17 @@ void RawMice::on_input(HRAWINPUT input) {
         }
     }
     const USHORT b = rm.usButtonFlags;
-    if (b & RI_MOUSE_LEFT_BUTTON_DOWN) m.d.left = true, m.d.presses++;
+    if (b & RI_MOUSE_LEFT_BUTTON_DOWN) m.d.left = true, m.d.presses++, m.d.downs[0]++;
     if (b & RI_MOUSE_LEFT_BUTTON_UP) m.d.left = false;
-    if (b & RI_MOUSE_RIGHT_BUTTON_DOWN) m.d.right = true;
+    if (b & RI_MOUSE_RIGHT_BUTTON_DOWN) m.d.right = true, m.d.downs[1]++;
     if (b & RI_MOUSE_RIGHT_BUTTON_UP) m.d.right = false;
-    if (b & RI_MOUSE_MIDDLE_BUTTON_DOWN) m.d.middle = true;
+    if (b & RI_MOUSE_MIDDLE_BUTTON_DOWN) m.d.middle = true, m.d.downs[2]++;
     if (b & RI_MOUSE_MIDDLE_BUTTON_UP) m.d.middle = false;
+    // (4 and 5: a light gun's START or SELECT, which a key's row may take)
+    if (b & RI_MOUSE_BUTTON_4_DOWN) m.d.x1 = true, m.d.downs[3]++;
+    if (b & RI_MOUSE_BUTTON_4_UP) m.d.x1 = false;
+    if (b & RI_MOUSE_BUTTON_5_DOWN) m.d.x2 = true, m.d.downs[4]++;
+    if (b & RI_MOUSE_BUTTON_5_UP) m.d.x2 = false;
 }
 
 const std::vector<RawMice::Device>& RawMice::devices() {

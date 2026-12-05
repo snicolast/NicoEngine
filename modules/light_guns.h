@@ -11,9 +11,16 @@
 // Nothing of a game or of Windows in it: it is tried by itself
 // (tests/light_guns_test.cpp).
 //
-//   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE
+//   Keyboard  5 a coin, 1 START (6 and 2 player 2's), F2 TEST, F3 SERVICE;
+//             and each player's keys, as Virtua Cop 2 has them (its
+//             controls.ini: aim up, down, left and right, shoot, reload,
+//             coin and START, none at first), each a key, a joystick's button
+//             (a light gun's in gamepad mode: "BUTTON 9 @ GUN4IR") or a
+//             mouse's middle, 4 or 5 button, of any mouse or of one ("MOUSE
+//             4 @ GUN4IR Pro Micro P2"): settings.h's inputs
 //   Mouse     player 1's gun: it points where the mouse does, the left
-//             button fires and the right one reloads. A shot outside the
+//             button fires and the right one reloads, and so does the middle
+//             one unless a player's key has it. A shot outside the
 //             picture, or on its very edge, reloads, as on a cabinet (unless
 //             the players turn that off)
 //   2nd mouse a second mouse, or a light gun that is seen as one, is player
@@ -90,11 +97,16 @@ struct Seen {
 };
 
 // Which key and which of a pad's buttons or triggers each control is. A key
-// is a Windows virtual-key code, 0: none; a pad's input a nico::Pad::Input,
-// -1: none. Player 2's coin and START, TEST and SERVICE are always 6, 2, F2
-// and F3
+// is one of settings.h's inputs (a Windows virtual-key code, or a mouse's or
+// a joystick's button), 0: none; a pad's input a nico::Pad::Input, -1: none.
+// 5 and 1, 6 and 2 are always the players' coin and START, F2 and F3 TEST and
+// SERVICE: the players' own keys work besides them
 struct Controls {
-    int key_coin = '5', key_start = '1';
+    // Each player's keys, as Virtua Cop 2's controls.ini names them
+    // ("p1_up" ... "p2_start"), two each ("p1_up_also"...)
+    enum Action { AimUp, AimDown, AimLeft, AimRight, Shoot, Reload, Coin, Start, ACTIONS };
+    static constexpr int KEYS = 2;
+    int key[2][ACTIONS][KEYS] = {};
     static constexpr int ALSO = 3;   // each of a pad's two triggers may be on so many of its inputs
     int pad_fire[ALSO] = {nico::Pad::RightTrigger, nico::Pad::RightShoulder, nico::Pad::South};
     int pad_reload[ALSO] = {nico::Pad::LeftTrigger, nico::Pad::LeftShoulder, nico::Pad::West};
@@ -187,6 +199,11 @@ private:
     int second_pad_aims_ = -1;            // ... for player 2, while a second mouse is theirs; -1: that mouse
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
     bool mouse_blocked_ = false;          // its buttons are not read until let go
+    // The players' keys: their shoot and reload not read until let go, and
+    // when they were last used (a sight moved with keys is in that player's hands)
+    bool keys_blocked_[2] = {false, false};
+    double keys_used_[2] = {-1e9, -1e9};
+    bool takes_middle() const;            // a player's key is the mouse's middle button (it reloads no more)
     // The mice read by themselves: whose each is, by its id ("": none), the
     // last to fire while there was one gun, what each did as last seen, and
     // each player's mouse's sight (a mouse that moves: moved by as much as

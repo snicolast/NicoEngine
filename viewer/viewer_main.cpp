@@ -570,9 +570,25 @@ std::string Viewer::antialiasing_name() const {
 // and to the game, each its own. (--aspect wins over the width it has)
 void Viewer::load_settings() {
     saved_.clear();
-    if (!nico::load_settings(SETTINGS_FILE, saved_)) return;
-    printf("Settings: %s\n", SETTINGS_FILE);
-    for (const nico::Setting& s : all_settings()) {
+    const bool settings = nico::load_settings(SETTINGS_FILE, saved_);
+    // (the controls that are keys, by name: over what the settings' file had of them, from before)
+    nico::SettingValues controls;
+    const bool keys = nico::load_controls(CONTROLS_FILE, controls);
+    if (!settings && !keys) return;
+    if (settings) printf("Settings: %s\n", SETTINGS_FILE);
+    if (keys) printf("Controls: %s\n", CONTROLS_FILE);
+    for (const auto& [id, value] : controls) saved_[id] = value;
+    const std::vector<nico::Setting> all = all_settings();
+    // (a key that is always the same now, which the players had changed before: their own key's row has it)
+    for (const char* id : {"key_coin", "key_start"}) {
+        const auto old = saved_.find(id);
+        const std::string own = std::string("p1_") + (id[4] == 'c' ? "coin" : "start");
+        const bool fixed = std::any_of(all.begin(), all.end(), [&](const nico::Setting& s) { return s.id == id && s.fixed; });
+        if (old == saved_.end() || !fixed) continue;
+        if (!saved_.count(own) && old->second != (id[4] == 'c' ? '5' : '1')) saved_[own] = old->second;
+        saved_.erase(old);
+    }
+    for (const nico::Setting& s : all) {
         const auto it = saved_.find(s.id);
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
         set_kept(s, it->second);
@@ -632,7 +648,14 @@ void Viewer::keep(const std::string& id, int value) {
     if (!game_) return;   // (no project: no game's folder to keep it in)
     CreateDirectoryA("save", nullptr);
     CreateDirectoryA("save/nico_engine", nullptr);
-    if (!nico::save_settings(SETTINGS_FILE, saved_, all_settings())) printf("The settings could not be written to %s\n", SETTINGS_FILE);
+    // (the controls that are keys in controls.ini, by name; the rest in the settings' file)
+    const std::vector<nico::Setting> all = all_settings();
+    nico::SettingValues rest = saved_;
+    for (const nico::Setting& s : all)
+        if (nico::in_controls(s)) rest.erase(s.id);
+    if (!nico::save_settings(SETTINGS_FILE, rest, all)) printf("The settings could not be written to %s\n", SETTINGS_FILE);
+    if (std::any_of(all.begin(), all.end(), [](const nico::Setting& s) { return nico::in_controls(s); }) && !nico::save_controls(CONTROLS_FILE, saved_, all))
+        printf("The controls could not be written to %s\n", CONTROLS_FILE);
 }
 
 // F1: the menu, over the game (which stands still under it) or over a frame
@@ -1161,14 +1184,61 @@ void Viewer::give_mice(bool in_front) {
         nico::Mouse m;
         m.id = d.id, m.name = d.name, m.absolute = d.absolute;
         m.placed = d.placed && to_game_screen(d.at, m.at);
-        m.left = d.left, m.right = d.right, m.middle = d.middle;
+        m.left = d.left, m.right = d.right, m.middle = d.middle, m.x1 = d.x1, m.x2 = d.x2;
         // (a mouse's buttons as the hand has them, as the pointer's: the other way round for a left-handed one)
         if (GetSystemMetrics(SM_SWAPBUTTON) && !d.absolute) std::swap(m.left, m.right);
         m.presses = d.presses, m.heard = d.heard;
         all.push_back(std::move(m));
     }
     live->mice(all);
+    mice_now_ = std::move(all);
     mice_.confine(in_front && session_.playing() && !menu_.is_open() && !playing_in_editor() && live->confine_pointer());
+}
+
+void Viewer::listen_inputs(bool for_menu) {
+    const bool listening = for_menu && menu_.listens_for_key();
+    int heard = 0;
+    std::string refused;
+    // A joystick's button, a gamepad's too: by the device's name ("BUTTON 9 @ GUN4IR Pro Micro")
+    const std::vector<nico::Joystick>& sticks = devices_.joystick_buttons();
+    std::vector<nico::DeviceName> stick_names;
+    for (const nico::Joystick& j : sticks) stick_names.push_back({j.name, j.vendor, j.product});
+    const std::vector<std::string> stick_labels = nico::device_labels(stick_names);
+    for (size_t i = 0; i < sticks.size() && !heard; i++)
+        if (!sticks[i].pressed.empty()) heard = nico::joy_input(stick_labels[i], sticks[i].pressed.front());
+    // A mouse's or a light gun's button, by its device (raw input: even
+    // pointing off the window). Left and right stay the gun's trigger and reload
+    const std::vector<nico::RawMice::Device>& mice = mice_.devices();
+    std::vector<nico::DeviceName> mouse_names;
+    for (const nico::RawMice::Device& d : mice) mouse_names.push_back({d.name, 0, 0});
+    const std::vector<std::string> mouse_labels = nico::device_labels(mouse_names);
+    static constexpr const char* BUTTON[5] = {"left", "right", "middle", "4", "5"};
+    static constexpr int KEY_OF[5] = {0, 0, nico::KEY_MOUSE_MIDDLE, nico::KEY_MOUSE_4, nico::KEY_MOUSE_5};
+    std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs;
+    for (size_t i = 0; i < mice.size(); i++) {
+        const nico::RawMice::Device& d = mice[i];
+        std::array<unsigned, 5> now{};
+        std::copy(std::begin(d.downs), std::end(d.downs), now.begin());
+        const auto was = std::find_if(mouse_downs_.begin(), mouse_downs_.end(), [&](const auto& m) { return m.first == d.id; });
+        for (int b = 0; was != mouse_downs_.end() && b < 5 && !heard && refused.empty(); b++) {
+            if (now[size_t(b)] == was->second[size_t(b)]) continue;
+            if (KEY_OF[b]) heard = nico::mouse_input(mouse_labels[i], KEY_OF[b]);
+            else refused = "That was the " + std::string(BUTTON[b]) + " button of " + mouse_labels[i] + (b ? ": it reloads" : ": the gun's trigger") +
+                           ", kept. Press another";
+        }
+        downs.push_back({d.id, now});
+    }
+    mouse_downs_ = std::move(downs);
+    // Without raw input, the mouse's buttons as keys: of any mouse
+    static constexpr int MOUSE_KEYS[3] = {VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (int b = 0; b < 3; b++) {
+        const bool down = (GetAsyncKeyState(MOUSE_KEYS[b]) & 0x8000) != 0;
+        if (down && !mouse_keys_were_[b] && mice.empty() && !heard) heard = MOUSE_KEYS[b];
+        mouse_keys_were_[b] = down;
+    }
+    if (!listening) return;
+    if (heard > 0) menu_.heard(heard);
+    else if (!refused.empty()) menu_.refuse(refused);
 }
 
 void Viewer::select(const nico::Pick& pick) {
@@ -1738,6 +1808,9 @@ int Viewer::run(const Args& args) {
             const bool listening = menu_.listening();
             const std::string note = menu_.note();
             menu_.pad(pad);
+            // (after the pad, and only for a row that listened before it: the
+            // pad's press that makes one listen is not what it hears)
+            listen_inputs(in_front && listening);
             if (nico::Live* live = session_.live())
                 for (const nico::Menu::Key k : live->in_menu(in_front)) menu_.key(k);
             menu_.wait(dt);
@@ -1745,7 +1818,7 @@ int Viewer::run(const Args& args) {
                 listening != menu_.listening() || note != menu_.note())
                 menu_done();
             else menu_game();
-        } else if (pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
+        } else if (listen_inputs(false); pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
                    (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
             toggle_menu(true);
         }
@@ -1755,12 +1828,14 @@ int Viewer::run(const Args& args) {
             // In the editor a click on a panel or on the bar is the editor's, not a shot
             const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
             const bool buttons = !playing_in_editor() || mouse_on_picture();
-            const std::function<bool(int)> held = [swapped, buttons](int vk) {
+            const std::function<bool(int)> keys = [swapped, buttons](int vk) {
                 const bool button = vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
                 if (button && !buttons) return false;
                 if (swapped && (vk == VK_LBUTTON || vk == VK_RBUTTON)) vk = vk == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
                 return (GetAsyncKeyState(vk) & 0x8000) != 0;
             };
+            // (a control that is a key may be a joystick's button, or one mouse's: settings.h's inputs)
+            const std::function<bool(int)> held = [&](int code) { return nico::input_held(code, keys, &devices_, &mice_now_); };
             // Where the mouse points in the game's own screen, for a game that is aimed with it
             POINT at{};
             float pointer[2];

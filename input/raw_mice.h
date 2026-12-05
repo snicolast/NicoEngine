@@ -29,7 +29,12 @@ public:
         bool placed = false;     // where it is, is known
         POINT at{};              // the window's pixels
         bool left = false, right = false, middle = false;
+        bool x1 = false, x2 = false;   // its buttons 4 and 5
         unsigned presses = 0;    // the left button's, since it was first seen
+        // Each button's presses since it was first seen (left, right,
+        // middle, 4, 5): a menu's key row tells by them which mouse or light
+        // gun pressed what, even pointing off the window
+        unsigned downs[5] = {};
         double heard = -1;       // seconds (steady clock) of its last report; -1: none yet
     };
 

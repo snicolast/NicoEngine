@@ -49,7 +49,28 @@ Setting setting_of(const NicoSetting& in) {
 
 }   // namespace
 
-GameTable::GameTable(const NicoGame* game) : game_(game) {}
+GameTable::GameTable(const NicoGame* game) : game_(game) {
+    if (uses(NICO_MODULE_LEVER)) lever_seen();   // (its buttons by their names, for the menus, before it starts)
+}
+
+// (members a game's table has from version 7 on: a table of version 6 ends before them)
+lever::Seen GameTable::lever_seen() {
+    lever::Seen seen;
+    if (version() < 7 || !game_->lever_needs) return seen;
+    NicoLeverNeeds needs{};
+    needs.wide = 1, needs.travel = 1, needs.aspect = 4.0f / 3.0f;
+    game_->lever_needs(&needs);
+    seen.wide = needs.wide > 0 ? needs.wide : 1.0f;
+    seen.travel = std::max(0.0f, needs.travel);
+    seen.aspect = needs.aspect > 0 ? needs.aspect : 4.0f / 3.0f;
+    std::vector<std::string> names;
+    for (size_t i = 0; i < std::min<size_t>(needs.button_count, NICO_LEVER_BUTTONS); i++) names.push_back(text(needs.button[i]));
+    if (names != lever_names_) {   // (named anew only when the names change)
+        lever_.name_buttons(names);
+        lever_names_ = std::move(names);
+    }
+    return seen;
+}
 
 unsigned GameTable::version() const { return game_ && game_->info ? game_->info->api_version : 0; }
 
@@ -188,6 +209,32 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
             } else if (pad.reloaded) {
                 devices_->rumble(i, strength * 0.6f, strength * 0.2f, 70);
                 if (triggers > 0) devices_->rumble_triggers(i, triggers * 0.8f, 0.0f, 70);
+            }
+        }
+    }
+    if (uses(NICO_MODULE_LEVER)) {
+        c.modules |= NICO_MODULE_LEVER;
+        const lever::State& d = lever_.step(held, devices, pointer, lever_seen(), now);
+        c.lever[0] = d.x * 2.0f - 1.0f, c.lever[1] = d.y * 2.0f - 1.0f;
+        for (int b = 0; b < lever::BUTTONS; b++)
+            if (d.button[b]) c.lever_buttons |= 1u << b;
+        c.lever_coin = d.press_coin, c.lever_start = d.press_start;
+        // (the cabinet's own buttons: the keyboard's, or the gun module's when the game has both)
+        if (!uses(NICO_MODULE_GUN)) {
+            for (int p = 0; p < 2; p++) c.cabinet.coin[p] = d.coin[p], c.cabinet.start[p] = d.start[p];
+            c.cabinet.test = d.test, c.cabinet.service = d.service;
+        }
+        // What the pad that flies feels of the lever's first two buttons: a
+        // jolt as each is pressed, in the right trigger for the first and
+        // in the left for the second, where it has motors there
+        const float strength = vibration(), triggers = trigger_vibration();
+        if (devices_ && d.pad >= 0 && strength > 0) {
+            if (d.pad_pressed[0]) {
+                devices_->rumble(d.pad, strength * 0.2f, strength * 0.5f, 70);
+                if (triggers > 0) devices_->rumble_triggers(d.pad, 0.0f, triggers, 90);
+            } else if (d.pad_pressed[1]) {
+                devices_->rumble(d.pad, strength * 0.35f, 0.0f, 50);
+                if (triggers > 0) devices_->rumble_triggers(d.pad, triggers * 0.8f, 0.0f, 70);
             }
         }
     }
@@ -358,6 +405,8 @@ void GameTable::ask(const Ask& what) {
 std::vector<std::string> GameTable::keys() const {
     std::vector<std::string> out;
     if (uses(NICO_MODULE_GUN)) out = guns_.lines();
+    if (uses(NICO_MODULE_LEVER))
+        for (std::string& line : lever_.lines()) out.push_back(std::move(line));
     if (game_ && game_->key_help) {
         const char* lines[64] = {};
         const size_t n = std::min<size_t>(game_->key_help(lines, 64), 64);
@@ -374,19 +423,25 @@ std::vector<Setting> GameTable::settings() const {
             NicoSetting s{};
             if (game_->setting(i, &s) && s.id) out.push_back(setting_of(s));
         }
-    if (!uses(NICO_MODULE_GUN)) return out;
-    // The guns' pages, a pad's vibration and its triggers' first on its own
+    if (!vibrates()) return out;
+    // The modules' pages, a pad's vibration and its triggers' first on its own
     Setting vibration;
     vibration.id = VIBRATION_ID, vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
     vibration.choices = {"Off", "Low", "Medium", "High"};
     vibration.value = vibration_, vibration.initial = 2, vibration.most = 3;
-    vibration.hint = "Each shot and each reload, and a jolt when the player is hit";
+    vibration.hint = uses(NICO_MODULE_GUN) ? "Each shot and each reload, and a jolt when the player is hit"
+                                           : "What the lever feels, and a jolt at each press of its first two buttons";
     Setting triggers;
     triggers.id = TRIGGERS_ID, triggers.group = "Pad", triggers.label = "Trigger vibration", triggers.kind = Setting::Kind::Level;
     triggers.value = trigger_percent_, triggers.initial = 100, triggers.least = 0, triggers.most = 100, triggers.step = 10, triggers.unit = "%";
     triggers.hint = "The motors in the triggers of Xbox One and Series pads, at a share of the vibration's strength";
+    std::vector<Setting> modules;
+    if (uses(NICO_MODULE_GUN)) modules = guns_.settings();
+    if (uses(NICO_MODULE_LEVER))
+        for (Setting& s : lever_.settings())
+            if (std::none_of(modules.begin(), modules.end(), [&](const Setting& m) { return m.id == s.id; })) modules.push_back(std::move(s));
     bool placed = false;
-    for (Setting& s : guns_.settings()) {
+    for (Setting& s : modules) {
         if (!placed && s.group == "Pad") out.push_back(vibration), out.push_back(triggers), placed = true;
         out.push_back(std::move(s));
     }
@@ -401,7 +456,7 @@ std::vector<Setting> GameTable::settings() const {
 }
 
 bool GameTable::set(const std::string& id, int value) {
-    if (uses(NICO_MODULE_GUN)) {
+    if (vibrates()) {
         if (id == VIBRATION_ID) {
             if (value < 0 || value > 3) return false;
             vibration_ = value;
@@ -412,6 +467,9 @@ bool GameTable::set(const std::string& id, int value) {
             trigger_percent_ = value;
             return true;
         }
+    }
+    if (uses(NICO_MODULE_LEVER) && lever_.set(id, value)) return true;
+    if (uses(NICO_MODULE_GUN)) {
         if (id == OUTPUTS_ID && gives_outputs()) {
             if (value < 0 || value > 1) return false;
             outputs_on_ = value;
@@ -453,7 +511,8 @@ int GameTable::host_key_down(void* self, int vk) {
 }
 
 // A player who is hit: the pads in that player's hands shake (not one left
-// on the table), as strongly as the players set it, both triggers too
+// on the table), as strongly as the players set it, both triggers too. With
+// the lever, what it feels: the pad that flies, player 0's
 void GameTable::host_rumble(void* self, int player, float low, float high, float seconds) {
     auto* t = static_cast<GameTable*>(self);
     const float strength = t->vibration(), triggers = t->trigger_vibration() * std::clamp(std::max(low, high), 0.0f, 1.0f);
@@ -461,7 +520,9 @@ void GameTable::host_rumble(void* self, int player, float low, float high, float
     const int ms = int(seconds * 1000.0f + 0.5f);
     const gun::Guns& d = t->guns_.last();
     for (int i = 0; i < Devices::PADS; i++) {
-        const bool theirs = t->uses(NICO_MODULE_GUN) ? d.pad[i].player == player && d.pad[i].used : i == player && t->devices_->pad(i).connected;
+        const bool theirs = t->uses(NICO_MODULE_GUN)     ? d.pad[i].player == player && d.pad[i].used
+                            : t->uses(NICO_MODULE_LEVER) ? player == 0 && i == t->lever_.last().pad   // (the pad that flies)
+                                                         : i == player && t->devices_->pad(i).connected;
         if (!theirs) continue;
         t->devices_->rumble(i, std::clamp(low, 0.0f, 1.0f) * strength, std::clamp(high, 0.0f, 1.0f) * strength, ms);
         if (triggers > 0) t->devices_->rumble_triggers(i, triggers, triggers, ms);

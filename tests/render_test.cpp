@@ -17,6 +17,7 @@
 #include "lamp_turns.h"
 #include "nico_frame.h"
 #include "real3d_textures.h"
+#include "rt_gate.h"
 #include "switches.h"
 
 using namespace nico;
@@ -1153,6 +1154,28 @@ static void test_switches() {
     set_env("LW_GPUTIME", nullptr);
 }
 
+// Which cards are offered ray tracing: those with RT hardware, the first ones too
+static void test_rays_gate() {
+    CHECK(!rays_too_weak(0x10DE, 0x1F07, false, "NVIDIA GeForce RTX 2070"));         // LW issue #269
+    CHECK(!rays_too_weak(0x10DE, 0x1E84, false, "NVIDIA GeForce RTX 2070 SUPER"));
+    CHECK(!rays_too_weak(0x10DE, 0x1E07, false, "NVIDIA GeForce RTX 2080 Ti"));
+    CHECK(!rays_too_weak(0x10DE, 0x1E02, false, "NVIDIA TITAN RTX"));
+    CHECK(!rays_too_weak(0x10DE, 0x1E30, false, "Quadro RTX 6000"));
+    CHECK(!rays_too_weak(0x10DE, 0x2204, false, "NVIDIA GeForce RTX 3090"));
+    CHECK(!rays_too_weak(0x10DE, 0x2684, false, "NVIDIA GeForce RTX 4090"));
+    CHECK(!rays_too_weak(0x1002, 0x73BF, false, "AMD Radeon RX 6800 XT"));
+    CHECK(!rays_too_weak(0x1002, 0x744C, false, "AMD Radeon RX 7900 XTX"));
+    CHECK(!rays_too_weak(0x8086, 0x56A0, false, "Intel(R) Arc(TM) A770 Graphics"));
+    CHECK(rays_too_weak(0x10DE, 0x1B80, false, "NVIDIA GeForce GTX 1080"));          // SR2 issue #142
+    CHECK(rays_too_weak(0x10DE, 0x2184, false, "NVIDIA GeForce GTX 1660"));
+    CHECK(rays_too_weak(0x10DE, 0x1F82, false, "NVIDIA GeForce GTX 1650"));
+    CHECK(rays_too_weak(0x10DE, 0x1D81, false, "NVIDIA TITAN V"));
+    CHECK(rays_too_weak(0x10DE, 0x20B0, false, "NVIDIA A100-SXM4-40GB"));
+    CHECK(rays_too_weak(0x1002, 0x1681, true, "AMD Radeon 680M"));
+    CHECK(rays_too_weak(0x1002, 0x163F, true, "AMD Custom GPU 0405"));                // Steam Deck
+    CHECK(rays_too_weak(0x8086, 0x7D55, true, "Intel(R) Arc(TM) Graphics"));
+}
+
 int main() {
     test_sharp();
     test_empty();
@@ -1166,7 +1189,8 @@ int main() {
     test_textures();
     test_switches();
     test_lamp_turns();
+    test_rays_gate();
     if (g_failed) return 1;
-    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures, its textures, its switches and the lamps taking turns all as expected\n");
+    printf("render: a frame as the renderer's scene, a drawn shadow left out and a car's far side kept, a game's particles, the extras as settings, its bands of the screen, its drawn skies, its pictures as the 2D layers, its letters and placed pictures, its textures, its switches and the lamps taking turns and the cards offered ray tracing all as expected\n");
     return 0;
 }

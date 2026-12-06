@@ -402,6 +402,7 @@ private:
     static ComposePush reduced(const ComposePush& pc, const Image& to);
     void begin_quarter(VkCommandBuffer cmd, Image& to, VkAttachmentLoadOp load);
     void record_bloom(const Frame& f, const ComposePush& pc);
+    float sky_glow_share() const;
     void record_light_shafts(const Frame& f, const ComposePush& pc, bool shafts);
     void record_diffusion(const Frame& f, const ComposePush& pc);
     void record_exposure(const Frame& f, const ComposePush& pc);

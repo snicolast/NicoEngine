@@ -66,7 +66,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 bolt_light; // xyz: direction the lightning lights the world from (view space; 0 = none)
     vec4 bolt_seg[24];   // segments: azimuth (from bolt.z) and elevation of both ends, radians (R3DRenderer::BOLT_SEGMENTS)
     vec4 weather;    // x how much the backdrop turns to a cloud grey, yzw that grey
-    vec4 tone;       // x: how much of the contrast curve the world's picture takes (compose.frag; R3DRenderer::set_contrast)
+    vec4 tone;       // x: how much of the contrast curve the world's picture takes (compose.frag; R3DRenderer::set_contrast);
+                     // y: how much fogged scenery glows, as the sky behind it (r3d.frag; R3DRenderer::sky_glow_share)
     vec4 spot2;      // the other player's lamp, both drawn (R3DRenderer::set_lamp_turns): as spot, its colour and reach spot's (z 0: none)
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)

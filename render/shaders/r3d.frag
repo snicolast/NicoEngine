@@ -966,5 +966,17 @@ void main() {
     // surfaces and highlights above white with HDR lighting)
     vec3 glow = glows ? c.rgb * smoothstep(0.6, 1.0, peak)
                       : (flags & WORLD) != 0u ? c.rgb * smoothstep(0.75, 1.6, peak) * 0.6 : vec3(0.0);
+    // What the game's fog hides glows as the fogged sky behind it does
+    // (compose.frag, glow mode; atm.tone.y its share, R3DRenderer::sky_glow_share):
+    // a fogged tree, the very colour of the sky, glowed less than it, and the
+    // sky's blurred glow spilt over its outline as a light halo while the
+    // tree stood out darker than the fog around it, as a silhouette
+    if (!glows && (flags & WORLD) != 0u && atm.tone.y > 0.0 && fog > 0.0) {
+        vec3 dir = normalize(view_pos);
+        float near_sun = mix(atm.sky_sun.w, 1.0, pow(max(dot(dir, atm.sun.xyz), 0.0), 8.0));
+        float hidden = 1.0 - scroll_fog_amount(gl_FragCoord.xy * atm.backdrop.xy);
+        vec3 as_sky = c.rgb * smoothstep(0.55, 1.0, peak) * near_sun * hidden * atm.tone.y;
+        glow = mix(glow, as_sky, fog);
+    }
     out_glow = vec4(glow, c.a);
 }

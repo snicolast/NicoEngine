@@ -78,7 +78,7 @@ struct AtmosphereUniform {
     float bolt_light[4];
     float bolt_seg[R3DRenderer::BOLT_SEGMENTS * 4];
     float weather[4];
-    float tone[4];   // x: the contrast curve's share (set_contrast)
+    float tone[4];   // x: the contrast curve's share (set_contrast); y: fogged scenery's glow (sky_glow_share)
     float spot2[4];  // the other player's lamp (set_lamp_turns): as spot (z 0: none)
 };
 
@@ -2074,6 +2074,14 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.looks[3] = self_lit_;   // r3d.frag: self-lit polygons without a fixed shade
     u.sky_sun[3] = sky_glow_;   // compose.frag, glow mode: the sky's glow away from the sun
     u.tone[0] = contrast_;
+    // r3d.frag: fogged scenery glows as the fogged sky behind it does (the
+    // bloom's glow mode, record_bloom). The sky glowed from a lower
+    // brightness and twice as much as the scenery in front of it, so a tree
+    // the fog hid, the very colour of the sky, glowed less: after the blur
+    // the sky's glow spilt over its outline (a light halo) and the tree stood
+    // out darker than the fog around it (a silhouette). NICO_FOG_GLOW=0: as before
+    static const bool fog_glow = !(nico::env("NICO_FOG_GLOW") && atoi(nico::env("NICO_FOG_GLOW")) == 0);
+    u.tone[1] = fog_glow && w && bloom_strength_ > 0 ? sky_glow_share() : 0.0f;
     // The night sky: a dim world on a black backdrop gets one. It comes and
     // goes gradually, so a frame or two of another backdrop (a fade, a flash)
     // cannot make it blink
@@ -3140,6 +3148,18 @@ void R3DRenderer::begin_quarter(VkCommandBuffer cmd, Image& to, VkAttachmentLoad
     vkCmdSetScissor(cmd, 0, 1, &rr);
 }
 
+// How much the sky glows behind the game world (record_bloom's glow mode;
+// r3d.frag gives the same to the fog in front of it). The sky glows less
+// than fire: it is large and only its brightest part counts. A sky that is
+// bright all over (Hoth's pale sky over the snow) has no bright part to pick
+// out: its glow would wash the whole picture white. (Not where the game has
+// all of its sky glow, set_sky_glow at 1: the fade goes as that share grows
+// from 0.2)
+float R3DRenderer::sky_glow_share() const {
+    const float bright_sky = std::max(std::clamp((0.8f - back_luma_) / 0.3f, 0.0f, 1.0f), (sky_glow_ - 0.2f) / 0.8f);
+    return 0.6f * bright_sky;
+}
+
 void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
     VkCommandBuffer cmd = f.cmd;
     // Bloom: the glow reduced to a quarter of the size, then blurred across and down
@@ -3158,14 +3178,9 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
                       {2, &bloom_b_, &bloom_a_, 2, 5.0f}};
         bool world = scene_ && std::any_of(scene_->viewports.begin(), scene_->viewports.end(),
                                            [](const R3DViewport& v) { return v.world; });
-        // The sky glows less than fire: it is large and only its brightest part
-        // counts. Only behind the game world: title and menu screens are 2D pictures
-        // A sky that is bright all over (Hoth's pale sky over the snow) has no
-        // bright part to pick out: its glow would wash the whole picture white.
-        // (Not where the game has all of its sky glow, set_sky_glow at 1: the
-        // fade goes as that share grows from 0.2)
-        const float bright_sky = std::max(std::clamp((0.8f - back_luma_) / 0.3f, 0.0f, 1.0f), (sky_glow_ - 0.2f) / 0.8f);
-        float sky_glow = world ? 0.6f * bright_sky : 0.0f;
+        // The sky's glow (sky_glow_share), only behind the game world: title
+        // and menu screens are 2D pictures
+        float sky_glow = world ? sky_glow_share() : 0.0f;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_);
         for (const Step& st : steps) {
             st.to->layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten

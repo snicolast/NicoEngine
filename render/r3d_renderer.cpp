@@ -114,8 +114,8 @@ VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
 // Push constants of compose.frag (layout(push_constant) uniform Compose), in
 // its order; what each field means is documented there
 struct R3DRenderer::ComposePush {
-    float scale[2], offset[2], sharpen[2], window[2], layer2d[2], filter2d[2];
-    float hud[4], sky[4], effects[4], motion[4], sights[4];
+    float scale[2], offset[2], sight1[2], sight2[2], window[2], layer2d[2], filter2d[2], sharpen[2];
+    float hud[4], sky[4], effects[4], bands[4];
 };
 
 ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px_aspect) {
@@ -3077,35 +3077,38 @@ R3DRenderer::ComposePush R3DRenderer::compose_push(const Frame& f) const {
     const bool corners = hud_to_corners();
     ComposePush pc{.scale = {lay.view_w * lay.scale * lay.px_aspect / W, SCREEN_H * lay.scale / H},
                    .offset = {lay.ox / W, lay.oy / H},
-                   .sharpen = {sharpen_, fxaa() ? 1.0f : 0.0f},
+                   // (none in the reduced passes: placed for the composition itself, place_sights)
+                   .sight1 = {-1, -1},
+                   .sight2 = {-1, -1},
                    .window = {W, H},
                    .layer2d = {lay.game_x0 / lay.view_w, SCREEN_W / lay.view_w},
                    .filter2d = {smooth_2d_ ? 1.0f : 0.0f, lay.scale},
+                   .sharpen = {sharpen_, fxaa() ? 1.0f : 0.0f},
                    .hud = {corners ? lay.hud_x : 0.0f, hdr_ ? 1.0f : 0.0f,
                            overlay_brightness_, extend_back ? 1.0f : 0.0f},
-                   .sky = {clouds_drift(), 0, sun_ > 0 && weather_.overcast * outdoor_ < 0.5f ? 1.0f : 0.0f, hud_between_screens() ? 4.0f : 0.0f},
+                   .sky = {back_shift_, 0, sun_ > 0 && weather_.overcast * outdoor_ < 0.5f ? 1.0f : 0.0f, hud_between_screens() ? 4.0f : 0.0f},
                    .effects = {bloom_strength_, saturation_, gamma_, 0},
                    // w: the HUD's splits, in 2-pixel steps, one per byte (top left, top right, bottom);
                    // y: the rows its bands end and begin at, likewise (top right, top left, bottom)
-                   .motion = {back_shift_,
-                              corners ? float(hud_rows_[0] / 2 | (hud_rows_[1] / 2) << 8 | (hud_rows_[2] / 2) << 16) : 0.0f,
-                              0,   // (z: place_sights)
-                              corners ? float(hud_split_[0] / 2 | (hud_split_[1] / 2) << 8 | (hud_split_[2] / 2) << 16)
-                                     : 0.0f},
-                   // (none in the reduced passes: placed for the composition itself, place_sights)
-                   .sights = {-1, -1, -1, -1}};
+                   // (x: nothing, the block's last four floats start there; compose.frag says why)
+                   .bands = {0,
+                             corners ? float(hud_rows_[0] / 2 | (hud_rows_[1] / 2) << 8 | (hud_rows_[2] / 2) << 16) : 0.0f,
+                             0,   // (z: place_sights)
+                             corners ? float(hud_split_[0] / 2 | (hud_split_[1] / 2) << 8 | (hud_split_[2] / 2) << 16)
+                                     : 0.0f}};
     return pc;
 }
 
 // The guns' sights where they are now: a fraction of the game's 4:3 screen to window pixels
 void R3DRenderer::place_sights(const ScreenLayout& lay, ComposePush& pc) const {
     for (int p = 0; p < 2; p++) {
-        pc.sights[p * 2] = pc.sights[p * 2 + 1] = -1;
+        float* at = p ? pc.sight2 : pc.sight1;
+        at[0] = at[1] = -1;
         if (!sight_visible_[p]) continue;
-        pc.sights[p * 2] = lay.ox + (lay.game_x0 + sight_x_[p] * SCREEN_W) * lay.scale * lay.px_aspect;
-        pc.sights[p * 2 + 1] = lay.oy + sight_y_[p] * SCREEN_H * lay.scale;
+        at[0] = lay.ox + (lay.game_x0 + sight_x_[p] * SCREEN_W) * lay.scale * lay.px_aspect;
+        at[1] = lay.oy + sight_y_[p] * SCREEN_H * lay.scale;
     }
-    pc.motion[2] = (sight_picture_[0] ? 1.0f : 0.0f) + (sight_picture_[1] ? 2.0f : 0.0f);
+    pc.bands[2] = (sight_picture_[0] ? 1.0f : 0.0f) + (sight_picture_[1] ? 2.0f : 0.0f);
 }
 
 // The reduced passes (glow, light shaft mask, diffusion) see the whole 3D

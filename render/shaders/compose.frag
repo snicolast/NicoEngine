@@ -28,14 +28,21 @@ layout(set = 1, binding = 4) uniform sampler2D light_shafts;   // rays.frag
 layout(push_constant) uniform Compose {
     vec2 scale;       // image size relative to the window
     vec2 offset;      // top-left corner
-    vec2 sharpen;     // x: sharpening of the 3D image (0 = off); y: 1 = FXAA on the 3D image
+    // The guns' sights, in window pixels; a negative x: none. Here, near the
+    // start, and each its own member: as the last four floats of the block
+    // (bytes 112 to 127) a Radeon 890M read player 1's x wrong, and the sight
+    // stayed at the window's left edge (The Lost World's issue 259)
+    vec2 sight1;      // player 1's
+    vec2 sight2;      // player 2's
     vec2 window;      // window size in pixels
     vec2 layer2d;     // x offset and width of the 4:3 2D area inside the 3D view
     vec2 filter2d;    // x: 1 = xBR, 0 = plain pixels; y: window pixels per 2D pixel
+    vec2 sharpen;     // x: sharpening of the 3D image (0 = off); y: 1 = FXAA on the 3D image
     vec4 hud;         // x: shift of the race HUD's corners towards the screen edges (2D pixels, 0 = none; at most a 16:9 view's); y: 1 = HDR lighting;
                       // z: brightness offset of the foreground layers (fades), applied to the overlays;
                       // w: 1 = background layers continue beside the 4:3 area
-    vec4 sky;         // x: how far the clouds of the drawn skies have drifted (unused here: it is in their panorama);
+    vec4 sky;         // x: how many game frames the back layers go on by from where their
+                      // last frame put them, by each row's velocity (in sky_coords: sky_motion.h);
                       // y > 0: glow mode, for the bloom: only the bright part of the sky, times y;
                       // z: 1 = a sun in the drawn skies (sky_sun);
                       // w: 1 = mask mode, for the light shafts: the visible sky around the sun;
@@ -44,12 +51,10 @@ layout(push_constant) uniform Compose {
                       // 4 = a black picture
     vec4 effects;     // x: bloom strength (0 = off); y: colour saturation (1 = original);
                       // z: gamma (1 = original, higher = brighter mid-tones); w: 1 = light shafts
-    vec4 motion;      // x: how many game frames the back layers go on by from where their
-                      // last frame put them, by each row's velocity (in sky_coords: sky_motion.h);
+    vec4 bands;       // x: nothing (the first of those last four floats is left free);
                       // w: where the HUD's bands split, and y: the rows they end and
                       // begin at (R3DRenderer::compose_push);
                       // z: which players' gun sights are their own picture (1 = player 1, 2 = player 2)
-    vec4 sights;      // the guns' sights, in window pixels: xy player 1's, zw player 2's; a negative x: none
 } pc;
 
 const ivec2 SIZE_2D = ivec2(496, 384);
@@ -84,7 +89,7 @@ vec4 sight_picture(vec2 frag, vec2 at, int player) {
 
 // Player 1 or 2's sight: their own picture if there is one, else the ring
 vec4 player_sight(vec2 frag, vec2 at, int player, vec3 tint) {
-    if ((int(pc.motion.z) & (1 << player)) != 0) return sight_picture(frag, at, player);
+    if ((int(pc.bands.z) & (1 << player)) != 0) return sight_picture(frag, at, player);
     return sight_ring(frag, at, tint);
 }
 
@@ -520,8 +525,8 @@ void main() {
             int row = clamp(int(q.y * 384.0), 0, 383);
             vec4 mx = texelFetch(sky_coords, ivec2(row, SIZE_BACK.y + 1), 0);
             vec4 my = texelFetch(sky_coords, ivec2(row, SIZE_BACK.y + 2), 0);
-            if (mx.r > 0.0) qb.x += ((mx.g - 0.5) * 2.0 + (round(mx.b * 255.0) * 256.0 + round(mx.a * 255.0) - 32768.0) / 256.0 * pc.motion.x) / float(SIZE_BACK.x);
-            if (my.r > 0.0) qb.y += ((my.g - 0.5) * 2.0 + (round(my.b * 255.0) * 256.0 + round(my.a * 255.0) - 32768.0) / 256.0 * pc.motion.x) / float(SIZE_BACK.y);
+            if (mx.r > 0.0) qb.x += ((mx.g - 0.5) * 2.0 + (round(mx.b * 255.0) * 256.0 + round(mx.a * 255.0) - 32768.0) / 256.0 * pc.sky.x) / float(SIZE_BACK.x);
+            if (my.r > 0.0) qb.y += ((my.g - 0.5) * 2.0 + (round(my.b * 255.0) * 256.0 + round(my.a * 255.0) - 32768.0) / 256.0 * pc.sky.x) / float(SIZE_BACK.y);
         }
         qb.x = clamp(qb.x, 0.5 / float(SIZE_BACK.x), 1.0 - 0.5 / float(SIZE_BACK.x));
         q.x = clamp(q.x, 0.5 / 496.0, 1.0 - 0.5 / 496.0);
@@ -570,7 +575,7 @@ void main() {
             // the car / driver (right). The Lost World's scores: the top
             // rows alone, each half to its side. The splits are columns and
             // the bands rows that whoever gives the frames says (Frame::bands)
-            uint split = uint(pc.motion.w), rows = uint(pc.motion.y);
+            uint split = uint(pc.bands.w), rows = uint(pc.bands.y);
             float x = (p.x - pc.layer2d.x) / pc.layer2d.y * 496.0;
             float xl = x + shift, xr = x - shift;
             // (the race's top left goes further down than its top right: practice's list of laps)
@@ -700,12 +705,12 @@ void main() {
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = clamp(mix(vec3(luma), c, pc.effects.y), 0.0, 1.0);
     c = pow(c, vec3(1.0 / pc.effects.z));
-    if (pc.sights.z >= 0.0) {
-        vec4 x = player_sight(uv * pc.window, pc.sights.zw, 1, vec3(0.2, 0.9, 1.0));
+    if (pc.sight2.x >= 0.0) {
+        vec4 x = player_sight(uv * pc.window, pc.sight2, 1, vec3(0.2, 0.9, 1.0));
         c = mix(c, x.rgb, x.a);
     }
-    if (pc.sights.x >= 0.0) {
-        vec4 x = player_sight(uv * pc.window, pc.sights.xy, 0, vec3(1.0, 0.95, 0.2));
+    if (pc.sight1.x >= 0.0) {
+        vec4 x = player_sight(uv * pc.window, pc.sight1, 0, vec3(1.0, 0.95, 0.2));
         c = mix(c, x.rgb, x.a);
     }
     color = vec4(c, 1.0);

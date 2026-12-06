@@ -144,7 +144,7 @@ void Viewer::draw_options() {
             const bool binding = s.kind == nico::Setting::Kind::Key || s.kind == nico::Setting::Kind::PadInput;
             const char* said = !s.hint.empty() ? s.hint.c_str()
                                : s.fixed       ? "Always this one: it cannot be given another."
-                               : binding       ? (s.kind == nico::Setting::Kind::Key ? "Click its key, or press Enter, and then press the key it is to have."
+                               : binding       ? (s.kind == nico::Setting::Kind::Key ? "Click its key, or press Enter, and then press the key, the joystick's button or the mouse's middle, 4 or 5 button it is to have."
                                                                                       : "Click its button, or press A, and then press the button or the trigger it is to have.")
                                                : "";
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%s", said);
@@ -172,7 +172,7 @@ void Viewer::draw_options() {
     if (!menu_.note().empty()) {
         ImGui::TextColored({1.0f, 0.55f, 0.45f, 1.0f}, "%s", menu_.note().c_str());
     } else if (menu_.listening()) {
-        ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "%s", chosen && chosen->kind == nico::Setting::Kind::Key ? "Press a key for it...   Esc: it keeps what it had"
+        ImGui::TextColored({0.47f, 0.85f, 0.56f, 1.0f}, "%s", chosen && chosen->kind == nico::Setting::Kind::Key ? "Press a key, a joystick's button, or a mouse's or light gun's middle, 4 or 5 button...   Esc: it keeps what it had"
                                                                                                                  : "Press a button or a trigger of the pad...");
     } else if (menu_.by_pad()) {
         // A pad drives it: its buttons, as they are named (Button prompts), and what each does
@@ -376,7 +376,7 @@ bool Viewer::draw_setting_rows() {
                 tag("always " + s.text());
                 break;
             }
-            const std::string v = listens ? (s.kind == nico::Setting::Kind::Key ? "press a key..." : "press a button...") : s.text();
+            const std::string v = listens ? (s.kind == nico::Setting::Kind::Key ? "press a key or button..." : "press a button...") : s.text();
             const float key_w = control_w * 0.6f;
             ImGui::SetCursorScreenPos({cx + control_w - key_w, at.y + (row_h - ImGui::GetFrameHeight()) / 2});
             ImGui::PushStyleColor(ImGuiCol_Button, listens ? IM_COL32(0x1F, 0x33, 0x26, 255) : c.raised);

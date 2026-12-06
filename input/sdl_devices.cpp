@@ -42,6 +42,7 @@ bool SdlDevices::init() {
 void SdlDevices::shutdown() {
     if (!ok_) return;
     for (int i = 0; i < PADS; i++) close(i);
+    while (!stick_.empty()) close_stick(stick_.back().id);
     client_ = nullptr;
     SDL_Quit();
     ok_ = false;
@@ -88,6 +89,30 @@ void SdlDevices::close(int i) {
     printf("[pads] %d disconnected\n", i + 1);
 }
 
+void SdlDevices::open_stick(uint32_t id) {
+    for (const Stick& s : stick_)
+        if (s.id == id) return;
+    SDL_Joystick* j = SDL_OpenJoystick(id);   // (one already open, as a pad or by a wheel's code: the same, counted)
+    if (!j) return;
+    stick_.push_back({id, j});
+    Joystick out;
+    const char* name = SDL_GetJoystickName(j);
+    out.name = name ? name : "";
+    out.vendor = SDL_GetJoystickVendor(j), out.product = SDL_GetJoystickProduct(j);
+    out.down.assign(size_t(std::max(SDL_GetNumJoystickButtons(j), 0)), false);
+    sticks_.push_back(std::move(out));
+}
+
+void SdlDevices::close_stick(uint32_t id) {
+    for (size_t i = 0; i < stick_.size(); i++)
+        if (stick_[i].id == id) {
+            SDL_CloseJoystick(stick_[i].joy);
+            stick_.erase(stick_.begin() + long(i));
+            sticks_.erase(sticks_.begin() + long(i));
+            return;
+        }
+}
+
 bool SdlDevices::joysticks(Joysticks* client) {
     if (!ok_) return false;
     client_ = client;
@@ -114,10 +139,12 @@ void SdlDevices::poll(bool focused) {
             if (int i = slot_of(e.gdevice.which); i >= 0) close(i);
             break;
         case SDL_EVENT_JOYSTICK_ADDED:
+            open_stick(e.jdevice.which);
             if (client_) client_->added(e.jdevice.which);
             break;
         case SDL_EVENT_JOYSTICK_REMOVED:
             if (client_) client_->removed(e.jdevice.which);
+            close_stick(e.jdevice.which);
             break;
         case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
             if (int i = slot_of(e.gsensor.which); i >= 0) {
@@ -126,6 +153,16 @@ void SdlDevices::poll(bool focused) {
             }
             break;
         default: break;
+        }
+    }
+    // Every joystick's buttons (a pad's too, by their numbers)
+    for (size_t k = 0; k < stick_.size(); k++) {
+        Joystick& j = sticks_[k];
+        j.pressed.clear();
+        for (size_t b = 0; b < j.down.size(); b++) {
+            const bool down = focused && SDL_GetJoystickButton(stick_[k].joy, int(b));
+            if (down && !j.down[b]) j.pressed.push_back(int(b));
+            j.down[b] = down;
         }
     }
     for (int i = 0; i < PADS; i++) {

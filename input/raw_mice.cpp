@@ -1,5 +1,8 @@
 #include "raw_mice.h"
 
+#include "controls.h"
+#include "settings.h"
+
 #include <hidsdi.h>
 
 #include <algorithm>
@@ -126,12 +129,17 @@ void RawMice::on_input(HRAWINPUT input) {
         }
     }
     const USHORT b = rm.usButtonFlags;
-    if (b & RI_MOUSE_LEFT_BUTTON_DOWN) m.d.left = true, m.d.presses++;
+    if (b & RI_MOUSE_LEFT_BUTTON_DOWN) m.d.left = true, m.d.presses++, m.d.downs[0]++;
     if (b & RI_MOUSE_LEFT_BUTTON_UP) m.d.left = false;
-    if (b & RI_MOUSE_RIGHT_BUTTON_DOWN) m.d.right = true;
+    if (b & RI_MOUSE_RIGHT_BUTTON_DOWN) m.d.right = true, m.d.downs[1]++;
     if (b & RI_MOUSE_RIGHT_BUTTON_UP) m.d.right = false;
-    if (b & RI_MOUSE_MIDDLE_BUTTON_DOWN) m.d.middle = true;
+    if (b & RI_MOUSE_MIDDLE_BUTTON_DOWN) m.d.middle = true, m.d.downs[2]++;
     if (b & RI_MOUSE_MIDDLE_BUTTON_UP) m.d.middle = false;
+    // (4 and 5: a light gun's START or SELECT, which a key's row may take)
+    if (b & RI_MOUSE_BUTTON_4_DOWN) m.d.x1 = true, m.d.downs[3]++;
+    if (b & RI_MOUSE_BUTTON_4_UP) m.d.x1 = false;
+    if (b & RI_MOUSE_BUTTON_5_DOWN) m.d.x2 = true, m.d.downs[4]++;
+    if (b & RI_MOUSE_BUTTON_5_UP) m.d.x2 = false;
 }
 
 const std::vector<RawMice::Device>& RawMice::devices() {
@@ -161,6 +169,53 @@ void RawMice::confine(bool on) {
     }
     if (confined_) ClipCursor(nullptr);
     confined_ = false;
+}
+
+int InputListener::hear(const Devices* devices, RawMice* mice, std::string* refused) {
+    int heard = 0;
+    std::string why;
+    // A joystick's button, a gamepad's too: by the device's name ("BUTTON 9 @ GUN4IR Pro Micro")
+    if (devices) {
+        const std::vector<Joystick>& sticks = devices->joystick_buttons();
+        std::vector<DeviceName> names;
+        for (const Joystick& j : sticks) names.push_back({j.name, j.vendor, j.product});
+        const std::vector<std::string> labels = device_labels(names);
+        for (size_t i = 0; i < sticks.size() && !heard; i++)
+            if (!sticks[i].pressed.empty()) heard = joy_input(labels[i], sticks[i].pressed.front());
+    }
+    // A mouse's or a light gun's button, by its device (raw input: even
+    // pointing off the window). Left and right stay the gun's trigger and reload
+    static const std::vector<RawMice::Device> NONE;
+    const std::vector<RawMice::Device>& all = mice ? mice->devices() : NONE;
+    std::vector<DeviceName> names;
+    for (const RawMice::Device& d : all) names.push_back({d.name, 0, 0});
+    const std::vector<std::string> labels = device_labels(names);
+    static constexpr const char* BUTTON[5] = {"left", "right", "middle", "4", "5"};
+    static constexpr int KEY_OF[5] = {0, 0, KEY_MOUSE_MIDDLE, KEY_MOUSE_4, KEY_MOUSE_5};
+    std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs;
+    for (size_t i = 0; i < all.size(); i++) {
+        const RawMice::Device& d = all[i];
+        std::array<unsigned, 5> now{};
+        std::copy(std::begin(d.downs), std::end(d.downs), now.begin());
+        const auto was = std::find_if(downs_.begin(), downs_.end(), [&](const auto& m) { return m.first == d.id; });
+        for (int b = 0; was != downs_.end() && b < 5 && !heard && why.empty(); b++) {
+            if (now[size_t(b)] == was->second[size_t(b)]) continue;
+            if (KEY_OF[b]) heard = mouse_input(labels[i], KEY_OF[b]);
+            else why = "That was the " + std::string(BUTTON[b]) + " button of " + labels[i] + (b ? ": it reloads" : ": the gun's trigger") +
+                       ", kept. Press another";
+        }
+        downs.push_back({d.id, now});
+    }
+    downs_ = std::move(downs);
+    // Without raw input, the mouse's buttons as keys: of any mouse
+    static constexpr int MOUSE_KEYS[3] = {VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (int b = 0; b < 3; b++) {
+        const bool down = (GetAsyncKeyState(MOUSE_KEYS[b]) & 0x8000) != 0;
+        if (down && !keys_were_[b] && all.empty() && !heard) heard = MOUSE_KEYS[b];
+        keys_were_[b] = down;
+    }
+    if (refused) *refused = heard ? std::string() : why;
+    return heard;
 }
 
 }   // namespace nico

@@ -23,16 +23,22 @@ constexpr double USED = 60;                             // seconds a pad counts 
 constexpr float GYRO_SPEED = 1 / 0.8f;                  // screen widths a radian (about 45 degrees for a width), at speed 5
 constexpr float STILL = 0.01f;                          // a gun that moves less than this (of the screen) stays still
 constexpr double SIGHT_HIDE[] = {0, 3, 5, 10};          // seconds a sight stays still before it is hidden (0: never)
+constexpr int KEYS_AIM = nico::Devices::PADS;           // who aims a gun: a player's keys (else a pad's number, or -1: the mouse)
 
 // 1..10 around 5 = 1: each step about 19% faster (a stick: twice as fast every 4) or 32% (the gyroscope: every 2.5)
 float speed_step(int v, float per_doubling = 4.0f) { return std::exp2(float(std::clamp(v, 1, 10) - 5) / per_doubling); }
 
-// The keys that are always the same
+// The keys that are always the same (the light guns and a J-PAC send them)
 constexpr struct {
     const char* id;
     const char* name;
     int key;
-} FIXED_KEYS[] = {{"key_coin_2", "Coin, player 2", '6'}, {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2}, {"key_service", "SERVICE", KEY_F3}};
+} FIXED_KEYS[] = {{"key_coin", "Coin, player 1", '5'},   {"key_start", "START, player 1", '1'}, {"key_coin_2", "Coin, player 2", '6'},
+                  {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2},           {"key_service", "SERVICE", KEY_F3}};
+// Each player's keys, as Virtua Cop 2's controls.ini names them
+constexpr const char* ACTION_ID[Controls::ACTIONS] = {"up", "down", "left", "right", "shoot", "reload", "coin", "start"};
+constexpr const char* ACTION_NAME[Controls::ACTIONS] = {"Aim up", "Aim down", "Aim left", "Aim right", "Shoot", "Reload", "Coin", "START"};
+constexpr const char* KEY_PAGE[2] = {"Player 1 keys", "Player 2 keys"};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
 constexpr const char* HIDE[] = {"Never", "After 3 s", "After 5 s", "After 10 s"};
 constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
@@ -48,13 +54,29 @@ void each_setting(C& c, const Controls& first, F&& f) {
         s.id = std::move(id), s.group = group, s.label = std::move(label), s.kind = kind, s.value = value, s.initial = initial;
         return s;
     };
-    f(setting("key_coin", "Keyboard", "Coin", Setting::Kind::Key, c.key_coin, first.key_coin), &c.key_coin);
-    f(setting("key_start", "Keyboard", "START", Setting::Kind::Key, c.key_start, first.key_start), &c.key_start);
     for (const auto& k : FIXED_KEYS) {
         Setting s = setting(k.id, "Keyboard", k.name, Setting::Kind::Key, k.key, k.key);
         s.fixed = true;
-        f(std::move(s), static_cast<decltype(&c.key_coin)>(nullptr));
+        s.hint = "Always this key: the light guns and a J-PAC send it. A player's own keys work besides it";
+        f(std::move(s), static_cast<decltype(&c.mouse)>(nullptr));
     }
+    for (int p = 0; p < 2; p++)
+        for (int a = 0; a < Controls::ACTIONS; a++)
+            for (int k = 0; k < Controls::KEYS; k++) {
+                const std::string id = std::string(p ? "p2_" : "p1_") + ACTION_ID[a] + (k ? "_also" : "");
+                Setting s = setting(id, KEY_PAGE[p], std::string(ACTION_NAME[a]) + (k ? ", also" : ""), Setting::Kind::Key, c.key[p][a][k], first.key[p][a][k]);
+                const std::string who = p ? "Player 2" : "Player 1";
+                switch (a) {
+                case Controls::Shoot: s.hint = who + " fires while it is held, as with the gun's trigger"; break;
+                case Controls::Reload: s.hint = who + " reloads, as with a shot off the screen"; break;
+                case Controls::Coin: s.hint = std::string("A coin in, besides ") + (p ? "6" : "5"); break;
+                case Controls::Start: s.hint = who + "'s START, besides " + (p ? "2" : "1"); break;
+                default: s.hint = who + "'s sight moves while it is held, as fast as a pad's stick (Stick speed)"; break;
+                }
+                s.hint += ". A key, a joystick's button (a light gun's in gamepad mode) or a mouse's or light gun's middle, 4 or 5 button: "
+                          "choose the row and press it. Kept in controls.ini, as Virtua Cop 2 keeps them";
+                f(std::move(s), &c.key[p][a][k]);
+            }
     Setting mouse = setting("mouse_aim", "Mouse", "Mouse gun", Setting::Kind::Switch, c.mouse, first.mouse);
     mouse.hint = "Player 1's gun points where the mouse does: left button fires, right reloads";
     f(std::move(mouse), &c.mouse);
@@ -139,6 +161,14 @@ int mouse_key(const std::string& id) {
     return int(h % 999999u) + 1;
 }
 
+bool Shooters::takes_middle() const {
+    for (const auto& player : controls.key)
+        for (const auto& action : player)
+            for (const int in : action)
+                if (in == nico::KEY_MOUSE_MIDDLE || (nico::is_mouse_input(in) && nico::input_button(in) == nico::KEY_MOUSE_MIDDLE)) return true;
+    return false;
+}
+
 std::vector<nico::Setting> Shooters::settings() const {
     std::vector<nico::Setting> out;
     each_setting(controls, Controls{}, [&](nico::Setting s, const int*) { out.push_back(std::move(s)); });
@@ -146,6 +176,9 @@ std::vector<nico::Setting> Shooters::settings() const {
 }
 
 bool Shooters::set(const std::string& id, int value) {
+    // (the keys player 1's coin and START had before they were always 5 and 1: player 1's own now)
+    if ((id == "key_coin" || id == "key_start") && value > 0 && value != (id == "key_coin" ? '5' : '1'))
+        return set(id == "key_coin" ? "p1_coin" : "p1_start", value);
     bool done = false;
     each_setting(controls, Controls{}, [&](const nico::Setting& s, int* where) {
         if (s.id != id || !where || !s.takes(value)) return;
@@ -157,7 +190,6 @@ bool Shooters::set(const std::string& id, int value) {
 
 std::vector<std::string> Shooters::lines() const {
     const Controls& c = controls;
-    auto key = [&](int k) { return k ? nico::key_name(k) : std::string("none"); };
     auto pad = [&](int input) { return input >= 0 ? nico::pad_input_name(input) : std::string("none"); };
     auto any = [&](const int* inputs) {
         std::string out;
@@ -165,7 +197,17 @@ std::vector<std::string> Shooters::lines() const {
             if (inputs[i] >= 0) out += (out.empty() ? "" : " or ") + pad(inputs[i]);
         return out.empty() ? std::string("none") : out;
     };
-    std::vector<std::string> out = {key(c.key_coin) + ": coin   " + key(c.key_start) + ": START   6 and 2: player 2's   F2: TEST   F3: SERVICE"};
+    std::vector<std::string> out = {"5: coin   1: START   6 and 2: player 2's   F2: TEST   F3: SERVICE"};
+    for (int p = 0; p < 2; p++) {
+        std::string line;
+        for (int a = 0; a < Controls::ACTIONS; a++) {
+            std::string inputs;
+            for (int k = 0; k < Controls::KEYS; k++)
+                if (c.key[p][a][k] > 0) inputs += (inputs.empty() ? "" : " or ") + nico::input_label(c.key[p][a][k]);
+            if (!inputs.empty()) line += (line.empty() ? "" : ", ") + inputs + ": " + ACTION_NAME[a];
+        }
+        if (!line.empty()) out.push_back(std::string(p ? "Player 2's keys: " : "Player 1's keys: ") + line);
+    }
     if (c.mouse) out.push_back(std::string("Mouse: player 1's gun; left fires, right reloads") + (c.edge_reload ? " (so does a shot outside the picture)" : ""));
     if (c.mouse && c.second_mouse) out.push_back("  A second mouse or light gun that fires during a game is player 2's");
     out.push_back(std::string("Pad: the sticks") + (c.gyro ? " and turning it" : "") + " move the sight, " + any(c.pad_fire) + " fires,");
@@ -251,7 +293,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     d.coin[0] = d.coin[1] = d.start[0] = d.start[1] = d.test = d.service = false;
     if (!keys) {   // nothing is held; the guns stay where they point
         // (the click or the button that brings the game back fires no shot)
-        mouse_blocked_ = gun_blocked_[0] = gun_blocked_[1] = true;
+        mouse_blocked_ = gun_blocked_[0] = gun_blocked_[1] = keys_blocked_[0] = keys_blocked_[1] = true;
         for (PadState& s : pad_) s.blocked = true, s.full_tilt = 0;
         coin_until_ = -1;
         if (mice) this->seen(*mice);
@@ -263,9 +305,17 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     reach_ = reach;
     in_hand_[0] = seen.playing[0], in_hand_[1] = seen.playing[1];
     auto down = [&](int vk) { return vk > 0 && (*keys)(vk); };
-    d.start[0] = down(c.key_start);
-    d.coin[1] = down('6'), d.start[1] = down('2');
+    // (a player's key: a key, or a mouse's or a joystick's button)
+    auto key_held = [&](int p, int a) {
+        for (const int in : c.key[p][a])
+            if (in > 0 && nico::input_held(in, *keys, devices, mice)) return true;
+        return false;
+    };
+    d.start[0] = down('1') || key_held(0, Controls::Start);
+    d.coin[1] = down('6') || key_held(1, Controls::Coin), d.start[1] = down('2') || key_held(1, Controls::Start);
     d.test = down(KEY_F2), d.service = down(KEY_F3);
+    // (the mouse's middle button reloads, as on light guns that move reload to it, unless a player's key has it)
+    const bool middle_reloads = !takes_middle();
     // (a shot outside the picture, or on its very edge, where a light gun
     // puts one that misses the screen: a reload)
     auto off_picture = [&](float x, float y) { return x <= -reach || y <= 0 || x >= 1 + reach || y >= 1; };
@@ -321,7 +371,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     // pointer was (player 2's: where the mouse first was), kept on the
     // picture. true: it moved
     auto mouse_gun = [&](int p, const nico::Mouse& m, bool& fire, bool& reload) {
-        fire = m.left, reload = m.right || m.middle;   // (light guns that move reload to another button send the middle one)
+        fire = m.left, reload = m.right || (m.middle && middle_reloads);   // (light guns that move reload to another button send the middle one)
         if (gun_blocked_[p]) {
             if (fire || reload) fire = reload = false;
             else gun_blocked_[p] = false;
@@ -366,7 +416,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             in_hand_[p] = in_hand_[p] || now - gun_moved_[p] < USED;
         }
     } else if (c.mouse) {
-        bool fire = down(MOUSE_LEFT), reload = down(MOUSE_RIGHT);
+        bool fire = down(MOUSE_LEFT), reload = down(MOUSE_RIGHT) || (middle_reloads && down(nico::KEY_MOUSE_MIDDLE));
         if (mouse_blocked_) {
             if (fire || reload) fire = reload = false;
             else mouse_blocked_ = false;
@@ -479,8 +529,35 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
         s.pulled_was[0] = pulled[0], s.pulled_was[1] = pulled[1];
     }
 
+    // Each player's keys: four that move the sight (as fast as a pad's
+    // stick, and it has the gun until the mouse moves or a pad aims), shoot
+    // and reload
+    for (int p = 0; p < 2; p++) {
+        Guns::Gun& gun = d.gun[p];
+        const float kx = float(key_held(p, Controls::AimRight)) - float(key_held(p, Controls::AimLeft));
+        const float ky = float(key_held(p, Controls::AimDown)) - float(key_held(p, Controls::AimUp));
+        bool fire = key_held(p, Controls::Shoot), reload = key_held(p, Controls::Reload);
+        if (keys_blocked_[p]) {
+            if (fire || reload) fire = reload = false;
+            else keys_blocked_[p] = false;
+        }
+        if (kx != 0 || ky != 0) {
+            const float speed = STICK_SPEED * speed_step(c.stick_speed);
+            at_[p][0] = std::clamp(at_[p][0] + kx * speed * dt, -reach, 1 + reach);
+            at_[p][1] = std::clamp(at_[p][1] + ky * speed * dt * SCREEN_ASPECT, 0.0f, 1.0f);
+            gun.aims = true;
+            (p == 0 ? first_pad_aims_ : second_pad_aims_) = KEYS_AIM;
+            for (int i = 0; i < nico::Devices::PADS; i++)   // (this player's pads wait where the keys left the sight)
+                if (d.pad[i].player == p) pad_[i].aim[0] = at_[p][0], pad_[i].aim[1] = at_[p][1];
+        }
+        if (kx != 0 || ky != 0 || fire || reload) keys_used_[p] = now;
+        gun.trigger = gun.trigger || fire;
+        gun.reload = gun.reload || reload;
+        in_hand_[p] = in_hand_[p] || now - keys_used_[p] < USED;
+    }
+
     // (credits are shared: a pad's coin goes in the first slot, as the key's)
-    d.coin[0] = down(c.key_coin) || now < coin_until_;
+    d.coin[0] = down('5') || key_held(0, Controls::Coin) || now < coin_until_;
     for (int p = 0; p < 2; p++) {
         d.gun[p].x = at_[p][0], d.gun[p].y = at_[p][1];
         aimed_[p] = aimed_[p] || d.gun[p].aims;

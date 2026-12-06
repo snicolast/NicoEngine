@@ -787,7 +787,96 @@ void test_kept() {
     CHECK(values.at("gun_p1") == 424242 && values.at("gun_p2") == -5);
 }
 
+// A key's row may have a joystick's button, or one mouse's: named as Virtua
+// Cop 2's controls.ini names them, and kept in such a file
+void test_inputs() {
+    using nico::input_from_name;
+    using nico::input_name;
+    // Keys, in Sega Rally 2's names (and the engine's own read back too)
+    CHECK(input_name('A') == "A" && input_name('7') == "7" && input_name(0x60) == "NUM 0" && input_name(0x74) == "F5" && input_name(0xA2) == "LEFT CTRL");
+    CHECK(input_name(0xBA) == "OEM 1" && input_name(0x20) == "SPACE" && input_name(0x04) == "MOUSE MIDDLE" && input_name(0x05) == "MOUSE 4" && input_name(0) == "");
+    for (int k = 1; k <= 255; k++) CHECK(input_from_name(input_name(k)) == k);
+    CHECK(input_from_name("left ctrl") == 0xA2 && input_from_name("Left Shift") == 0xA0 && input_from_name("Num 3") == 0x63 && input_from_name("NUM ENTER") == 0x0D);
+    CHECK(input_from_name("") == -1 && input_from_name("NO SUCH KEY") == -1 && input_from_name("KEY 300") == -1);
+    // A joystick's button and one mouse's: the same name is the same number, for the run
+    const int start = input_from_name("BUTTON 9 @ GUN4IR Pro Micro");
+    CHECK(nico::is_joy_input(start) && start == nico::joy_input("GUN4IR Pro Micro", 9) && input_name(start) == "BUTTON 9 @ GUN4IR Pro Micro");
+    CHECK(nico::input_device(start) == "GUN4IR Pro Micro" && nico::input_button(start) == 9 && input_from_name("button 9 @  GUN4IR Pro Micro ") == start);
+    const int coin = input_from_name("MOUSE 4 @ GUN4IR Pro Micro P2");
+    CHECK(nico::is_mouse_input(coin) && input_name(coin) == "MOUSE 4 @ GUN4IR Pro Micro P2" && nico::input_button(coin) == nico::KEY_MOUSE_4);
+    CHECK(input_from_name("MOUSE MIDDLE @ x") != coin && nico::input_label(input_from_name("MOUSE MIDDLE @ x")) == "x: mouse middle");
+    CHECK(nico::input_label(start) == "GUN4IR Pro Micro: button 9" && nico::input_label(0x06) == "Mouse 5" && nico::input_label('A') == "A");
+    CHECK(input_from_name("MOUSE 4") == nico::KEY_MOUSE_4 && input_from_name("MOUSE 1 @ x") == -1 && input_from_name("BUTTON @ x") == -1 && input_from_name("BUTTON 3 @") == -1);
+    CHECK(input_from_name("BUTTON 999 @ x") == -1 && input_from_name("AXIS 1 @ x") == -1);
+    // A key's row takes them; one that names no device known is no input
+    Setting key = make("p1_start", "Player 1 keys", "START", Setting::Kind::Key, 0);
+    CHECK(key.takes(start) && key.takes(coin) && key.takes(0x41) && !key.takes(256) && !key.takes(nico::JOY_INPUT + 255 * 256 * 100) && !key.takes(-1));
+    key.value = start;
+    CHECK(key.text() == "GUN4IR Pro Micro: button 9");
+
+    // The devices as controls.ini names them, and which of them a name picks
+    const std::vector<nico::DeviceName> all = {{"GUN4IR Pro Micro", 0x2341, 0x8042}, {"Xbox Controller", 0x045E, 0x0B12}, {"GUN4IR Pro Micro", 0x2341, 0x8042}, {"", 0x1234, 0xABCD}, {"A, B @ C", 0, 0}};
+    CHECK(nico::device_labels(all) == std::vector<std::string>({"GUN4IR Pro Micro #1", "Xbox Controller", "GUN4IR Pro Micro #2", "1234:ABCD", "A  B   C"}));
+    CHECK(nico::devices_named("gun4ir", all) == std::vector<bool>({true, false, true, false, false}));
+    CHECK(nico::devices_named("GUN4IR Pro Micro #2", all) == std::vector<bool>({false, false, true, false, false}));
+    CHECK(nico::devices_named("2341:8042 #1", all) == std::vector<bool>({true, false, false, false, false}));
+    CHECK(nico::devices_named("1234:abcd", all) == std::vector<bool>({false, false, false, true, false}));
+    CHECK(nico::devices_named("xbox", all) == std::vector<bool>({false, true, false, false, false}));
+    CHECK(nico::devices_named("#2", all) == std::vector<bool>(5, false) && nico::devices_named("nothing", all) == std::vector<bool>(5, false));
+
+    // controls.ini: as Virtua Cop 2 writes it, read; and written back with the rows' names
+    const std::string vc2 =
+        "; Nico VC2: the keyboard's keys for the two players.\n"
+        "[keyboard]\n"
+        "p1_up = \n"
+        "p1_start = BUTTON 9 @ GUN4IR, 7\n"
+        "P2_UP = UP\n"
+        "p2_coin = MOUSE 4 @ GUN4IR Pro Micro P2\n"
+        "p2_shoot = RIGHT CTRL, NO SUCH KEY\n"
+        "p2_reload = NO SUCH KEY\n"
+        "[other]\n"
+        "p1_down = A\n";
+    const nico::SettingValues read = nico::read_controls(vc2);
+    CHECK(read.at("p1_up") == 0 && read.at("p1_up_also") == 0);
+    CHECK(read.at("p1_start") == nico::joy_input("GUN4IR", 9) && read.at("p1_start_also") == '7');
+    CHECK(read.at("p2_up") == 0x26 && read.at("p2_coin") == coin && read.at("p2_shoot") == 0xA3 && read.at("p2_shoot_also") == 0);
+    CHECK(!read.count("p2_reload") && !read.count("p1_down"));   // (nothing that can be read; not under [keyboard])
+    std::vector<Setting> rows;
+    for (const char* id : {"p1_up", "p1_up_also", "p1_start", "p1_start_also", "p2_up", "p2_coin", "p2_coin_also"}) {
+        rows.push_back(make(id, id[1] == '1' ? "Player 1 keys" : "Player 2 keys", id, Setting::Kind::Key, 0));
+    }
+    rows.push_back(make("key_test", "Keyboard", "TEST", Setting::Kind::Key, 0x71));
+    rows.back().fixed = true;
+    rows.push_back(make("volume", "Sound", "Sound", Setting::Kind::Level, 5));
+    CHECK(nico::in_controls(rows[0]) && !nico::in_controls(rows[7]) && !nico::in_controls(rows[8]));
+    const std::string text = nico::write_controls(read, rows);
+    CHECK(text.find("[keyboard]\np1_up = \np1_start = BUTTON 9 @ GUN4IR, 7\n\np2_up = UP\np2_coin = MOUSE 4 @ GUN4IR Pro Micro P2\n") != std::string::npos);
+    CHECK(text.find("key_test") == std::string::npos && text.find("volume") == std::string::npos && text.find("_also") == std::string::npos);
+    nico::SettingValues again = nico::read_controls(text);
+    for (const char* id : {"p1_up", "p1_up_also", "p1_start", "p1_start_also", "p2_up", "p2_coin"}) CHECK(again.at(id) == read.at(id));
+    // ... a row it does not name keeps its first value
+    rows[4].initial = rows[4].value = 'U';
+    CHECK(nico::write_controls({}, rows).find("p2_up = U\n") != std::string::npos);
+
+    // The menu: a key's row listening hears a joystick's button or one mouse's
+    // too; one that another row had leaves it; what it does not take is said
+    Menu m;
+    std::vector<Setting> keys = {make("p1_start", "Player 1 keys", "START", Setting::Kind::Key, 0), make("p2_start", "Player 2 keys", "START", Setting::Kind::Key, 0)};
+    keys[1].value = start;
+    m.open(keys);
+    CHECK(!m.listens_for_key());
+    m.key(Menu::Key::Accept);
+    CHECK(m.listening() && m.listens_for_key());
+    m.refuse("That was the left button of GUN4IR Pro Micro: the gun's trigger, kept. Press another");
+    CHECK(m.listening() && m.note().find("left button") != std::string::npos);
+    m.heard(start);
+    CHECK(!m.listening() && m.settings()[0].value == start && m.settings()[1].value == 0 && m.note().find("GUN4IR Pro Micro: button 9") != std::string::npos);
+    m.refuse("late");   // (not listening: nothing)
+    CHECK(m.note().find("late") == std::string::npos);
+}
+
 int main() {
+    test_inputs();
     test_kept();
     test_values();
     test_file();

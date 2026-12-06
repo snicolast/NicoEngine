@@ -8,6 +8,7 @@
 // game adds its own, draws the menu and gives it the keys.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -51,6 +52,62 @@ struct Setting {
 // A key's name by its code ("Space", "A", "Left", "F2"; one with no name: "key 255")
 std::string key_name(int vk);
 
+// What a key's row may have besides a key (Setting::Kind::Key), as Virtua
+// Cop 2's controls.ini has them (its src/runtime/bindings.h, issue 77: a
+// GUN4IR in gamepad or hybrid mode sends its START and SELECT as a
+// joystick's buttons, or as a mouse's middle, 4 and 5 buttons):
+//
+//   1..255    a key, by its Windows virtual-key code. The mouse's buttons are
+//             keys too: 4 its middle one, 5 and 6 its buttons 4 and 5, of any
+//             mouse ("MOUSE MIDDLE", "MOUSE 4", "MOUSE 5")
+//   MOUSE_INPUT and up: the middle, 4 or 5 button of one mouse or light gun
+//             ("MOUSE 4 @ GUN4IR Pro Micro P2"), read by itself (raw input)
+//   JOY_INPUT and up: a joystick's button, a gamepad's too ("BUTTON 9 @
+//             GUN4IR Pro Micro")
+//
+// A device is named as the system names it (frame/controls.h's Mouse::name,
+// Joystick::name), with " #2" after it for the second of two alike; a name
+// in controls.ini picks the devices whose names hold it (small or capital
+// letters alike), or the one with that maker and product ("2341:8037"), and
+// with " #2", the second of those. Who has such a device in hand never
+// changes it: the name a row was given is the one it keeps. (The devices
+// named are kept in a table for the run: the same name is the same number)
+constexpr int MOUSE_INPUT = 0x1000;     // + device * 8 + the button's key code (4, 5, 6)
+constexpr int JOY_INPUT = 0x100000;     // + device * 256 + the button's number
+inline bool is_mouse_input(int code) { return code >= MOUSE_INPUT && code < JOY_INPUT; }
+inline bool is_joy_input(int code) { return code >= JOY_INPUT; }
+constexpr int KEY_MOUSE_MIDDLE = 0x04, KEY_MOUSE_4 = 0x05, KEY_MOUSE_5 = 0x06;
+// One device's button as a row's input (-1: not one there can be; `device`
+// empty: a mouse's is any mouse's key, 4, 5 or 6)
+int mouse_input(const std::string& device, int key);
+int joy_input(const std::string& device, int button);
+// The device and the button of such an input ("" and -1: not one)
+std::string input_device(int code);
+int input_button(int code);   // a mouse's: its key code (4, 5, 6)
+// An input as controls.ini writes it, in Sega Rally 2's and Virtua Cop 2's
+// names: "A", "7", "NUM 0", "F5", "LEFT CTRL", "OEM 1", "MOUSE 4",
+// "BUTTON 9 @ GUN4IR Pro Micro", "MOUSE 4 @ GUN4IR Pro Micro P2" (0: "")
+std::string input_name(int code);
+// ...and read back (the engine's names of the keys too: "Left Shift"). -1:
+// not an input
+int input_from_name(const std::string& name);
+// As a menu shows it: a key's key_name, "GUN4IR Pro Micro: button 9", "Mouse 4"
+std::string input_label(int code);
+// How controls.ini names each of these devices, in this order: its name
+// without the file's separators (',' ';' '@'), " #2" after the second of
+// two alike; one with no name, its maker's and product's numbers
+struct DeviceName {
+    std::string name;
+    uint16_t vendor = 0, product = 0;
+};
+std::vector<std::string> device_labels(const std::vector<DeviceName>& all);
+// Which of them a name of controls.ini picks
+std::vector<bool> devices_named(const std::string& want, const std::vector<DeviceName>& all);
+// Whether an input is held: a key (or any mouse's button) by `keys`, one
+// mouse's button among `mice`, a joystick's among the devices' joysticks
+bool input_held(int code, const std::function<bool(int)>& keys, const Devices* devices, const std::vector<Mouse>* mice);
+
+
 // How a pad's buttons are named and drawn: as on an Xbox pad (A, B, LB, RT),
 // or as on a PlayStation pad (cross, circle, L1, R2). The buttons are
 // positions: South is A on the one and the cross on the other
@@ -84,6 +141,18 @@ std::string write_settings(const SettingValues& values, const std::vector<Settin
 // The file itself. Loading: false when it is not there (`values` is left as it was)
 bool load_settings(const std::string& path, SettingValues& values);
 bool save_settings(const std::string& path, const SettingValues& values, const std::vector<Setting>& known);
+
+// controls.ini: the inputs of the rows that are keys (Setting::Kind::Key),
+// by name, as Virtua Cop 2 and Sega Rally 2 keep theirs: under [keyboard], a
+// line each, "p1_start = 1, BUTTON 9 @ GUN4IR", up to two inputs; the
+// second is the row "<id>_also" where there is one ("p1_start_also"); an
+// empty line, none. A line that names nothing that can be read is left out
+SettingValues read_controls(const std::string& text);
+std::string write_controls(const SettingValues& values, const std::vector<Setting>& known);
+// Whether a setting's value goes in controls.ini rather than in the settings' file
+bool in_controls(const Setting& s);
+bool load_controls(const std::string& path, SettingValues& values);
+bool save_controls(const std::string& path, const SettingValues& values, const std::vector<Setting>& known);
 
 // A page of the menu that a game keeps by itself: what it lists is not a
 // setting of the file above but something the game's own code sets and
@@ -206,6 +275,11 @@ public:
     // What was pressed while it listened: a key's code or a pad's input. One
     // that another setting had leaves that one with none
     void heard(int code);
+    // Whether the chosen setting waits for a key (a key's row: a mouse's or
+    // a joystick's button too, settings' inputs above), and something
+    // pressed that it does not take, said while it goes on listening
+    bool listens_for_key() const;
+    void refuse(const std::string& why);
     // A pad as it is now, each time the devices are read: its cross and left
     // stick choose and change, South accepts, East goes back (the other way
     // round on a Nintendo pad), West resets, the shoulders turn the pages;

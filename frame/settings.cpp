@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 namespace nico {
 
@@ -51,7 +52,7 @@ bool Setting::takes(int v) const {
     case Kind::Switch: return v == 0 || v == 1;
     case Kind::Choice: return v >= 0 && size_t(v) < choices.size();
     case Kind::Level: return v >= least && v <= most && step > 0 && (v - least) % step == 0;
-    case Kind::Key: return v >= 0 && v <= 255;
+    case Kind::Key: return (v >= 0 && v <= 255) || !input_device(v).empty();
     case Kind::PadInput: return v >= -1 && v < Pad::INPUTS;
     case Kind::Kept: return true;
     }
@@ -63,7 +64,7 @@ std::string Setting::text() const {
     case Kind::Switch: return value ? "on" : "off";
     case Kind::Choice: return value >= 0 && size_t(value) < choices.size() ? choices[size_t(value)] : "?";
     case Kind::Level: return std::to_string(value) + unit;
-    case Kind::Key: return value == none() ? "none" : key_name(value);
+    case Kind::Key: return value == none() ? "none" : input_label(value);
     case Kind::PadInput: return value == none() ? "none" : pad_input_name(value);
     case Kind::Kept: return std::to_string(value);
     }
@@ -77,6 +78,224 @@ std::string key_name(int vk) {
     for (const Named& k : KEYS)
         if (k.code == vk) return k.name;
     return "key " + std::to_string(vk);
+}
+
+namespace {
+
+// controls.ini's names of the keys: Sega Rally 2's, which Virtua Cop 2 took
+// (Windows' own names for the signs: OEM 1, by their place on the keyboard)
+constexpr Named INI_KEYS[] = {
+    {0x04, "MOUSE MIDDLE"}, {0x05, "MOUSE 4"},     {0x06, "MOUSE 5"},      {0x08, "BACKSPACE"},  {0x09, "TAB"},        {0x0D, "ENTER"},
+    {0x10, "SHIFT"},        {0x11, "CTRL"},        {0x12, "ALT"},          {0x13, "PAUSE"},      {0x14, "CAPS LOCK"},  {0x1B, "ESC"},
+    {0x20, "SPACE"},        {0x21, "PAGE UP"},     {0x22, "PAGE DOWN"},    {0x23, "END"},        {0x24, "HOME"},       {0x25, "LEFT"},
+    {0x26, "UP"},           {0x27, "RIGHT"},       {0x28, "DOWN"},         {0x2D, "INSERT"},     {0x2E, "DELETE"},     {0x6A, "NUM *"},
+    {0x6B, "NUM +"},        {0x6D, "NUM -"},       {0x6E, "NUM ."},        {0x6F, "NUM /"},      {0xA0, "LEFT SHIFT"}, {0xA1, "RIGHT SHIFT"},
+    {0xA2, "LEFT CTRL"},    {0xA3, "RIGHT CTRL"},  {0xA4, "LEFT ALT"},     {0xA5, "RIGHT ALT"},  {0xBA, "OEM 1"},      {0xBB, "OEM PLUS"},
+    {0xBC, "OEM COMMA"},    {0xBD, "OEM MINUS"},   {0xBE, "OEM PERIOD"},   {0xBF, "OEM 2"},      {0xC0, "OEM 3"},      {0xDB, "OEM 4"},
+    {0xDC, "OEM 5"},        {0xDD, "OEM 6"},       {0xDE, "OEM 7"},        {0xE2, "OEM 102"},
+};
+
+constexpr int MOUSE_SLOTS = 8, JOY_BUTTONS = 256;
+
+// The devices named so far: a name is a number for the rest of the run
+struct Named_devices {
+    std::mutex lock;
+    std::vector<std::string> mice, joysticks;
+} g_devices;
+
+int device_number(std::vector<std::string>& all, const std::string& name) {
+    for (size_t i = 0; i < all.size(); i++)
+        if (all[i] == name) return int(i);
+    all.push_back(name);
+    return int(all.size()) - 1;
+}
+
+std::string lower(std::string s) {
+    for (char& c : s) c = char(tolower((unsigned char)c));
+    return s;
+}
+
+bool same_text(const std::string& a, const std::string& b) { return lower(a) == lower(b); }
+
+std::string mouse_button_name(int key) { return key == KEY_MOUSE_MIDDLE ? "MIDDLE" : key == KEY_MOUSE_4 ? "4" : key == KEY_MOUSE_5 ? "5" : "?"; }
+
+// A device's name as controls.ini can hold it: none of its separators, nothing that is not plain
+std::string plain_name(const std::string& name) {
+    std::string out;
+    for (unsigned char c : name) out += c >= 32 && c < 127 && c != ',' && c != ';' && c != '@' && c != '#' ? char(c) : ' ';
+    return trimmed(out);
+}
+
+}   // namespace
+
+int mouse_input(const std::string& device, int key) {
+    if (key != KEY_MOUSE_MIDDLE && key != KEY_MOUSE_4 && key != KEY_MOUSE_5) return -1;
+    const std::string name = trimmed(device);
+    if (name.empty()) return key;
+    std::lock_guard<std::mutex> hold(g_devices.lock);
+    const int d = device_number(g_devices.mice, name);
+    if (MOUSE_INPUT + (d + 1) * MOUSE_SLOTS > JOY_INPUT) return -1;
+    return MOUSE_INPUT + d * MOUSE_SLOTS + key;
+}
+
+int joy_input(const std::string& device, int button) {
+    const std::string name = trimmed(device);
+    if (name.empty() || button < 0 || button >= JOY_BUTTONS) return -1;
+    std::lock_guard<std::mutex> hold(g_devices.lock);
+    const int d = device_number(g_devices.joysticks, name);
+    if (d >= (0x7fffffff - JOY_INPUT) / JOY_BUTTONS) return -1;
+    return JOY_INPUT + d * JOY_BUTTONS + button;
+}
+
+std::string input_device(int code) {
+    std::lock_guard<std::mutex> hold(g_devices.lock);
+    if (is_mouse_input(code)) {
+        const size_t d = size_t((code - MOUSE_INPUT) / MOUSE_SLOTS);
+        const int key = (code - MOUSE_INPUT) % MOUSE_SLOTS;
+        return d < g_devices.mice.size() && (key == KEY_MOUSE_MIDDLE || key == KEY_MOUSE_4 || key == KEY_MOUSE_5) ? g_devices.mice[d] : "";
+    }
+    if (is_joy_input(code)) {
+        const size_t d = size_t((code - JOY_INPUT) / JOY_BUTTONS);
+        return d < g_devices.joysticks.size() ? g_devices.joysticks[d] : "";
+    }
+    return "";
+}
+
+int input_button(int code) {
+    if (input_device(code).empty()) return -1;
+    return is_mouse_input(code) ? (code - MOUSE_INPUT) % MOUSE_SLOTS : (code - JOY_INPUT) % JOY_BUTTONS;
+}
+
+std::string input_name(int code) {
+    if (code <= 0) return "";
+    if (code >= MOUSE_INPUT) {
+        const std::string device = input_device(code);
+        if (device.empty()) return "";
+        return is_mouse_input(code) ? "MOUSE " + mouse_button_name(input_button(code)) + " @ " + device
+                                    : "BUTTON " + std::to_string(input_button(code)) + " @ " + device;
+    }
+    if ((code >= '0' && code <= '9') || (code >= 'A' && code <= 'Z')) return std::string(1, char(code));
+    if (code >= 0x60 && code <= 0x69) return "NUM " + std::to_string(code - 0x60);
+    if (code >= 0x70 && code <= 0x87) return "F" + std::to_string(code - 0x70 + 1);
+    for (const Named& k : INI_KEYS)
+        if (k.code == code) return k.name;
+    return code <= 255 ? "KEY " + std::to_string(code) : "";
+}
+
+int input_from_name(const std::string& text) {
+    const std::string s = trimmed(text);
+    if (s.empty()) return -1;
+    if (const size_t at = s.find('@'); at != std::string::npos) {   // one device's button
+        const std::string what = lower(trimmed(s.substr(0, at))), device = trimmed(s.substr(at + 1));
+        if (device.empty()) return -1;
+        if (what.rfind("mouse ", 0) == 0) {
+            const std::string b = trimmed(what.substr(6));
+            return mouse_input(device, b == "middle" ? KEY_MOUSE_MIDDLE : b == "4" ? KEY_MOUSE_4 : b == "5" ? KEY_MOUSE_5 : -1);
+        }
+        if (what.rfind("button ", 0) == 0) {
+            const std::string n = trimmed(what.substr(7));
+            char* end = nullptr;
+            const long b = strtol(n.c_str(), &end, 10);
+            return !n.empty() && end && *end == 0 ? joy_input(device, int(b)) : -1;
+        }
+        return -1;
+    }
+    if (same_text(s, "NUM ENTER")) return 0x0D;   // (Sega Rally 2's own: Windows gives both Enters one code)
+    if (lower(s).rfind("key ", 0) == 0) {
+        char* end = nullptr;
+        const long k = strtol(s.c_str() + 4, &end, 10);
+        return end && *end == 0 && k > 0 && k <= 255 ? int(k) : -1;
+    }
+    for (int k = 1; k <= 255; k++)
+        if (same_text(input_name(k), s) || same_text(key_name(k), s)) return k;
+    return -1;
+}
+
+std::string input_label(int code) {
+    if (code > 0 && code <= 255) {
+        if (code == KEY_MOUSE_MIDDLE) return "Mouse middle";
+        if (code == KEY_MOUSE_4 || code == KEY_MOUSE_5) return code == KEY_MOUSE_4 ? "Mouse 4" : "Mouse 5";
+        return key_name(code);
+    }
+    const std::string device = input_device(code);
+    if (device.empty()) return "?";
+    if (is_mouse_input(code)) {
+        const int b = input_button(code);
+        return device + ": mouse " + (b == KEY_MOUSE_MIDDLE ? std::string("middle") : mouse_button_name(b));
+    }
+    return device + ": button " + std::to_string(input_button(code));
+}
+
+std::vector<std::string> device_labels(const std::vector<DeviceName>& all) {
+    std::vector<std::string> plain;
+    for (const DeviceName& d : all) {
+        std::string name = plain_name(d.name);
+        if (name.empty()) {
+            char vp[16];
+            snprintf(vp, sizeof vp, "%04X:%04X", d.vendor, d.product);
+            name = vp;
+        }
+        plain.push_back(name);
+    }
+    std::vector<std::string> out;
+    for (size_t i = 0; i < plain.size(); i++) {
+        int alike = 0, nth = 0;
+        for (size_t j = 0; j < plain.size(); j++)
+            if (plain[j] == plain[i]) alike++, nth += j <= i ? 1 : 0;
+        out.push_back(alike > 1 ? plain[i] + " #" + std::to_string(nth) : plain[i]);
+    }
+    return out;
+}
+
+std::vector<bool> devices_named(const std::string& want, const std::vector<DeviceName>& all) {
+    std::vector<bool> out(all.size(), false);
+    std::string base = trimmed(want);
+    int nth = 0;
+    if (const size_t hash = base.rfind('#'); hash != std::string::npos && hash + 1 < base.size()) {
+        char* end = nullptr;
+        const long n = strtol(base.c_str() + hash + 1, &end, 10);
+        if (end && *end == 0 && n > 0) nth = int(n), base = trimmed(base.substr(0, hash));
+    }
+    if (base.empty()) return out;
+    unsigned vendor = 0, product = 0;
+    char extra = 0;
+    const bool by_numbers = sscanf(base.c_str(), "%4x:%4x%c", &vendor, &product, &extra) == 2 && base.size() == 9;
+    const std::string part = lower(plain_name(base));
+    int seen = 0;
+    for (size_t i = 0; i < all.size(); i++) {
+        const bool match = by_numbers ? all[i].vendor == vendor && all[i].product == product : lower(plain_name(all[i].name)).find(part) != std::string::npos;
+        if (!match) continue;
+        seen++;
+        out[i] = nth == 0 || seen == nth;
+    }
+    return out;
+}
+
+bool input_held(int code, const std::function<bool(int)>& keys, const Devices* devices, const std::vector<Mouse>* mice) {
+    if (code <= 0) return false;
+    if (code <= 255) return keys && keys(code);
+    const std::string device = input_device(code);
+    if (device.empty()) return false;
+    const int b = input_button(code);
+    if (is_mouse_input(code)) {
+        if (!mice) return false;
+        std::vector<DeviceName> names;
+        for (const Mouse& m : *mice) names.push_back({m.name, 0, 0});
+        const std::vector<bool> named = devices_named(device, names);
+        for (size_t i = 0; i < mice->size(); i++) {
+            const Mouse& m = (*mice)[i];
+            if (named[i] && (b == KEY_MOUSE_MIDDLE ? m.middle : b == KEY_MOUSE_4 ? m.x1 : m.x2)) return true;
+        }
+        return false;
+    }
+    if (!devices) return false;
+    const std::vector<Joystick>& all = devices->joystick_buttons();
+    std::vector<DeviceName> names;
+    for (const Joystick& j : all) names.push_back({j.name, j.vendor, j.product});
+    const std::vector<bool> named = devices_named(device, names);
+    for (size_t i = 0; i < all.size(); i++)
+        if (named[i] && b >= 0 && size_t(b) < all[i].down.size() && all[i].down[size_t(b)]) return true;
+    return false;
 }
 
 PadStyle pad_style_of(int choice, bool playstation_pad) {
@@ -176,6 +395,103 @@ bool save_settings(const std::string& path, const SettingValues& values, const s
     FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;
     const std::string text = write_settings(values, known);
+    const bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    return fclose(f) == 0 && ok;
+}
+
+bool in_controls(const Setting& s) { return s.kind == Setting::Kind::Key && !s.fixed; }
+
+SettingValues read_controls(const std::string& text) {
+    SettingValues values;
+    bool keyboard = false;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = trimmed(text.substr(at, end - at));
+        at = end + 1;
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+        if (line[0] == '[') {
+            keyboard = same_text(line, "[keyboard]");
+            continue;
+        }
+        const size_t eq = line.find('=');
+        if (!keyboard || eq == std::string::npos) continue;
+        const std::string id = lower(trimmed(line.substr(0, eq))), names = line.substr(eq + 1);
+        if (!is_id(id)) continue;
+        int got[2] = {0, 0}, n = 0;
+        bool unreadable = false;
+        for (size_t from = 0; from <= names.size() && n < 2;) {
+            const size_t comma = names.find(',', from);
+            const std::string name = trimmed(names.substr(from, comma == std::string::npos ? std::string::npos : comma - from));
+            if (!name.empty()) {
+                const int code = input_from_name(name);
+                if (code > 0 && (n == 0 || got[0] != code)) got[n++] = code;
+                else if (code <= 0) unreadable = true;
+            }
+            if (comma == std::string::npos) break;
+            from = comma + 1;
+        }
+        if (n == 0 && unreadable) continue;   // (nothing read: as if the line were not there)
+        values[id] = got[0];
+        values[id + "_also"] = got[1];
+    }
+    return values;
+}
+
+std::string write_controls(const SettingValues& values, const std::vector<Setting>& known) {
+    std::string out =
+        "; The players' keys, set in the options (Nico Engine's F1, or the game's own).\n"
+        "; They can be edited here too: up to two for a control, with a comma between\n"
+        "; them; empty for none; a line taken out goes back to its first value.\n"
+        "; Names: A..Z, 0..9, NUM 0..NUM 9, F1..F24, LEFT, RIGHT, UP, DOWN, SPACE,\n"
+        "; ENTER, BACKSPACE, TAB, ESC, LEFT / RIGHT SHIFT, CTRL and ALT, INSERT, DELETE,\n"
+        "; HOME, END, PAGE UP, PAGE DOWN, NUM * + - . /, OEM 1..OEM 7 (the signs).\n"
+        "; A mouse's MOUSE MIDDLE, MOUSE 4, MOUSE 5; with @ name, of that mouse or\n"
+        "; light gun alone: p2_start = MOUSE 4 @ GUN4IR Pro Micro P2\n"
+        "; A joystick's button (a light gun's in gamepad mode, a GUN4IR's START):\n"
+        "; BUTTON 9 @ name, the name being part of the device's, or its VID:PID, with\n"
+        "; #2 after it for the second of two alike: p1_start = BUTTON 9 @ GUN4IR\n"
+        "; As Virtua Cop 2's controls.ini: the same names, the same lines.\n"
+        "\n[keyboard]\n";
+    auto value = [&](const Setting& s) {
+        const auto it = values.find(s.id);
+        return it != values.end() && s.takes(it->second) ? it->second : s.initial;
+    };
+    std::string group;
+    for (const Setting& s : known) {
+        if (!in_controls(s)) continue;
+        const std::string base = s.id.size() > 5 && s.id.compare(s.id.size() - 5, 5, "_also") == 0 ? s.id.substr(0, s.id.size() - 5) : "";
+        if (!base.empty() && std::any_of(known.begin(), known.end(), [&](const Setting& o) { return o.id == base && in_controls(o); })) continue;
+        if (!group.empty() && s.group != group) out += "\n";
+        group = s.group;
+        std::string line = s.id + " = ";
+        const int first = value(s);
+        int second = 0;
+        for (const Setting& o : known)
+            if (o.id == s.id + "_also" && in_controls(o)) second = value(o);
+        if (first > 0) line += input_name(first);
+        if (second > 0 && second != first) line += (first > 0 ? ", " : "") + input_name(second);
+        out += line + "\n";
+    }
+    return out;
+}
+
+bool load_controls(const std::string& path, SettingValues& values) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::string text;
+    char buf[4096];
+    for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+    fclose(f);
+    values = read_controls(text);
+    return true;
+}
+
+bool save_controls(const std::string& path, const SettingValues& values, const std::vector<Setting>& known) {
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const std::string text = write_controls(values, known);
     const bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
     return fclose(f) == 0 && ok;
 }
@@ -387,7 +703,7 @@ void Menu::heard(int code) {
     listening_ = false;
     note_.clear();
     if (code == s.none()) return change(chosen_, code);
-    const std::string name = key ? key_name(code) : pad_input_name(code);
+    const std::string name = key ? input_label(code) : pad_input_name(code);
     if (key)
         for (const auto& [taken, whose] : taken_)
             if (taken == code) {
@@ -405,6 +721,15 @@ void Menu::heard(int code) {
         change(int(j), o.none());
     }
     change(chosen_, code);
+}
+
+void Menu::refuse(const std::string& why) {
+    if (!open_ || !listening_) return;
+    note_ = why;
+}
+
+bool Menu::listens_for_key() const {
+    return open_ && listening_ && chosen_ >= 0 && settings_[size_t(chosen_)].kind == Setting::Kind::Key;
 }
 
 void Menu::pad(const Pad& p) {

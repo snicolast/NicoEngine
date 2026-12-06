@@ -64,6 +64,9 @@ inline constexpr const char* EXPORT_DIR = "out/viewer_textures";
 // What the menu's settings are kept in, in the game's folder: beside what the
 // game run by the engine keeps, apart from the game's own program's
 inline constexpr const char* SETTINGS_FILE = "save/nico_engine/settings.ini";
+// ... and the inputs of the controls that are keys, by name, as Virtua Cop
+// 2's controls.ini (settings.h: read_controls)
+inline constexpr const char* CONTROLS_FILE = "save/nico_engine/controls.ini";
 // How wide the picture may get in a wide window: F7 goes round them (--aspect: any)
 struct Width {
     float aspect;
@@ -553,4 +556,10 @@ private:
     // own screen, as the pointer is given to a game; false: no picture yet
     bool to_game_screen(POINT at, float out[2]) const;
     void give_mice(bool in_front);
+    std::vector<nico::Mouse> mice_now_;   // as give_mice last gave them (a player's key may be one mouse's button)
+    // A key's row of the menu listening: the next key, joystick's button, or
+    // mouse's or light gun's middle, 4 or 5 button pressed is it (input/raw_mice.h,
+    // InputListener, asked every picture)
+    void listen_inputs(bool for_menu);
+    nico::InputListener listener_;
 };

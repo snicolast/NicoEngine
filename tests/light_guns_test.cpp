@@ -38,6 +38,8 @@ public:
     void rumble(int, float, float, int) override {}
     void rumble_triggers(int, float, float, int) override {}
     bool joysticks(nico::Joysticks*) override { return false; }
+    std::vector<nico::Joystick> sticks;   // (their buttons, for a player's key that is one)
+    const std::vector<nico::Joystick>& joystick_buttons() const override { return sticks; }
 };
 
 struct Keys {
@@ -124,7 +126,7 @@ void test_mouse() {
     d = b.step();
     CHECK(d.gun[0].aims && d.gun[0].x == 0.25f);   // (said at every step, moved or not)
 
-    // The left button fires, the right one reloads, the middle one is nothing
+    // The left button fires, the right one reloads, and so does the middle one (a light gun that moves reload sends it)
     b.keys.down = {MOUSE_LEFT};
     d = b.step();
     CHECK(d.gun[0].trigger && !d.gun[0].reload && !d.gun[1].trigger);
@@ -133,7 +135,12 @@ void test_mouse() {
     CHECK(!d.gun[0].trigger && d.gun[0].reload && !d.gun[1].reload);
     b.keys.down = {MOUSE_MIDDLE};
     d = b.step();
-    CHECK(!d.gun[0].trigger && !d.gun[0].reload);
+    CHECK(!d.gun[0].trigger && d.gun[0].reload);
+    // ... unless a player's key has it: then it is that key alone
+    CHECK(b.shooters.set("p2_start", MOUSE_MIDDLE));
+    d = b.step();
+    CHECK(!d.gun[0].reload && d.start[1]);
+    CHECK(b.shooters.set("p2_start", 0));
 
     // A shot outside the game's picture, or on its very edge, reloads
     b.keys.down = {MOUSE_LEFT};
@@ -730,35 +737,42 @@ void test_aim_assist() {
 void test_settings() {
     Shooters s;
     const std::vector<nico::Setting> all = s.settings();
-    const char* ids[] = {"key_coin",   "key_start",    "key_coin_2",   "key_start_2",  "key_test",  "key_service", "mouse_aim", "edge_reload",
-                         "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed",
-                         "pad_fire",   "pad_fire_2",   "pad_fire_3",   "pad_reload",   "pad_reload_2", "pad_reload_3", "pad_coin",  "pad_start",
-                         "sight",      "sight_size",   "sight_hide",
-                         "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"};
-    CHECK(all.size() == std::size(ids));
-    for (size_t i = 0; i < all.size() && i < std::size(ids); i++) {
+    std::vector<std::string> ids = {"key_coin", "key_start", "key_coin_2", "key_start_2", "key_test", "key_service"};
+    for (const char* p : {"p1_", "p2_"})
+        for (const char* a : {"up", "down", "left", "right", "shoot", "reload", "coin", "start"})
+            for (const char* also : {"", "_also"}) ids.push_back(std::string(p) + a + also);
+    const size_t K = ids.size();   // (38: the keys; the rest as before)
+    for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
+                           "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_size", "sight_hide",
+                           "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"})
+        ids.push_back(id);
+    CHECK(all.size() == ids.size());
+    for (size_t i = 0; i < all.size() && i < ids.size(); i++) {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 8 ? "Mouse" : i < 20 ? "Pad" : i < 23 ? "Crosshair" : "Mouse"));
-        CHECK(a.fixed == (i >= 2 && i < 6));
+        const size_t j = i < K ? 0 : i - K + 6;   // (as the list was before the players' keys)
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 22 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 20 ? "Pad" : j < 23 ? "Crosshair" : "Mouse"));
+        CHECK(a.fixed == (i < 6));
+        if (i >= 6 && i < K) CHECK(a.kind == nico::Setting::Kind::Key && a.value == 0 && (a.label.find(", also") != std::string::npos) == (i % 2 == 1));
     }
     CHECK(all[0].value == '5' && all[1].value == '1' && all[2].value == '6' && all[3].value == '2' && all[4].value == KEY_F2 && all[5].value == KEY_F3);
-    CHECK(all[6].kind == nico::Setting::Kind::Switch && all[6].value == 1);
-    CHECK(all[7].kind == nico::Setting::Kind::Switch && all[7].value == 1);
-    CHECK(all[8].kind == nico::Setting::Kind::Level && all[8].value == 5 && all[8].least == 1 && all[8].most == 10);
-    CHECK(all[9].kind == nico::Setting::Kind::Choice && all[9].value == 2 && all[9].choices.size() == 4);
-    CHECK(all[10].kind == nico::Setting::Kind::Switch && all[10].value == 0);
-    CHECK(all[11].kind == nico::Setting::Kind::Level && all[11].value == 5 && all[11].least == 1 && all[11].most == 10);
-    CHECK(all[12].value == Pad::RightTrigger && all[13].value == Pad::RightShoulder && all[14].value == Pad::South);
-    CHECK(all[15].value == Pad::LeftTrigger && all[16].value == Pad::LeftShoulder && all[17].value == Pad::West);
-    CHECK(all[18].value == Pad::Back && all[19].value == Pad::Start);
-    CHECK(all[20].kind == nico::Setting::Kind::Choice && all[20].value == nico::Sight::RingCross && all[20].choices.size() == nico::Sight::LOOKS);
-    CHECK(all[21].kind == nico::Setting::Kind::Level && all[21].value == 5 && all[21].least == 1 && all[21].most == 10);
-    CHECK(all[22].kind == nico::Setting::Kind::Choice && all[22].value == 0 && all[22].choices.size() == 4);
-    CHECK(all[23].kind == nico::Setting::Kind::Switch && all[23].value == 1);
-    CHECK(all[24].kind == nico::Setting::Kind::Switch && all[24].value == 0);
-    CHECK(all[25].kind == nico::Setting::Kind::Choice && all[25].value == 0 && all[25].choices.size() == 6);
-    CHECK(all[26].kind == nico::Setting::Kind::Kept && all[26].value == 0 && all[27].kind == nico::Setting::Kind::Kept && all[27].value == 0);
+    auto at = [&](size_t j) -> const nico::Setting& { return all[j - 6 + K]; };   // (as numbered before)
+    CHECK(at(6).kind == nico::Setting::Kind::Switch && at(6).value == 1);
+    CHECK(at(7).kind == nico::Setting::Kind::Switch && at(7).value == 1);
+    CHECK(at(8).kind == nico::Setting::Kind::Level && at(8).value == 5 && at(8).least == 1 && at(8).most == 10);
+    CHECK(at(9).kind == nico::Setting::Kind::Choice && at(9).value == 2 && at(9).choices.size() == 4);
+    CHECK(at(10).kind == nico::Setting::Kind::Switch && at(10).value == 0);
+    CHECK(at(11).kind == nico::Setting::Kind::Level && at(11).value == 5 && at(11).least == 1 && at(11).most == 10);
+    CHECK(at(12).value == Pad::RightTrigger && at(13).value == Pad::RightShoulder && at(14).value == Pad::South);
+    CHECK(at(15).value == Pad::LeftTrigger && at(16).value == Pad::LeftShoulder && at(17).value == Pad::West);
+    CHECK(at(18).value == Pad::Back && at(19).value == Pad::Start);
+    CHECK(at(20).kind == nico::Setting::Kind::Choice && at(20).value == nico::Sight::RingCross && at(20).choices.size() == nico::Sight::LOOKS);
+    CHECK(at(21).kind == nico::Setting::Kind::Level && at(21).value == 5 && at(21).least == 1 && at(21).most == 10);
+    CHECK(at(22).kind == nico::Setting::Kind::Choice && at(22).value == 0 && at(22).choices.size() == 4);
+    CHECK(at(23).kind == nico::Setting::Kind::Switch && at(23).value == 1);
+    CHECK(at(24).kind == nico::Setting::Kind::Switch && at(24).value == 0);
+    CHECK(at(25).kind == nico::Setting::Kind::Choice && at(25).value == 0 && at(25).choices.size() == 6);
+    CHECK(at(26).kind == nico::Setting::Kind::Kept && at(26).value == 0 && at(27).kind == nico::Setting::Kind::Kept && at(27).value == 0);
     // (the white border: none at first, then hundredths of the window's height, five at most)
     CHECK(s.border() == 0.0f);
     CHECK(s.set("gun_border", 3) && near(s.border(), 0.03f));
@@ -766,23 +780,27 @@ void test_settings() {
     // (a gun picked is kept as a number: any)
     CHECK(s.set("gun_p1", nico::gun::mouse_key("a mouse")) && s.controls.gun[0] == nico::gun::mouse_key("a mouse") && s.set("gun_p1", 0));
 
-    // Set by its id, with a value of its own; the ones that are always the same are not set
+    // Set by its id, with a value of its own; the ones that are always the same are not set (but player 1's
+    // coin and START, which could be changed before, give their key to player 1's own row)
     CHECK(s.set("key_coin", 'C') && s.set("key_start", 'S') && s.set("pad_reload_3", Pad::East) && s.set("pad_fire_2", -1));
-    CHECK(!s.set("key_coin_2", 'X') && !s.set("key_test", 'T') && !s.set("no_such", 1));
+    CHECK(s.controls.key[0][nico::gun::Controls::Coin][0] == 'C' && s.controls.key[0][nico::gun::Controls::Start][0] == 'S');
+    CHECK(!s.set("key_coin", '5') && !s.set("key_coin_2", 'X') && !s.set("key_test", 'T') && !s.set("no_such", 1) && !s.set("p1_up", 256));
     CHECK(!s.set("pad_stick_speed", 0) && !s.set("pad_stick_speed", 11) && !s.set("pad_aim_assist", 4) && !s.set("mouse_aim", 2) && !s.set("pad_fire", Pad::INPUTS));
     CHECK(!s.set("pad_gyro", 2) && !s.set("pad_gyro_speed", 0) && !s.set("sight_hide", 4) && !s.set("edge_reload", -1));
     const std::vector<nico::Setting> now = s.settings();
-    CHECK(now[0].value == 'C' && now[0].initial == '5' && now[1].value == 'S' && now[17].value == Pad::East && now[17].initial == Pad::West && now[13].value == -1);
-    CHECK(now[8].value == 5 && now[9].value == 2 && now[6].value == 1 && now[10].value == 0);
+    auto now_at = [&](size_t j) -> const nico::Setting& { return now[j - 6 + K]; };
+    CHECK(now[0].value == '5' && now[18].id == "p1_coin" && now[18].value == 'C' && now[18].initial == 0 && now[20].value == 'S');
+    CHECK(now_at(17).value == Pad::East && now_at(17).initial == Pad::West && now_at(13).value == -1);
+    CHECK(now_at(8).value == 5 && now_at(9).value == 2 && now_at(6).value == 1 && now_at(10).value == 0);
 
     // ... and the controls are then those
     Bench b;
     b.shooters = s;
     Pad& pad = b.pads.pads[0];
     pad.connected = true;
-    b.keys.down = {'5', '1'};
+    b.keys.down = {'5', '1'};   // (always theirs)
     Guns d = b.step();
-    CHECK(!d.coin[0] && !d.start[0]);
+    CHECK(d.coin[0] && d.start[0]);
     b.keys.down = {'C', 'S'};
     d = b.step();
     CHECK(d.coin[0] && d.start[0]);
@@ -795,7 +813,7 @@ void test_settings() {
     // What they are, in words: the keys and the buttons as they are now
     std::string text;
     for (const std::string& line : s.lines()) text += line + "\n";
-    CHECK(text.find("C: coin") != std::string::npos && text.find("S: START") != std::string::npos && text.find("Mouse") != std::string::npos);
+    CHECK(text.find("5: coin") != std::string::npos && text.find("Player 1's keys: C: Coin, S: START") != std::string::npos && text.find("Mouse") != std::string::npos);
     CHECK(text.find(nico::pad_input_name(Pad::East) + " reloads") != std::string::npos);
     CHECK(text.find(nico::pad_input_name(Pad::RightTrigger) + " or " + nico::pad_input_name(Pad::South) + " fires") != std::string::npos);
     CHECK(s.set("mouse_aim", 0) && s.set("pad_fire", -1) && s.set("pad_fire_3", -1));
@@ -1087,6 +1105,79 @@ void test_second_mouse_and_pad() {
     CHECK(d.gun[1].x < 0.65f);
 }
 
+// Each player's keys, as Virtua Cop 2's controls.ini has them: a key, a
+// joystick's button, one mouse's middle, 4 or 5 button
+void test_player_keys() {
+    using C = nico::gun::Controls;
+    Bench b;
+    b.mouse = true;
+    b.point(0.5f, 0.5f);
+    b.step();
+    CHECK(b.shooters.set("p1_left", 'A') && b.shooters.set("p1_right", 'D') && b.shooters.set("p1_up", 'W') && b.shooters.set("p1_down_also", 'S'));
+    CHECK(b.shooters.controls.key[0][C::AimDown][1] == 'S' && b.shooters.controls.key[0][C::AimDown][0] == 0);
+    // The keys move player 1's sight as fast as a stick all the way over, and have the gun until the mouse moves
+    b.keys.down = {'D'};
+    Guns d = b.step();
+    CHECK(d.gun[0].aims && near(d.gun[0].x, 0.5f + STEP) && near(d.gun[0].y, 0.5f));
+    b.keys.down = {'D', 'S'};
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + 2 * STEP) && near(d.gun[0].y, 0.5f + STEP * ASPECT));
+    b.keys.down.clear();
+    d = b.step();
+    CHECK(near(d.gun[0].x, 0.5f + 2 * STEP));   // (the mouse has not moved: the sight stays)
+    b.point(0.2f, 0.3f);
+    d = b.step();
+    CHECK(d.gun[0].aims && d.gun[0].x == 0.2f && d.gun[0].y == 0.3f);
+    // Shoot and reload, besides the mouse's buttons; player 2's alike
+    CHECK(b.shooters.set("p1_shoot", 'J') && b.shooters.set("p2_reload", 'K') && b.shooters.set("p2_right", 0x27));
+    b.keys.down = {'J', 'K'};
+    d = b.step();
+    CHECK(d.gun[0].trigger && !d.gun[0].reload && !d.gun[1].trigger && d.gun[1].reload);
+    b.keys.down = {0x27};
+    d = b.step();
+    CHECK(d.gun[1].aims && near(d.gun[1].x, 0.5f + STEP));
+    CHECK(b.shooters.sights().size() == 2);   // (player 2's keys in their hands: their sight shows)
+    // ... not held through a pause: let go first
+    b.keys.down = {'J'};
+    b.held();
+    CHECK(!b.step().gun[0].trigger);
+    b.keys.down.clear();
+    b.step();
+    b.keys.down = {'J'};
+    CHECK(b.step().gun[0].trigger);
+    b.keys.down.clear();
+
+    // A joystick's button (a GUN4IR in gamepad mode): by part of its name, its numbers, or the second of two alike
+    nico::Joystick gun;
+    gun.name = "GUN4IR Pro Micro", gun.vendor = 0x2341, gun.product = 0x8042;
+    gun.down.assign(16, false);
+    b.pads.sticks = {gun, gun};
+    CHECK(b.shooters.set("p1_start_also", nico::joy_input("gun4ir", 9)) && b.shooters.set("p2_start", nico::joy_input("2341:8042 #2", 9)));
+    d = b.step();
+    CHECK(!d.start[0] && !d.start[1]);
+    b.pads.sticks[1].down[9] = true;
+    d = b.step();
+    CHECK(d.start[0] && d.start[1]);   // (the first names both of them; "#2" the second alone)
+    b.pads.sticks[1].down[9] = false;
+    b.pads.sticks[0].down[9] = true;
+    d = b.step();
+    CHECK(d.start[0] && !d.start[1]);
+    b.pads.sticks[0].down[9] = false;
+
+    // One mouse's button 4 (a light gun's START, read by itself), another's not
+    b.add_mouse("GUN4IR Pro Micro P1", 0.3f, 0.3f, true);
+    b.add_mouse("GUN4IR Pro Micro P2", 0.6f, 0.6f, true);
+    CHECK(b.shooters.set("p2_coin", nico::mouse_input("Pro Micro P2", nico::KEY_MOUSE_4)));
+    b.mouse_of("GUN4IR Pro Micro P1").x1 = true;
+    CHECK(!b.step().coin[1]);
+    b.mouse_of("GUN4IR Pro Micro P2").x1 = true;
+    CHECK(b.step().coin[1]);
+    // ... and a mouse's button any mouse's: a key of the mouse
+    CHECK(b.shooters.set("p1_coin", nico::KEY_MOUSE_5));
+    b.keys.down = {nico::KEY_MOUSE_5};
+    CHECK(b.step().coin[0]);
+}
+
 int main() {
     test_keyboard();
     test_mouse();
@@ -1104,6 +1195,7 @@ int main() {
     test_second_mouse_joins();
     test_picked_guns();
     test_second_mouse_and_pad();
+    test_player_keys();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;

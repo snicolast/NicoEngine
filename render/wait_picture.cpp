@@ -18,7 +18,7 @@ namespace nico {
 
 namespace {
 
-const uint32_t GROUND = 0xFF0E0F12, TEXT = 0xFFC9CDD6, TRACK = 0xFF24272E, BAR = 0xFF0013FB;
+const uint32_t GROUND = 0xFF0E0F12, TEXT = 0xFFC9CDD6, TRACK = 0xFF24272E, BAR = 0xFF0063F7;   // (the bar in the mark's blue)
 
 // c over the pixel, a of it (0 to 255)
 void blend(uint32_t& px, uint32_t c, uint32_t a) {
@@ -39,11 +39,11 @@ std::vector<uint32_t> wait_compose(int w, int h, const uint32_t* mark, int mark_
                                    int text_w, float done) {
     std::vector<uint32_t> px(size_t(std::max(w, 0)) * size_t(std::max(h, 0)), GROUND);
     if (w <= 0 || h <= 0) return px;
-    // The mark a sixth of the window's height (never larger than twice its
+    // The mark a quarter of the window's height (never larger than twice its
     // own size, nor wider than half the window), a little above the middle
     int mh = 0, mw = 0;
     if (mark && mark_w > 0 && mark_h > 0) {
-        mh = std::min({h / 6, mark_h * 2, (w / 2) * mark_h / mark_w});
+        mh = std::min({h / 4, mark_h * 2, (w / 2) * mark_h / mark_w});
         mw = mh * mark_w / mark_h;
     }
     int rows = wait_text_rows(h);

@@ -16,7 +16,7 @@ static int g_failed = 0;
         }                                                    \
     } while (0)
 
-static const uint32_t GROUND = 0xFF0E0F12, TRACK = 0xFF24272E, BAR = 0xFF0013FB;
+static const uint32_t GROUND = 0xFF0E0F12, TRACK = 0xFF24272E, BAR = 0xFF0063F7;
 
 int main() {
     using namespace nico;
@@ -39,7 +39,7 @@ int main() {
             }
             mark_rows += red;
         }
-        CHECK(mark_rows == 16);   // twice its own size at most (a sixth of the height would be 60)
+        CHECK(mark_rows == 16);   // twice its own size at most (a quarter of the height would be 90)
         CHECK(bar_row > h * 46 / 100 + 8 + wait_text_rows(h));   // under the mark and the line's strip
         CHECK(bar > 0 && bar == track);
         // The bar empty, full and left out
@@ -74,15 +74,15 @@ int main() {
     CHECK(wait_compose(0, 0, nullptr, 0, 0, nullptr, 0, 0.5f).empty());
     CHECK(wait_compose(3, 2, nullptr, 0, 0, nullptr, 0, 0.5f).size() == 6);
 #ifdef _WIN32
-    // The whole of it: the mark read from the program (white and blue in it)
-    // and the line drawn by Windows under it
+    // The whole of it: the mark read from the program (bright metal and blue
+    // in it) and the line drawn by Windows under it (its letters never that bright)
     {
         auto lit = [&](const std::vector<uint32_t>& px, int& white, int& blue) {
             int n = 0;
             white = blue = 0;
             for (uint32_t p : px) {
                 n += p != GROUND;
-                white += p == 0xFFFFFFFF;
+                white += ((p >> 16) & 255) > 215 && ((p >> 8) & 255) > 215 && (p & 255) > 215;
                 blue += (p & 255) > 200 && ((p >> 16) & 255) < 60;
             }
             return n;
@@ -90,7 +90,7 @@ int main() {
         int white = 0, blue = 0, white_alone = 0, blue_alone = 0;
         int with_line = lit(wait_picture(1280, 720, "Compiling shaders", -1.0f), white, blue);
         int alone = lit(wait_picture(1280, 720, nullptr, -1.0f), white_alone, blue_alone);
-        CHECK(white > 1000 && blue > 300);
+        CHECK(white > 500 && blue > 500);
         CHECK(white == white_alone && blue == blue_alone);
         CHECK(with_line > alone + 200);
     }

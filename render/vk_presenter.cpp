@@ -155,6 +155,12 @@ void VkPresenter::show_wait(const char* line, float done) {
     if (buffer || memory) vkQueueWaitIdle(queue_);
     if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
     if (memory) vkFreeMemory(device_, memory, nullptr);
+    // A look at the window's messages, taking none of them: while the
+    // pipelines compile nobody reads them, and after five seconds Windows took
+    // the window for hung ("Not responding", the picture whitened over). A
+    // look is enough for it; what is waiting stays for the owner's own loop
+    MSG msg;
+    PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
 }
 
 // The gun border (set_gun_border): four bands of white copied onto the

@@ -17,6 +17,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 #include "volk.h"
+#include "wait_picture.h"
 
 class VkPresenter {
 public:
@@ -213,6 +214,7 @@ private:
     bool waiting_ = false, in_wait_ = false;   // show_wait's picture is in the window; it is being shown now
     bool presented_ = false;                   // a picture has gone to the window
     std::string wait_line_;
+    nico::WaitSpinner spinner_;   // going round under the mark while there is no line (show_wait)
     float wait_done_ = -1.0f;
     VkPhysicalDeviceLimits limits_{};
     VkPhysicalDeviceMemoryProperties memory_{};   // the GPU's memory types

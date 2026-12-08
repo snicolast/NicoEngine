@@ -70,6 +70,27 @@ int main() {
                 if (px[size_t(y) * w + x] != GROUND) lit++, left = x < left ? x : left, right = x > right ? x : right;
         CHECK(lit == 100 * rows && left == 270 && right == 369);
     }
+    // The spinner: a ring, see-through elsewhere, its blue arc going round
+    {
+        const int size = 48;
+        std::vector<uint32_t> a = wait_spinner_frame(size, 0.0f), b = wait_spinner_frame(size, 0.5f);
+        CHECK(a.size() == size_t(size * size));
+        CHECK(a[size_t(size / 2) * size + size / 2] == 0u && a[0] == 0u);   // the middle and the corners clear
+        auto bluest = [&](const std::vector<uint32_t>& px, bool top) {
+            int n = 0;
+            for (int y = top ? 0 : size / 2; y < (top ? size / 2 : size); y++)
+                for (int x = 0; x < size; x++) {
+                    uint32_t p = px[size_t(y) * size + x];
+                    n += (p >> 24) == 255 && (p & 255) > 200;
+                }
+            return n;
+        };
+        CHECK(bluest(a, true) > bluest(a, false));   // the head at the top, its tail behind it
+        CHECK(bluest(b, false) > bluest(b, true));   // half a turn later at the bottom
+        CHECK(wait_spinner_frame(0, 0.0f).empty());
+        // where the line goes: under the mark, as wait_compose lays it
+        CHECK(wait_line_top(w, h, 8, 8) == h * 46 / 100 - 8 + 16 + 8);
+    }
     // No window to speak of: nothing to fill, nothing read out of bounds
     CHECK(wait_compose(0, 0, nullptr, 0, 0, nullptr, 0, 0.5f).empty());
     CHECK(wait_compose(3, 2, nullptr, 0, 0, nullptr, 0, 0.5f).size() == 6);

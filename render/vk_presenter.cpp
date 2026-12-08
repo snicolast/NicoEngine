@@ -161,6 +161,9 @@ void VkPresenter::show_wait(const char* line, float done) {
     // look is enough for it; what is waiting stays for the owner's own loop
     MSG msg;
     PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
+    // No line (start-up's mark alone, or the compile done): the spinner says
+    // the program is still at work; with a line, its bar says it instead
+    if (shown) spinner_.show(hwnd_, wait_line_.empty());
 }
 
 // The gun border (set_gun_border): four bands of white copied onto the
@@ -1019,7 +1022,10 @@ void VkPresenter::frame(const RecordFn& record) {
     r = vkQueuePresentKHR(queue_, &pi);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) resized_ = true;
     presented_ = true;
-    if (!in_wait_) waiting_ = false;   // the owner's own picture: start-up's is gone
+    if (!in_wait_ && waiting_) {   // the owner's own picture: start-up's is gone, and its spinner
+        waiting_ = false;
+        spinner_.stop();
+    }
     double t3 = seconds();
     timing_.gpu_wait += t1 - t0;
     timing_.record += t2 - t1;
@@ -1051,6 +1057,7 @@ double VkPresenter::limit_queue(int depth, uint64_t timeout_ns) {
 }
 
 void VkPresenter::shutdown() {
+    spinner_.stop();
     restore_display();
     if (device_) {
         vkDeviceWaitIdle(device_);

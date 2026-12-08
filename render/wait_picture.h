@@ -26,4 +26,32 @@ int wait_text_rows(int h);
 std::vector<uint32_t> wait_compose(int w, int h, const uint32_t* mark, int mark_w, int mark_h, const uint8_t* text,
                                    int text_w, float done);
 
+// Where the line's strip starts, in a window w x h with a mark of that size
+// (0 x 0: none). The spinner goes there when there is no line
+int wait_line_top(int w, int h, int mark_w, int mark_h);
+
+// The spinner, size x size pixels as premultiplied 0xAARRGGBB: a dim ring and
+// an arc of it in the bar's blue, `turn` turns round (the whole part ignored)
+std::vector<uint32_t> wait_spinner_frame(int size, float turn);
+
+// The spinner going round under the mark while the program loads with no
+// line to show (VkPresenter::show_wait): a small window of its own over the
+// owner's, drawn by a thread of its own, since the owner's thread is busy.
+// Shown only while the owner's window is in front. Nothing off Windows
+class WaitSpinner {
+public:
+    WaitSpinner() = default;
+    WaitSpinner(const WaitSpinner&) = delete;
+    WaitSpinner& operator=(const WaitSpinner&) = delete;
+    ~WaitSpinner();
+    // on: going round over `owner` (an HWND); off: hidden, its thread kept
+    void show(void* owner, bool on);
+    // gone for good, its thread ended (the owner's own first picture)
+    void stop();
+
+private:
+    struct Impl;
+    Impl* impl_ = nullptr;
+};
+
 }  // namespace nico

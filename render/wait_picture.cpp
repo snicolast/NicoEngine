@@ -2,11 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+
+#include <atomic>
+#include <thread>
 
 #include "image_io.h"
 
@@ -30,7 +34,52 @@ void blend(uint32_t& px, uint32_t c, uint32_t a) {
     px = out;
 }
 
+// The mark a quarter of the window's height (never larger than twice its
+// own size, nor wider than half the window), a little above the middle
+void mark_box(int w, int h, int mark_w, int mark_h, int& mw, int& mh, int& top) {
+    mw = mh = 0;
+    if (mark_w > 0 && mark_h > 0) {
+        mh = std::max(0, std::min({h / 4, mark_h * 2, (w / 2) * mark_h / mark_w}));
+        mw = mh * mark_w / mark_h;
+    }
+    top = std::max(0, h * 46 / 100 - mh / 2);
+}
+
 }  // namespace
+
+int wait_line_top(int w, int h, int mark_w, int mark_h) {
+    int mw, mh, top;
+    mark_box(w, h, mark_w, mark_h, mw, mh, top);
+    return top + mh + std::max(mh / 5, 8);
+}
+
+std::vector<uint32_t> wait_spinner_frame(int size, float turn) {
+    std::vector<uint32_t> px(size_t(std::max(size, 0)) * size_t(std::max(size, 0)), 0u);
+    if (size <= 0) return px;
+    // A ring, its track dim, and an arc of a third of it in the bar's blue
+    // that fades towards its tail; the whole goes round once per turn
+    const float c = 0.5f * float(size), radius = 0.36f * float(size), half = std::max(1.0f, 0.06f * float(size));
+    const float two_pi = 6.2831853f, head = (turn - std::floor(turn)) * two_pi, arc = two_pi / 3.0f;
+    auto channel = [](uint32_t colour, int shift) { return float((colour >> shift) & 255); };
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            float dx = float(x) + 0.5f - c, dy = float(y) + 0.5f - c;
+            float cover = std::clamp(half + 0.5f - std::fabs(std::sqrt(dx * dx + dy * dy) - radius), 0.0f, 1.0f);
+            if (cover <= 0.0f) continue;
+            // How far behind the head, clockwise (0 at the head, up to a turn)
+            float behind = head - std::atan2(dx, -dy);
+            behind -= two_pi * std::floor(behind / two_pi);
+            float lit = behind < arc ? 1.0f - behind / arc : 0.0f;
+            lit *= lit;   // (a soft tail)
+            float rgb[3];
+            for (int k = 0; k < 3; k++)
+                rgb[k] = channel(TRACK, 16 - 8 * k) * (1 - lit) + channel(BAR, 16 - 8 * k) * lit;
+            // premultiplied, as a layered window takes it
+            px[size_t(y) * size + x] = uint32_t(cover * 255.0f + 0.5f) << 24 | uint32_t(rgb[0] * cover + 0.5f) << 16 |
+                                       uint32_t(rgb[1] * cover + 0.5f) << 8 | uint32_t(rgb[2] * cover + 0.5f);
+        }
+    return px;
+}
 
 // The text's letters are a 36th of the window's height, and its strip twice that
 int wait_text_rows(int h) { return 2 * std::max(13, h / 36); }
@@ -39,15 +88,10 @@ std::vector<uint32_t> wait_compose(int w, int h, const uint32_t* mark, int mark_
                                    int text_w, float done) {
     std::vector<uint32_t> px(size_t(std::max(w, 0)) * size_t(std::max(h, 0)), GROUND);
     if (w <= 0 || h <= 0) return px;
-    // The mark a quarter of the window's height (never larger than twice its
-    // own size, nor wider than half the window), a little above the middle
-    int mh = 0, mw = 0;
-    if (mark && mark_w > 0 && mark_h > 0) {
-        mh = std::min({h / 4, mark_h * 2, (w / 2) * mark_h / mark_w});
-        mw = mh * mark_w / mark_h;
-    }
+    int mw = 0, mh = 0, top = 0;
+    if (mark) mark_box(w, h, mark_w, mark_h, mw, mh, top);
+    else mark_box(w, h, 0, 0, mw, mh, top);
     int rows = wait_text_rows(h);
-    int top = std::max(0, h * 46 / 100 - mh / 2);
     if (mw > 0 && mh > 0) {
         int left = (w - mw) / 2;
         // Each pixel the average of the mark's texels under it (2x2 points of
@@ -79,7 +123,7 @@ std::vector<uint32_t> wait_compose(int w, int h, const uint32_t* mark, int mark_
             }
     }
     // The text's strip under the mark, centred
-    int text_top = top + mh + std::max(mh / 5, 8);
+    int text_top = wait_line_top(w, h, mark ? mark_w : 0, mark ? mark_h : 0);
     if (text && text_w > 0) {
         int left = (w - text_w) / 2;
         for (int y = 0; y < rows && text_top + y < h; y++)
@@ -99,14 +143,25 @@ std::vector<uint32_t> wait_compose(int w, int h, const uint32_t* mark, int mark_
 }
 
 #ifdef _WIN32
-std::vector<uint32_t> wait_picture(int w, int h, const char* line, float done) {
-    // The mark, read once
+namespace {
+
+// The mark, read once
+const std::vector<uint32_t>& logo(int& w, int& h) {
     static int mark_w = 0, mark_h = 0;
     static const std::vector<uint32_t> mark = [] {
         std::vector<uint32_t> px;
         if (!image_decode_bgra(nico_logo_png, nico_logo_png_size, mark_w, mark_h, px)) px.clear(), mark_w = mark_h = 0;
         return px;
     }();
+    w = mark_w, h = mark_h;
+    return mark;
+}
+
+}  // namespace
+
+std::vector<uint32_t> wait_picture(int w, int h, const char* line, float done) {
+    int mark_w = 0, mark_h = 0;
+    const std::vector<uint32_t>& mark = logo(mark_w, mark_h);
     // The text, drawn by Windows white on black in a strip of its own: how
     // white each pixel came out is how much of it the letters cover
     std::vector<uint8_t> text;
@@ -145,6 +200,107 @@ std::vector<uint32_t> wait_picture(int w, int h, const char* line, float done) {
     return wait_compose(w, h, mark.empty() ? nullptr : mark.data(), mark_w, mark_h, text.empty() ? nullptr : text.data(),
                         text_w, done);
 }
+
+// The spinner: a window of its own with a thread of its own, laid over the
+// presenter's where the line goes. The presenter's thread is busy (loading,
+// compiling) and its Vulkan queue is not to be shared, so this one draws
+// with GDI into a layered window, on the dark ground the picture already has
+struct WaitSpinner::Impl {
+    HWND owner = nullptr;
+    std::thread thread;
+    std::atomic<bool> stop{false}, wanted{false};
+
+    void run() {
+        HINSTANCE inst = GetModuleHandleA(nullptr);
+        WNDCLASSEXA wc{sizeof(wc)};
+        wc.lpfnWndProc = DefWindowProcA;
+        wc.hInstance = inst;
+        wc.lpszClassName = "NicoWaitSpinner";
+        RegisterClassExA(&wc);   // (a second time: already there, fine)
+        // Not owned by the presenter's window: an owned one would wait on that busy thread
+        HWND wnd = CreateWindowExA(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                   wc.lpszClassName, "", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, inst, nullptr);
+        if (!wnd) return;
+        int mark_w = 0, mark_h = 0;
+        logo(mark_w, mark_h);
+        HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+        HBITMAP bitmap = nullptr;
+        void* bits = nullptr;
+        int size = 0;
+        bool shown = false;
+        const ULONGLONG start = GetTickCount64();
+        while (!stop) {
+            MSG msg;
+            while (PeekMessageA(&msg, wnd, 0, 0, PM_REMOVE)) DispatchMessageA(&msg);
+            RECT client{};
+            POINT corner{0, 0};
+            bool show = wanted && IsWindowVisible(owner) && !IsIconic(owner) && GetForegroundWindow() == owner &&
+                        GetClientRect(owner, &client) && ClientToScreen(owner, &corner) && client.right > 0 && client.bottom > 0;
+            if (show) {
+                int w = client.right, h = client.bottom, want = std::max(16, wait_text_rows(h) * 3 / 4);
+                if (want != size || !bitmap) {
+                    if (bitmap) DeleteObject(bitmap);
+                    BITMAPINFO bi{};
+                    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+                    bi.bmiHeader.biWidth = want;
+                    bi.bmiHeader.biHeight = -want;
+                    bi.bmiHeader.biPlanes = 1;
+                    bi.bmiHeader.biBitCount = 32;
+                    bi.bmiHeader.biCompression = BI_RGB;
+                    bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+                    size = bitmap && bits ? want : 0;
+                }
+                if (size > 0) {
+                    float turn = float(GetTickCount64() - start) / 900.0f;   // a turn in 0.9 s
+                    std::vector<uint32_t> px = wait_spinner_frame(size, turn);
+                    memcpy(bits, px.data(), px.size() * 4);
+                    HGDIOBJ old = SelectObject(dc, bitmap);
+                    // in the line's place, under the mark
+                    int rows = wait_text_rows(h), top = wait_line_top(w, h, mark_w, mark_h) + (rows - size) / 2;
+                    POINT at{corner.x + (w - size) / 2, corner.y + top}, from{0, 0};
+                    SIZE extent{size, size};
+                    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+                    UpdateLayeredWindow(wnd, screen, &at, &extent, dc, &from, 0, &blend, ULW_ALPHA);
+                    SelectObject(dc, old);
+                    if (!shown) ShowWindow(wnd, SW_SHOWNOACTIVATE), shown = true;
+                }
+            } else if (shown) {
+                ShowWindow(wnd, SW_HIDE), shown = false;
+            }
+            Sleep(16);
+        }
+        DestroyWindow(wnd);
+        if (bitmap) DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(nullptr, screen);
+    }
+};
+
+void WaitSpinner::show(void* owner, bool on) {
+    if (!impl_) {
+        if (!on || !owner) return;
+        impl_ = new Impl;
+        impl_->owner = static_cast<HWND>(owner);
+        impl_->wanted = true;
+        impl_->thread = std::thread([impl = impl_] { impl->run(); });
+        return;
+    }
+    impl_->wanted = on;
+}
+
+void WaitSpinner::stop() {
+    if (!impl_) return;
+    impl_->stop = true;
+    if (impl_->thread.joinable()) impl_->thread.join();
+    delete impl_;
+    impl_ = nullptr;
+}
+#else
+struct WaitSpinner::Impl {};
+void WaitSpinner::show(void*, bool) {}
+void WaitSpinner::stop() {}
 #endif
+
+WaitSpinner::~WaitSpinner() { stop(); }
 
 }  // namespace nico

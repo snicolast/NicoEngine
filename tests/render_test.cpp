@@ -149,6 +149,8 @@ static void test_scene() {
         f.views[1].role = role;
         frame_to_scene(f, s);
         CHECK(s.viewports[0].world && !s.viewports[1].world);
+        // (what moves with it is told apart: the occlusion may leave it out)
+        CHECK(!s.viewports[0].with_world && s.viewports[1].with_world == (role == View::Role::WithWorld));
     }
     f.views[1].role = View::Role::Overlay;
 
@@ -357,6 +359,8 @@ static void test_extras() {
         soft.alpha_dlaa = true;
         soft.lamp_turns = true;
         soft.ao_rays = 6, soft.shadow_rays = 4;
+        soft.ao_share = 0.04f, soft.ao_most = 12.0f, soft.ao_traced_cap = true, soft.ao_with_world = false;
+        soft.relief_reach = 300.0f, soft.saturation = 0.8f;
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
@@ -377,6 +381,12 @@ static void test_extras() {
         // never none: a count of 0 would divide by it in the shaders)
         CHECK(levels_of(none).ao_rays == 20 && levels_of(none).shadow_rays == 24);
         CHECK(levels_of(none, soft).ao_rays == 6 && levels_of(none, soft).shadow_rays == 4);
+        // (the occlusion by the size of the world, as before where a game says nothing)
+        CHECK(levels_of(none).ao_share == 0.01f && levels_of(none).ao_most == 6 && !levels_of(none).ao_traced_cap && levels_of(none).ao_with_world);
+        CHECK(levels_of(none, soft).ao_share == 0.04f && levels_of(none, soft).ao_most == 12 && levels_of(none, soft).ao_traced_cap &&
+              !levels_of(none, soft).ao_with_world);
+        // (the relief's reach whatever is on; the relief itself only when on)
+        CHECK(levels_of(none).relief == 0 && levels_of(none).relief_reach == 120 && levels_of(none, soft).relief_reach == 300);
         {
             Look none_rays;
             none_rays.ao_rays = 0, none_rays.shadow_rays = 0;
@@ -403,6 +413,9 @@ static void test_extras() {
         CHECK(text.find("constexpr bool ACTORS_SOLID = false;") != std::string::npos);
         CHECK(text.find("constexpr bool ALPHA_DLAA = true;") != std::string::npos);
         CHECK(text.find("constexpr bool LAMP_TURNS = true;") != std::string::npos);
+        CHECK(text.find("constexpr float AO_SHARE = 0.040f;") != std::string::npos && text.find("constexpr float AO_MOST = 12.0f;") != std::string::npos &&
+              text.find("constexpr bool AO_TRACED_CAP = true;") != std::string::npos && text.find("constexpr bool AO_WITH_WORLD = false;") != std::string::npos);
+        CHECK(text.find("constexpr float RELIEF_REACH = 300.0f;") != std::string::npos && text.find("constexpr float SATURATION = 0.80f;") != std::string::npos);
         CHECK(text.find("constexpr int AO_RAYS = 6;") != std::string::npos && text.find("constexpr int SHADOW_RAYS = 4;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))
@@ -469,6 +482,7 @@ static void test_extras() {
             {"fx_glossy_black", 1, ex([](Extras& x) { x.glossy_black = true; }), lv([](ExtraLevels& l) { l.glossy_black = true; })},
             {"fx_sand", 1, ex([](Extras& x) { x.sand = true; }), lv([](ExtraLevels& l) { l.sand = true; })},
             {"fx_fill_gaps", 1, ex([](Extras& x) { x.fill_gaps = true; }), lv([](ExtraLevels& l) { l.fill_gaps = true; })},
+            {"fx_relief", 1, ex([](Extras& x) { x.relief = true; }), lv([](ExtraLevels& l) { l.relief = 2.5f; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -513,7 +527,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 32);
+    CHECK(page.size() == 33);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
@@ -522,10 +536,10 @@ static void test_extras() {
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
         CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[30].id == "fx_sand" && page[31].id == "fx_fill_gaps" && page[31].section == "For this game");
+        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[30].id == "fx_sand" && page[31].id == "fx_fill_gaps" && page[32].id == "fx_relief" && page[32].section == "For this game");
         // What the game is told the player has on (NicoHost::touches_on): its touches alone
         CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions | TouchGlowLight |
-                                                         TouchGlossyBlack | TouchSand | TouchFillGaps));
+                                                         TouchGlossyBlack | TouchSand | TouchFillGaps | TouchRelief));
         Extras blasts = none;
         blasts.explosions = true, blasts.haze = true;
         CHECK(touches_of(blasts) == TouchExplosions);

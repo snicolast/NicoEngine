@@ -106,6 +106,10 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 open_sky;
     vec4 open_sky_rect;
     vec4 open_sky_colour[3];
+    // Surface relief (R3DRenderer::set_relief): x how far the textures'
+    // slopes tilt the light (0: off), y the distance where it has faded out
+    // (view units)
+    vec4 relief;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

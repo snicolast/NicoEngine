@@ -188,6 +188,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
             for (uint32_t k = 0; k < v.back_count; k++) put(frame.vertices[first + k], out.backs[v.back_first + k]);
         }
         v.world = view.role == View::Role::World;
+        v.with_world = view.role == View::Role::WithWorld;
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));
         memcpy(v.camera, view.eye, sizeof(v.camera));
         v.ground = view.ground;

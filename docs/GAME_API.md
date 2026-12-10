@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 13: what a game gives, which game gives it today, and how each piece
+version 14: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,30 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 14 adds: surface relief, and more of a game's calibration
+
+- **Surface relief** (Surface relief, `fx_relief`, `NICO_TOUCH_RELIEF`): the
+  textures' light and dark read as height, so the light and the shadows
+  pick out the grain of stone, bark, sheet metal and skin, near the camera
+  (`NicoLook::relief_reach`, in the world's units). On a texture pack's
+  picture it is left out: such a picture has detail of its own.
+- **The occlusion by the size of the world** (`NicoLook::ao_share`,
+  `ao_most`): with no radius of its own, a game's ambient occlusion reaches
+  that share of the farthest scenery, at most so many units (1% and 6 as
+  before).
+- **Traced occlusion no wider than on screen** (`NicoLook::ao_traced_cap`):
+  with ray tracing, its rays reach no farther than the picture's own
+  occlusion does, for a game of small worlds.
+- **The views beside the world** (`NicoLook::ao_with_world`): false, what a
+  game draws with the world's camera in a view of its own (its soldiers and
+  walkers) goes in after the ambient occlusion, which darkened it too much,
+  and keeps the sun's shadows.
+- **The saturation a player starts with** (`NicoLook::saturation`).
+
+Not in the API: the sun's stronger light (Sun) is no longer laid over a
+world in space, which has the films' look of its own. The new members end
+`NicoLook`: a game of an older version has the engine's own for them.
 
 ## What version 13 adds: an open sky, gaps filled, the extras a game starts with
 

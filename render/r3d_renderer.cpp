@@ -81,6 +81,19 @@ struct AtmosphereUniform {
     float tone[4];   // x: the contrast curve's share (set_contrast); y: fogged scenery's glow (sky_glow_share)
     float spot2[4];  // the other player's lamp (set_lamp_turns): as spot (z 0: none)
     float surfaces[4];   // x: night lights on (set_night_lights); y, z: the dark ahead's distance and amount (set_dark_ahead, R3DScene::dark_far)
+    // The world in space (R3DViewport::space): x how far past what it shadows a
+    // caster may be in the shadow map's depth (0: any), y the sun rays' reach
+    // (0: SUN_RANGE), z hulls toned to the films' grey (set_space_look)
+    float space[4];
+    // x: the full glow of a dark scene, y: the films' grade (set_space_look),
+    // z: 1 = the renderer's space drawn behind (set_space_backdrop; compose.frag)
+    float space_look[4];
+    // The renderer's space in place of the game's star field (R3DScene::star_axes):
+    // its axes in view space (w of the first: 1 = drawn), its viewport's
+    // projection (as view) and its rectangle in the 3D image (fractions)
+    float stars[12];
+    float stars_view[4];
+    float stars_rect[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -1899,6 +1912,12 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         // sun shadows (the shadow map, the traced ones)
         for (int i = 0; i < 3; i++) shadow_up_[i] = pose.axes[3 + i];
         shadow_height_ = pose.camera[1] - w->ground;
+        if (w->space) {   // no ground: every thing casts shadows, and space has no haze
+            shadow_height_ = -1e9f;
+            u.haze[3] = 0;
+            u.space[1] = 600.0f;   // (a ship shadows what is near it, not a planet far behind)
+            u.space[2] = space_look_ ? 1.0f : 0.0f;
+        }
         // Ray tracing: the ambient occlusion through the world (all of it)
         if (ray_tracing_ >= 2 && rt_.ready() && ao_strength_ > 0) {
             rt_frame_ = rt_ao_ = true;
@@ -1914,7 +1933,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         // camera sees up to the shadows' reach (set_shadow_look), plus whatever stands between it and the sun
         // (not indoors: a small world under a roof has no sun. How small is
         // the game's, set_shadow_look: 0, none is)
-        bool indoors = w->scenery_far > 0 && w->scenery_far < shadow_indoors_;
+        bool indoors = w->scenery_far > 0 && w->scenery_far < shadow_indoors_ && !w->space;
         shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors;
         if (shadow_frame_) {
             const float* L = u.sun;   // towards the sun (view space)
@@ -1967,6 +1986,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             u.shadow[1] = 1.0f / float(SHADOW_SIZE);
             u.shadow[2] = 2.5f * texel;   // normal offset
             u.shadow[3] = 1.5f * texel / zr;   // depth bias
+            u.space[0] = w->space ? 600.0f / zr : 0.0f;   // in space, ships shadow only what is close to them
             // Ray tracing: the same shadows traced through the world instead (no map drawn)
             if (ray_tracing_ >= 1 && rt_.ready()) {
                 rt_frame_ = true;
@@ -2091,6 +2111,47 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     night_level_ += 0.06f * ((night ? 1.0f : 0.0f) - night_level_);
     if (!night_sky_) night_level_ = 0;
     u.looks[2] = night_level_;
+    // The renderer's own space in place of the game's star field (set_space_backdrop),
+    // turning with it (eased between the game's frames), and the look of the
+    // films where the world is in space (set_space_look)
+    const R3DViewport* sv = nullptr;
+    if (scene_ && space_backdrop_)
+        for (const R3DViewport& v : scene_->viewports)
+            if (v.stars) sv = &v;
+    if (sv) {
+        if (star_serial_ != scene_serial_) {
+            star_serial_ = scene_serial_;
+            memcpy(star_prev_, star_valid_ ? star_now_ : scene_->star_axes, sizeof(star_prev_));
+            memcpy(star_now_, scene_->star_axes, sizeof(star_now_));
+            star_valid_ = true;
+        }
+        const float t = std::clamp(interp_, 0.0f, 1.0f);
+        for (int k = 0; k < 3; k++) {
+            float a[3], l = 0;
+            for (int i = 0; i < 3; i++) {
+                a[i] = star_prev_[k * 3 + i] + (star_now_[k * 3 + i] - star_prev_[k * 3 + i]) * t;
+                l += a[i] * a[i];
+            }
+            l = l > 0 ? 1.0f / std::sqrt(l) : 0.0f;
+            for (int i = 0; i < 3; i++) u.stars[k * 4 + i] = a[i] * l;
+        }
+        u.stars[3] = 1.0f;
+        const bool full = sv->x <= 0.5f && sv->w >= SCREEN_W - 0.5f;
+        const float widen = full ? lay.view_w / SCREEN_W : 1.0f;
+        u.stars_view[0] = sv->proj[0] / widen;
+        u.stars_view[1] = sv->proj[5];
+        u.stars_view[2] = sv->proj[8] / widen;
+        u.stars_view[3] = sv->proj[9];
+        const float x0 = full ? 0.0f : sv->x + lay.game_x0, sw = full ? lay.view_w : sv->w;
+        u.stars_rect[0] = x0 / lay.view_w;
+        u.stars_rect[1] = sv->y / SCREEN_H;
+        u.stars_rect[2] = (x0 + sw) / lay.view_w;
+        u.stars_rect[3] = (sv->y + sv->h) / SCREEN_H;
+        u.space_look[2] = 1.0f;
+    } else {
+        star_valid_ = false;
+    }
+    if (space_look_ && w && w->space) u.space_look[0] = u.space_look[1] = 1.0f;
     // The world viewport's spotlight (spec 7.1), applied to the game world:
     // this frame's, or the lamps of the players taking turns with it
     // (set_lamp_turns), the second in spot2
@@ -2703,6 +2764,7 @@ void R3DRenderer::record_world(const Frame& f) {
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_ : translucent_);
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
+                    if (v.stars && space_backdrop_) continue;   // the renderer's own space instead (compose.frag)
                     uint32_t count = pass == 0 ? v.opaque_count : v.trans_count;
                     const bool rain_here = pass == 1 && v.world && !rain_vertices_.empty();
                     if (!count && !rain_here) continue;

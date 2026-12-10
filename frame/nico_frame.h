@@ -416,6 +416,14 @@ struct Frame {
     // a stretch at a time at its far end (a trench) comes out of the dark
     // there instead of popping up
     float dark_far = 0;
+    // The world is in space: no ground under it, no haze, every thing casts
+    // the sun's shadows
+    bool in_space = false;
+    // The view that is the game's star field (its index + 1; 0: none), and
+    // its x, y, z axes in view space: a renderer may draw a sky of its own
+    // in its place, turning with them
+    uint32_t starfield = 0;
+    float starfield_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 
     const Material& material(const Vertex& v) const {
         static const Material none;

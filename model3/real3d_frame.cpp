@@ -49,6 +49,31 @@ template <class V>
 float dark_far_of(const V&, long) {
     return 0.0f;
 }
+// Whether a viewport's world is in space, and whether it is the game's star
+// field, for a builder whose viewports say it (space, stars)
+template <class V>
+auto in_space(const V& v, int) -> decltype(bool(v.space)) {
+    return v.space;
+}
+template <class V>
+bool in_space(const V&, long) {
+    return false;
+}
+template <class V>
+auto starfield(const V& v, int) -> decltype(bool(v.stars)) {
+    return v.stars;
+}
+template <class V>
+bool starfield(const V&, long) {
+    return false;
+}
+// The star field's axes in view space, for a builder whose scene says them
+template <class S>
+auto starfield_axes(const S& s, float* out, int) -> decltype(void(s.star_axes[8])) {
+    for (int k = 0; k < 9; k++) out[k] = s.star_axes[k];
+}
+template <class S>
+void starfield_axes(const S&, float*, long) {}
 
 // The frame's materials while its vertices are read: one for each kind of
 // surface that is met
@@ -137,6 +162,11 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     for (const R3DViewport& v : scene.viewports)
         if (v.world) world = &v;
     out.dark_far = world ? dark_far_of(*world, 0) : 0.0f;
+    out.in_space = world && in_space(*world, 0);
+    out.starfield = 0;
+    for (size_t i = 0; i < scene.viewports.size() && !out.starfield; i++)
+        if (starfield(scene.viewports[i], 0)) out.starfield = uint32_t(i) + 1;
+    if (out.starfield) starfield_axes(scene, out.starfield_axes, 0);
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
         nico::View view;
@@ -248,6 +278,8 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.over = nullptr;
         out.fade = 0;
         out.dark_far = 0;
+        out.in_space = false;
+        out.starfield = 0;
         return;
     }
     game::bands(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out.bands);

@@ -228,6 +228,9 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out.placed_count = placed_.size(), out.placed = placed_.empty() ? nullptr : placed_.data();
     out.fade = f.fade;
     out.dark_far = f.dark_far;
+    out.space = f.in_space ? uint32_t(NICO_SPACE_WORLD) : 0u;
+    out.starfield = f.starfield;
+    memcpy(out.starfield_axes, f.starfield_axes, sizeof(out.starfield_axes));
 }
 
 void FrameReader::read(const NicoFrameView& v, Frame& out) {
@@ -313,6 +316,13 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     }
     out.fade = v.fade;
     out.dark_far = v.dark_far;
+    out.in_space = (v.space & NICO_SPACE_WORLD) != 0;
+    out.starfield = v.starfield;
+    if (out.starfield) memcpy(out.starfield_axes, v.starfield_axes, sizeof(out.starfield_axes));
+    else {
+        static const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        memcpy(out.starfield_axes, identity, sizeof(identity));
+    }
 }
 
 void view_images(const std::vector<Image>& images, std::vector<NicoImage>& out) {

@@ -289,6 +289,12 @@ public:
     void set_night_lights(bool on) { night_lights_ = on; }
     // The scenery fading into the dark ahead where a game says so (R3DScene::dark_far)
     void set_dark_ahead(bool on) { dark_ahead_ = on; }
+    // The renderer's own space (stars, the Milky Way and nebulae) in place of
+    // the star field a game names (R3DViewport::stars), turning with it
+    void set_space_backdrop(bool on) { space_backdrop_ = on; }
+    // Space as the films show it where a game's world is in space
+    // (R3DViewport::space): grey hulls, the full glow of the dark, their grade
+    void set_space_look(bool on) { space_look_ = on; }
     // Shafts of sunlight streaming out between trees and silhouettes where
     // the sun is in or near the picture (not in the original); 0 = off, 1 = default
     void set_light_shafts(float strength) { rays_strength_ = strength; }
@@ -561,7 +567,12 @@ private:
     bool hdr_ = false;
     bool rim_ = false, modern_torch_ = false;
     bool night_sky_ = false;
-    bool night_lights_ = false, dark_ahead_ = false;
+    bool night_lights_ = false, dark_ahead_ = false, space_backdrop_ = false, space_look_ = false;
+    // The star field's axes of the game's frame before and now, eased between
+    // them (R3DScene::star_axes)
+    float star_prev_[9] = {}, star_now_[9] = {};
+    bool star_valid_ = false;
+    uint64_t star_serial_ = ~0ull;
     // The dark ahead (R3DScene::dark_far) as drawn: how much of it, eased in
     // and out, and its distance, eased towards the frame's
     float dark_amount_ = 0, dark_far_ = 0;

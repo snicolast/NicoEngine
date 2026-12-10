@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 8: what a game gives, which game gives it today, and how each piece
+version 9: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,33 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 9 adds: space
+
+A world in space and a game's star field, said once a frame and drawn as
+the engine draws them (`NicoFrameView::space`, `starfield`,
+`starfield_axes`; `nico::Frame::in_space`, `starfield`, `starfield_axes`):
+
+- **A world in space** (`NICO_SPACE_WORLD`): no ground and no haze, so
+  every thing casts the sun's shadows, and a ship shadows only what is near
+  it, not a planet far behind. Always, as it is how the scene is.
+- **The game's star field**: the view that is it (its index + 1) and its
+  axes in view space. Under Space backdrop (`fx_space_backdrop`,
+  `NICO_TOUCH_SPACE_BACKDROP`) the renderer draws its own space in that
+  view's place (stars of many brightnesses and colours, the Milky Way and a
+  few faint nebulae) turning with it.
+- **The films' look in space**: under Space film look (`fx_space_look`,
+  `NICO_TOUCH_SPACE_LOOK`) a world in space gets weathered grey hulls, the
+  full glow of the dark, and the films' grade (lights streaking sideways,
+  cool shadows and warm highlights, a darker edge, a little grain).
+
+Both switches are off by default and listed, as version 8's, only for a game
+that asks for them in `NicoGame::touches`.
+
+The board's adapter reads them from the game's builder where it has them:
+the world viewport's `space`, a viewport's `stars`, the scene's
+`star_axes`. They end `NicoFrameView`: a game of an older version leaves
+them 0, no space.
 
 ## What version 8 adds: surfaces drawn anew
 

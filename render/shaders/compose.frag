@@ -280,6 +280,97 @@ vec3 sky_sun(vec3 c, vec2 p) {
     return min(c + disc * vec3(1.0, 0.97, 0.88) + halo * vec3(1.0, 0.86, 0.62) * atm.sun.w, vec3(1.0));
 }
 
+// ---- The renderer's space (REMADE SPACE, not in the original) ---------------
+// In place of the star field a game names (R3DViewport::stars): stars of many
+// brightnesses and colours, the Milky Way with its dust lanes and a few faint
+// nebulae, fixed to the game's star field so they turn as it does
+float space_h31(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+vec3 space_h33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+float space_noise(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(space_h31(i), space_h31(i + vec3(1, 0, 0)), f.x),
+                   mix(space_h31(i + vec3(0, 1, 0)), space_h31(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(space_h31(i + vec3(0, 0, 1)), space_h31(i + vec3(1, 0, 1)), f.x),
+                   mix(space_h31(i + vec3(0, 1, 1)), space_h31(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float space_fbm(vec3 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) {
+        s += a * space_noise(p);
+        p = p * 2.03 + vec3(1.7, 9.2, 5.3);
+        a *= 0.5;
+    }
+    return s;
+}
+// One layer of stars: a grid on each face of a cube around the camera, at
+// most one star per cell (chance), the four cells around the nearest corner
+// looked at. px: size of a pixel (radians)
+vec3 space_stars(vec3 d, float cells, float chance, float bright, float px, float seed) {
+    vec3 a = abs(d);
+    float face;
+    vec2 uv;
+    if (a.x >= a.y && a.x >= a.z) { face = d.x > 0.0 ? 0.0 : 1.0; uv = d.yz / a.x; }
+    else if (a.y >= a.z) { face = d.y > 0.0 ? 2.0 : 3.0; uv = d.xz / a.y; }
+    else { face = d.z > 0.0 ? 4.0 : 5.0; uv = d.xy / a.z; }
+    vec2 g = (uv * 0.5 + 0.5) * cells;
+    float rad = 2.0 / cells / (1.0 + dot(uv, uv));   // one cell in radians, about
+    vec2 base = floor(g - 0.5);
+    vec3 c = vec3(0.0);
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 2; i++) {
+            vec2 cell = base + vec2(i, j);
+            vec3 h = space_h33(vec3(cell, face * 517.0 + seed));
+            if (h.z > chance) continue;
+            float k = h.z / chance;   // 0..1: brightness and colour
+            float mag = bright * pow(fract(k * 7.31 + h.x), 3.0);
+            vec2 at = cell + 0.05 + 0.9 * h.xy;
+            float r = length(g - at) * rad;
+            float sigma = px * (0.55 + 0.9 * mag);
+            float lit = mag * exp(-r * r / (2.0 * sigma * sigma));
+            float temp = fract(k * 3.17 + h.y * 5.3);
+            vec3 tint = temp < 0.2 ? vec3(1.0, 0.72, 0.52) : temp < 0.45 ? vec3(1.0, 0.92, 0.80)
+                      : temp < 0.8 ? vec3(1.0) : vec3(0.70, 0.80, 1.0);
+            c += lit * tint;
+        }
+    return c;
+}
+vec3 sky_space(vec2 p) {
+    vec2 ndc = p * 2.0 - 1.0;
+    vec3 dir = normalize(vec3((ndc.x + atm.stars_view.z) / atm.stars_view.x,
+                              (ndc.y + atm.stars_view.w) / atm.stars_view.y, -1.0));
+    vec3 d = normalize(vec3(dot(atm.stars[0].xyz, dir), dot(atm.stars[1].xyz, dir), dot(atm.stars[2].xyz, dir)));
+    float px = 2.0 * atm.backdrop.y / abs(atm.stars_view.y);
+    // The Milky Way: a band around the sky, with dark dust lanes along it
+    vec3 n = normalize(vec3(0.32, 0.86, 0.40));
+    float lat = dot(d, n);
+    float band = exp(-lat * lat / 0.035);
+    float core = exp(-lat * lat / 0.006);
+    float cloud = space_fbm(d * 3.0 + 4.1);
+    float dust = smoothstep(0.42, 0.68, space_fbm(d * 7.0 + vec3(2.3, 0.4, 7.7)));
+    float milky = band * (0.2 + 1.2 * smoothstep(0.3, 0.75, cloud)) * (1.0 - 0.8 * dust * band);
+    vec3 col = vec3(0.004, 0.005, 0.010);
+    col += milky * mix(vec3(0.104, 0.104, 0.136), vec3(0.176, 0.152, 0.120), core);
+    // Faint nebulae, blue and violet, here and there
+    float neb = smoothstep(0.48, 0.78, space_fbm(d * 1.6 + vec3(8.2, 3.1, 1.4)));
+    float hue = space_fbm(d * 1.1 + 11.0);
+    col += neb * mix(vec3(0.105, 0.038, 0.150), vec3(0.022, 0.090, 0.135), smoothstep(0.35, 0.65, hue)) *
+           (0.6 + 0.8 * space_fbm(d * 5.0));
+    // Stars: a few bright ones, more dim ones, and many faint ones, crowded in the Milky Way
+    col += space_stars(d, 34.0, 0.45, 1.00, px, 1.0);
+    col += space_stars(d, 110.0, 0.55, 0.55, px, 2.0);
+    col += space_stars(d, 300.0, 0.18 + 0.6 * band, 0.30, px, 3.0);
+    return min(col, vec3(1.0));
+}
+
 // The night sky (NIGHT SKY, not in the original) where the game leaves a
 // black backdrop behind a dark world (The Lost World's T-Rex at the
 // trailer): the drawn skies' clouds, faintly moonlit on a deep blue, laid
@@ -536,6 +627,9 @@ void main() {
         if (pc.hud.w > 0.5 || inside_43) {
             back = layer(layer2d_back, qb, SIZE_BACK);
             if (sky_layer(qb, sky_dx, sky_dy, back) && pc.sky.z > 0.5) back.rgb = sky_sun(back.rgb, p);
+            else if (atm.stars[0].w > 0.5 && max(back.r, max(back.g, back.b)) < 0.002 &&
+                     all(greaterThanEqual(p, atm.stars_rect.xy)) && all(lessThanEqual(p, atm.stars_rect.zw)))
+                back = vec4(sky_space(p), 1.0);
             else if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
                 back = vec4(sky_night(p) * atm.looks.z, 1.0);
             // The weather's cloud grey over the sky (r3d_weather.h), lit by its lightning
@@ -553,6 +647,9 @@ void main() {
                 vec2 slope = vec2((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y);
                 back.rgb += torch_air(slope, atm.range.y) * back.a;
             }
+        } else if (atm.stars[0].w > 0.5 && all(greaterThanEqual(p, atm.stars_rect.xy)) &&
+                   all(lessThanEqual(p, atm.stars_rect.zw))) {
+            back = vec4(sky_space(p), 1.0);   // space beside the 4:3 area too
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area
@@ -673,7 +770,9 @@ void main() {
             // In a dark scene (space) the glow of engines, lasers and
             // explosions is the light that matters: up to twice as strong,
             // and only a bright scene loses the part its surroundings share
-            float dark = 0.35 * (1.0 - smoothstep(0.04, 0.25, average));
+            // Space (atm.space_look.x) gets it in full: a dark tunnel on the
+            // ground would blow its bright exit up into a blocky white blob
+            float dark = max(0.35 * (1.0 - smoothstep(0.04, 0.25, average)), atm.space_look.x);
             vec3 around = texture(diffusion, p).rgb * (1.0 - dark);
             vec3 cut = vec3(0.5 * average) + 0.7 * around;
             vec3 wide = max(texture(bloom, p).rgb - cut, vec3(0.0));
@@ -684,6 +783,33 @@ void main() {
         }
         // Shafts of sunlight between trees and silhouettes, warm like the sun
         if (pc.effects.w > 0.0) c += texture(light_shafts, p).r * vec3(1.0, 0.9, 0.72);
+        // Space as the films show it (atm.space_look.y, under the HUD): lights
+        // streak sideways like through an anamorphic lens, cool shadows and
+        // warm highlights, a gentle S-curve, a darker frame edge and a little
+        // film grain
+        float cine = atm.space_look.y;
+        if (cine > 0.0) {
+            vec3 streak = vec3(0.0);
+            if (bloom_strength > 0.0)
+                for (int i = 1; i <= 8; i++) {
+                    float d = float(i) * 0.014;
+                    streak += (texture(bloom_tight, p + vec2(d, 0.0)).rgb + texture(bloom_tight, p - vec2(d, 0.0)).rgb) *
+                              exp(-float(i) * 0.38);
+                }
+            c += dot(streak, vec3(0.3, 0.5, 0.2)) * vec3(0.35, 0.55, 1.0) * 0.22 * cine;
+            float l = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            c += cine * (vec3(-0.012, 0.0, 0.018) * (1.0 - l) * smoothstep(0.0, 0.25, l) + vec3(0.04, 0.012, -0.035) * l * l);
+            vec3 s_curve = clamp(c, 0.0, 1.0);
+            s_curve = s_curve * s_curve * (3.0 - 2.0 * s_curve);
+            c = mix(c, s_curve, 0.22 * cine);
+            vec2 e = (p - 0.5) * vec2(1.25, 1.0);
+            c *= mix(1.0, 0.72 + 0.28 * smoothstep(0.85, 0.25, length(e)), cine);
+            float grain = fract(sin(dot(gl_FragCoord.xy + fract(atm.camera.w * 13.7) * 517.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+            c += grain * 0.022 * cine * (0.35 + l);
+        }
+        // With the renderer's space behind, the ships and stations a little
+        // brighter (gamma), the sky itself as it is
+        if (atm.space_look.z > 0.5) c = mix(c, pow(max(c, vec3(0.0)), vec3(0.85)), clamp(s.a, 0.0, 1.0));
         // A little more contrast where the game asks for it (a gentle S-curve
         // about the mid-tones; atm.tone.x of it, R3DRenderer::set_contrast).
         // The haze, the diffusion and the lifted shadows of the added

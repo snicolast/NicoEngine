@@ -72,6 +72,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.moving = 0;
     out.backs.clear();
     out.dark_far = frame.dark_far;
+    memcpy(out.star_axes, frame.starfield_axes, sizeof(out.star_axes));
 
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);
@@ -158,6 +159,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         memcpy(v.camera, view.eye, sizeof(v.camera));
         v.ground = view.ground;
         v.scenery_far = view.reach;
+        v.space = v.world && frame.in_space;
+        v.stars = frame.starfield == i + 1;
     }
 }
 

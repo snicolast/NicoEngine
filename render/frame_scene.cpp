@@ -18,7 +18,7 @@ constexpr struct {
     {Material::SmoothV, R3D_SMOOTH_V},   {Material::Negative, R3D_INVERT_RGB}, {Material::Bright, R3D_TRANSLATOR},
     {Material::Layered, R3D_LAYERED},
     {Material::InWorld, R3D_WORLD},      {Material::Bodywork, R3D_CAR},       {Material::Actor, R3D_ACTOR},
-    {Material::NoShadow, R3D_NO_SHADOW}, {Material::Particle, R3D_DUST},   // (the one kind of particle it draws: r3d.frag's dust())
+    {Material::NoShadow, R3D_NO_SHADOW}, {Material::Particle, R3D_DUST},   // (r3d.frag's dust(), or explosion() of a ParticleKind::Fire: R3DVertex::surface)
     {Material::CastsNoShadow, R3D_CASTS_NO_SHADOW}, {Material::Rain, R3D_GAME_RAIN},
 };
 
@@ -93,7 +93,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         x.spec = m.specular;
         x.replace = m.replacement;
         for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
-        x.surface = uint32_t(m.surface());
+        x.surface = uint32_t(m.surface());   // (a particle's kind, in the same bits)
     };
     out.vertices.resize(frame.vertices.size());
     for (size_t i = 0; i < frame.vertices.size(); i++) {

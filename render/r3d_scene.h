@@ -34,6 +34,8 @@ enum : uint32_t {
     R3D_SURFACE_NONE = 0,
     R3D_SURFACE_NIGHT_LIGHTS = 1,   // a world seen from space: a lit half, a night half with specks of light
 };
+// An R3D_DUST particle's kind, in the same field (nico::Material::ParticleKind, r3d.frag's PARTICLE_*; 0: dust)
+enum : uint32_t { R3D_PARTICLE_FIRE = 3 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {
     R3D_TEXTURED = 1 << 0,

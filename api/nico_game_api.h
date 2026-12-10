@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 9: what a game gives the engine.
+/* Nico Engine's game API, version 10: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -22,7 +22,10 @@
  * (NICO_MAT_SURFACE: NicoSurface) and the dark a world fades into ahead
  * (NicoFrameView::dark_far). Version 9 adds space: a world with no
  * ground (NicoFrameView::space) and the game's star field, which a
- * renderer may draw anew (starfield, starfield_axes). A game says the version it
+ * renderer may draw anew (starfield, starfield_axes). Version 10 adds a
+ * particle's kind (NicoParticle in a NICO_MAT_PARTICLE material's surface
+ * bits), the remade explosions, and which drawings the player has on
+ * (NicoHost::touches_on). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -36,7 +39,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 9
+#define NICO_GAME_API_VERSION 10
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -107,12 +110,22 @@ enum { NICO_TOUCH_NIGHT_LIGHTS = 1u << 0, NICO_TOUCH_DARK_AHEAD = 1u << 1 };
  * (NicoFrameView::starfield), and the look of the films in space (grey hulls,
  * the glow of the dark, their grade; NicoFrameView::space) */
 enum { NICO_TOUCH_SPACE_BACKDROP = 1u << 2, NICO_TOUCH_SPACE_LOOK = 1u << 3 };
+/* From version 10: explosions drawn anew, as particles of NICO_PARTICLE_FIRE
+ * the game adds in place of its own sprites while the player has it on
+ * (NicoHost::touches_on) */
+enum { NICO_TOUCH_EXPLOSIONS = 1u << 4 };
 
 /* NicoFrameView::space, from version 9 */
 enum { NICO_SPACE_WORLD = 1u << 0 };
 
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
- * each kind its own way. A new kind is added here, for every game */
+ * each kind its own way. A new kind is added here, for every game. From
+ * version 10 the kind is in the material's surface bits (NICO_MAT_SURFACE_MASK;
+ * 0: dust, as before). NICO_PARTICLE_FIRE is an explosion's: the texture word
+ * says what part of it (bits 0-1: 0 the fireball, 1 a spark, 2 a puff of
+ * smoke, 3 a piece of hull) and a seed (bits 8-23); the vertex's shade how old
+ * it is (0..1), the specular the fireball's radius, a spark's brightness, a
+ * puff's size or a piece's heat */
 typedef enum NicoParticle {
     NICO_PARTICLE_DUST = 1,   /* a puff of dust or spray behind a wheel */
     NICO_PARTICLE_SMOKE = 2,
@@ -595,6 +608,12 @@ typedef struct NicoHost {
      * 5 or more). The style a game that writes or draws a pad's buttons
      * names them in now (NicoPadStyle). From any thread */
     int (*pad_style)(void* self);
+    /* From version 10 on (a game reads it only of a host whose api_version
+     * is 10 or more). Which of the renderer's drawings the game asks for the
+     * player has on now (NICO_TOUCH_*): a game that replaces its own drawing
+     * with what the renderer draws (its explosions) does so only then. From
+     * any thread */
+    uint32_t (*touches_on)(void* self);
 } NicoHost;
 
 /* ---- What the game gives the engine ------------------------------------ */

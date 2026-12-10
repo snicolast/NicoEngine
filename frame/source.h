@@ -288,8 +288,14 @@ public:
 // Drawings of the renderer's own a game may ask for (Game::touches, the
 // game API's NICO_TOUCH_*): a planet or station's night side with its
 // lights, the scenery fading into the dark ahead, the renderer's own space
-// behind, the films' look in space
-enum Touch : uint32_t { TouchNightLights = 1u << 0, TouchDarkAhead = 1u << 1, TouchSpaceBackdrop = 1u << 2, TouchSpaceLook = 1u << 3 };
+// behind, the films' look in space, explosions drawn anew
+enum Touch : uint32_t {
+    TouchNightLights = 1u << 0,
+    TouchDarkAhead = 1u << 1,
+    TouchSpaceBackdrop = 1u << 2,
+    TouchSpaceLook = 1u << 3,
+    TouchExplosions = 1u << 4,
+};
 
 // A game the engine has an adapter for: one compiled into it, or one of a
 // game's module it loaded (host/game_module.h)

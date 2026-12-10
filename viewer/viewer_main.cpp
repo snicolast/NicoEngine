@@ -502,6 +502,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         return true;
     }
     if (nico::set_extra(extras_, id, value)) {
+        nico::set_touches_on(nico::touches_of(extras_));   // (the game swaps in what it draws with them: NicoHost::touches_on)
         scene_dirty_ = true;   // (the renderer has them with the next picture: refresh)
         // (the sun and its shadows: a game's builder may light its world to fit, and its textures with shadows painted in)
         if ((id == "fx_shadows" || id == "fx_sun") && !session_.playing() && source_ && (session_.on_frame() || !capture_path_.empty())) build_scene();
@@ -636,6 +637,7 @@ void Viewer::set_kept(const nico::Setting& s, int value) {
     else if (s.id == "widest_picture") {
         if (!args_.aspect_given) set_width(WIDTHS[value].aspect, false);
     } else if (nico::set_extra(extras_, s.id, value)) {
+        nico::set_touches_on(nico::touches_of(extras_));
         scene_dirty_ = true;
     } else if (live) live->set(s.id, value);
 }
@@ -827,6 +829,7 @@ bool Viewer::use_game(const std::string& folder) {
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     pack_ = nico::PackUse::all();
     extras_ = first_extras();
+    nico::set_touches_on(nico::touches_of(extras_));
     // (how strong they are, as the game is calibrated: its look.h, compiled in)
     look_ = look_saved_ = source_->look();
     remember_project();

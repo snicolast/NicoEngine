@@ -120,6 +120,11 @@ PadStyle pad_style_of(int choice, bool playstation_pad);
 // Read from any thread
 void set_pad_style(PadStyle style);
 PadStyle pad_style();
+// Which of the renderer's drawings a game may ask for the players have on
+// now (Touch, source.h): the program sets it as they set the Effects page.
+// Read from any thread
+void set_touches_on(uint32_t touches);
+uint32_t touches_on();
 // A pad's input as such a pad has it marked: "A" / "Cross", "LB" / "L1",
 // "RT" / "R2", "D-pad up"; without a style, in pad_style()
 std::string pad_input_name(int input, PadStyle style);

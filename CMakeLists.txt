@@ -925,6 +925,36 @@ if(NICO_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME model3_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model3_tools_test.py)
     endif()
+    # The Model 3 board kit (model3/board/) running a stand-in program
+    add_executable(model3_board_test tests/model3_board_test.cpp model3/board/board.cpp model3/board/eeprom.cpp
+        model3/board/jtag.cpp model3/board/disk_writer.cpp model3/board/r3d_memory.cpp)
+    target_include_directories(model3_board_test PRIVATE model3/board tests/model3_board)
+    if(NOT WIN32)
+        find_package(Threads REQUIRED)
+        target_link_libraries(model3_board_test PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME model3_board COMMAND model3_board_test)
+    # Its sound board (model3/sound/): the 68000 (Musashi, its opcode tables
+    # made by its own generator) and the two SCSPs, with a stand-in program
+    set(musashi ${CMAKE_CURRENT_SOURCE_DIR}/third_party/musashi)
+    set(musashi_gen ${CMAKE_CURRENT_BINARY_DIR}/musashi)
+    add_executable(nico_m68kmake ${musashi}/m68kmake.c)
+    target_compile_definitions(nico_m68kmake PRIVATE _CRT_SECURE_NO_WARNINGS)
+    add_custom_command(OUTPUT ${musashi_gen}/m68kops.c ${musashi_gen}/m68kops.h
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${musashi_gen}
+        COMMAND $<TARGET_FILE:nico_m68kmake> ${musashi_gen} ${musashi}/m68k_in.c
+        DEPENDS nico_m68kmake ${musashi}/m68k_in.c
+        COMMENT "Musashi opcode tables")
+    add_executable(model3_sound_test tests/model3_sound_test.cpp model3/sound/scsp.cpp model3/sound/sound_board.cpp
+        model3/sound/audio_stream.cpp model3/sound/audio_out.cpp
+        ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)
+    target_include_directories(model3_sound_test PRIVATE model3/sound ${musashi} ${musashi_gen})
+    if(WIN32)
+        target_link_libraries(model3_sound_test PRIVATE ole32)
+    else()
+        target_link_libraries(model3_sound_test PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME model3_sound COMMAND model3_sound_test)
     # Nico Frame and its tools by themselves: no game is compiled in
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp frame/gizmo.cpp)
     target_include_directories(frame_test PRIVATE frame api)

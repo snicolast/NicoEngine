@@ -1,0 +1,62 @@
+# The Model 3 board kit
+
+`model3/board/` runs a Model 3 game's recompiled program (the C++ that
+`tools/model3/recomp.py` writes to the game's `build/gen`, see
+[MODEL3_TOOLS.md](MODEL3_TOOLS.md)) on a PC. Until now each game carried its
+own copy of this (`src/runtime/runtime.cpp` and its neighbours in The Lost
+World and Star Wars Trilogy); a game that starts on the kit carries none.
+
+It names no game. A game describes its board and adds what is its own.
+
+## What is in it
+
+| File | What it is |
+| --- | --- |
+| `board.h`, `board.cpp` | The board: RAM, the fixed and banked CROM, the device pages, the Step 2.x mirror of the system devices at `0xFExxxxxx`, the MPC106's PCI configuration, the interrupt controller, the frame's timeline (424 lines, VBlank, the Real3D ping-pong flip), the decrementer and time base, the Real3D DMA, the texture FIFO and texture port, the RTC, the security chip, the I/O board's inputs and ADC, the MIDI port's interrupts, the game thread and its pacing. Everything `ppc_rt.h` declares for the recompiled code. |
+| `ppc_rt.h` | The runtime the recompiled code includes. A game's hooks (`BEFORE`, `AFTER`, `ON_ENTRY`, `WRAP` in its `tools/model3_game.py`) call functions the game declares in its own `game_hooks.h`, which `ppc_rt.h` includes when the game has one. |
+| `r3d_memory.h`, `.cpp` | The Real3D's memory as the renderer reads it: the frames the board publishes (`R3DFrameState`), their reader, and texture RAM. `R3DFrameState::extra` holds what a game adds to its frames. |
+| `eeprom.*`, `jtag.*`, `disk_writer.*` | The 93C46 EEPROM, the Real3D's JTAG chain (Step 2.1 checks the ASICs' IDs at boot), the EEPROM's file written off the game thread. |
+| `../sound/sound_board.*` | The sound board: its 68000 and two SCSPs, fed by the MIDI port; a game mixes its own sound over it (`mix_over`). From The Lost World's, with that game's weather left to it. |
+| `../sound/scsp.*` | The SCSP: slots, envelopes, LFOs, DSP, timers, MIDI. |
+| `../sound/audio_stream.*`, `audio_out.*` | The four channels to the PC's output (WASAPI; nothing heard off Windows yet). |
+| `third_party/musashi` | Karl Stenerud's 68000 (MIT licence, its readme), as the games kept it; its opcode tables are made by its generator at build time. |
+| `board_check.cpp` | A game on the kit with no window (and its sound written to a WAV file with `--wav`): runs N vblanks at full speed and prints the board's report, the 3D frames closed, hashes of RAM and the 2D layers, and can write RAM, the 2D layers' memory and texture RAM to files. Compiled with a game's `build/gen`. |
+
+## What a game gives it
+
+`BoardConfig`: the Step (2.0 or 2.1 for now), the CPU's speed, the PVR, the
+reset vector and, for a game with a security chip, where in its RAM the game
+keeps the text the chip must hand back.
+
+`BoardGame`, all optional: a device of its own (`read8`, `write8`), its work
+at each VBlank (outputs, marks the renderer reads), the bytes it sends the
+sound board (`midi`), the sound boards' frame (`sound_frame`), what it adds to
+a 3D frame (`closing_frame`), and the functions it asked to hear about
+(`rt_hook_function`, then `entered`).
+
+`BoardInputs`: whoever hosts the game sets the I/O board's ports (system,
+each player's) and the ADC's eight channels; the game says what its bits and
+channels are.
+
+## Not in it yet
+
+- Step 1.x (The Lost World: the MPC105, the 53C810, a smaller CROM).
+- The DSB (Star Wars Trilogy's music board): stays the game's for now.
+- A drive board (Star Wars Trilogy's lever): stays the game's, through
+  `read8`/`write8`.
+
+## Checks
+
+- `tests/model3_sound_test.cpp`: the sound board with a stand-in 68000
+  program, a second of frames, a game's mix taking its turn.
+
+- `tests/model3_board_test.cpp`: a stand-in program through the devices, the
+  inputs, the security chip, a closed 3D frame, the 2D layers' copy and the
+  VBlank's interrupts.
+- L.A. Machineguns' program (from the player's ROM, on their PC) on the kit
+  with `board_check`: 3,000 vblanks in 6 s with no function missing and no
+  untranslated instruction met, 3D frames closed every frame after the boot,
+  the 2D layers showing INSERT COIN(S) and © SEGA 1998; with a coin and START
+  the game goes into its first mission (LAS VEGAS, DESTROY TARGET IN THIS
+  AREA). With its sound board on, 78 s of sound: silent through the boot,
+  then the attract and the mission (loudness 0.06 to 0.21 of full scale).

@@ -126,7 +126,7 @@ int main() {
         CHECK(std::string(game.id) == "test");
         CHECK(std::string(game.repo) == "TestGame");
         CHECK(std::string(game.exe) == "TestGame.exe");
-        CHECK(game.extras);
+        CHECK(game.extras == nico::ExtrasAll);
         CHECK(module->table() && module->table()->info->api_version == NICO_GAME_API_VERSION);
 
         // Its snapshots, through its NicoSource

@@ -452,7 +452,14 @@ std::vector<nico::Setting> Viewer::own_settings() const {
 
 // The extras where a player never said: all of them for a game they were
 // made for, none for another
-nico::Extras Viewer::first_extras() const { return game_ && game_->extras ? nico::Extras::all() : nico::Extras{}; }
+nico::Extras Viewer::first_extras() const {
+    const uint32_t on = game_ ? game_->extras : 0u;
+    nico::Extras e = (on & nico::ExtrasAll) ? nico::Extras::all() : nico::Extras{};
+    // (and what not every game starts with: as the game's own program does)
+    if (on & nico::ExtrasNightSky) e.night_sky = true;
+    if (on & nico::ExtrasShafts) e.shafts = true;
+    return e;
+}
 
 std::vector<nico::Setting> Viewer::all_settings() {
     std::vector<nico::Setting> all = own_settings();

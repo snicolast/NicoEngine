@@ -98,6 +98,14 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 hud_band[8];
     vec4 hud_band_down[2];
     vec4 hud_info;
+    // x: 1 = a sky with clouds in the place of the sky dome a game left out,
+    // inside open_sky_rect (the world viewport, fractions of the 3D image), of
+    // the colours open_sky_colour: [0] at the top, [1] at the horizon, [2] the
+    // haze below it (compose.frag, sky_open); y: 1 = thin gaps between pieces
+    // of scenery filled (compose.frag)
+    vec4 open_sky;
+    vec4 open_sky_rect;
+    vec4 open_sky_colour[3];
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

@@ -455,6 +455,15 @@ struct Frame {
     };
     static constexpr size_t MAX_GLOWS = 8;
     std::vector<Glow> glows;
+    // The game left its world's sky dome out, for a sky with drifting clouds
+    // drawn in its place: its colour at the top, at the horizon, and the haze
+    // over the ground below the horizon (RGB, 0 to 1)
+    struct OpenSky {
+        bool on = false;
+        float top[3] = {}, horizon[3] = {}, haze[3] = {};
+        bool operator==(const OpenSky&) const = default;
+    };
+    OpenSky open_sky;
 
     const Material& material(const Vertex& v) const {
         static const Material none;

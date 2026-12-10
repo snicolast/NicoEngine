@@ -301,6 +301,8 @@ public:
     // those it marks R3D_SURFACE_SAND have wind ripples and grain
     void set_glossy_black(bool on) { glossy_black_ = on; }
     void set_sand(bool on) { sand_ = on; }
+    // Thin gaps between pieces of scenery filled from both sides (compose.frag)
+    void set_fill_gaps(bool on) { fill_gaps_ = on; }
     // Shafts of sunlight streaming out between trees and silhouettes where
     // the sun is in or near the picture (not in the original); 0 = off, 1 = default
     void set_light_shafts(float strength) { rays_strength_ = strength; }
@@ -574,7 +576,7 @@ private:
     bool rim_ = false, modern_torch_ = false;
     bool night_sky_ = false;
     bool night_lights_ = false, dark_ahead_ = false, space_backdrop_ = false, space_look_ = false;
-    bool glow_light_ = false, glossy_black_ = false, sand_ = false;
+    bool glow_light_ = false, glossy_black_ = false, sand_ = false, fill_gaps_ = false;
     // The star field's axes of the game's frame before and now, eased between
     // them (R3DScene::star_axes)
     float star_prev_[9] = {}, star_now_[9] = {};

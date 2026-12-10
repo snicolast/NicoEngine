@@ -47,6 +47,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_glow_light", &Extras::glow_light, "Light from glows", "Blades, bolts and fireballs light up what is near them, with a glint on what shines", false, TouchGlowLight},
     {"fx_glossy_black", &Extras::glossy_black, "Glossy black", "Black armour and helmets shine, with the room reflected in them", false, TouchGlossyBlack},
     {"fx_sand", &Extras::sand, "Sand ripples", "Wind ripples and fine grain on the sand, and the dunes' changing colour", false, TouchSand},
+    {"fx_fill_gaps", &Extras::fill_gaps, "Fill gaps", "Thin cracks between pieces of scenery are filled instead of flickering", false, TouchFillGaps},
     {"fx_explosions", &Extras::explosions, "Explosions", "Explosions drawn anew: a fireball, flying sparks, rolling smoke and torn hull", false, TouchExplosions},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
@@ -59,7 +60,7 @@ constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_
                                  "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen",
                                  // (then what a game asks for, under a heading of their own)
                                  "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions",
-                                 "fx_glow_light", "fx_glossy_black", "fx_sand"};
+                                 "fx_glow_light", "fx_glossy_black", "fx_sand", "fx_fill_gaps"};
 // The heading of the switches a game asks for (Switch::touch)
 constexpr const char* FOR_THIS_GAME = "For this game";
 
@@ -67,7 +68,7 @@ constexpr const char* FOR_THIS_GAME = "For this game";
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.glow_light = e.glossy_black = e.sand = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.glow_light = e.glossy_black = e.sand = e.fill_gaps = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -174,7 +175,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.shadow_rays = std::clamp(look.shadow_rays, 4, 64);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa, l.night_lights = e.night_lights, l.dark_ahead = e.dark_ahead;
     l.space_backdrop = e.space_backdrop, l.space_look = e.space_look;
-    l.glow_light = e.glow_light, l.glossy_black = e.glossy_black, l.sand = e.sand;
+    l.glow_light = e.glow_light, l.glossy_black = e.glossy_black, l.sand = e.sand, l.fill_gaps = e.fill_gaps;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
     l.weather = std::clamp(e.weather, 0, int(std::size(R3DWeather::NAMES))), l.rain = std::clamp(e.rain, 0, 2);

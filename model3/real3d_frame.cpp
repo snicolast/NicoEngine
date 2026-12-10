@@ -95,6 +95,18 @@ auto starfield_axes(const S& s, float* out, int) -> decltype(void(s.star_axes[8]
 }
 template <class S>
 void starfield_axes(const S&, float*, long) {}
+// The sky drawn in the place of a sky dome the game left out, for a game whose
+// game_scene.h says it (open_sky); none for one that does not
+template <class S>
+auto open_sky_of(const S& s, nico::Frame::OpenSky& out, int) -> decltype(game::open_sky(s, out)) {
+    out = nico::Frame::OpenSky{};
+    return game::open_sky(s, out);
+}
+template <class S>
+void open_sky_of(const S&, nico::Frame::OpenSky& out, long) {
+    out = nico::Frame::OpenSky{};
+}
+
 // How many rows lower a vertex that goes out to a side goes too, for a game
 // whose game_scene.h says it (side_rows); 0 for one that does not
 template <class X>
@@ -223,6 +235,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         if (starfield(scene.viewports[i], 0)) out.starfield = uint32_t(i) + 1;
     if (out.starfield) starfield_axes(scene, out.starfield_axes, 0);
     glows_of(scene, out.glows, 0);
+    open_sky_of(scene, out.open_sky, 0);
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
         nico::View view;
@@ -351,6 +364,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.in_space = false;
         out.starfield = 0;
         out.glows.clear();
+        out.open_sky = nico::Frame::OpenSky{};
         return;
     }
     bands_of(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out, 0);

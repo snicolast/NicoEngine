@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 12: what a game gives the engine.
+/* Nico Engine's game API, version 13: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -29,7 +29,11 @@
  * (NicoFrameView::glows) and two surfaces: glossy black and sand
  * (NICO_SURFACE_GLOSSY_BLACK, NICO_SURFACE_SAND). Version 12 lets the right
  * end of a HUD band go lower as it goes out (NicoFrameView::band_right_down)
- * and any number of bands. A game says the version it
+ * and any number of bands. Version 13 adds a sky with clouds in the place of
+ * a sky dome the game leaves out (NicoFrameView::open_sky), the gaps between
+ * pieces of scenery filled (NICO_TOUCH_FILL_GAPS), and which of the
+ * renderer's extras a game starts with (NicoGame::extras, NICO_EXTRAS_*).
+ * A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -43,7 +47,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 12
+#define NICO_GAME_API_VERSION 13
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -131,6 +135,15 @@ enum { NICO_TOUCH_EXPLOSIONS = 1u << 4 };
 /* From version 11: what glows lights what is near it (NicoFrameView::glows);
  * NICO_SURFACE_GLOSSY_BLACK's shine; NICO_SURFACE_SAND's ripples */
 enum { NICO_TOUCH_GLOW_LIGHT = 1u << 5, NICO_TOUCH_GLOSSY_BLACK = 1u << 6, NICO_TOUCH_SAND = 1u << 7 };
+/* From version 13: thin gaps between the pieces the scenery is built of,
+ * which let what is behind through as flickering lines, filled */
+enum { NICO_TOUCH_FILL_GAPS = 1u << 8 };
+
+/* NicoGame::extras: the renderer's extras a game starts with where a player
+ * never said. NICO_EXTRAS_ALL: those of nico::Extras::all() (any nonzero
+ * value before version 13); from version 13 also the night sky behind dark
+ * worlds and the sun's shafts */
+enum { NICO_EXTRAS_ALL = 1u << 0, NICO_EXTRAS_NIGHT_SKY = 1u << 1, NICO_EXTRAS_SHAFTS = 1u << 2 };
 
 /* NicoFrameView::space, from version 9 */
 enum { NICO_SPACE_WORLD = 1u << 0 };
@@ -533,6 +546,13 @@ typedef struct NicoFrameView {
      * them (NULL: none does). A band is taken by its own rows for its left
      * end and its middle, and by the rows it goes to for its right end */
     const float* band_right_down;
+    /* From version 13 (0 in a frame of an older game): the game left its
+     * world's sky dome out (open_sky nonzero), for the renderer to draw a sky
+     * with drifting clouds in its place: open_sky_colours its colour at the
+     * top, at the horizon, and the haze over the ground below the horizon
+     * (three RGB, 0 to 1) */
+    uint32_t open_sky;
+    float open_sky_colours[9];
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture
@@ -705,7 +725,7 @@ typedef struct NicoGame {
      * of its snapshots, a new one each call; new_live_frames: the frames of
      * the game as it runs (NULL: the module cannot run it); extras: nonzero,
      * the renderer's extras are on where a player never said (they were made
-     * for this game) */
+     * for this game; from version 13 NICO_EXTRAS_* says which) */
     const NicoSource* (*new_source)(void);
     const NicoLiveFrames* (*new_live_frames)(void);
     int extras;

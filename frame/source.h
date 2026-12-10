@@ -299,6 +299,13 @@ enum Touch : uint32_t {
     TouchGlowLight = 1u << 5,
     TouchGlossyBlack = 1u << 6,
     TouchSand = 1u << 7,
+    TouchFillGaps = 1u << 8,
+};
+// The extras a game starts with (Game::extras, NICO_EXTRAS_*)
+enum ExtrasOn : uint32_t {
+    ExtrasAll = 1u << 0,
+    ExtrasNightSky = 1u << 1,
+    ExtrasShafts = 1u << 2,
 };
 
 // A game the engine has an adapter for: one compiled into it, or one of a
@@ -311,8 +318,8 @@ struct Game {
     std::function<std::unique_ptr<Source>()> source;
     // What a renderer may add to the game's frames that the game did not
     // draw (shadows, haze, a glow) is on where a player never said: it was
-    // made for this game. false: off until a player turns it on
-    bool extras = false;
+    // made for this game (ExtrasOn: which). 0: off until a player turns them on
+    uint32_t extras = 0;
     // What it asks of the renderer's own drawing (Touch): the Effects page
     // lists the switch of such a drawing for a game that asks for it alone
     uint32_t touches = 0;

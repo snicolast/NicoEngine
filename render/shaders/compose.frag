@@ -391,6 +391,29 @@ vec3 sky_night(vec2 p) {
     return min(sky_panorama(at, sky, lit) * DIM, vec3(1.0));
 }
 
+// A sky with drifting clouds in the place of the sky dome a game left out
+// (R3DScene::open_sky; not in the original): the drawn skies' clouds, laid
+// around the camera by the world's directions, of the game's colours: at the
+// top, at the horizon, and the haze over the ground at and below it.
+// p: position in the 3D image
+bool in_open_sky(vec2 p) {
+    return atm.open_sky.x > 0.5 && atm.view.x != 0.0 && atm.view.y != 0.0 &&
+           all(greaterThanEqual(p, atm.open_sky_rect.xy)) && all(lessThanEqual(p, atm.open_sky_rect.zw));
+}
+vec3 sky_open(vec2 p) {
+    vec2 ndc = p * 2.0 - 1.0;
+    vec3 dir = normalize(vec3((ndc.x + atm.view.z) / atm.view.x, (ndc.y + atm.view.w) / atm.view.y, -1.0));
+    vec3 d = normalize(vec3(dot(atm.axes[0].xyz, dir), dot(atm.axes[1].xyz, dir), dot(atm.axes[2].xyz, dir)));
+    float el = asin(clamp(d.y, -1.0, 1.0));
+    float t = clamp((el - 0.03) / 1.5, 0.0, 1.0);   // as in sky_procedural
+    vec2 at = vec2(fract(atan(d.z, d.x) / 6.2831853) * 512.0, 500.0 - 1012.0 * t);
+    vec3 sky = mix(atm.open_sky_colour[1].rgb, atm.open_sky_colour[0].rgb, smoothstep(0.0, 0.7, t));
+    vec3 c = sky_panorama(at, sky, vec3(0.98, 0.99, 1.0));
+    // The haze over the ground at the horizon (and below it, behind the hills)
+    c = mix(c, atm.open_sky_colour[2].rgb, 1.0 - smoothstep(-0.02, 0.16, el));
+    return min(c, vec3(1.0));
+}
+
 // ---- High-resolution text ----------------------------------------------------
 // Cells that hold known letters were left out of the foreground layer; the
 // letter is drawn here from the vector-font atlas with the game's colours.
@@ -589,6 +612,23 @@ void main() {
         // With DLAA the alpha comes from its own anti-aliasing pass, steady
         // from frame to frame like the colour
         s.a = texture(scene3d_alpha, pf).r;
+        // The gaps between the pieces a game's scenery is built of (FILL GAPS;
+        // not in the original) let what is behind through as thin flickering
+        // lines: a gap of up to 3 pixels with the 3D image on both sides is
+        // filled from them
+        if (atm.open_sky.y > 0.5 && s.a < 0.99) {
+            vec2 t = 1.0 / vec2(textureSize(scene3d, 0));
+            for (int k = 1; k <= 3; k++) {
+                vec2 dx = vec2(t.x * float(k), 0.0), dy = vec2(0.0, t.y * float(k));
+                bool fill_x = texture(scene3d_alpha, pf - dx).r > 0.99 && texture(scene3d_alpha, pf + dx).r > 0.99;
+                bool fill_y = texture(scene3d_alpha, pf - dy).r > 0.99 && texture(scene3d_alpha, pf + dy).r > 0.99;
+                if (fill_x || fill_y) {
+                    vec2 d = fill_x ? dx : dy;
+                    s = vec4(0.5 * (texture(scene3d, pf - d).rgb + texture(scene3d, pf + d).rgb), 1.0);
+                    break;
+                }
+            }
+        }
         // Sharpening (SHARPEN), contrast adaptive like AMD's CAS: detail comes
         // back after the anti-aliasing and the diffusion, flat areas and
         // strong edges are left alone (no halos); not on the edges FXAA smoothed
@@ -630,6 +670,8 @@ void main() {
             else if (atm.stars[0].w > 0.5 && max(back.r, max(back.g, back.b)) < 0.002 &&
                      all(greaterThanEqual(p, atm.stars_rect.xy)) && all(lessThanEqual(p, atm.stars_rect.zw)))
                 back = vec4(sky_space(p), 1.0);
+            else if (in_open_sky(p))
+                back = vec4(sky_open(p), 1.0);
             else if (atm.looks.z > 0.01 && atm.view.x != 0.0 && atm.view.y != 0.0 && max(back.r, max(back.g, back.b)) < 0.002)
                 back = vec4(sky_night(p) * atm.looks.z, 1.0);
             // The weather's cloud grey over the sky (r3d_weather.h), lit by its lightning
@@ -650,6 +692,8 @@ void main() {
         } else if (atm.stars[0].w > 0.5 && all(greaterThanEqual(p, atm.stars_rect.xy)) &&
                    all(lessThanEqual(p, atm.stars_rect.zw))) {
             back = vec4(sky_space(p), 1.0);   // space beside the 4:3 area too
+        } else if (in_open_sky(p)) {
+            back = vec4(sky_open(p), 1.0);   // the open sky too
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area

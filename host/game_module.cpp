@@ -115,11 +115,14 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
     game.repo = module->repo_.c_str();
     game.exe = module->exe_.c_str();
     game.source = [table] { return table_source(table->new_source()); };
-    game.extras = table->extras != 0;
+    // (any nonzero value of an older game: all of them, as before)
+    game.extras = table->extras == 0 ? 0u : info.api_version >= 13 ? uint32_t(table->extras) : uint32_t(nico::ExtrasAll);
     static_assert(NICO_TOUCH_NIGHT_LIGHTS == TouchNightLights && NICO_TOUCH_DARK_AHEAD == TouchDarkAhead &&
                       NICO_TOUCH_SPACE_BACKDROP == TouchSpaceBackdrop && NICO_TOUCH_SPACE_LOOK == TouchSpaceLook &&
                       NICO_TOUCH_EXPLOSIONS == TouchExplosions && NICO_TOUCH_GLOW_LIGHT == TouchGlowLight &&
-                      NICO_TOUCH_GLOSSY_BLACK == TouchGlossyBlack && NICO_TOUCH_SAND == TouchSand,
+                      NICO_TOUCH_GLOSSY_BLACK == TouchGlossyBlack && NICO_TOUCH_SAND == TouchSand &&
+                      NICO_TOUCH_FILL_GAPS == TouchFillGaps && NICO_EXTRAS_ALL == ExtrasAll &&
+                      NICO_EXTRAS_NIGHT_SKY == ExtrasNightSky && NICO_EXTRAS_SHAFTS == ExtrasShafts,
                   "the game API's touches are nico::Touch");
     game.touches = info.api_version >= 8 ? table->touches : 0u;
     return module;

@@ -154,6 +154,6 @@ std::unique_ptr<nico::Source> make_source() { return nico::table_source(model3_n
 const NicoSource* model3_new_source() { return nico::source_table(std::make_unique<SnapshotSource>()); }
 
 const nico::Game& game_entry() {
-    static const nico::Game entry{game::NAME, game::ID, game::REPO, game::EXE, make_source, game::EXTRAS};
+    static const nico::Game entry{game::NAME, game::ID, game::REPO, game::EXE, make_source, game::EXTRAS ? uint32_t(nico::ExtrasAll) : 0u};
     return entry;
 }

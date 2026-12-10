@@ -365,7 +365,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade, out.dark_far = base.dark_far;
     out.in_space = base.in_space, out.starfield = base.starfield;
     memcpy(out.starfield_axes, base.starfield_axes, sizeof(out.starfield_axes));
-    out.glows = base.glows;
+    out.glows = base.glows, out.open_sky = base.open_sky;
     out.skies = base.skies;
     out.behind_scroll = base.behind_scroll, out.behind_moves = base.behind_moves, out.behind_turn = base.behind_turn;
     const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
@@ -445,7 +445,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.dark_far = seen.dark_far;
     out.in_space = seen.in_space, out.starfield = seen.starfield;
     memcpy(out.starfield_axes, seen.starfield_axes, sizeof(out.starfield_axes));
-    out.glows = seen.glows;
+    out.glows = seen.glows, out.open_sky = seen.open_sky;
     Derived derived(out.materials);
     const Model* picked = opt.selected >= 0 && size_t(opt.selected) < seen.models.size() ? &seen.models[size_t(opt.selected)] : nullptr;
     for (size_t i = 0; i < seen.views.size(); i++) {

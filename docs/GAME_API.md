@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 12: what a game gives, which game gives it today, and how each piece
+version 13: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,28 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 13 adds: an open sky, gaps filled, the extras a game starts with
+
+- **An open sky** (`NicoFrameView::open_sky`, `open_sky_colours`;
+  `nico::Frame::OpenSky`): a game that leaves its world's sky dome out says
+  so, with the sky's colour at the top, at the horizon and the haze below the
+  horizon. The renderer draws a sky with drifting clouds there, where nothing
+  of the world was drawn, inside the 4:3 picture and in the bands beside it.
+  The board's adapter reads it from a game whose `game_scene.h` has
+  `open_sky(const R3DScene&, nico::Frame::OpenSky&)`. No switch: it is drawn
+  whenever a frame says so, since the game left its own sky out.
+- **Gaps filled** (Fill gaps, `fx_fill_gaps`, `NICO_TOUCH_FILL_GAPS`): thin
+  cracks between the pieces the scenery is built of, where the sky or the
+  back shows through as flickering lines, take the colour of what is around
+  them. Off by default, listed only for a game that asks for it.
+- **The extras a game starts with** (`NicoGame::extras`, `NICO_EXTRAS_*`):
+  `NICO_EXTRAS_ALL` the extras of before (any nonzero value from a game of
+  an older version means it); `NICO_EXTRAS_NIGHT_SKY` and
+  `NICO_EXTRAS_SHAFTS` start the night sky behind dark worlds and the sun's
+  shafts on too, where a player never said.
+
+`open_sky` ends `NicoFrameView`: a game of an older version leaves none.
 
 ## What version 12 adds: a HUD's ends lower, and any bands
 

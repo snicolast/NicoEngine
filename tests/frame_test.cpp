@@ -31,7 +31,9 @@ static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) 
               uint32_t(NICO_MAT_RAIN) == uint32_t(nico::Material::Rain) &&
               uint32_t(NICO_MAT_SURFACE_SHIFT) == uint32_t(nico::Material::SurfaceShift) &&
               uint32_t(NICO_MAT_SURFACE_MASK) == uint32_t(nico::Material::SurfaceBits) &&
-              uint32_t(NICO_SURFACE_NIGHT_LIGHTS) == uint32_t(nico::Material::Surface::NightLights),
+              uint32_t(NICO_SURFACE_NIGHT_LIGHTS) == uint32_t(nico::Material::Surface::NightLights) &&
+              uint32_t(NICO_PARTICLE_FIRE) == uint32_t(nico::Material::ParticleKind::Fire) &&
+              uint32_t(NICO_PARTICLE_SMOKE) == uint32_t(nico::Material::ParticleKind::Smoke),
               "the game API's material bits are nico::Material's");
 #include "mod.h"
 #include "model_log.h"

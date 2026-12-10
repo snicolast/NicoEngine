@@ -106,6 +106,11 @@ struct Material {
         NightLights = 1,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
+    // What kind of particle a Particle is, in the same bits (0: dust, as
+    // before there were kinds). Fire: an explosion's parts (NicoParticle)
+    enum class ParticleKind : uint32_t { Dust = 0, Smoke = 2, Fire = 3 };
+    static constexpr uint32_t with(ParticleKind k) { return uint32_t(k) << SurfaceShift; }
+    ParticleKind particle_kind() const { return ParticleKind((flags & SurfaceBits) >> SurfaceShift); }
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
     uint32_t replacement = 0;   // the texture pack's picture drawn in its place (Image::slot), 0: none

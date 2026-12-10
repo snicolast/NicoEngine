@@ -187,6 +187,11 @@ void test_life() {
     nico::set_pad_style(nico::PadStyle::PlayStation);
     CHECK(g.host->pad_style(g.host->self) == NICO_PAD_PLAYSTATION);
     nico::set_pad_style(nico::PadStyle::Xbox);
+    // Which of its touches the player has on, as the program sets it (version 10)
+    CHECK(g.host->touches_on && g.host->touches_on(g.host->self) == 0);
+    nico::set_touches_on(NICO_TOUCH_EXPLOSIONS);
+    CHECK(g.host->touches_on(g.host->self) == NICO_TOUCH_EXPLOSIONS);
+    nico::set_touches_on(0);
     CHECK(!t.log().empty() && t.log().back() == "Made Up: started");
     CHECK(t.shown());
     t.hold(true);

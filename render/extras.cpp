@@ -44,6 +44,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_dark_ahead", &Extras::dark_ahead, "Fade into the dark", "Scenery far ahead fades to black where the game asks (a trench) instead of popping in", false, TouchDarkAhead},
     {"fx_space_backdrop", &Extras::space_backdrop, "Space backdrop", "Stars, the Milky Way and nebulae in place of the game's own star field", false, TouchSpaceBackdrop},
     {"fx_space_look", &Extras::space_look, "Space film look", "In space: weathered grey hulls, the glow of engines and lasers, the films' grade", false, TouchSpaceLook},
+    {"fx_explosions", &Extras::explosions, "Explosions", "Explosions drawn anew: a fireball, flying sparks, rolling smoke and torn hull", false, TouchExplosions},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -54,7 +55,7 @@ constexpr Switch SWITCHES[] = {
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
                                  "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen",
                                  // (then what a game asks for, under a heading of their own)
-                                 "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look"};
+                                 "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions"};
 // The heading of the switches a game asks for (Switch::touch)
 constexpr const char* FOR_THIS_GAME = "For this game";
 
@@ -62,7 +63,7 @@ constexpr const char* FOR_THIS_GAME = "For this game";
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -126,6 +127,13 @@ bool set_extra(Extras& extras, const std::string& id, int value) {
         return true;
     }
     return false;
+}
+
+uint32_t touches_of(const Extras& extras) {
+    uint32_t on = 0;
+    for (const Switch& w : SWITCHES)
+        if (w.touch && extras.*w.value) on |= w.touch;
+    return on;
 }
 
 bool traces_shadows(const Extras& extras, bool ray_queries) { return extras.shadows && extras.ray_tracing >= 1 && ray_queries; }

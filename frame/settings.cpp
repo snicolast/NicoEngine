@@ -308,6 +308,12 @@ void set_pad_style(PadStyle style) { g_pad_style = uint8_t(style); }
 
 PadStyle pad_style() { return PadStyle(g_pad_style.load()); }
 
+namespace {
+std::atomic<uint32_t> g_touches_on{0};
+}
+void set_touches_on(uint32_t touches) { g_touches_on = touches; }
+uint32_t touches_on() { return g_touches_on.load(); }
+
 std::string pad_input_name(int input, PadStyle style) {
     if (input < 0 || input >= Pad::INPUTS) return "input " + std::to_string(input);
     return style == PadStyle::PlayStation ? PS_INPUTS[input] : PAD_INPUTS[input];

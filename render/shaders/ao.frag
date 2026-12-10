@@ -67,6 +67,11 @@ vec4 traced_open(vec3 p, vec3 n, float noise, int first, int step) {
     bool coloured = ao.gi.x != 0.0;
     vec3 tint = vec3(0.0);
     float radius = ao.params.x;
+    // No more than the depth-based path's largest radius on screen (misc.y
+    // pixels), where the game says so (ao.tune.w, 2): a game of small worlds
+    // (a few units across), where the radius took in whole walls, which were
+    // then grey and grainy
+    if ((int(ao.tune.w) & 2) != 0) radius = min(radius, ao.misc.y * 2.0 * -p.z / (abs(ao.proj.y) * ao.rect.w));
     vec3 origin = p + n * (0.02 + 0.002 * -p.z);
     vec3 t = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n));
     vec3 b = cross(n, t);
@@ -91,7 +96,7 @@ vec4 traced_open(vec3 p, vec3 n, float noise, int first, int step) {
     // ground they stand on, as they do for the screen-space version, which
     // finds them in the depth buffer. Without it, turning the tracing on
     // took that shading off them
-    if (ao.tune.w > 0.0) levels |= RT_ACTOR;
+    if ((int(ao.tune.w) & 1) != 0) levels |= RT_ACTOR;
     float hidden = 0.0;
     int traced = 0;
     for (int pass = 0; pass < 2; pass++) {

@@ -112,6 +112,9 @@ struct R3DViewport {
     // Atmosphere: the viewport showing the game world gets its orientation
     // and a camera position tracked from the scenery
     bool world = false;
+    // Drawn with the world's camera beside the world's own viewport (a
+    // game's actors in a viewport of their own: nico::View::Role::WithWorld)
+    bool with_world = false;
     float world_axes[9] = {};   // world x, y (up), z axes in view space
     float camera[3] = {};       // camera position in the tracked world frame
     float ground = 0;           // world height of the ground around the camera

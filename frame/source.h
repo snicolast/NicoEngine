@@ -76,6 +76,19 @@ struct Look {
     float ao_low = 0.0f, ao_high = 0.0f;
     float ao_traced = 1.3f;
     bool ao_actors = false;
+    // ... its radius by the size of the world (ao_radius 0): that share of
+    // the farthest scenery, and the most it is (1.5 the least)
+    float ao_share = 0.01f;
+    float ao_most = 6.0f;
+    // ... with ray tracing, its rays no longer than the radius the picture's
+    // own occlusion reaches on screen (a game of small worlds, a few units
+    // across, where the radius took in whole walls, grey and grainy)
+    bool ao_traced_cap = false;
+    // ... and whether it falls on the views drawn with the world's camera
+    // beside the world (a game's soldiers and walkers on the ground, in a
+    // view of their own, which it darkened too much; false: they are drawn
+    // after it, and keep the sun's shadows)
+    bool ao_with_world = true;
     // Ray tracing: the models that move are solid to the sun's rays, whole:
     // the clear texels of their cut-out textures and their glass stop them,
     // and they cast from any height (a game of cars: their decals are cut-outs
@@ -107,6 +120,13 @@ struct Look {
     // every ray meets something and nearly all the shade is half-light
     int ao_rays = 20;
     int shadow_rays = 24;
+    // Surface relief (Game::touches, Surface relief): how far from the
+    // camera the textures' light and dark still read as relief, in the
+    // world's units (each pixel of it costs two more texture reads)
+    float relief_reach = 120.0f;
+    // The colour saturation a player starts with (Colour saturation: 1 as
+    // the game drew it)
+    float saturation = 1.0f;
     bool operator==(const Look&) const = default;
 };
 
@@ -300,6 +320,7 @@ enum Touch : uint32_t {
     TouchGlossyBlack = 1u << 6,
     TouchSand = 1u << 7,
     TouchFillGaps = 1u << 8,
+    TouchRelief = 1u << 9,
 };
 // The extras a game starts with (Game::extras, NICO_EXTRAS_*)
 enum ExtrasOn : uint32_t {

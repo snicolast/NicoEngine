@@ -29,6 +29,12 @@ constexpr bool ALPHA_DLAA = nico::Look{}.alpha_dlaa;
 constexpr bool LAMP_TURNS = nico::Look{}.lamp_turns;
 constexpr int AO_RAYS = nico::Look{}.ao_rays;
 constexpr int SHADOW_RAYS = nico::Look{}.shadow_rays;
+constexpr float AO_SHARE = nico::Look{}.ao_share;
+constexpr float AO_MOST = nico::Look{}.ao_most;
+constexpr bool AO_TRACED_CAP = nico::Look{}.ao_traced_cap;
+constexpr bool AO_WITH_WORLD = nico::Look{}.ao_with_world;
+constexpr float RELIEF_REACH = nico::Look{}.relief_reach;
+constexpr float SATURATION = nico::Look{}.saturation;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -50,6 +56,12 @@ constexpr bool alpha_dlaa = ALPHA_DLAA;
 constexpr bool lamp_turns = LAMP_TURNS;
 constexpr int ao_rays = AO_RAYS;
 constexpr int shadow_rays = SHADOW_RAYS;
+constexpr float ao_share = AO_SHARE;
+constexpr float ao_most = AO_MOST;
+constexpr bool ao_traced_cap = AO_TRACED_CAP;
+constexpr bool ao_with_world = AO_WITH_WORLD;
+constexpr float relief_reach = RELIEF_REACH;
+constexpr float saturation = SATURATION;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -72,6 +84,12 @@ inline nico::Look game_look() {
     l.lamp_turns = look::as_read::lamp_turns;
     l.ao_rays = look::as_read::ao_rays;
     l.shadow_rays = look::as_read::shadow_rays;
+    l.ao_share = look::as_read::ao_share;
+    l.ao_most = look::as_read::ao_most;
+    l.ao_traced_cap = look::as_read::ao_traced_cap;
+    l.ao_with_world = look::as_read::ao_with_world;
+    l.relief_reach = look::as_read::relief_reach;
+    l.saturation = look::as_read::saturation;
     return l;
 }
 #else

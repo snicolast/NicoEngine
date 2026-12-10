@@ -458,6 +458,8 @@ nico::Extras Viewer::first_extras() const {
     // (and what not every game starts with: as the game's own program does)
     if (on & nico::ExtrasNightSky) e.night_sky = true;
     if (on & nico::ExtrasShafts) e.shafts = true;
+    // (and the colour saturation the game is calibrated with: its look.h)
+    if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));
     return e;
 }
 
@@ -835,10 +837,10 @@ bool Viewer::use_game(const std::string& folder) {
     textures_dir_ = args_.textures_dir.empty() ? "textures" : args_.textures_dir;
     has_pack_ = source_->set_texture_pack(textures_dir_, renderer_.image_slots());
     pack_ = nico::PackUse::all();
-    extras_ = first_extras();
-    nico::set_touches_on(nico::touches_of(extras_));
     // (how strong they are, as the game is calibrated: its look.h, compiled in)
     look_ = look_saved_ = source_->look();
+    extras_ = first_extras();
+    nico::set_touches_on(nico::touches_of(extras_));
     remember_project();
     say(strf("Calibration: sun %.2f, self-lit %.2f, contrast %.2f, HDR %.2f and %.2f, sky glow %.2f, shadows %.2f to %.0f (Game > Calibrate the effects)",
              look_.sun, look_.self_lit, look_.contrast, look_.hdr_knee, look_.hdr_least, look_.sky_glow, look_.shadow_depth, look_.shadow_range));

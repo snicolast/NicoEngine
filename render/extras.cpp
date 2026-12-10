@@ -13,6 +13,8 @@ namespace {
 
 // (Sega Rally 2's own: its settings_bridge.cpp and app.cpp)
 constexpr float BLOOM[4] = {0.0f, 0.6f, 1.0f, 1.6f};
+// Surface relief: how far the texture's slopes tilt the light (r3d.frag relief_normal)
+constexpr float RELIEF = 2.5f;
 constexpr float SHARPEN = 0.5f;
 constexpr const char* NEEDS_RAYS = "Needs ray tracing on the card: NVIDIA RTX, AMD RX 6000 or newer, Intel Arc";
 
@@ -48,6 +50,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_glossy_black", &Extras::glossy_black, "Glossy black", "Black armour and helmets shine, with the room reflected in them", false, TouchGlossyBlack},
     {"fx_sand", &Extras::sand, "Sand ripples", "Wind ripples and fine grain on the sand, and the dunes' changing colour", false, TouchSand},
     {"fx_fill_gaps", &Extras::fill_gaps, "Fill gaps", "Thin cracks between pieces of scenery are filled instead of flickering", false, TouchFillGaps},
+    {"fx_relief", &Extras::relief, "Surface relief", "The grain of stone, bark, metal and skin stands out under the light, near the camera", false, TouchRelief},
     {"fx_explosions", &Extras::explosions, "Explosions", "Explosions drawn anew: a fireball, flying sparks, rolling smoke and torn hull", false, TouchExplosions},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
@@ -60,7 +63,7 @@ constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_
                                  "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen",
                                  // (then what a game asks for, under a heading of their own)
                                  "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions",
-                                 "fx_glow_light", "fx_glossy_black", "fx_sand", "fx_fill_gaps"};
+                                 "fx_glow_light", "fx_glossy_black", "fx_sand", "fx_fill_gaps", "fx_relief"};
 // The heading of the switches a game asks for (Switch::touch)
 constexpr const char* FOR_THIS_GAME = "For this game";
 
@@ -68,7 +71,7 @@ constexpr const char* FOR_THIS_GAME = "For this game";
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.glow_light = e.glossy_black = e.sand = e.fill_gaps = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.glow_light = e.glossy_black = e.sand = e.fill_gaps = e.relief = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -173,6 +176,12 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.lamp_turns = look.lamp_turns;
     l.ao_rays = std::clamp(look.ao_rays, 1, 64);
     l.shadow_rays = std::clamp(look.shadow_rays, 4, 64);
+    l.ao_share = std::clamp(look.ao_share, 0.001f, 0.2f);
+    l.ao_most = std::clamp(look.ao_most, 1.5f, 50.0f);
+    l.ao_traced_cap = look.ao_traced_cap;
+    l.ao_with_world = look.ao_with_world;
+    l.relief = e.relief ? RELIEF : 0.0f;
+    l.relief_reach = std::clamp(look.relief_reach, 10.0f, 2000.0f);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa, l.night_lights = e.night_lights, l.dark_ahead = e.dark_ahead;
     l.space_backdrop = e.space_backdrop, l.space_look = e.space_look;
     l.glow_light = e.glow_light, l.glossy_black = e.glossy_black, l.sand = e.sand, l.fill_gaps = e.fill_gaps;
@@ -229,11 +238,23 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr int AO_RAYS = %d;\n\n"
                "// SHADOW_RAYS: traced sun shadows: the rays over the sun's disc at a soft edge (under 8: the four on its rim)\n"
                "constexpr int SHADOW_RAYS = %d;\n\n"
+               "// AO_SHARE, AO_MOST: ambient occlusion by the size of the world: that share of its farthest scenery, at most so many units\n"
+               "constexpr float AO_SHARE = %.3ff;\n"
+               "constexpr float AO_MOST = %.1ff;\n\n"
+               "// AO_TRACED_CAP: ambient occlusion with ray tracing: the rays no longer than its radius on screen (small worlds)\n"
+               "constexpr bool AO_TRACED_CAP = %s;\n\n"
+               "// AO_WITH_WORLD: ambient occlusion: it falls on the views drawn with the world's camera beside it too\n"
+               "constexpr bool AO_WITH_WORLD = %s;\n\n"
+               "// RELIEF_REACH: surface relief: how far from the camera the textures read as relief, in the world's units\n"
+               "constexpr float RELIEF_REACH = %.1ff;\n\n"
+               "// SATURATION: the colour saturation a player starts with (1: as the game drew it)\n"
+               "constexpr float SATURATION = %.2ff;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
             look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false",
-            look.ao_rays, look.shadow_rays);
+            look.ao_rays, look.shadow_rays, look.ao_share, look.ao_most, look.ao_traced_cap ? "true" : "false",
+            look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation);
     return fclose(f) == 0;
 }
 

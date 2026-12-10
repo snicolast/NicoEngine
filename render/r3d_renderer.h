@@ -218,6 +218,17 @@ public:
     // above the ground between which it fades out (high 0: at no height); and
     // how much the hidden share of the traced rays darkens; and whether
     // those rays also meet the models that move (the tracer's third level)
+    // ... by the size of the world (no radius of the game's own): that share of
+    // its farthest scenery, at most `most` units; the traced rays no longer
+    // than its radius on screen (cap); and whether it falls on the views
+    // drawn with the world's camera beside it (with_world; false: their
+    // opaque surfaces are drawn after it)
+    void set_occlusion_reach(float share, float most, bool cap, bool with_world) {
+        ao_share_ = share, ao_most_ = most, ao_traced_cap_ = cap, ao_with_world_ = with_world;
+    }
+    // Surface relief (Extras::relief): how far the textures' slopes tilt the
+    // light (0: off), out to `reach` world units from the camera
+    void set_relief(float strength, float reach) { relief_ = strength, relief_reach_ = reach; }
     void set_occlusion_look(float radius, float low, float high, float traced, bool actors) {
         ao_look_radius_ = radius, ao_look_low_ = low, ao_look_high_ = high, ao_look_traced_ = traced;
         ao_look_actors_ = actors;
@@ -494,6 +505,9 @@ private:
     float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;
+    float ao_share_ = 0.01f, ao_most_ = 6.0f;
+    bool ao_traced_cap_ = false, ao_with_world_ = true;
+    float relief_ = 0, relief_reach_ = 120;
     int ao_rays_ = 20, sun_rays_ = 24;
     bool actors_solid_ = true;
     bool reflections_ = true;

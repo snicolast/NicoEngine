@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 13: what a game gives the engine.
+/* Nico Engine's game API, version 14: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -33,7 +33,9 @@
  * a sky dome the game leaves out (NicoFrameView::open_sky), the gaps between
  * pieces of scenery filled (NICO_TOUCH_FILL_GAPS), and which of the
  * renderer's extras a game starts with (NicoGame::extras, NICO_EXTRAS_*).
- * A game says the version it
+ * Version 14 adds surface relief (NICO_TOUCH_RELIEF) and more of a game's
+ * calibration (NicoLook: the occlusion by the size of its worlds, the
+ * saturation a player starts with). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -47,7 +49,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 13
+#define NICO_GAME_API_VERSION 14
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -138,6 +140,9 @@ enum { NICO_TOUCH_GLOW_LIGHT = 1u << 5, NICO_TOUCH_GLOSSY_BLACK = 1u << 6, NICO_
 /* From version 13: thin gaps between the pieces the scenery is built of,
  * which let what is behind through as flickering lines, filled */
 enum { NICO_TOUCH_FILL_GAPS = 1u << 8 };
+/* From version 14: the textures' light and dark read as relief under the
+ * light, near the camera (NicoLook::relief_reach) */
+enum { NICO_TOUCH_RELIEF = 1u << 9 };
 
 /* NicoGame::extras: the renderer's extras a game starts with where a player
  * never said. NICO_EXTRAS_ALL: those of nico::Extras::all() (any nonzero
@@ -574,6 +579,9 @@ typedef struct NicoLook {
     float ao_radius, ao_low, ao_high, ao_traced;
     int32_t ao_actors, actors_solid, alpha_dlaa, lamp_turns;
     int32_t ao_rays, shadow_rays;
+    /* From version 14 (an older game's are the engine's own) */
+    float ao_share, ao_most, relief_reach, saturation;
+    int32_t ao_traced_cap, ao_with_world;
 } NicoLook;
 
 /* A thing the game places in its world by itself, from a table of its own

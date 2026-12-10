@@ -9,6 +9,16 @@
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
+// The hooks a game's game_scene.h may leave out (side_rows) are looked for
+// below as game::name(...). A qualified name is looked up where the template
+// is written, so clang refuses one the namespace does not declare at all:
+// this stand-in, which nothing can call, makes the name exist and lets the
+// game's own overload, or none, decide.
+namespace game {
+struct AdapterNoHook {};
+float side_rows(AdapterNoHook);
+}   // namespace game
+
 namespace {
 
 using nico::Material;

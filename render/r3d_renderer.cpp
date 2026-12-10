@@ -80,6 +80,7 @@ struct AtmosphereUniform {
     float weather[4];
     float tone[4];   // x: the contrast curve's share (set_contrast); y: fogged scenery's glow (sky_glow_share)
     float spot2[4];  // the other player's lamp (set_lamp_turns): as spot (z 0: none)
+    float surfaces[4];   // x: surface rules on (set_surfaces); y, z: the dark ahead's distance and amount (R3DScene::dark_far)
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -649,7 +650,7 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     if (d.prepass) stages[1].pSpecializationInfo = &prepass_info;
 
     VkVertexInputBindingDescription binding{0, sizeof(R3DVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attrs[9] = {
+    VkVertexInputAttributeDescription attrs[10] = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(R3DVertex, pos)},
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(R3DVertex, nrm)},
         {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(R3DVertex, uv)},
@@ -659,12 +660,13 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
         {6, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(R3DVertex, shade)},
         {7, 0, VK_FORMAT_R32_UINT, offsetof(R3DVertex, replace)},
         {8, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(R3DVertex, prev)},
+        {9, 0, VK_FORMAT_R32_UINT, offsetof(R3DVertex, surface)},
     };
     VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     if (d.vertex_input) {
         vi.vertexBindingDescriptionCount = 1;
         vi.pVertexBindingDescriptions = &binding;
-        vi.vertexAttributeDescriptionCount = 9;
+        vi.vertexAttributeDescriptionCount = 10;
         vi.pVertexAttributeDescriptions = attrs;
     }
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -2121,6 +2123,18 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         }
         u.spot_color[3] = w->spot_start;
         u.spot_fog[3] = w->spot_extent;
+    }
+    // The renderer's own rules for marked surfaces, and the dark ahead: eased
+    // in and out (a few frames without it, as the game builds the next
+    // stretch, cannot make it blink), its distance eased towards the frame's
+    u.surfaces[0] = surfaces_ ? 1.0f : 0.0f;
+    {
+        const float ahead = surfaces_ && w && scene_ ? scene_->dark_far : 0.0f;   // (not `far`: a word of windows.h)
+        dark_amount_ += std::clamp((ahead > 0 ? 1.0f : 0.0f) - dark_amount_, -0.03f, 0.03f);
+        if (ahead > 0) dark_far_ = dark_far_ > 0 ? dark_far_ + 0.1f * (ahead - dark_far_) : ahead;
+        if (dark_amount_ <= 0) dark_far_ = 0;
+        u.surfaces[1] = dark_amount_ > 0 ? dark_far_ : 0.0f;
+        u.surfaces[2] = dark_amount_;
     }
     // Fill light on the player's car where the traced bounce is not there
     // (r3d.frag; NICO_CAR_FILL=without,with to compare, 0 = none)

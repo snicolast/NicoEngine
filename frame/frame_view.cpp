@@ -227,6 +227,7 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     }
     out.placed_count = placed_.size(), out.placed = placed_.empty() ? nullptr : placed_.data();
     out.fade = f.fade;
+    out.dark_far = f.dark_far;
 }
 
 void FrameReader::read(const NicoFrameView& v, Frame& out) {
@@ -311,6 +312,7 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
         to.lit_to = p.lit_to;
     }
     out.fade = v.fade;
+    out.dark_far = v.dark_far;
 }
 
 void view_images(const std::vector<Image>& images, std::vector<NicoImage>& out) {

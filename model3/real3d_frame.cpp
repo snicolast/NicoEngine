@@ -39,6 +39,17 @@ Material material_of(const R3DVertex& x) {
     return m;
 }
 
+// The distance where a viewport's scenery has faded into the dark ahead, for
+// a builder whose viewport says it (depth_fade); 0 for one that does not
+template <class V>
+auto dark_far_of(const V& v, int) -> decltype(float(v.depth_fade)) {
+    return v.depth_fade;
+}
+template <class V>
+float dark_far_of(const V&, long) {
+    return 0.0f;
+}
+
 // The frame's materials while its vertices are read: one for each kind of
 // surface that is met
 class Materials {
@@ -125,6 +136,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     const R3DViewport* world = nullptr;
     for (const R3DViewport& v : scene.viewports)
         if (v.world) world = &v;
+    out.dark_far = world ? dark_far_of(*world, 0) : 0.0f;
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
         nico::View view;
@@ -235,6 +247,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.behind_scroll = nullptr;
         out.over = nullptr;
         out.fade = 0;
+        out.dark_far = 0;
         return;
     }
     game::bands(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out.bands);

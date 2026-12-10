@@ -83,6 +83,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_rim_light(l.rim);
     r3d_.set_modern_torch(l.torch);
     r3d_.set_night_sky(l.night_sky);
+    r3d_.set_surfaces(l.surfaces);
     r3d_.set_light_shafts(l.shafts ? 1.0f : 0.0f);
     // (weather 0: the game's, as it asks for one: set_game_weather; none, its
     // own light, R3DWeather::preset's default)

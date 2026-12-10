@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 7: what a game gives, which game gives it today, and how each piece
+version 8: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,29 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 8 adds: surfaces drawn anew
+
+A game's own renderer often drew a few of its surfaces its own way: what the
+surface is stays the game's, how it is drawn is the engine's. Version 8 gives
+the first two of those rules, both under the Effects page's Remade surfaces
+switch (`fx_surfaces`, off by default):
+
+- **A surface's rule** (`NICO_MAT_SURFACE_MASK` in a material's flags, a
+  `NicoSurface`; `nico::Material::Surface`). `NICO_SURFACE_NIGHT_LIGHTS` is
+  a world seen from space: lit on the side the sun faces, dark on the other
+  with specks of light in the darker parts of its texture, and a thin rim of
+  light at its edge. A game marks such a surface in its `traits()`; the
+  bits are ones no material of an older version sets.
+- **The dark ahead** (`NicoFrameView::dark_far`, `nico::Frame::dark_far`):
+  the distance at which the world's scenery has faded to black, for a place
+  that should end in the dark (a long corridor built a stretch at a time,
+  its new stretch appearing at the far end). The renderer eases it in and
+  out. The board's adapter reads it from the world viewport's
+  `depth_fade` when the game's builder has one.
+
+`dark_far` ends `NicoFrameView`: the engine clears the view before a game
+fills it, so a game of an older version leaves it 0, no dark.
 
 ## What version 7 adds: the lever
 

@@ -19,6 +19,7 @@ layout(location = 7) flat in uint replace;
 layout(location = 8) in vec4 clip_now;
 layout(location = 9) in vec4 clip_before;
 layout(location = 10) in vec4 dust_light;   // DUST: the light bounced onto it (rgb) and how much of the sun reaches it (a), r3d.vert
+layout(location = 11) flat in uint surface;  // the renderer's own rule for it (R3DVertex::surface, SURFACE_* in r3d_texture.glsl)
 
 layout(set = 0, binding = 0) uniform usampler2D texture_ram;   // 2048x2048 R16_UINT
 layout(set = 0, binding = 1) uniform sampler2D replacements[];   // texture pack, RGBA8 with mips
@@ -818,7 +819,34 @@ void main() {
                 light += atm.spot_color.rgb * lobe;
             }
         }
+        // A world seen from space (SURFACE_NIGHT_LIGHTS; not in the
+        // original): a sunlit half and a night half almost black, a thin
+        // bright edge along the lit limb, and on the night side specks of
+        // warm light in its darker texels (its cities, its trenches): one
+        // texel in some seventy, their average glow where the texels are
+        // smaller than a pixel
+        vec3 night_lights = vec3(0.0);
+        if (atm.surfaces.x > 0.0 && surface == SURFACE_NIGHT_LIGHTS && length(n) > 0.0 && length(vp.sun.xyz) > 0.01) {
+            vec3 nn = normalize(n);
+            float ndl = dot(nn, normalize(vp.sun.xyz));
+            float day = smoothstep(-0.08, 0.35, ndl);
+            light = vec3(0.035, 0.04, 0.055) + day * (light * 1.25 + vec3(0.05));
+            float limb = pow(1.0 - clamp(dot(nn, normalize(-view_pos)), 0.0, 1.0), 3.0);
+            light += limb * smoothstep(-0.1, 0.5, ndl) * vec3(0.55, 0.6, 0.7);
+            ivec2 size = ivec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
+            vec2 st = uv * vec2(size);
+            vec2 cell = floor(st);
+            float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+            float dark = 1.0 - smoothstep(0.22, 0.42, dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)));
+            float speck = step(0.985, h) * dark * (1.0 - smoothstep(0.25, 0.5, length(fract(st) - 0.5)));
+            // (texels to a pixel from the derivatives taken in uniform control flow, main's first lines)
+            float texel_px = max(length(duv_dx * vec2(size)), length(duv_dy * vec2(size))) / lod_scale;
+            speck = mix(speck, 0.015 * 0.35 * dark, clamp(texel_px - 0.7, 0.0, 1.0));
+            float tint = fract(h * 7.31);
+            night_lights = (1.0 - day) * speck * 2.4 * mix(vec3(1.0, 0.72, 0.38), vec3(1.0, 0.9, 0.7), step(0.8, tint));
+        }
         c.rgb *= light;
+        c.rgb += night_lights;
         c.rgb += glint * atm.spot_color.rgb * TORCH_TINT;
         if ((flags & SPECULAR) != 0u) {
             uint shin = (flags >> 10) & 3u;
@@ -921,6 +949,13 @@ void main() {
     if ((flags & WORLD) != 0u && atm.haze.a > 0.0) {
         c.rgb = distance_haze(c.rgb, view_pos, fog);
         if ((flags & APPEARS) != 0u) c.rgb = haze_appears(c.rgb, view_pos, float(flags >> 26u) / 63.0);
+    }
+    // The world fading into the dark ahead where the game says so (not in
+    // the original): scenery it adds a stretch at a time at its far end (a
+    // trench) comes out of the black instead of popping up
+    if ((flags & WORLD) != 0u && atm.surfaces.y > 0.0) {
+        float far = atm.surfaces.y;
+        c.rgb *= 1.0 - atm.surfaces.z * smoothstep(0.35 * far, 0.95 * far, length(view_pos));
     }
     // Opaque pass: the colour written is always solid, since a filtered alpha
     // would let the 2D background show through. With MSAA, alpha-tested edges

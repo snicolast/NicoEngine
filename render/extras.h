@@ -34,6 +34,10 @@ struct Extras {
     bool bounced = false;      // the sun's light bounced once off the world (with ray tracing)
     bool soft = false;         // dust and smoke fade where they meet what is behind them
     bool hdr = false;          // light above white is kept and rolled off, the exposure adapts
+    // The renderer's own rules for the surfaces a game marks (a world seen
+    // from space with its night side and lights: Material::Surface), and the
+    // scenery fading into the dark ahead where a game says so (Frame::dark_far)
+    bool surfaces = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -99,6 +103,7 @@ struct ExtraLevels {
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
+    bool surfaces = false;
     bool rim = false, torch = false, night_sky = false, shafts = false;
     int weather = 0, rain = 0;   // as Extras'
     bool lightning = false;

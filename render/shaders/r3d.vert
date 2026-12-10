@@ -18,6 +18,7 @@ layout(location = 5) in uint in_flags;
 layout(location = 6) in vec3 in_params;  // fixed shade, fog intensity, specular coefficient
 layout(location = 7) in uint in_replace; // texture pack slot (0 = original texture)
 layout(location = 8) in vec3 in_prev;    // position in the previous game frame
+layout(location = 9) in uint in_surface; // the renderer's own rule for the surface (R3DVertex::surface)
 
 layout(push_constant) uniform Viewport {
     mat4 proj;
@@ -42,6 +43,7 @@ layout(location = 7) flat out uint replace;
 layout(location = 8) out vec4 clip_now;    // this image and the previous one, for motion vectors
 layout(location = 9) out vec4 clip_before;
 layout(location = 10) out vec4 dust_light; // DUST: the light bounced onto it (rgb), how much of the sun reaches it (a)
+layout(location = 11) flat out uint surface;
 
 #ifdef RAY_TRACING
 layout(set = 0, binding = 0) uniform usampler2D texture_ram;
@@ -102,6 +104,7 @@ void main() {
     flags = in_flags;
     params = in_params;
     replace = in_replace;
+    surface = in_surface;
     gl_Position = vp.proj * vec4(pos, 1.0);
     vec4 before = vp.proj * vec4(mix(in_prev, in_pos, vp.params.w), 1.0);
     clip_now = gl_Position;

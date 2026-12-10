@@ -96,20 +96,21 @@ needs them: the world's objects (`Live::objects`) and the light before a build
 
 A game's own renderer often drew a few of its surfaces its own way: what the
 surface is stays the game's, how it is drawn is the engine's. Version 8 gives
-the first two of those rules, both under the Effects page's Remade surfaces
-switch (`fx_surfaces`, off by default):
+the first two of those rules, each under a switch of its own on the Effects
+page (off by default):
 
 - **A surface's rule** (`NICO_MAT_SURFACE_MASK` in a material's flags, a
   `NicoSurface`; `nico::Material::Surface`). `NICO_SURFACE_NIGHT_LIGHTS` is
   a world seen from space: lit on the side the sun faces, dark on the other
   with specks of light in the darker parts of its texture, and a thin rim of
-  light at its edge. A game marks such a surface in its `traits()`; the
-  bits are ones no material of an older version sets.
+  light at its edge (Night side lights, `fx_night_lights`). A game marks
+  such a surface in its `traits()`; the bits are ones no material of an
+  older version sets.
 - **The dark ahead** (`NicoFrameView::dark_far`, `nico::Frame::dark_far`):
   the distance at which the world's scenery has faded to black, for a place
   that should end in the dark (a long corridor built a stretch at a time,
-  its new stretch appearing at the far end). The renderer eases it in and
-  out. The board's adapter reads it from the world viewport's
+  its new stretch appearing at the far end; Fade into the dark,
+  `fx_dark_ahead`). The renderer eases it in and out. The board's adapter reads it from the world viewport's
   `depth_fade` when the game's builder has one.
 
 `dark_far` ends `NicoFrameView`: the engine clears the view before a game

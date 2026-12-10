@@ -80,7 +80,7 @@ struct AtmosphereUniform {
     float weather[4];
     float tone[4];   // x: the contrast curve's share (set_contrast); y: fogged scenery's glow (sky_glow_share)
     float spot2[4];  // the other player's lamp (set_lamp_turns): as spot (z 0: none)
-    float surfaces[4];   // x: surface rules on (set_surfaces); y, z: the dark ahead's distance and amount (R3DScene::dark_far)
+    float surfaces[4];   // x: night lights on (set_night_lights); y, z: the dark ahead's distance and amount (set_dark_ahead, R3DScene::dark_far)
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2127,9 +2127,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // The renderer's own rules for marked surfaces, and the dark ahead: eased
     // in and out (a few frames without it, as the game builds the next
     // stretch, cannot make it blink), its distance eased towards the frame's
-    u.surfaces[0] = surfaces_ ? 1.0f : 0.0f;
+    u.surfaces[0] = night_lights_ ? 1.0f : 0.0f;
     {
-        const float ahead = surfaces_ && w && scene_ ? scene_->dark_far : 0.0f;   // (not `far`: a word of windows.h)
+        const float ahead = dark_ahead_ && w && scene_ ? scene_->dark_far : 0.0f;   // (not `far`: a word of windows.h)
         dark_amount_ += std::clamp((ahead > 0 ? 1.0f : 0.0f) - dark_amount_, -0.03f, 0.03f);
         if (ahead > 0) dark_far_ = dark_far_ > 0 ? dark_far_ + 0.1f * (ahead - dark_far_) : ahead;
         if (dark_amount_ <= 0) dark_far_ = 0;

@@ -434,7 +434,8 @@ static void test_extras() {
             {"fx_rain", 1, ex([](Extras& x) { x.rain = 1; }), lv([](ExtraLevels& l) { l.rain = 1; })},
             {"fx_rain", 2, ex([](Extras& x) { x.rain = 2; }), lv([](ExtraLevels& l) { l.rain = 2; })},
             {"fx_lightning", 1, ex([](Extras& x) { x.lightning = true; }), lv([](ExtraLevels& l) { l.lightning = true; })},
-            {"fx_surfaces", 1, ex([](Extras& x) { x.surfaces = true; }), lv([](ExtraLevels& l) { l.surfaces = true; })},
+            {"fx_night_lights", 1, ex([](Extras& x) { x.night_lights = true; }), lv([](ExtraLevels& l) { l.night_lights = true; })},
+            {"fx_dark_ahead", 1, ex([](Extras& x) { x.dark_ahead = true; }), lv([](ExtraLevels& l) { l.dark_ahead = true; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -479,7 +480,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 24);
+    CHECK(page.size() == 25);
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);

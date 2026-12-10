@@ -37,7 +37,8 @@ constexpr Switch SWITCHES[] = {
     {"fx_night_sky", &Extras::night_sky, "Night sky", "Faint moonlit clouds on a deep blue behind dark scenes the game leaves black", false},
     {"fx_shafts", &Extras::shafts, "Light shafts", "Shafts of sunlight stream out between trees and silhouettes when the sun is in view", false},
     {"fx_lightning", &Extras::lightning, "Lightning", "Lightning flashes and bolts in storms, in the game's own rain and its grey fog", false},
-    {"fx_surfaces", &Extras::surfaces, "Remade surfaces", "Surfaces the game marks drawn anew, such as a world's night side with its lights", false},
+    {"fx_night_lights", &Extras::night_lights, "Night side lights", "A planet or station seen from space: its night side dark, with its lights", false},
+    {"fx_dark_ahead", &Extras::dark_ahead, "Fade into the dark", "Scenery far ahead fades to black where the game asks (a trench) instead of popping in", false},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -46,13 +47,13 @@ constexpr Switch SWITCHES[] = {
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_surfaces", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
+                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_night_lights", "fx_dark_ahead", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
 
 }   // namespace
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.surfaces = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -149,7 +150,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.lamp_turns = look.lamp_turns;
     l.ao_rays = std::clamp(look.ao_rays, 1, 64);
     l.shadow_rays = std::clamp(look.shadow_rays, 4, 64);
-    l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa, l.surfaces = e.surfaces;
+    l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa, l.night_lights = e.night_lights, l.dark_ahead = e.dark_ahead;
     l.car_probes = e.car_probes, l.car_shadows = e.car_shadows;
     l.rim = e.rim, l.torch = e.torch, l.night_sky = e.night_sky, l.shafts = e.shafts;
     l.weather = std::clamp(e.weather, 0, int(std::size(R3DWeather::NAMES))), l.rain = std::clamp(e.rain, 0, 2);

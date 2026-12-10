@@ -927,13 +927,21 @@ if(NICO_TESTS)
     endif()
     # The Model 3 board kit (model3/board/) running a stand-in program
     add_executable(model3_board_test tests/model3_board_test.cpp model3/board/board.cpp model3/board/eeprom.cpp
-        model3/board/jtag.cpp model3/board/disk_writer.cpp model3/board/r3d_memory.cpp)
+        model3/board/jtag.cpp model3/board/disk_writer.cpp model3/board/scsi53c810.cpp model3/board/r3d_memory.cpp)
     target_include_directories(model3_board_test PRIVATE model3/board tests/model3_board)
     if(NOT WIN32)
         find_package(Threads REQUIRED)
         target_link_libraries(model3_board_test PRIVATE Threads::Threads)
     endif()
     add_test(NAME model3_board COMMAND model3_board_test)
+    # The same kit as a Step 1.5 board (the 53C810, the CROM's layout, a game's saved states)
+    add_executable(model3_board_step1_test tests/model3_board_step1_test.cpp model3/board/board.cpp model3/board/eeprom.cpp
+        model3/board/jtag.cpp model3/board/disk_writer.cpp model3/board/scsi53c810.cpp model3/board/r3d_memory.cpp)
+    target_include_directories(model3_board_step1_test PRIVATE model3/board tests/model3_board)
+    if(NOT WIN32)
+        target_link_libraries(model3_board_step1_test PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME model3_board_step1 COMMAND model3_board_step1_test)
     # Its sound board (model3/sound/): the 68000 (Musashi, its opcode tables
     # made by its own generator) and the two SCSPs, with a stand-in program
     set(musashi ${CMAKE_CURRENT_SOURCE_DIR}/third_party/musashi)

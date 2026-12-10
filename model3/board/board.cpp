@@ -1,6 +1,9 @@
 // The Model 3 board of the engine's kit (board.h). Taken from Star Wars
-// Trilogy's emulator (its src/runtime/runtime.cpp, Step 2.1), with what was
-// that game's own left to the game (BoardGame) and nothing of Windows.
+// Trilogy's emulator (its src/runtime/runtime.cpp, Step 2.1) and The Lost
+// World's (Step 1.5: the 53C810, the CROM's layout, the plain memories' quick
+// way, the 2D layers' pages copied only when written, the game's states),
+// with what was each game's own left to the game (BoardGame) and nothing of
+// Windows.
 #include "board.h"
 
 #include <algorithm>
@@ -15,8 +18,12 @@
 #include <unordered_set>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <pthread.h>
@@ -24,6 +31,7 @@
 
 #include "fns.h"     // the game's recompiled program (build/gen): g_fn_table
 #include "jtag.h"
+#include "scsi53c810.h"
 
 // ---- What the recompiled code shares with the board (ppc_rt.h) ----
 Ctx g_ctx;
@@ -32,6 +40,7 @@ uint8_t g_trace_bits[512];
 uint32_t g_recent_fn[64];
 uint32_t g_recent_idx = 0;
 bool g_fast_idle = false;   // with board_set_fast: idle loops skip to the next event
+std::atomic<bool> g_idle_call{false};   // board_call_idle: idle loops call rt_idle
 
 namespace model3 {
 
@@ -45,6 +54,7 @@ BoardInputs g_inputs;
 BoardShared g_shared;
 Eeprom93C46 g_eeprom;
 Jtag g_jtag;
+Ncr53c810 g_scsi;   // Step 1.x
 std::vector<uint8_t> g_ram_buf;
 
 uint64_t g_frame = 0;   // the game's vblanks
@@ -85,7 +95,11 @@ std::map<uint32_t, uint32_t> g_pci_cfg;
 std::unordered_map<uint32_t, std::vector<uint8_t>> g_dev;
 std::vector<uint8_t> g_texture_fifo;     // the part not yet uploaded
 std::unordered_set<uint32_t> g_r3d_dirty;   // pages touched since the last frame
+uint32_t g_r3d_last_dirty = 0xFFFFFFFF;     // a page known to be in g_r3d_dirty
 uint64_t g_r3d_frames = 0;
+// The 2D layers' pages written since the last copy (video_snapshot), one bit each
+uint32_t g_tilegen_dirty = (1u << TILEGEN_PAGES) - 1;
+static_assert(TILEGEN_PAGES <= 32);
 
 std::map<uint32_t, uint64_t> g_missing;   // called functions that do not exist
 std::map<uint32_t, uint64_t> g_bad;       // untranslated instructions
@@ -102,6 +116,8 @@ std::vector<uint32_t>* g_read_log = nullptr;
 
 uint32_t le32_at(const uint8_t* p) { return uint32_t(p[0]) | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
 
+bool step1() { return g_cfg.step < 20; }
+
 uint8_t* dev_ptr(uint32_t a) {
     static uint32_t last_key = 0xFFFFFFFF;
     static uint8_t* last_page = nullptr;
@@ -114,10 +130,37 @@ uint8_t* dev_ptr(uint32_t a) {
     return last_page + (a & 0xFFFF);
 }
 
-// The fixed CROM fills the top 8 MB (0xFF800000-0xFFFFFFFF); below it, the
-// 0xFF000000 window shows one 8 MB bank of the banked CROM, the inverted low
-// nibble of system register 0x08
+// The 2D layers' pages, marked as the game writes them
+inline void mark_tilegen_dirty(uint32_t a) {
+    uint32_t page = (a - 0xF1000000u) >> 16;   // (huge below the 2D layers)
+    if (page < TILEGEN_PAGES) g_tilegen_dirty |= 1u << page;
+}
+// The game writes a Real3D page many times in a row: the set is only touched
+// when the page changes
+inline void mark_r3d_dirty(uint32_t page) {
+    if (page == g_r3d_last_dirty) return;
+    g_r3d_dirty.insert(page);
+    g_r3d_last_dirty = page;
+}
+
+// The CROM. Step 2.x: the fixed CROM fills the top 8 MB (0xFF800000-
+// 0xFFFFFFFF); below it, the 0xFF000000 window shows one 8 MB bank of the
+// banked CROM, the inverted low nibble of system register 0x08. Step 1.x: the
+// fixed CROM is smaller (2 MB: 0xFFE00000 up), the first 6 MB of the banked
+// CROM fill the rest of the top 8 MB, and the window's bank is the inverted
+// low three bits
 const uint8_t* rom_ptr(uint32_t a) {
+    if (step1()) {
+        const uint32_t fixed = uint32_t(0 - std::min<size_t>(g_rom.crom.size(), 0x800000));
+        if (a >= fixed && fixed) return &g_rom.crom[a - fixed];
+        if (a >= 0xFF800000 && !g_rom.banked.empty()) return &g_rom.banked[(a - 0xFF800000) % g_rom.banked.size()];
+        if (a >= 0xFF000000 && !g_rom.banked.empty()) {
+            uint32_t bank = (~*dev_ptr(0xF0100008)) & 0x7;
+            size_t off = size_t(bank) * 0x800000 + (a - 0xFF000000);
+            return &g_rom.banked[off % g_rom.banked.size()];
+        }
+        return nullptr;
+    }
     if (a >= 0xFF800000) return g_rom.crom.empty() ? nullptr : &g_rom.crom[(a - 0xFF800000) % g_rom.crom.size()];
     if (a >= 0xFF000000 && !g_rom.banked.empty()) {
         uint32_t bank = (~*dev_ptr(0xF0100008)) & 0xF;
@@ -127,11 +170,29 @@ const uint8_t* rom_ptr(uint32_t a) {
     return nullptr;
 }
 
+// Plain device memories, where nothing in dev_read8 / dev_write8 reacts to
+// an access besides the dirty pages and the FIFO's stream: the Real3D's
+// culling and polygon memories (0x8C, 0x8E, 0x98), the texture FIFO (0x94)
+// and the 2D layers' memory and palette (below their registers at
+// 0xF1180000). Whole halfwords and words go in and out at once there, byte
+// for byte as the byte path would (and never through BoardGame::read8 /
+// write8); n bytes from a, within one 64 KB page
+enum class Plain { No, R3D, Fifo, Memory };
+inline Plain plain_memory(uint32_t a, uint32_t n) {
+    if ((a & 0xFFFF) > 0x10000 - n) return Plain::No;   // runs into the next page
+    switch (a >> 24) {
+    case 0x8C: case 0x8E: case 0x98: return Plain::R3D;
+    case 0x94: return Plain::Fifo;
+    case 0xF1: return a < 0xF1180000 ? Plain::Memory : Plain::No;
+    default: return Plain::No;
+    }
+}
+
 // Step 2.x boards decode the system devices (inputs, MIDI, backup RAM, system
 // registers, RTC, security) at 0xFExxxxxx as a mirror of 0xF0xxxxxx; the
 // MPC106's configuration registers sit inside that mirror
 uint32_t io_addr(uint32_t a) {
-    if ((a >> 24) != 0xFE) return a;
+    if ((a >> 24) != 0xFE || step1()) return a;
     if (a >= 0xFEC00000 && a < 0xFEE00000) return 0xF0800CF8 + (a & 3);   // MPC106 CONFIG_ADDR
     if (a >= 0xFEE00000 && a < 0xFEF00000) return 0xF0C00CFC + (a & 3);   // MPC106 CONFIG_DATA
     return 0xF0000000 | (a & 0x00FFFFFF);
@@ -139,6 +200,11 @@ uint32_t io_addr(uint32_t a) {
 
 uint32_t pci_read(uint32_t cfg) {
     uint32_t dev = (cfg >> 11) & 0x1F, reg = cfg & 0xFC;
+    if (reg == 0 && step1()) {   // (no game of it was seen to ask for the bridge itself: none answers)
+        if (dev == 0x0D) return 0x16C311DB;   // Real3D Pro-1000, Step 1.x
+        if (dev == 0x0E) return 0x00011000;   // NCR 53C810
+        return 0xFFFFFFFF;
+    }
     if (reg == 0) {
         if (dev == 0x00) return 0x00021057;   // the bridge itself: Motorola MPC106
         if (dev == 0x0D) return 0x178611DB;   // Real3D Pro-1000, Step 2.x
@@ -239,11 +305,11 @@ uint8_t dev_read8(uint32_t a) {
     a = io_addr(a);
     uint8_t v;
     if (g_game->read8(a, v)) return v;
-    if ((a >> 8) == 0xF01A00) return security_read(a);
+    if ((a >> 8) == 0xF01A00 && !step1()) return security_read(a);
     if (a == 0xF0100018) return g_irq_state;
     if (a == 0xF0100014) return g_irq_enable;
     if (a == 0xF010001C) return 0xFF;
-    if (a == 0xF0100010) return g_jtag.read();
+    if (a == 0xF0100010 && !step1()) return g_jtag.read();
     if (a == 0xF0080000) return 0x00;   // MIDI data port
     if (a == 0xF0080004) return 0x83;   // MIDI control port
     if ((a >> 16) == 0xF014) return rtc_read(a);
@@ -266,6 +332,7 @@ uint8_t dev_read8(uint32_t a) {
         uint32_t cfg = pci_read(le32_at(dev_ptr(0xF0800CF8)));
         return uint8_t(cfg >> (8 * (a - 0xF0C00CFC)));
     }
+    if (a >= 0xC1000000 && a < 0xC1000100 && step1() && g_scsi.read8(a & 0xFF, v)) return v;
     return *dev_ptr(a);
 }
 
@@ -286,7 +353,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     }
     if (a == 0xF0100014) { g_irq_enable = v; g_ctx.next_event = g_ctx.cycles; }
     if (a == 0xF0100018) g_irq_state &= ~v;   // acknowledge
-    if (a == 0xF010000C) g_jtag.write(v);
+    if (a == 0xF010000C && !step1()) g_jtag.write(v);
     if (a == 0xF1180010) g_irq_state &= ~v;   // tilegen IRQ acknowledge register (LE low byte)
     if (a == 0xF0080000) {                    // MIDI byte to the sound board
         g_irq_state &= ~0x40;
@@ -299,14 +366,16 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF0040000) g_eeprom.write_pins(v);
     if (a == 0xF004003C) g_adc_channel = v & 7;
     *dev_ptr(a) = v;
+    mark_tilegen_dirty(a);
     if (a == 0xF0C00CFF)
         g_pci_cfg[le32_at(dev_ptr(0xF0800CF8)) & 0xFFFFFFFC] = le32_at(dev_ptr(0xF0C00CFC));
+    if (a >= 0xC1000000 && a < 0xC1000100 && step1()) g_scsi.wrote8(a & 0xFF, v, dev_ptr(0xC1000000));
     // 0x94000000 is a texture FIFO: the whole stream is stored in order
     if ((a >> 24) == 0x94) g_texture_fifo.push_back(v);
     // 0x90000000: texture port, three words (source, header, trigger) per upload
     if ((a >> 24) == 0x90 && (a & 3) == 3) texture_port_word(le32_at(dev_ptr(a & ~3u)));
     uint32_t region = a >> 24;
-    if (region == 0x8C || region == 0x8E || region == 0x98) g_r3d_dirty.insert(a >> 16);
+    if (region == 0x8C || region == 0x8E || region == 0x98) mark_r3d_dirty(a >> 16);
     // Writing to the command port (0x88000000) closes the 3D frame
     if (a == 0x88000003) r3d_flush();
 }
@@ -327,12 +396,20 @@ void texture_port_word(uint32_t w) {
         const uint16_t* p = reinterpret_cast<const uint16_t*>(g_rom.vrom.data() + start * 4);
         g_shared.texture_ram.upload_direct(header, p, (words_total - start) * 2);
     } else {
-        // Polygon RAM source: copy the (at most 1 MB) rest of it
-        std::vector<uint16_t> buf((0x100000 - src) * 2);
-        for (size_t i = 0; i < buf.size() / 2; i++) {
-            uint32_t v = le32_at(dev_ptr(0x98000000 + uint32_t(src + i) * 4));
-            buf[2 * i] = uint16_t(v);
-            buf[2 * i + 1] = uint16_t(v >> 16);
+        // Polygon RAM source: the rest of it (at most 1M words), page by page
+        // into a buffer kept between uploads. The device words are stored
+        // little-endian, so their 16-bit halves are the texels in order
+        static std::vector<uint16_t> buf;
+        buf.resize((0x100000 - src) * 2);
+        uint32_t byte = src * 4;   // into polygon RAM
+        size_t done = 0;
+        while (byte < 0x400000) {
+            uint32_t page_end = (byte | 0xFFFF) + 1, n = std::min(page_end, 0x400000u) - byte;
+            auto it = g_dev.find((0x98000000 + byte) >> 16);
+            if (it == g_dev.end() || it->second.empty()) memset(buf.data() + done, 0, n);
+            else memcpy(buf.data() + done, it->second.data() + (byte & 0xFFFF), n);
+            done += n / 2;
+            byte += n;
         }
         g_shared.texture_ram.upload_direct(header, buf.data(), buf.size());
     }
@@ -359,6 +436,7 @@ void r3d_flush() {
     for (uint32_t key : g_r3d_dirty)
         state->pages[key] = std::make_shared<const R3DPage>(*reinterpret_cast<const R3DPage*>(g_dev[key].data()));
     g_r3d_dirty.clear();
+    g_r3d_last_dirty = 0xFFFFFFFF;
     state->frame = ++g_r3d_frames;
     size_t words = g_texture_fifo.size() / 4;
     if (words) {
@@ -375,16 +453,19 @@ void r3d_flush() {
     g_shared.r3d_cv.notify_all();
 }
 
-// The 2D layers' memory, copied on every vblank for whoever draws it
+// The 2D layers' memory, copied on every vblank for whoever draws it (only
+// the pages written since the last copy)
 void video_snapshot() {
     std::lock_guard<std::mutex> lock(g_shared.video_mutex);
     g_shared.video_vram.resize(TILEGEN_SIZE);
-    for (uint32_t off = 0; off < TILEGEN_SIZE; off += 0x10000) {
-        auto it = g_dev.find((0xF1000000u + off) >> 16);
-        uint32_t n = std::min<uint32_t>(0x10000, TILEGEN_SIZE - off);
-        if (it == g_dev.end()) memset(&g_shared.video_vram[off], 0, n);
-        else memcpy(&g_shared.video_vram[off], it->second.data(), n);
+    for (uint32_t p = 0; p < TILEGEN_PAGES; p++) {
+        if (!(g_tilegen_dirty >> p & 1)) continue;
+        auto it = g_dev.find((0xF1000000u >> 16) + p);
+        if (it == g_dev.end()) memset(&g_shared.video_vram[p << 16], 0, 0x10000);
+        else memcpy(&g_shared.video_vram[p << 16], it->second.data(), 0x10000);
+        g_shared.video_page_serial[p]++;
     }
+    g_tilegen_dirty = 0;
     g_shared.video_frame = g_frame;
 }
 
@@ -586,7 +667,44 @@ void board_report() {
            g_missing.size(), g_bad.size());
     for (auto& [addr, n] : g_missing) printf("  missing %08X  x%llu\n", addr, (unsigned long long)n);
     for (auto& [addr, n] : g_bad) printf("  bad     %08X  x%llu\n", addr, (unsigned long long)n);
+    if (step1()) g_scsi.report();
 }
+
+void board_call_idle(bool on) { g_idle_call = on; }
+bool board_in_interrupt() { return g_in_irq; }
+
+void board_save_memory(BoardMemory& out) {
+    out.pages.clear();
+    out.shared.clear();
+    // A Real3D page not written since the last frame closed is the one that
+    // frame holds (only the game thread writes them; r3d_flush copies the dirty ones)
+    const R3DFrameState* latest = g_shared.r3d_latest.get();
+    for (auto& [key, page] : g_dev) {
+        uint32_t region = key >> 8;
+        if (latest && (region == 0x8C || region == 0x8E || region == 0x98) && !g_r3d_dirty.count(key))
+            if (auto it = latest->pages.find(key); it != latest->pages.end()) {
+                out.shared.emplace_back(key, it->second);
+                continue;
+            }
+        out.pages.emplace_back(key, std::vector<uint8_t>(page.begin(), page.end()));
+    }
+    g_shared.texture_ram.copy_all(out.texture);
+}
+
+void board_load_memory(const BoardMemory& memory) {
+    for (auto& [key, page] : g_dev) memset(page.data(), 0, page.size());
+    for (auto& [key, page] : memory.pages) memcpy(dev_ptr(key << 16), page.data(), std::min<size_t>(page.size(), 0x10000));
+    for (auto& [key, page] : memory.shared) memcpy(dev_ptr(key << 16), page->data(), 0x10000);
+    for (auto& [key, page] : g_dev)
+        if ((key >> 8) == 0x8C || (key >> 8) == 0x8E || (key >> 8) == 0x98) g_r3d_dirty.insert(key);
+    g_r3d_last_dirty = 0xFFFFFFFF;
+    g_tilegen_dirty = (1u << TILEGEN_PAGES) - 1;
+    g_texture_fifo.clear();
+    g_shared.texture_ram.load_all(memory.texture);
+}
+
+uint8_t board_midi_control() { return g_midi_ctrl; }
+void board_set_midi_control(uint8_t v) { g_midi_ctrl = v; }
 
 }  // namespace model3
 
@@ -600,6 +718,7 @@ void rt_print_recent() {
 }
 
 void rt_trace(Ctx& c, uint32_t fn) { g_game->entered(c, fn); }
+void rt_idle(Ctx& c) { g_game->idle(c); }
 
 static void log_read(uint32_t a, uint32_t size, uint32_t v) {
     if (g_read_log) g_read_log->insert(g_read_log->end(), {a, size, v});
@@ -612,13 +731,26 @@ uint8_t rt_rd8_slow(uint32_t a) {
 }
 uint16_t rt_rd16_slow(uint32_t a) {
     if (auto p = rom_ptr(a)) return uint16_t(p[0] << 8 | p[1]);
-    uint16_t v = uint16_t(dev_read8(a) << 8 | dev_read8(a + 1));
+    uint16_t v;
+    if (plain_memory(a, 2) != Plain::No) {
+        const uint8_t* p = dev_ptr(a);
+        v = uint16_t(p[0] << 8 | p[1]);
+    } else {
+        v = uint16_t(dev_read8(a) << 8 | dev_read8(a + 1));
+    }
     log_read(a, 2, v);
     return v;
 }
 uint32_t rt_rd32_slow(uint32_t a) {
     if (auto p = rom_ptr(a)) return uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
-    uint32_t v = uint32_t(dev_read8(a)) << 24 | dev_read8(a + 1) << 16 | dev_read8(a + 2) << 8 | dev_read8(a + 3);
+    uint32_t v;
+    if (plain_memory(a, 4) != Plain::No) {
+        uint32_t w;
+        memcpy(&w, dev_ptr(a), 4);
+        v = bswap32(w);
+    } else {
+        v = uint32_t(dev_read8(a)) << 24 | dev_read8(a + 1) << 16 | dev_read8(a + 2) << 8 | dev_read8(a + 3);
+    }
     log_read(a, 4, v);
     return v;
 }
@@ -638,14 +770,25 @@ void rt_wr8_slow(uint32_t a, uint8_t v) {
     wild_write(a, v);
     dev_write8(a, v);
 }
+// A store to plain memory (plain_memory), as its bytes in memory order
+static void plain_write(uint32_t a, const uint8_t* bytes, uint32_t n, Plain kind) {
+    memcpy(dev_ptr(a), bytes, n);
+    if (kind == Plain::R3D) mark_r3d_dirty(a >> 16);
+    else if (kind == Plain::Memory) mark_tilegen_dirty(a);
+    else if (kind == Plain::Fifo) g_texture_fifo.insert(g_texture_fifo.end(), bytes, bytes + n);
+}
 void rt_wr16_slow(uint32_t a, uint16_t v) {
     wild_write(a, v);
-    dev_write8(a, uint8_t(v >> 8));
-    dev_write8(a + 1, uint8_t(v));
+    const uint8_t bytes[2] = {uint8_t(v >> 8), uint8_t(v)};
+    if (Plain kind = plain_memory(a, 2); kind != Plain::No) return plain_write(a, bytes, 2, kind);
+    dev_write8(a, bytes[0]);
+    dev_write8(a + 1, bytes[1]);
 }
 void rt_wr32_slow(uint32_t a, uint32_t v) {
     wild_write(a, v);
-    for (int i = 0; i < 4; i++) dev_write8(a + i, uint8_t(v >> (24 - 8 * i)));
+    const uint8_t bytes[4] = {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
+    if (Plain kind = plain_memory(a, 4); kind != Plain::No) return plain_write(a, bytes, 4, kind);
+    for (int i = 0; i < 4; i++) dev_write8(a + i, bytes[i]);
 }
 
 // Block copy for the Real3D DMA. Plain memories (RAM, ROM, the Real3D pages
@@ -687,7 +830,7 @@ void rt_dma_copy(uint32_t dst, uint32_t src, uint32_t n, bool swap) {
             memmove(dp, sp, run);   // RAM to RAM may overlap
         }
         if (dst >= RAM_SIZE) {
-            if (r3d) g_r3d_dirty.insert(dst >> 16);
+            if (r3d) mark_r3d_dirty(dst >> 16);
             if (fifo) g_texture_fifo.insert(g_texture_fifo.end(), dp, dp + run);
         }
         dst += run, src += run, n -= run;
@@ -695,6 +838,7 @@ void rt_dma_copy(uint32_t dst, uint32_t src, uint32_t n, bool swap) {
 }
 
 void rt_call(Ctx& c, uint32_t addr) {
+    if (g_game->call(c, addr)) return;
     if (addr == 0 && g_frame > 0) {   // a null function pointer (the cabinet restarts)
         static int told = 0;
         if (told++ < 3) {
@@ -711,6 +855,7 @@ void rt_call(Ctx& c, uint32_t addr) {
     if (g_missing[addr]++ == 0) {
         fprintf(stderr, "[board] call to %08X, not recompiled (from ~%08X)\n", addr, c.pc_hint);
         rt_print_recent();
+        g_game->missing(addr, c.pc_hint);
     }
 }
 

@@ -2,8 +2,9 @@
 // checking a game's program and its board on any PC (docs/MODEL3_BOARD.md).
 // Compiled with the game's build/gen:
 //
-//   board_check DATA_FOLDER [--frames N] [--step 20|21] [--security ADDR[,WORDS]]
-//               [--coin FRAME] [--start FRAME] [--out FOLDER] [--wav FILE]
+//   board_check DATA_FOLDER [--frames N] [--step 15|20|21] [--mhz N] [--pvr X]
+//               [--security ADDR[,WORDS]] [--coin FRAME] [--start FRAME]
+//               [--out FOLDER] [--wav FILE]
 //
 // Runs N vblanks (600 by default) at full speed, then prints the board's
 // report, how many 3D frames the game closed, a hash of its RAM and of the 2D
@@ -77,8 +78,8 @@ struct CheckGame : BoardGame {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "board_check DATA_FOLDER [--frames N] [--step 20|21] [--security ADDR[,WORDS]] "
-                        "[--coin FRAME] [--start FRAME] [--out FOLDER]\n");
+        fprintf(stderr, "board_check DATA_FOLDER [--frames N] [--step 15|20|21] [--mhz N] [--pvr X] "
+                        "[--security ADDR[,WORDS]] [--coin FRAME] [--start FRAME] [--out FOLDER] [--wav FILE]\n");
         return 2;
     }
     std::string data = argv[1], out;
@@ -88,7 +89,11 @@ int main(int argc, char** argv) {
     for (int i = 2; i + 1 < argc; i += 2) {
         std::string k = argv[i], v = argv[i + 1];
         if (k == "--frames") frames = strtoull(v.c_str(), nullptr, 0);
-        else if (k == "--step") cfg.step = atoi(v.c_str());
+        else if (k == "--step") {
+            cfg.step = atoi(v.c_str());
+            if (cfg.step < 20) cfg.cpu_hz = 100000000;   // (Step 1.5: 100 MHz, unless --mhz says otherwise)
+        } else if (k == "--mhz") cfg.cpu_hz = uint64_t(atof(v.c_str()) * 1e6);
+        else if (k == "--pvr") cfg.pvr = uint32_t(strtoul(v.c_str(), nullptr, 16));
         else if (k == "--security") {
             cfg.security_text = uint32_t(strtoul(v.c_str(), nullptr, 0));
             if (auto comma = v.find(','); comma != std::string::npos)

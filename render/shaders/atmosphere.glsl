@@ -110,6 +110,10 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // slopes tilt the light (0: off), y the distance where it has faded out
     // (view units)
     vec4 relief;
+    // Things fixed about the camera with shadow casters of their own
+    // (R3DScene::casters: a cockpit): x 1 = their sun shadows traced through
+    // them (RT_FIXED), y how much their traced occlusion darkens them
+    vec4 fixed_things;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

@@ -22,8 +22,18 @@ struct R3DVertex {
     float spec;       // specular coefficient
     uint32_t replace; // texture pack slot (0 = original texture)
     float prev[3];    // view-space position in the previous frame (interpolation)
+    // The renderer's own rule for drawing the surface (R3D_SURFACE_*, as
+    // nico::Material::Surface), 0: none
+    uint32_t surface = 0;
 };
-static_assert(sizeof(R3DVertex) == 72, "vertex layout is shared with the shaders");
+static_assert(sizeof(R3DVertex) == 76, "vertex layout is shared with the shaders");
+
+// The renderer's own rules for drawing a surface (R3DVertex::surface; the
+// same numbers as nico::Material::Surface, r3d.frag's SURFACE_*)
+enum : uint32_t {
+    R3D_SURFACE_NONE = 0,
+    R3D_SURFACE_NIGHT_LIGHTS = 1,   // a world seen from space: a lit half, a night half with specks of light
+};
 
 enum : uint32_t {
     R3D_TEXTURED = 1 << 0,
@@ -130,4 +140,7 @@ struct R3DScene {
     uint64_t frame = 0;
     size_t polygons = 0;
     size_t moving = 0;   // vertices whose position changed since the previous frame
+    // How far ahead of the world's camera its scenery has faded into the
+    // dark (nico::Frame::dark_far), 0: it does not
+    float dark_far = 0;
 };

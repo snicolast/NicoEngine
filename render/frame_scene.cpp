@@ -71,6 +71,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.polygons = frame.polygons;
     out.moving = 0;
     out.backs.clear();
+    out.dark_far = frame.dark_far;
 
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);
@@ -91,6 +92,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         x.spec = m.specular;
         x.replace = m.replacement;
         for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
+        x.surface = uint32_t(m.surface());
     };
     out.vertices.resize(frame.vertices.size());
     for (size_t i = 0; i < frame.vertices.size(); i++) {

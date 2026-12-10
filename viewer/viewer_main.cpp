@@ -446,7 +446,7 @@ std::vector<nico::Setting> Viewer::own_settings() const {
                            "(cross, circle, square and triangle on a DualShock or a DualSense; A, B, X and Y on any other)");
     prompts.choices = {"Auto", "Xbox", "PlayStation"};
     // The renderer's extras, a page of their own
-    for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries())) out.push_back(std::move(s));
+    for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries(), game_ ? game_->touches : 0u)) out.push_back(std::move(s));
     return out;
 }
 

@@ -8,6 +8,8 @@ const uint TEXTURED = 1u, ALPHA_TEST = 2u, MIRROR_U = 4u, MIRROR_V = 8u, SMOOTH_
            LUMINOUS = 64u, FIXED_SHADE = 128u, SPECULAR = 256u, TEX_ALPHA = 512u, INVERT_RGB = 4096u,
            TRANSLATOR = 8192u, LAYERED = 16384u, MARK = 32768u, WORLD = 65536u, CAR = 131072u, ACTOR = 262144u, APPEARS = 524288u, NO_SHADOW = 1048576u,
            CASTS_NO_SHADOW = 2097152u, RAIN = 4194304u, DUST = 8388608u;
+// The renderer's own rules for a surface (R3DVertex::surface, r3d.frag's surface; R3D_SURFACE_*)
+const uint SURFACE_NIGHT_LIGHTS = 1u;
 
 // Sega Rally 2: the spectators' camera flashes (and the like: self-lit
 // pictures with an alpha of their own, alpha tested, not shiny; the cars'

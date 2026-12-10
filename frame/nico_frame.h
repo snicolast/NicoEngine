@@ -90,7 +90,22 @@ struct Material {
         // World's T-Rex forest). A renderer with rain of its own lets it fall
         // there in their place, slanted as they are, and hides them
         Rain = 1 << 23,
+        // Bits 24 to 27: the renderer's own rule for drawing the surface,
+        // beside its traits (Surface; 0: none)
+        SurfaceShift = 24,
+        SurfaceBits = 15u << SurfaceShift,
     };
+    // The renderer's own rules for drawing a surface. A game marks a surface
+    // with one (its adapter, with Material::with); the renderer draws each
+    // the same way for every game
+    enum class Surface : uint32_t {
+        None = 0,
+        // A world seen from space: a sunlit half, a night half nearly black
+        // with a thin lit limb, specks of warm light in the darker texels of
+        // the night half (its cities, its trenches)
+        NightLights = 1,
+    };
+    static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     uint32_t flags = 0;
     uint32_t texture = 0;       // the adapter's name for it (Real3D: the polygon's texture word); only with Textured
     uint32_t replacement = 0;   // the texture pack's picture drawn in its place (Image::slot), 0: none
@@ -99,6 +114,7 @@ struct Material {
     uint8_t shininess = 0;      // how small: 0 the widest to 3
 
     bool is(uint32_t flag) const { return (flags & flag) != 0; }
+    Surface surface() const { return Surface((flags & SurfaceBits) >> SurfaceShift); }
     bool operator==(const Material& o) const {
         return flags == o.flags && texture == o.texture && replacement == o.replacement && fog == o.fog && specular == o.specular &&
                shininess == o.shininess;
@@ -395,6 +411,11 @@ struct Frame {
     // `over` and the letters' colours come with it; the placed pictures that
     // are not behind take it when they are drawn
     float fade = 0;
+    // How far ahead of the world's camera its scenery has faded into the
+    // dark, in the world view's units (0: it does not): scenery the game adds
+    // a stretch at a time at its far end (a trench) comes out of the dark
+    // there instead of popping up
+    float dark_far = 0;
 
     const Material& material(const Vertex& v) const {
         static const Material none;

@@ -284,6 +284,11 @@ public:
     // A night sky behind a dim world the game leaves on a black backdrop:
     // the drawn skies' clouds, faintly moonlit on a deep blue (not in the original)
     void set_night_sky(bool on) { night_sky_ = on; }
+    // A world seen from space that a game marks (R3DVertex::surface,
+    // R3D_SURFACE_NIGHT_LIGHTS): its night side dark, with its lights
+    void set_night_lights(bool on) { night_lights_ = on; }
+    // The scenery fading into the dark ahead where a game says so (R3DScene::dark_far)
+    void set_dark_ahead(bool on) { dark_ahead_ = on; }
     // Shafts of sunlight streaming out between trees and silhouettes where
     // the sun is in or near the picture (not in the original); 0 = off, 1 = default
     void set_light_shafts(float strength) { rays_strength_ = strength; }
@@ -556,6 +561,10 @@ private:
     bool hdr_ = false;
     bool rim_ = false, modern_torch_ = false;
     bool night_sky_ = false;
+    bool night_lights_ = false, dark_ahead_ = false;
+    // The dark ahead (R3DScene::dark_far) as drawn: how much of it, eased in
+    // and out, and its distance, eased towards the frame's
+    float dark_amount_ = 0, dark_far_ = 0;
     bool back_black_ = false;   // the back layer is all black in the 4:3 area (set_layers)
     float night_level_ = 0;     // how much of the night sky shows, eased towards 0 or 1
     // Light shafts: the visible sky around the sun (the composition in mask

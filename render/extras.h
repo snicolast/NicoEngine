@@ -34,6 +34,12 @@ struct Extras {
     bool bounced = false;      // the sun's light bounced once off the world (with ray tracing)
     bool soft = false;         // dust and smoke fade where they meet what is behind them
     bool hdr = false;          // light above white is kept and rolled off, the exposure adapts
+    // A world seen from space that a game marks (Material::Surface::NightLights):
+    // its sunlit half lit, its night half dark with its lights
+    bool night_lights = false;
+    // The scenery fading into the dark ahead where a game says so
+    // (Frame::dark_far): a trench comes out of the black instead of popping up
+    bool dark_ahead = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -71,7 +77,10 @@ constexpr const char* EXTRAS_PAGE = "Effects";
 // As settings, with the values they have now. `initial`: what they are where
 // nothing was ever set. `ray_queries`: whether the graphics card can trace
 // rays; where it cannot, what needs them is listed as off and never changed
-std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries);
+// touches: what the game asks of the renderer's own drawing (Game::touches):
+// the switches only such a game uses are listed for it alone, at the end
+// under a heading of their own (all of them: every switch)
+std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries, uint32_t touches = ~0u);
 // One of them set by its setting's id. false: it is not one of them, or not
 // a value it may have (`extras` is left as it was)
 bool set_extra(Extras& extras, const std::string& id, int value);
@@ -99,6 +108,7 @@ struct ExtraLevels {
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
+    bool night_lights = false, dark_ahead = false;
     bool rim = false, torch = false, night_sky = false, shafts = false;
     int weather = 0, rain = 0;   // as Extras'
     bool lightning = false;

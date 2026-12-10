@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 7: what a game gives the engine.
+/* Nico Engine's game API, version 8: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -18,7 +18,9 @@
  * engine the game keeps, and gives its snapshots (NicoSource) and the
  * frames of the game running (NicoLiveFrames). Version 7 adds the lever
  * module (NICO_MODULE_LEVER: its buttons, and what it needs of the game,
- * NicoLeverNeeds). A game says the version it
+ * NicoLeverNeeds). Version 8 adds the renderer's own rules for a surface
+ * (NICO_MAT_SURFACE: NicoSurface) and the dark a world fades into ahead
+ * (NicoFrameView::dark_far). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -32,7 +34,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 7
+#define NICO_GAME_API_VERSION 8
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -79,6 +81,26 @@ enum {
     NICO_MAT_CASTS_NO_SHADOW = 1u << 22,  /* casts none: light, not a thing */
     NICO_MAT_RAIN = 1u << 23,             /* the game's own rain: a renderer's rain may fall in its place */
 };
+/* From version 8: the renderer's own rule for drawing a surface, in bits
+ * 24 to 27 of NicoMaterial::flags (NicoSurface; 0: none). A game of an
+ * older version leaves them 0 */
+#define NICO_MAT_SURFACE_SHIFT 24
+#define NICO_MAT_SURFACE_MASK (15u << NICO_MAT_SURFACE_SHIFT)
+
+/* What rule of its own the renderer draws a surface by, beside its traits.
+ * A new rule is added here, for every game */
+typedef enum NicoSurface {
+    NICO_SURFACE_NONE = 0,
+    /* a world seen from space: a sunlit half, a night half nearly black
+     * with a thin lit limb, and specks of warm light in the darker texels
+     * of the night half (cities, trenches) */
+    NICO_SURFACE_NIGHT_LIGHTS = 1,
+} NicoSurface;
+
+/* The renderer's own drawings a game asks for (NicoGame::touches, from
+ * version 8): the night side of a NICO_SURFACE_NIGHT_LIGHTS surface with its
+ * lights, the scenery fading into the dark ahead (NicoFrameView::dark_far) */
+enum { NICO_TOUCH_NIGHT_LIGHTS = 1u << 0, NICO_TOUCH_DARK_AHEAD = 1u << 1 };
 
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
  * each kind its own way. A new kind is added here, for every game */
@@ -437,6 +459,11 @@ typedef struct NicoFrameView {
     size_t placed_count;
     const NicoPlaced* placed;
     float fade;
+    /* From version 8 (0 in a frame of an older game): how far ahead of the
+     * world's camera its scenery has faded into the dark, in the world
+     * view's units (0: it does not). Scenery the game adds a stretch at a
+     * time at its far end comes out of the dark there instead of popping up */
+    float dark_far;
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture
@@ -612,6 +639,11 @@ typedef struct NicoGame {
      * the game (NICO_MODULE_LEVER; NULL: a lever of three buttons, its
      * view as wide as its 4:3 screen, the mouse taking the sight where it points) */
     void (*lever_needs)(NicoLeverNeeds* out);
+    /* The renderer's own drawings it asks for (NICO_TOUCH_*), from version 8
+     * on (read only of a game whose NicoGameInfo::api_version is 8 or more):
+     * the engine's Effects page lists the switch of such a drawing for a game
+     * that asks for it alone */
+    uint32_t touches;
 } NicoGame;
 
 /* The one name a game's module exports */

@@ -53,6 +53,14 @@ struct BoardGame {
     // The start of each VBlank (the game's frame `frame` begins), before the
     // sound runs: the game's own work for the frame (its outputs, its marks)
     virtual void vblank(uint64_t /*frame*/) {}
+    // The frame's 2D layers are copied (BoardShared::video_vram): what the
+    // game decides from what is on the screen (the end of a run at full
+    // speed, board_set_fast), before the board stands still for the host (hold)
+    virtual void screen(uint64_t /*frame*/) {}
+    // After the hold, before the board waits for the frame's time: a game
+    // may keep the board here a while, running a scene of its own
+    // (board_step_frame, board_publish), then board_resync
+    virtual void before_pace(uint64_t /*frame*/) {}
     // The sound boards run one frame (seconds = 1 / frame_hz)
     virtual void sound_frame(double /*frame_hz*/) {}
     // A 3D frame was closed: the game may add to it before it is published
@@ -97,11 +105,18 @@ struct BoardShared {
     std::atomic<bool> hold{false};      // the game stands still while set (menus)
     std::atomic<bool> quit{false}, parked{false};   // ask, then wait for the park
     std::atomic<uint64_t> frames{0};    // the game's vblanks so far
+    // The game thread's own time (not its waits) summed over `busy_frames`
+    // frames, in microseconds: whoever reads them may take them back to 0
+    std::atomic<uint64_t> busy_us{0}, busy_frames{0};
 };
 
-constexpr uint32_t TILEGEN_SIZE = 0x120000;   // the 2D layers' memory the renderer reads
+// The 2D layers' memory the renderer reads: the layers, their palette and the
+// tile generator's registers (0xF1180000)
+constexpr uint32_t TILEGEN_SIZE = 0x190000;
 
-// Sets up the board. The game's RAM and devices start cleared.
+// Sets up the board. The game's RAM and devices start cleared. `roms` are
+// moved in; with none (an empty crom) the board keeps those put in
+// board_roms() before.
 void board_init(const BoardConfig& config, BoardRoms roms, BoardGame* game, const std::string& eeprom_path);
 // Runs the game's program on the calling thread from the reset vector; it
 // returns only if the program does (which a game never does). The caller
@@ -111,15 +126,37 @@ void board_run();
 bool run_board_thread();
 
 BoardInputs& board_inputs();
+BoardRoms& board_roms();    // the board's ROMs (the host may read them, or fill them before board_init)
 BoardShared& board_shared();
 Eeprom93C46& board_eeprom();
 // What the game last wrote to a device byte (lamps, outputs)
 uint8_t board_written(uint32_t a);
 uint64_t board_frame();     // the game's vblanks (game thread)
-double board_seconds();     // seconds from a fixed origin (steady clock)
+// Seconds of the steady clock, from its own origin (on Windows the
+// QueryPerformanceCounter's, so a host's clock and the frames' times agree)
+double board_seconds();
 
-// Runs at full speed with nothing paced (a check, a boot run through)
+// Runs at full speed with nothing paced (a check, a boot run through). Any
+// thread: a board held by its host (BoardShared::hold) goes on at once
 void board_set_fast(bool fast);
+
+// For a game's own scene in BoardGame::before_pace (game thread): the next
+// vblank of the game's count and its 2D layers' copy, as the board makes them
+void board_step_frame();
+// A 3D frame of the game's own published as the board's are (its pages are
+// the last frame's, its number the next): the game sets its times and `extra`
+void board_publish(std::shared_ptr<R3DFrameState> state);
+// The pacing goes on from now, without catching up (after a while away)
+void board_resync();
+// Device memory as it stands, without what reading the devices does (dumps)
+void board_read(uint32_t a, void* out, size_t n);
+
+// Checks of one function run alone (game thread): while held, nothing
+// happens on the board's timeline (no vblank, no interrupt)
+void board_hold_events(bool held);
+// Every device read the program makes is appended to `log` as (address,
+// size in bytes, value) triples, while set (null: none)
+void board_log_reads(std::vector<uint32_t>* log);
 // The diagnostic report (missing functions, untranslated instructions, interrupts)
 void board_report();
 

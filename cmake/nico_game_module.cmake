@@ -16,7 +16,9 @@
 #   - the engine's Model 3 adapter (model3/) and the game API's frames
 #     (frame/), which make the frames its table gives (new_source,
 #     new_live_frames);
-#   - the game running: its emulator of the board and its sound, and its
+#   - the game running: its emulator of the board and its sound, or the
+#     Model 3 kit's (model3/board, model3/sound) for the parts its side
+#     names in NICO_GAME_KIT (board, sound; docs/MODEL3_BOARD.md), and its
 #     recompiled program.
 # Each game has its own library, so nothing of it is put in a namespace of
 # its own or renamed, as the engine did to fit several games in one program.
@@ -57,6 +59,7 @@ function(nico_model3_module id)
     set(NICO_GAME_LIVE_C_SOURCES)
     set(NICO_GAME_LIVE_INCLUDE)
     set(NICO_GAME_MUSASHI)
+    set(NICO_GAME_KIT)
     set(NICO_GAME_HOST live_host.cpp)
     set(NICO_GAME_START live_game.cpp)
     set(side ${dir}/src/engine)
@@ -105,7 +108,6 @@ function(nico_model3_module id)
         ${engine}/model3/game_space.cpp
         ${engine}/frame/frame_view.cpp
         ${engine}/frame/frame_tables.cpp
-        ${video}/r3d_state.cpp
         ${video}/r3d_scene.cpp
         ${video}/r3d_screen.cpp
         ${video}/r3d_world.cpp
@@ -119,9 +121,34 @@ function(nico_model3_module id)
     foreach(f ${NICO_GAME_ADAPTER_SOURCES})
         list(APPEND adapter ${video}/${f})
     endforeach()
+    # The Model 3 kit's parts the game runs on (docs/MODEL3_BOARD.md):
+    # board (its memory, devices, the game thread; the Real3D's memory as the
+    # builder reads it) and sound (the sound board and the PC's output)
+    set(kit_sources)
+    set(kit_include)
+    if("board" IN_LIST NICO_GAME_KIT)
+        foreach(f board.cpp eeprom.cpp jtag.cpp disk_writer.cpp)
+            list(APPEND kit_sources ${engine}/model3/board/${f})
+        endforeach()
+        list(APPEND kit_include ${engine}/model3/board)
+    endif()
+    if("sound" IN_LIST NICO_GAME_KIT)
+        foreach(f scsp.cpp sound_board.cpp audio_stream.cpp audio_out.cpp)
+            list(APPEND kit_sources ${engine}/model3/sound/${f})
+        endforeach()
+        list(APPEND kit_include ${engine}/model3/sound)
+    endif()
+    # (the Real3D's memory: the game's own, or the kit's)
+    if(EXISTS ${video}/r3d_state.cpp)
+        list(APPEND adapter ${video}/r3d_state.cpp)
+    else()
+        list(APPEND adapter ${engine}/model3/board/r3d_memory.cpp)
+        list(APPEND kit_include ${engine}/model3/board)
+        list(REMOVE_DUPLICATES kit_include)
+    endif()
     # (the side's files before the engine's: both have files of the same
     # name. The engine's own folder last, for <render/...>)
-    set(adapter_include ${side} ${engine}/model3 ${video} ${engine}/frame ${engine}/api ${engine})
+    set(adapter_include ${side} ${kit_include} ${engine}/model3 ${video} ${engine}/frame ${engine}/api ${engine})
     if(EXISTS ${video}/image_io.cpp)   # (the reading of pictures: the game's own, or the engine's)
         list(APPEND adapter ${video}/image_io.cpp)
     else()
@@ -130,7 +157,7 @@ function(nico_model3_module id)
     endif()
 
     # The game running
-    set(live ${engine}/model3/live_frames.cpp ${side}/${NICO_GAME_HOST} ${side}/${NICO_GAME_START})
+    set(live ${engine}/model3/live_frames.cpp ${side}/${NICO_GAME_HOST} ${side}/${NICO_GAME_START} ${kit_sources})
     foreach(f ${NICO_GAME_LIVE_SOURCES})
         list(APPEND live ${dir}/src/${f})
     endforeach()
@@ -174,7 +201,7 @@ function(nico_model3_module id)
             endif()
         endif()
     endif()
-    set(live_include ${side} ${engine}/model3 ${dir}/src/runtime ${video} ${gen} ${game_include}
+    set(live_include ${side} ${kit_include} ${engine}/model3 ${dir}/src/runtime ${video} ${gen} ${game_include}
         ${engine}/frame ${engine}/modules ${engine}/api ${engine}/host ${engine})
     if(NOT EXISTS ${video}/image_io.cpp)
         list(APPEND live_include ${engine}/render)

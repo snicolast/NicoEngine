@@ -418,6 +418,7 @@ void Scsp::start_slot(int s) {
     sl.level = 0x17F << 16;
     sl.state = ATTACK;
     update_lfo(s);
+    taken_[s] = voices_ && voices_->key_on(master_ ? 0 : 1, s, ram_, ram_mask_, sl.base);
     if (sndlog()) {
         int chip = master_ ? 0 : 1;
         log_voice_end(chip, s, common_[C_MVOL]);
@@ -680,21 +681,33 @@ void Scsp::dsp_step() {
     memset(mixs_, 0, sizeof(mixs_));
 }
 
+float Scsp::level(int tl, int pan, int dl, bool right) {
+    const Tables& t = tables();
+    tl &= 0xFF, pan &= 0x1F, dl &= 7;
+    return float(right ? t.pan4r[tl][pan][dl] : t.pan4l[tl][pan][dl]) * (1.0f / 4096.0f);
+}
+
 // ---- One output sample ----
 void Scsp::render(float& left, float& right) {
     const Tables& t = tables();
     int32_t l = 0, r = 0;
+    if (master_ && loops_gain_ != (loops_quiet_ ? 0.0f : 1.0f))   // (quiet_loops: over 0.3 s, no click)
+        loops_gain_ = std::clamp(loops_gain_ + (loops_quiet_ ? -1.0f : 1.0f) / (0.3f * 44100.0f), 0.0f, 1.0f);
     for (int s = 0; s < 32; s++) {
         int32_t sample = slot_sample(s);
         stack_ptr_ = (stack_ptr_ + 1) & 63;
         if (!slots_[s].active && sample == 0) continue;
+        if (loops_gain_ < 1.0f && (sreg(s, 0) >> 5 & 3)) sample = int32_t(float(sample) * loops_gain_);
         uint16_t w6 = sreg(s, 6), w10 = sreg(s, 10), w11 = sreg(s, 11);
         int tl = w6 & 0xFF;
         int disdl = (w11 >> 13) & 7, dipan = (w11 >> 8) & 0x1F;
         int imxl = w10 & 7;
-        if (disdl) {
-            l += int32_t((int64_t(sample) * t.pan4l[tl][dipan][disdl]) >> 12);
-            r += int32_t((int64_t(sample) * t.pan4r[tl][dipan][disdl]) >> 12);
+        if (taken_[s] && disdl) {
+            voices_->mix(master_ ? 0 : 1, s, sample, tl, dipan, disdl, l, r);
+        } else if (disdl) {
+            int64_t direct = effect_boost_ != 4096 && disdl >= 4 && imxl ? int64_t(sample) * effect_boost_ >> 12 : sample;
+            l += int32_t((direct * t.pan4l[tl][dipan][disdl]) >> 12);
+            r += int32_t((direct * t.pan4r[tl][dipan][disdl]) >> 12);
         }
         if (imxl) mixs_[(w10 >> 3) & 0xF] += int32_t((int64_t(sample) * t.pan4l[tl][0][imxl]) >> 10);
         if (g_voices) {

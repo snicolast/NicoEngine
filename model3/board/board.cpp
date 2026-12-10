@@ -91,10 +91,14 @@ std::map<uint32_t, uint64_t> g_missing;   // called functions that do not exist
 std::map<uint32_t, uint64_t> g_bad;       // untranslated instructions
 
 // Pacing
-std::chrono::steady_clock::time_point g_origin = std::chrono::steady_clock::now();
 double g_start = 0;     // board_seconds() of frame 0 at real speed
 double g_wait = 0;      // seconds waited since the last frame (not the game's own time)
-bool g_fast = false;
+double g_last_vblank = 0;   // board_seconds() at the last vblank (the busy time)
+std::atomic<bool> g_fast{false};
+
+// Checks: the board's timeline stood still, device reads logged
+bool g_events_held = false;
+std::vector<uint32_t>* g_read_log = nullptr;
 
 uint32_t le32_at(const uint8_t* p) { return uint32_t(p[0]) | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
 
@@ -413,6 +417,10 @@ uint32_t flip_line() {
 }
 
 void schedule(Ctx& c) {
+    if (g_events_held) {
+        c.next_event = ~0ull;
+        return;
+    }
     uint64_t n = g_next_phase;
     if (g_dec_armed) n = std::min(n, g_dec_base + uint64_t(g_dec_value) * 4);
     if (g_midi_pulses > 0) n = std::min(n, std::max(g_midi_next, c.cycles + 1));
@@ -437,15 +445,29 @@ void exception(Ctx& c, uint32_t vector) {
 
 // The start of each VBlank: a new frame
 void vblank_start() {
+    {   // the game thread's own time over the frame just ended, without the waits
+        const double now = board_seconds();
+        if (g_last_vblank > 0) {
+            g_shared.busy_us += uint64_t(std::max(now - g_last_vblank - g_wait, 0.0) * 1e6);
+            g_shared.busy_frames++;
+        }
+        g_last_vblank = now;
+        g_wait = 0;
+    }
     g_frame++;
     g_shared.frames = g_frame;
     g_frame_start = g_next_phase;
     g_game->vblank(g_frame);
     video_snapshot();
+    g_game->screen(g_frame);
     if (g_shared.hold && !g_fast) {
-        while (g_shared.hold && !g_shared.quit) std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        // (a run at full speed asked for meanwhile, behind a menu, goes on at once)
+        const double from = board_seconds();
+        while (g_shared.hold && !g_shared.quit && !g_fast) std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        g_wait += board_seconds() - from;
         g_start = board_seconds() - double(g_frame) / g_cfg.frame_hz;   // on at real speed, not catching up
     }
+    g_game->before_pace(g_frame);
     if (g_shared.realtime && !g_fast) pace_frame();
     if (g_shared.quit) park();   // the host is closing: stand still until the process ends
     g_game->sound_frame(g_cfg.frame_hz);
@@ -457,7 +479,7 @@ void vblank_start() {
 // ---- The board's own API (board.h) ----
 void board_init(const BoardConfig& config, BoardRoms roms, BoardGame* game, const std::string& eeprom_path) {
     g_cfg = config;
-    g_rom = std::move(roms);
+    if (!roms.crom.empty()) g_rom = std::move(roms);   // (none given: those put in board_roms() already)
     g_game = game ? game : &g_no_game;
     g_ram_buf.assign(RAM_SIZE, 0);
     g_ram = g_ram_buf.data();
@@ -504,18 +526,56 @@ bool run_board_thread() {
 }
 
 BoardInputs& board_inputs() { return g_inputs; }
+BoardRoms& board_roms() { return g_rom; }
 BoardShared& board_shared() { return g_shared; }
 Eeprom93C46& board_eeprom() { return g_eeprom; }
 uint8_t board_written(uint32_t a) { return *dev_ptr(io_addr(a)); }
 uint64_t board_frame() { return g_frame; }
 double board_seconds() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_origin).count();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 void board_set_fast(bool fast) {
     if (g_fast && !fast) g_start = board_seconds() - double(g_frame) / g_cfg.frame_hz;
     g_fast = fast;
     g_fast_idle = fast;
 }
+
+void board_step_frame() {
+    g_frame++;
+    g_shared.frames = g_frame;
+    video_snapshot();
+}
+
+void board_publish(std::shared_ptr<R3DFrameState> state) {
+    state->frame = ++g_r3d_frames;
+    {
+        std::lock_guard<std::mutex> lock(g_shared.r3d_mutex);
+        if (g_shared.r3d_latest) state->pages = g_shared.r3d_latest->pages;
+        g_shared.r3d_latest = std::move(state);
+    }
+    g_shared.r3d_cv.notify_all();
+}
+
+void board_resync() { g_start = board_seconds() - double(g_frame) / g_cfg.frame_hz; }
+
+void board_read(uint32_t a, void* out, size_t n) {
+    uint8_t* o = static_cast<uint8_t*>(out);
+    while (n) {
+        const size_t run = std::min<size_t>(n, 0x10000 - (a & 0xFFFF));
+        auto it = g_dev.find(a >> 16);
+        if (it == g_dev.end()) memset(o, 0, run);
+        else memcpy(o, it->second.data() + (a & 0xFFFF), run);
+        o += run, a += uint32_t(run), n -= run;
+    }
+}
+
+void board_hold_events(bool held) {
+    g_events_held = held;
+    if (held) g_ctx.next_event = ~0ull;
+    else schedule(g_ctx);
+}
+
+void board_log_reads(std::vector<uint32_t>* log) { g_read_log = log; }
 
 void board_report() {
     printf("[board] frames %llu, cycles %llu, decrementer interrupts %llu\n", (unsigned long long)g_frame,
@@ -541,24 +601,50 @@ void rt_print_recent() {
 
 void rt_trace(Ctx& c, uint32_t fn) { g_game->entered(c, fn); }
 
+static void log_read(uint32_t a, uint32_t size, uint32_t v) {
+    if (g_read_log) g_read_log->insert(g_read_log->end(), {a, size, v});
+}
 uint8_t rt_rd8_slow(uint32_t a) {
     if (auto p = rom_ptr(a)) return *p;
-    return dev_read8(a);
+    uint8_t v = dev_read8(a);
+    log_read(a, 1, v);
+    return v;
 }
 uint16_t rt_rd16_slow(uint32_t a) {
     if (auto p = rom_ptr(a)) return uint16_t(p[0] << 8 | p[1]);
-    return uint16_t(dev_read8(a) << 8 | dev_read8(a + 1));
+    uint16_t v = uint16_t(dev_read8(a) << 8 | dev_read8(a + 1));
+    log_read(a, 2, v);
+    return v;
 }
 uint32_t rt_rd32_slow(uint32_t a) {
     if (auto p = rom_ptr(a)) return uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
-    return uint32_t(dev_read8(a)) << 24 | dev_read8(a + 1) << 16 | dev_read8(a + 2) << 8 | dev_read8(a + 3);
+    uint32_t v = uint32_t(dev_read8(a)) << 24 | dev_read8(a + 1) << 16 | dev_read8(a + 2) << 8 | dev_read8(a + 3);
+    log_read(a, 4, v);
+    return v;
 }
-void rt_wr8_slow(uint32_t a, uint8_t v) { dev_write8(a, v); }
+// Stores outside RAM and below the devices usually mean a bad pointer: the
+// first ones are told, with the functions that led to them
+static void wild_write(uint32_t a, uint32_t v) {
+    static int told = 0;
+    if (a >= RAM_SIZE && a < 0x80000000u && told < 8) {
+        told++;
+        fprintf(stderr, "[board] write outside RAM %08X = %08X (pc ~%08X, frame %llu)\n", a, v, g_ctx.pc_hint,
+                (unsigned long long)g_frame);
+        rt_print_recent();
+    }
+}
+
+void rt_wr8_slow(uint32_t a, uint8_t v) {
+    wild_write(a, v);
+    dev_write8(a, v);
+}
 void rt_wr16_slow(uint32_t a, uint16_t v) {
+    wild_write(a, v);
     dev_write8(a, uint8_t(v >> 8));
     dev_write8(a + 1, uint8_t(v));
 }
 void rt_wr32_slow(uint32_t a, uint32_t v) {
+    wild_write(a, v);
     for (int i = 0; i < 4; i++) dev_write8(a + i, uint8_t(v >> (24 - 8 * i)));
 }
 
@@ -609,6 +695,14 @@ void rt_dma_copy(uint32_t dst, uint32_t src, uint32_t n, bool swap) {
 }
 
 void rt_call(Ctx& c, uint32_t addr) {
+    if (addr == 0 && g_frame > 0) {   // a null function pointer (the cabinet restarts)
+        static int told = 0;
+        if (told++ < 3) {
+            fprintf(stderr, "[board] call to address 0 (frame %llu, lr=%08X, r3=%08X)\n", (unsigned long long)g_frame,
+                    c.lr, c.r[3]);
+            rt_print_recent();
+        }
+    }
     int i = fn_index(addr);
     if (i >= 0 && g_fn_table[i].addr == addr) {
         g_fn_table[i].fn(c);

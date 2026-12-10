@@ -24,18 +24,30 @@ constexpr uint32_t kRamSize = 0x100000;   // 1 MB per SCSP
 // on in the engine's m68kconf.h, would clear it)
 static int scsp_int_ack(int) { return M68K_INT_ACK_AUTOVECTOR; }
 
-// Musashi bus callbacks
+M68kBus* g_m68k_bus = nullptr;
+
+// Musashi bus callbacks: the sound board's 68000, or a game's own while it runs (g_m68k_bus)
 extern "C" {
-unsigned int m68k_read_memory_8(unsigned int a) { return g_board->read8(a & 0xFFFFFF); }
-unsigned int m68k_read_memory_16(unsigned int a) { return g_board->read16(a & 0xFFFFFF); }
-unsigned int m68k_read_memory_32(unsigned int a) {
-    return (unsigned(g_board->read16(a & 0xFFFFFF)) << 16) | g_board->read16((a + 2) & 0xFFFFFF);
+unsigned int m68k_read_memory_8(unsigned int a) {
+    return g_m68k_bus ? g_m68k_bus->read8(a & 0xFFFFFF) : g_board->read8(a & 0xFFFFFF);
 }
-void m68k_write_memory_8(unsigned int a, unsigned int v) { g_board->write8(a & 0xFFFFFF, uint8_t(v)); }
-void m68k_write_memory_16(unsigned int a, unsigned int v) { g_board->write16(a & 0xFFFFFF, uint16_t(v)); }
+unsigned int m68k_read_memory_16(unsigned int a) {
+    return g_m68k_bus ? g_m68k_bus->read16(a & 0xFFFFFF) : g_board->read16(a & 0xFFFFFF);
+}
+unsigned int m68k_read_memory_32(unsigned int a) {
+    return (m68k_read_memory_16(a) << 16) | m68k_read_memory_16(a + 2);
+}
+void m68k_write_memory_8(unsigned int a, unsigned int v) {
+    if (g_m68k_bus) g_m68k_bus->write8(a & 0xFFFFFF, uint8_t(v));
+    else g_board->write8(a & 0xFFFFFF, uint8_t(v));
+}
+void m68k_write_memory_16(unsigned int a, unsigned int v) {
+    if (g_m68k_bus) g_m68k_bus->write16(a & 0xFFFFFF, uint16_t(v));
+    else g_board->write16(a & 0xFFFFFF, uint16_t(v));
+}
 void m68k_write_memory_32(unsigned int a, unsigned int v) {
-    g_board->write16(a & 0xFFFFFF, uint16_t(v >> 16));
-    g_board->write16((a + 2) & 0xFFFFFF, uint16_t(v));
+    m68k_write_memory_16(a, v >> 16);
+    m68k_write_memory_16(a + 2, v & 0xFFFF);
 }
 }
 

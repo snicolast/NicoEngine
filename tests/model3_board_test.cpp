@@ -68,14 +68,36 @@ void fn_FFF00100(Ctx& c) {
 }
 
 struct TestGame : BoardGame {
-    uint64_t vblanks = 0;
+    uint64_t vblanks = 0, screens = 0, stepped = 0;
     int closed = 0;
+    bool order_ok = true;   // screen after vblank, before_pace after screen, for the same frame
+    uint64_t last_vblank = 0, last_screen = 0;
     bool read8(uint32_t a, uint8_t& v) override {
         if (a != 0xF0123456) return false;
         v = 0x5A;
         return true;
     }
-    void vblank(uint64_t) override { vblanks++; }
+    void vblank(uint64_t frame) override {
+        vblanks++;
+        last_vblank = frame;
+    }
+    void screen(uint64_t frame) override {
+        screens++;
+        order_ok = order_ok && frame == last_vblank && frame == board_shared().video_frame;
+        last_screen = frame;
+    }
+    // A scene of the game's own on frame 3: a vblank of its count and a 3D
+    // frame of its own, published as the board's
+    void before_pace(uint64_t frame) override {
+        order_ok = order_ok && frame == last_screen;
+        if (frame != 3) return;
+        board_step_frame();
+        stepped++;
+        auto own = std::make_shared<R3DFrameState>();
+        own->extra = std::make_shared<int>(42);
+        board_publish(std::move(own));
+        board_resync();
+    }
     void closing_frame(R3DFrameState&) override { closed++; }
 };
 
@@ -102,13 +124,15 @@ int main() {
 
     CHECK(g_done);
     CHECK(board_frame() >= 6);
-    CHECK(game.vblanks == board_frame());
-    CHECK(g_vblank_irqs >= 5);
+    CHECK(game.vblanks + game.stepped == board_frame());
+    CHECK(game.screens == game.vblanks && game.stepped == 1 && game.order_ok);
+    CHECK(g_vblank_irqs >= 4);   // (one of the six frames is the game's own scene's)
     CHECK(game.closed == 1);
     {
         std::lock_guard<std::mutex> lock(board_shared().r3d_mutex);
         auto& latest = board_shared().r3d_latest;
-        CHECK(latest && latest->frame == 1);
+        // the game's own frame (before_pace), on the pages of the board's last
+        CHECK(latest && latest->frame == 2 && latest->extra && *static_cast<const int*>(latest->extra.get()) == 42);
         if (latest) {
             auto it = latest->pages.find(0x8E00);
             CHECK(it != latest->pages.end());
@@ -118,6 +142,12 @@ int main() {
                 CHECK(w == 0x44332211);   // device words are the little-endian view of the bytes written
             }
         }
+    }
+    {   // the device memory as it stands, and outside any page written
+        uint8_t b[4] = {1, 1, 1, 1}, none[2] = {1, 1};
+        board_read(0xF1000000, b, 4);
+        board_read(0xF1700000, none, 2);
+        CHECK(b[0] == 0xCA && b[1] == 0xFE && b[2] == 0xF0 && b[3] == 0x0D && none[0] == 0 && none[1] == 0);
     }
     {
         std::lock_guard<std::mutex> lock(board_shared().video_mutex);

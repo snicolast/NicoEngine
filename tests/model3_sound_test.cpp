@@ -5,10 +5,48 @@
 #include <cstdio>
 #include <vector>
 
+#include "scsp.h"
 #include "sound_board.h"
 
 static int g_failures = 0;
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAILED %s:%d: %s\n", __FILE__, __LINE__, #x); g_failures++; } } while (0)
+
+// A game's own voices (ScspVoices): it takes the slots that play from 0x1000
+struct OwnVoices : ScspVoices {
+    int keyed = 0, mixed = 0;
+    bool key_on(int chip, int, const uint8_t* ram, uint32_t, uint32_t base) override {
+        keyed++;
+        return chip == 0 && base == 0x1000 && ram[0x1000] == 0x40;
+    }
+    void mix(int, int, int32_t, int, int, int disdl, int32_t& l, int32_t& r) override {
+        mixed++;
+        if (disdl == 7) l += 1000, r -= 1000;
+    }
+};
+
+// One slot of a chip playing a loud looped square wave from `base`, sent
+// straight out (DISDL 7) and to the effects (IMXL), then the loudest of 400 samples
+static float play(uint32_t base, int imxl) {
+    static std::vector<uint8_t> ram(0x80000, 0);
+    for (uint32_t i = 0; i < 0x200; i += 2) ram[base + i] = (i & 0x40) ? 0xC0 : 0x40;   // 16-bit, big-endian
+    Scsp chip;
+    chip.init(ram.data(), uint32_t(ram.size()), true);
+    chip.write16(0x400, 0x000F);                     // MVOL full
+    chip.write16(0x02, uint16_t(base));              // SA
+    chip.write16(0x06, 0x0100);                      // LEA
+    chip.write16(0x08, 0x001F);                      // AR fastest
+    chip.write16(0x0C, 0x0000);                      // TL 0: loudest
+    chip.write16(0x14, uint16_t(imxl));              // IMXL
+    chip.write16(0x16, 0xE000);                      // DISDL 7, DIPAN centre
+    chip.write16(0x00, uint16_t(0x1800 | 0x20 | (base >> 16)));   // KYONEX, KYONB, normal loop
+    float loudest = 0;
+    for (int i = 0; i < 400; i++) {
+        float l, r;
+        chip.render(l, r);
+        loudest = std::max(loudest, std::fabs(l));
+    }
+    return loudest;
+}
 
 int main() {
     // A 68000 program that waits for ever: the reset vector (stack 0x1000,
@@ -34,6 +72,26 @@ int main() {
     CHECK(runs == 60);
     CHECK(samples >= 45900 && samples <= 46100);   // a second of 44.1 kHz
     CHECK(loudest == 0.0f);                        // nothing keyed on: silence
+
+    // The chip by itself: a slot as the chip plays it, a loud effect raised
+    // (Scsp::set_effect_boost), and a game's own voices
+    Scsp::set_cubic(false);
+    const float plain = play(0x1000, 0);
+    CHECK(plain > 1000.0f);
+    CHECK(play(0x1000, 3) == plain);                   // no boost: as the chip
+    Scsp::set_effect_boost(8192);                     // +6 dB on the slots that also go to the effects
+    const float boosted = play(0x1000, 3);
+    CHECK(boosted > plain * 1.9f && boosted < plain * 2.1f);
+    CHECK(play(0x1000, 0) == plain);                   // (not one that does not)
+    Scsp::set_effect_boost(4096);
+    OwnVoices own;
+    Scsp::set_voices(&own);
+    const float taken = play(0x1000, 0);               // the game mixes it: a level of its own, far quieter
+    CHECK(own.keyed == 1 && own.mixed == 400 && taken > 0 && taken < plain / 10);
+    CHECK(play(0x2000, 0) == plain);                   // one it leaves to the chip
+    CHECK(own.keyed == 2 && own.mixed == 400);
+    Scsp::set_voices(nullptr);
+    CHECK(std::fabs(Scsp::level(0, 0, 7, false) - Scsp::level(0, 0, 7, true)) < 1e-6f && Scsp::level(0, 0, 7, false) > 0);
     if (g_failures) return 1;
     printf("model3 sound: all checks passed\n");
     return 0;

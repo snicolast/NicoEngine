@@ -5,6 +5,23 @@
 #include <cstdint>
 #include <vector>
 
+// What a game does to some voices of its own (Scsp::set_voices): told of
+// each key-on, it may take the slot, and then mixes that slot's direct
+// output itself until the slot is keyed on again (an effect it makes louder
+// or places elsewhere). Called from the sound board's thread.
+struct ScspVoices {
+    virtual ~ScspVoices() = default;
+    // A slot of chip `chip` (0 master, 1 slave) keyed on, its sample at
+    // `base` in the chip's RAM: true to mix it with mix()
+    virtual bool key_on(int /*chip*/, int /*slot*/, const uint8_t* /*ram*/, uint32_t /*ram_mask*/, uint32_t /*base*/) {
+        return false;
+    }
+    // A taken slot's sample, with its total level, direct pan and direct
+    // send level (> 0): adds what it gives to the chip's left and right
+    virtual void mix(int /*chip*/, int /*slot*/, int32_t /*sample*/, int /*tl*/, int /*dipan*/, int /*disdl*/,
+                     int32_t& /*left*/, int32_t& /*right*/) {}
+};
+
 class Scsp {
 public:
     void init(uint8_t* ram, uint32_t ram_size, bool master);
@@ -26,6 +43,18 @@ public:
     // Sample interpolation of both chips: linear as the hardware, or 4-point
     // cubic (smoother low-pitched samples, less high-frequency grit)
     static void set_cubic(bool on) { cubic_ = on; }
+    // A game's own voices (ScspVoices), both chips; null: none
+    static void set_voices(ScspVoices* voices) { voices_ = voices; }
+    // The direct output of the slots played loud (direct send level 4 or
+    // more) that also go to the effects, times this (4.12 fixed point: 4096
+    // as the chip). A game whose big effects drowned under the rest raises them
+    static void set_effect_boost(int q12) { effect_boost_ = q12; }
+    // The looping voices fade out (over 0.3 s) while on and back when off;
+    // the one-shot sounds still play. Both chips
+    static void quiet_loops(bool on) { loops_quiet_ = on; }
+    // The chip's own gain (1 = full) for total level `tl`, pan `pan` (0..31)
+    // and send level `dl` (0..7) on the left or right
+    static float level(int tl, int pan, int dl, bool right);
     // Key-ons on stopped slots that the Supermodel rule would have ignored (diagnostics)
     static uint32_t restarted() { return restarted_; }
 
@@ -77,6 +106,12 @@ private:
 
     static inline bool cubic_ = false;   // a setting, not part of game states
     static inline uint32_t restarted_ = 0;
+    // Settings, not part of game states
+    static inline ScspVoices* voices_ = nullptr;
+    static inline int effect_boost_ = 4096;
+    static inline bool loops_quiet_ = false;
+    static inline float loops_gain_ = 1.0f;
+    bool taken_[32] = {};   // slots ScspVoices mixes (not part of game states)
 
     uint8_t* ram_ = nullptr;
     uint32_t ram_mask_ = 0;

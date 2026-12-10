@@ -71,6 +71,8 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_contrast(l.contrast);
     r3d_.set_shadow_look(l.shadow_depth, l.shadow_range, l.shadow_indoors);
     r3d_.set_occlusion_look(l.ao_radius, l.ao_low, l.ao_high, l.ao_traced, l.ao_actors);
+    r3d_.set_occlusion_reach(l.ao_share, l.ao_most, l.ao_traced_cap, l.ao_with_world);
+    r3d_.set_relief(l.relief, l.relief_reach);
     r3d_.set_actors_solid(l.actors_solid);
     r3d_.set_alpha_through_dlaa(l.alpha_dlaa);
     r3d_.set_lamp_turns(l.lamp_turns);

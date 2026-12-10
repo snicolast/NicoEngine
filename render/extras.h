@@ -61,6 +61,9 @@ struct Extras {
     // Thin gaps between the pieces a game's scenery is built of, which let
     // what is behind through as flickering lines, filled from both sides
     bool fill_gaps = false;
+    // The textures' light and dark read as relief under the light, near the
+    // camera: the grain of stone, bark, sheet metal and skin
+    bool relief = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -125,6 +128,9 @@ struct ExtraLevels {
     float shadow_depth = 1, shadow_range = 100, shadow_indoors = 120;   // R3DRenderer::set_shadow_look: the game's
     float ao_radius = 0, ao_low = 0, ao_high = 0, ao_traced = 1.3f;   // R3DRenderer::set_occlusion_look: the game's
     bool ao_actors = false;
+    float ao_share = 0.01f, ao_most = 6.0f;   // R3DRenderer::set_occlusion_reach: the game's
+    bool ao_traced_cap = false, ao_with_world = true;
+    float relief = 0, relief_reach = 120;   // R3DRenderer::set_relief: 0 off, its strength; the game's reach
     bool actors_solid = true;   // R3DRenderer::set_actors_solid: the game's
     bool alpha_dlaa = false;    // R3DRenderer::set_alpha_through_dlaa: the game's
     bool lamp_turns = false;    // R3DRenderer::set_lamp_turns: the game's

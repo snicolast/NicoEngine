@@ -385,6 +385,8 @@ NicoLook view_look(const Look& l) {
     v.ao_radius = l.ao_radius, v.ao_low = l.ao_low, v.ao_high = l.ao_high, v.ao_traced = l.ao_traced;
     v.ao_actors = l.ao_actors, v.actors_solid = l.actors_solid, v.alpha_dlaa = l.alpha_dlaa, v.lamp_turns = l.lamp_turns;
     v.ao_rays = l.ao_rays, v.shadow_rays = l.shadow_rays;
+    v.ao_share = l.ao_share, v.ao_most = l.ao_most, v.relief_reach = l.relief_reach, v.saturation = l.saturation;
+    v.ao_traced_cap = l.ao_traced_cap, v.ao_with_world = l.ao_with_world;
     return v;
 }
 
@@ -395,6 +397,8 @@ Look read_look(const NicoLook& v) {
     l.ao_radius = v.ao_radius, l.ao_low = v.ao_low, l.ao_high = v.ao_high, l.ao_traced = v.ao_traced;
     l.ao_actors = v.ao_actors != 0, l.actors_solid = v.actors_solid != 0, l.alpha_dlaa = v.alpha_dlaa != 0, l.lamp_turns = v.lamp_turns != 0;
     l.ao_rays = v.ao_rays, l.shadow_rays = v.shadow_rays;
+    l.ao_share = v.ao_share, l.ao_most = v.ao_most, l.relief_reach = v.relief_reach, l.saturation = v.saturation;
+    l.ao_traced_cap = v.ao_traced_cap != 0, l.ao_with_world = v.ao_with_world != 0;
     return l;
 }
 

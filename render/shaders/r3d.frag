@@ -315,6 +315,42 @@ vec4 bilinear(ivec2 base, ivec2 size, vec2 st, int level, uint fmt) {
     return mix(mix(a, bb, f.x), mix(c, d, f.x), f.y);
 }
 
+// Surface relief (Extras::relief; a game asks for it): the texture's own
+// light and dark read as height, so the light, the shadows and the rim pick
+// out the grain of stone, bark, sheet metal and skin. Brightness at an
+// offset (uv units)
+float relief_height(vec2 offset, int level) {
+    ivec2 base = ivec2(int(tex & 2047u), int((tex >> 11) & 2047u));
+    ivec2 size = ivec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
+    vec4 s = bilinear(base, size, (uv + offset) * vec2(size), level, (tex >> 28) & 15u);
+    s.rgb = s.a > 0.0 ? s.rgb / s.a : vec3(0.0);
+    return dot(s.rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// The normal tilted by the texture's height slopes, in the surface's own
+// frame worked out from the screen derivatives (no tangents in the data),
+// fading out by atm.relief.y from the camera
+vec3 relief_normal(vec3 n, float h0, vec3 dpx, vec3 dpy, vec2 duv_dx, vec2 duv_dy) {
+    float strength = atm.relief.x * clamp(1.0 - (-view_pos.z) / atm.relief.y, 0.0, 1.0);
+    float nl = length(n);
+    if (strength <= 0.0 || nl <= 0.0) return n;
+    vec3 N = n / nl;
+    vec2 size = vec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
+    // One step = the pixel's footprint (at least a texel), at the matching mip level
+    vec2 footprint = max(abs(duv_dx), abs(duv_dy)) * size;
+    float texels = max(max(footprint.x, footprint.y), 1.0);
+    int max_level = max(findMSB(int(min(size.x, size.y))) - 1, 0);
+    int level = clamp(int(floor(log2(texels))), 0, max_level);
+    float hu = relief_height(vec2(texels / size.x, 0.0), level);
+    float hv = relief_height(vec2(0.0, texels / size.y), level);
+    vec3 dp2perp = cross(dpy, N), dp1perp = cross(N, dpx);
+    vec3 T = dp2perp * duv_dx.x + dp1perp * duv_dy.x;
+    vec3 B = dp2perp * duv_dx.y + dp1perp * duv_dy.y;
+    float inv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-30));
+    vec3 tilted = normalize(N - strength * ((hu - h0) * T * inv + (hv - h0) * B * inv));
+    return tilted * nl;
+}
+
 // duv_dx/duv_dy: screen-space derivatives of uv, taken in uniform control flow
 vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
     if (replace != 0u) {   // texture pack image: hardware trilinear + anisotropic filtering
@@ -656,6 +692,7 @@ void main() {
     // the picture it makes: the textures are filtered for the latter)
     float lod_scale = vp.quality.z > 0.0 ? vp.quality.z : 1.0;
     vec2 duv_dx = dFdx(uv) * lod_scale, duv_dy = dFdy(uv) * lod_scale;
+    vec3 dpx = dFdx(view_pos), dpy = dFdy(view_pos);   // the surface's frame, for its relief
     // World position (rain on the world), and its size of a pixel
     vec3 world_pos = atm.camera.xyz + vec3(dot(atm.axes[0].xyz, view_pos), dot(atm.axes[1].xyz, view_pos),
                                           dot(atm.axes[2].xyz, view_pos));
@@ -832,6 +869,9 @@ void main() {
     }
 
     vec3 n = normal;
+    // (the game's own textures: a pack's picture has detail of its own)
+    if (atm.relief.x > 0.0 && replace == 0u && (flags & (WORLD | TEXTURED | LUMINOUS | RAIN | FIXED_SHADE)) == (WORLD | TEXTURED))
+        n = relief_normal(n, dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)), dpx, dpy, duv_dx, duv_dy);
     float s = 0.0;
     bool sunlit = false;      // the sun lights it: its shadows are looked for
     vec2 sun_count = vec2(-1.0, 0.0);   // traced shadows: this pixel's two rays (sun_probe), -1 where there are none

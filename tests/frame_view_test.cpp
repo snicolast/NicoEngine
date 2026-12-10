@@ -196,6 +196,7 @@ static void test_images_look_objects() {
 
     nico::Look look;
     look.sun = 0.4f, look.ao_actors = true, look.actors_solid = false, look.lamp_turns = true, look.shadow_rays = 6;
+    look.ao_share = 0.04f, look.ao_most = 12, look.ao_traced_cap = true, look.ao_with_world = false, look.relief_reach = 300, look.saturation = 0.8f;
     CHECK(nico::read_look(nico::view_look(look)) == look);
     CHECK(nico::read_look(nico::view_look(nico::Look{})) == nico::Look{});
 

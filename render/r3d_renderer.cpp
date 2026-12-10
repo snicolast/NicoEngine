@@ -110,6 +110,9 @@ struct AtmosphereUniform {
     float open_sky[4];
     float open_sky_rect[4];
     float open_sky_colour[12];
+    // Surface relief (set_relief): x how far the textures' slopes tilt the
+    // light (0: off), y the distance where it has faded out (view units)
+    float relief[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2103,7 +2106,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.soft[3] = tone[0] > 0 ? tone[0] : hdr_knee_;
     u.sunlight[3] = tone[1] > 0 ? tone[1] : hdr_least_;
     // SUN: more contrast in clear outdoor scenes (r3d_sun_gains)
-    if (w)
+    // (not in space: its light is the films' look, set_space_look)
+    if (w && !w->space)
         u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1], weather_.fog * outdoor_, weather_.overcast * outdoor_);
     u.mirror[3] = reflections_ ? 1.0f : 0.0f;   // r3d.frag: ray traced reflections on the cars
     // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
@@ -2216,6 +2220,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.hud_info[0] = float(n);
     }
     u.open_sky[1] = fill_gaps_ ? 1.0f : 0.0f;
+    // Surface relief: detail only where it can be seen (it costs two more texture reads)
+    u.relief[0] = relief_;
+    u.relief[1] = relief_reach_;
     if (w && scene_ && scene_->open_sky) {   // only inside the world's viewport (a letterboxed one too)
         u.open_sky[0] = 1.0f;
         const bool full = w->x <= 0.5f && w->w >= SCREEN_W - 0.5f;
@@ -2782,7 +2789,18 @@ void R3DRenderer::record_world(const Frame& f) {
             first_priority = false;
             bool world_here = false;
             for (size_t k = i; k < j; k++) world_here |= vps[k].world;
-            // Steps: opaque, the occlusion, translucent
+            // The views drawn with the world's camera beside it go in after
+            // the ambient occlusion where the game says so (set_occlusion_reach:
+            // Star Wars Trilogy's walkers and troopers on the ground, which it
+            // darkened too much); they keep the sun's shadows. Not in space
+            bool in_space = false;
+            for (size_t k = i; k < j; k++) in_space |= vps[k].world && vps[k].space;
+            auto deferred = [&](const R3DViewport& v) {
+                return !ao_with_world_ && split && world_here && !in_space && v.with_world;
+            };
+            bool any_deferred = false;
+            for (size_t k = i; k < j; k++) any_deferred |= deferred(vps[k]);
+            // Steps: opaque, the occlusion (then the opaque surfaces deferred), translucent
             for (int step = 0; step < 3; step++) {
                 int pass = step == 2 ? 1 : 0;
                 // Between the opaque and the translucent surfaces of the world:
@@ -2812,10 +2830,11 @@ void R3DRenderer::record_world(const Frame& f) {
                     vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
                     bind_r3d_sets(cmd, r3d_aux_set_);   // now with the world depth
                 }
-                if (step == 1) continue;
+                if (step == 1 && !any_deferred) continue;
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_ : translucent_);
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
+                    if (step < 2 && (step == 1) != deferred(v)) continue;
                     if (v.stars && space_backdrop_) continue;   // the renderer's own space instead (compose.frag)
                     uint32_t count = pass == 0 ? v.opaque_count : v.trans_count;
                     const bool rain_here = pass == 1 && v.world && !rain_vertices_.empty();
@@ -2964,7 +2983,10 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
     // Sega Rally 2 (far ~570 units, the stands and the cars a few units
     // big): 12 units darkened whole stretches of road under the stands, and
     // its few rays left them grainy
-    float ao_radius = w.scenery_far > 0 ? std::clamp(0.01f * w.scenery_far, 1.5f, 6.0f) : 6.0f;
+    // (A game of other sizes says its share and its most: set_occlusion_reach.
+    // Star Wars Trilogy's ground has 4% and 12: Hoth's base, nearly all
+    // within 52 units, came out all occluded, dark, its lights' glow white blots)
+    float ao_radius = w.scenery_far > 0 ? std::clamp(ao_share_ * w.scenery_far, 1.5f, ao_most_) : ao_most_;
     float ao_gain = w.scenery_far > 0 ? std::clamp(w.scenery_far / 250.0f, 0.2f, 1.0f) : 1.0f;
     // (A game that names its radius has it everywhere, at full strength: set_occlusion_look)
     if (ao_look_radius_ > 0) ao_radius = ao_look_radius_, ao_gain = 1.0f;
@@ -3003,7 +3025,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
                     rt_gi_ ? gi.strength : 0.0f, rt_gi_ ? gi.rays : 0.0f, gi.reach, gi_turn(),
                     ao_ambient * light_gain_, float(out_w), float(out_h), ao_over,
                     shadow_up_[0], shadow_up_[1], shadow_up_[2], shadow_height_,
-                    ao_look_low_, ao_look_high_, ao_look_traced_, ao_look_actors_ ? 1.0f : 0.0f};
+                    ao_look_low_, ao_look_high_, ao_look_traced_, (ao_look_actors_ ? 1.0f : 0.0f) + (ao_traced_cap_ ? 2.0f : 0.0f)};
     auto fullscreen = [&](VkPipeline pipe, Image& target, VkImageView view, uint32_t tw, uint32_t th, VkDescriptorSet set) {
         VkRenderingAttachmentInfo at{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         at.imageView = view;

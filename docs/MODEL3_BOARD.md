@@ -29,10 +29,33 @@ reset vector and, for a game with a security chip, where in its RAM the game
 keeps the text the chip must hand back.
 
 `BoardGame`, all optional: a device of its own (`read8`, `write8`), its work
-at each VBlank (outputs, marks the renderer reads), the bytes it sends the
-sound board (`midi`), the sound boards' frame (`sound_frame`), what it adds to
-a 3D frame (`closing_frame`), and the functions it asked to hear about
-(`rt_hook_function`, then `entered`).
+at each VBlank (outputs, marks the renderer reads), what it decides from the
+frame's 2D layers once they are copied (`screen`: the end of a boot run
+through at full speed), a scene of its own between the host's hold and the
+frame's pacing (`before_pace`, with `board_step_frame`, `board_publish` and
+`board_resync`), the bytes it sends the sound board (`midi`), the sound
+boards' frame (`sound_frame`), what it adds to a 3D frame (`closing_frame`),
+and the functions it asked to hear about (`rt_hook_function`, then `entered`).
+
+Its sound, beside the sound board: a 68000 of its own (a music board) on the
+same Musashi, through `g_m68k_bus` while it runs; voices it mixes its own way
+(`ScspVoices`: told of each key-on, it takes a slot and adds its direct
+output itself, with the chip's own levels from `Scsp::level`); the loud
+effects' direct output raised (`Scsp::set_effect_boost`); the looping voices
+faded out a while (`Scsp::quiet_loops`); and its own sound over the board's
+(`SoundBoard::mix_over`). All of them off unless a game asks.
+
+`board_seconds()` is the steady clock from its own origin (Windows: the
+QueryPerformanceCounter's), so a host that keeps its own clock that way
+compares it with the frames' times as they are. `board_roms()` holds the
+ROMs (a host may fill it before `board_init`), `board_read` reads device
+memory for dumps, and `BoardShared::busy_us` / `busy_frames` sum the game
+thread's own time, without its waits.
+
+A game's module (`cmake/nico_game_module.cmake`) compiles the kit's parts
+its side names: `set(NICO_GAME_KIT board sound)` in its
+`src/engine/nico_game.cmake`. A game with no `src/video/r3d_state.cpp` of
+its own reads the Real3D's memory through the kit's `r3d_memory.cpp`.
 
 `BoardInputs`: whoever hosts the game sets the I/O board's ports (system,
 each player's) and the ADC's eight channels; the game says what its bits and
@@ -41,8 +64,9 @@ channels are.
 ## Not in it yet
 
 - Step 1.x (The Lost World: the MPC105, the 53C810, a smaller CROM).
-- The DSB (Star Wars Trilogy's music board): stays the game's for now.
-- A drive board (Star Wars Trilogy's lever): stays the game's, through
+- A music board (the DSB): the game's, run through `g_m68k_bus` and mixed
+  with `mix_over`.
+- A drive board (a lever's force feedback): the game's, through
   `read8`/`write8`.
 
 ## Checks

@@ -14,6 +14,19 @@
 
 class AudioOut;
 
+// A 68000 of a game's own beside the sound board's (a music board) runs on
+// the same Musashi, with its own context, between the board's runs: while
+// it runs the game points g_m68k_bus at its bus, and Musashi's reads and
+// writes go there instead of to the sound board (null: the sound board's)
+struct M68kBus {
+    virtual ~M68kBus() = default;
+    virtual uint8_t read8(uint32_t a) = 0;
+    virtual uint16_t read16(uint32_t a) = 0;
+    virtual void write8(uint32_t a, uint8_t v) = 0;
+    virtual void write16(uint32_t a, uint16_t v) = 0;
+};
+extern M68kBus* g_m68k_bus;
+
 class SoundBoard {
 public:
     bool init(std::vector<uint8_t> program, std::vector<uint8_t> samples, AudioOut* out);

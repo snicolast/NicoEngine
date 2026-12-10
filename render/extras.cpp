@@ -23,6 +23,9 @@ struct Switch {
     const char* label;
     const char* hint;
     bool rays;   // only with ray queries
+    // What a game asks of the renderer's own drawing (Game::touches): the
+    // switch is listed only for a game that asks for it (0: for every game)
+    uint32_t touch = 0;
 };
 constexpr Switch SWITCHES[] = {
     {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
@@ -37,8 +40,8 @@ constexpr Switch SWITCHES[] = {
     {"fx_night_sky", &Extras::night_sky, "Night sky", "Faint moonlit clouds on a deep blue behind dark scenes the game leaves black", false},
     {"fx_shafts", &Extras::shafts, "Light shafts", "Shafts of sunlight stream out between trees and silhouettes when the sun is in view", false},
     {"fx_lightning", &Extras::lightning, "Lightning", "Lightning flashes and bolts in storms, in the game's own rain and its grey fog", false},
-    {"fx_night_lights", &Extras::night_lights, "Night side lights", "A planet or station seen from space: its night side dark, with its lights", false},
-    {"fx_dark_ahead", &Extras::dark_ahead, "Fade into the dark", "Scenery far ahead fades to black where the game asks (a trench) instead of popping in", false},
+    {"fx_night_lights", &Extras::night_lights, "Night side lights", "A planet or station seen from space: its night side dark, with its lights", false, TouchNightLights},
+    {"fx_dark_ahead", &Extras::dark_ahead, "Fade into the dark", "Scenery far ahead fades to black where the game asks (a trench) instead of popping in", false, TouchDarkAhead},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -47,7 +50,11 @@ constexpr Switch SWITCHES[] = {
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_night_lights", "fx_dark_ahead", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen"};
+                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen",
+                                 // (then what a game asks for, under a heading of their own)
+                                 "fx_night_lights", "fx_dark_ahead"};
+// The heading of the switches a game asks for (Switch::touch)
+constexpr const char* FOR_THIS_GAME = "For this game";
 
 }   // namespace
 
@@ -59,7 +66,7 @@ Extras Extras::all() {
     return e;
 }
 
-std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries) {
+std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries, uint32_t touches) {
     std::vector<Setting> out;
     auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int first, const char* hint, bool rays) -> Setting& {
         Setting& s = out.emplace_back();
@@ -93,7 +100,8 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
             s.least = 50, s.most = 150, s.step = 5, s.unit = "%";
         } else {
             for (const Switch& w : SWITCHES)
-                if (name == w.id) add(id, w.label, Setting::Kind::Switch, now.*w.value, initial.*w.value, w.hint, w.rays);
+                if (name == w.id && (!w.touch || (touches & w.touch)))
+                    add(id, w.label, Setting::Kind::Switch, now.*w.value, initial.*w.value, w.hint, w.rays).section = w.touch ? FOR_THIS_GAME : "";
         }
     }
     return out;

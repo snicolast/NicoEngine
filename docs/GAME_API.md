@@ -116,6 +116,13 @@ page (off by default):
 `dark_far` ends `NicoFrameView`: the engine clears the view before a game
 fills it, so a game of an older version leaves it 0, no dark.
 
+A game says which of these it asks for in `NicoGame::touches`
+(`NICO_TOUCH_NIGHT_LIGHTS`, `NICO_TOUCH_DARK_AHEAD`; read only of a game of
+version 8 or more). The Effects page lists their switches for such a game
+alone, at its end under the heading For this game: someone who opens the
+engine with another game, or none, never sees a switch that would do nothing
+there.
+
 ## What version 7 adds: the lever
 
 The engine's lever module ([`modules/lever.h`](../modules/lever.h),

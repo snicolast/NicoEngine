@@ -285,6 +285,11 @@ public:
     virtual void stop() = 0;
 };
 
+// Drawings of the renderer's own a game may ask for (Game::touches, the
+// game API's NICO_TOUCH_*): a planet or station's night side with its
+// lights, the scenery fading into the dark ahead
+enum Touch : uint32_t { TouchNightLights = 1u << 0, TouchDarkAhead = 1u << 1 };
+
 // A game the engine has an adapter for: one compiled into it, or one of a
 // game's module it loaded (host/game_module.h)
 struct Game {
@@ -297,6 +302,9 @@ struct Game {
     // draw (shadows, haze, a glow) is on where a player never said: it was
     // made for this game. false: off until a player turns it on
     bool extras = false;
+    // What it asks of the renderer's own drawing (Touch): the Effects page
+    // lists the switch of such a drawing for a game that asks for it alone
+    uint32_t touches = 0;
 };
 
 }   // namespace nico

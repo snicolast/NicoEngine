@@ -77,7 +77,10 @@ constexpr const char* EXTRAS_PAGE = "Effects";
 // As settings, with the values they have now. `initial`: what they are where
 // nothing was ever set. `ray_queries`: whether the graphics card can trace
 // rays; where it cannot, what needs them is listed as off and never changed
-std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries);
+// touches: what the game asks of the renderer's own drawing (Game::touches):
+// the switches only such a game uses are listed for it alone, at the end
+// under a heading of their own (all of them: every switch)
+std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries, uint32_t touches = ~0u);
 // One of them set by its setting's id. false: it is not one of them, or not
 // a value it may have (`extras` is left as it was)
 bool set_extra(Extras& extras, const std::string& id, int value);

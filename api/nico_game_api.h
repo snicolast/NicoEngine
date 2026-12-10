@@ -97,6 +97,11 @@ typedef enum NicoSurface {
     NICO_SURFACE_NIGHT_LIGHTS = 1,
 } NicoSurface;
 
+/* The renderer's own drawings a game asks for (NicoGame::touches, from
+ * version 8): the night side of a NICO_SURFACE_NIGHT_LIGHTS surface with its
+ * lights, the scenery fading into the dark ahead (NicoFrameView::dark_far) */
+enum { NICO_TOUCH_NIGHT_LIGHTS = 1u << 0, NICO_TOUCH_DARK_AHEAD = 1u << 1 };
+
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
  * each kind its own way. A new kind is added here, for every game */
 typedef enum NicoParticle {
@@ -634,6 +639,11 @@ typedef struct NicoGame {
      * the game (NICO_MODULE_LEVER; NULL: a lever of three buttons, its
      * view as wide as its 4:3 screen, the mouse taking the sight where it points) */
     void (*lever_needs)(NicoLeverNeeds* out);
+    /* The renderer's own drawings it asks for (NICO_TOUCH_*), from version 8
+     * on (read only of a game whose NicoGameInfo::api_version is 8 or more):
+     * the engine's Effects page lists the switch of such a drawing for a game
+     * that asks for it alone */
+    uint32_t touches;
 } NicoGame;
 
 /* The one name a game's module exports */

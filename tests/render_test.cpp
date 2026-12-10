@@ -481,6 +481,16 @@ static void test_extras() {
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
     CHECK(page.size() == 25);
+    // What only a game that asks for it uses: listed for that game alone, at
+    // the end under a heading of its own
+    {
+        const std::vector<Setting> plain = extras_settings(most, none, true, 0);
+        CHECK(plain.size() == 23);
+        for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
+        const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
+        CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
+        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[24].section == "For this game");
+    }
     std::set<std::string> ids;
     for (const Setting& s : page) {
         CHECK(ids.insert(s.id).second && s.id.rfind("fx_", 0) == 0);

@@ -116,6 +116,9 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
     game.exe = module->exe_.c_str();
     game.source = [table] { return table_source(table->new_source()); };
     game.extras = table->extras != 0;
+    static_assert(NICO_TOUCH_NIGHT_LIGHTS == TouchNightLights && NICO_TOUCH_DARK_AHEAD == TouchDarkAhead,
+                  "the game API's touches are nico::Touch");
+    game.touches = info.api_version >= 8 ? table->touches : 0u;
     return module;
 }
 

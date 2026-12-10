@@ -71,6 +71,8 @@ static nico::Frame test_frame(uint64_t number) {
     texels->w = 4, texels->h = 4, texels->data.assign(16, 0x7FFF);
     f.texels = texels;
     f.bands.push_back({0, 40, 120, 376});
+    f.bands.push_back({300, 384, 200, 200});
+    f.band_right_down = {0, 24};
     f.letters.push_back({8, 16, 65, 0xFFFFFFFFu, 0xFF808080u, 0xFF000000u});
     nico::Placed placed;
     placed.x = 10, placed.w = 64, placed.h = 32, placed.image = 3, placed.behind = true;
@@ -98,7 +100,7 @@ static bool same_frame(const nico::Frame& a, const nico::Frame& b) {
                 a.fade == b.fade && a.dark_far == b.dark_far && a.in_space == b.in_space && a.starfield == b.starfield &&
                 same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes)) && a.glows == b.glows;
     same = same && a.vertices.size() == b.vertices.size() && a.materials == b.materials && a.views.size() == b.views.size() &&
-           a.models.size() == b.models.size() && a.bands == b.bands && a.letters == b.letters && a.placed == b.placed;
+           a.models.size() == b.models.size() && a.bands == b.bands && a.band_right_down == b.band_right_down && a.letters == b.letters && a.placed == b.placed;
     same = same && (a.vertices.empty() || same_bytes(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(nico::Vertex)));
     same = same && (a.views.empty() || same_bytes(a.views.data(), b.views.data(), a.views.size() * sizeof(nico::View)));
     same = same && (a.models.empty() || same_bytes(a.models.data(), b.models.data(), a.models.size() * sizeof(nico::Model)));

@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 11: what a game gives, which game gives it today, and how each piece
+version 12: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,22 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 12 adds: a HUD's ends lower, and any bands
+
+- **A band's right end lower** (`NicoFrameView::band_right_down`,
+  `nico::Frame::band_right_down`): how many rows lower each band's right
+  end goes as it goes out to the right (a shield gauge under a dialogue box:
+  the box out to the left, the gauge out to the right and lower). A band's
+  left end and its middle are by its own rows, its right end by the rows it
+  goes to. NULL: none goes lower.
+- **Any bands**: the composition took three kinds of band alone (a top one,
+  one under it, a bottom one in two halves); bands that are not those were
+  left where they were. They now go out as they are (`R3DScene::hud_bands`,
+  up to 8), so a game may say the bands its HUD has whatever they are.
+- **3D that goes lower with its side**: a game whose `game_scene.h` has
+  `side_rows(const R3DVertex&)` says how many rows lower a vertex that goes
+  out to a side goes (its shield's ring, with the gauge).
 
 ## What version 11 adds: what glows, glossy black and sand
 

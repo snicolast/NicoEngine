@@ -664,7 +664,51 @@ void main() {
         // START!!) fills the sides like the game's own screens instead of
         // leaving them black
         vec2 pic_pos = vec2(q.x * 496.0, p.y * 384.0);
-        if (shift > 0.0) {
+        if (shift > 0.0 && atm.hud_info.x > 0.0) {
+            // A HUD's ends to the sides, the bands as the game gives them
+            // (Frame::bands): what is before a band's left column goes to the
+            // left, from its right column on to the right, that many rows
+            // lower (Frame::band_right_down), and the middle stays. A row in
+            // no band stays as it is; a row in one, outside its parts, is
+            // empty (what went out left a gap). The left end and the middle
+            // by the band's own rows, the right end by the rows it goes to
+            float x = (p.x - pc.layer2d.x) / pc.layer2d.y * 496.0;
+            float xl = x + shift, xr = x - shift;
+            int n = int(atm.hud_info.x);
+            bool done = false, in_band = false;
+            for (int i = 0; i < n && !done; i++) {
+                vec4 b = atm.hud_band[i];
+                if (row < b.x || row >= b.y) continue;
+                in_band = true;
+                if (xl >= 0.0 && xl < b.z) {
+                    front = front_layer(vec2(max(xl, 0.5) / 496.0, q.y));
+                    pic_pos = vec2(xl, row);
+                    done = true;
+                }
+            }
+            for (int i = 0; i < n && !done; i++) {
+                vec4 b = atm.hud_band[i];
+                float from = row - atm.hud_band_down[i >> 2][i & 3];
+                if (from < b.x || from >= b.y || xr < b.w || xr >= 496.0) continue;
+                front = front_layer(vec2(min(xr, 495.5) / 496.0, from / 384.0));
+                pic_pos = vec2(xr, from);
+                done = true;
+            }
+            for (int i = 0; i < n && !done; i++) {
+                vec4 b = atm.hud_band[i];
+                if (row < b.x || row >= b.y || x < b.z || x >= b.w) continue;
+                front = front_layer(q);
+                done = true;
+            }
+            if (!done && !in_band) {
+                front = front_layer(q);
+                done = true;
+            }
+            if (!done) {
+                front = vec4(0.0);
+                pic_pos = vec2(-1.0);
+            }
+        } else if (shift > 0.0) {
             // A HUD's ends to the sides. Sega Rally 2's race, to the corners:
             // on top the times (left) and the position / stage top 3
             // (right), the time left and the co-driver's arrow staying in

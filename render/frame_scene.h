@@ -39,6 +39,10 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true
 // has them some other way, which the shader cannot do yet: nothing goes out
 // to the sides then, the views neither (frame_to_scene)
 bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]);
+// The frame's bands as they are, for those the three bands above cannot be
+// (R3DScene::hud_bands, compose.frag): R3DScene::MAX_HUD_BANDS at most, each
+// in the screen and with its ends in order. false: none, or one that is not
+bool hud_bands(const Frame& frame, std::vector<R3DScene::HudBand>& out);
 
 // The picture behind the views as the renderer's back layer: BACK_W x
 // SCREEN_H, the screen in its middle. A picture that is narrower goes on to

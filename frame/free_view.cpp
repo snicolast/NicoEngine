@@ -361,7 +361,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.views = base.views;
     out.models = base.models;
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
-    out.bands = base.bands;
+    out.bands = base.bands, out.band_right_down = base.band_right_down;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade, out.dark_far = base.dark_far;
     out.in_space = base.in_space, out.starfield = base.starfield;
     memcpy(out.starfield_axes, base.starfield_axes, sizeof(out.starfield_axes));
@@ -434,7 +434,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.behind_moves = seen.behind_moves, out.behind_turn = seen.behind_turn;
     out.over = opt.overlays ? seen.over : nullptr;
     out.texels = seen.texels;
-    out.bands = seen.bands;
+    out.bands = seen.bands, out.band_right_down = seen.band_right_down;
     // (what a pack draws sharp goes with the picture it stands in for)
     out.letters.clear();
     out.placed.clear();

@@ -133,7 +133,7 @@ void Renderer::show(const Frame& frame) {
     frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()));
     r3d_.set_scene(&scene_);
     int splits[3], rows[3];
-    r3d_.set_hud_band(bands_to_splits(frame, splits, rows));
+    r3d_.set_hud_band(bands_to_splits(frame, splits, rows) || !scene_.hud_bands.empty());
     r3d_.set_hud_splits(splits, rows);
     // How the picture behind scrolled, once per frame of it, for its motion
     // between frames (set_between); a frame that does not say: nothing moves

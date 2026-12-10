@@ -96,6 +96,13 @@ struct AtmosphereUniform {
     float stars_rect[4];
     float glow[R3DScene::MAX_GLOWS * 12];   // the lights of what glows (R3DScene::glows): an end + radius, the other + strength, colour
     float glow_info[4];   // x how many; y glossy black (set_glossy_black), z sand (set_sand)
+    // The HUD's bands as they are (R3DScene::hud_bands; compose.frag), where
+    // the composition's three cannot be them: rows y0, y1, columns left,
+    // right; how many rows lower each right end goes, four to a vec4; x of
+    // hud_info how many (0: the three, or none)
+    float hud_band[R3DScene::MAX_HUD_BANDS * 4];
+    float hud_band_down[R3DScene::MAX_HUD_BANDS];
+    float hud_info[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2191,6 +2198,16 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // in and out (a few frames without it, as the game builds the next
     // stretch, cannot make it blink), its distance eased towards the frame's
     u.surfaces[0] = night_lights_ ? 1.0f : 0.0f;
+    if (scene_ && hud_to_corners()) {
+        const int n = std::min<int>(int(scene_->hud_bands.size()), R3DScene::MAX_HUD_BANDS);
+        for (int i = 0; i < n; i++) {
+            const R3DScene::HudBand& b = scene_->hud_bands[size_t(i)];
+            float* o = u.hud_band + i * 4;
+            o[0] = b.y0, o[1] = b.y1, o[2] = b.left, o[3] = b.right;
+            u.hud_band_down[i] = b.down;
+        }
+        u.hud_info[0] = float(n);
+    }
     u.glow_info[1] = glossy_black_ ? 1.0f : 0.0f;
     u.glow_info[2] = sand_ ? 1.0f : 0.0f;
     {   // the lights of what glows (R3DScene::glows)
@@ -3152,7 +3169,8 @@ void R3DRenderer::record_dlaa(const Frame& f) {
 // (set_hud_splits): which screens of a game have such a HUD is not the
 // renderer's to tell
 bool R3DRenderer::hud_to_corners() const {
-    return hud_edges_ && hud_band_ && (hud_split_[0] > 0 || hud_split_[1] > 0 || hud_split_[2] > 0);
+    return hud_edges_ && hud_band_ &&
+           (hud_split_[0] > 0 || hud_split_[1] > 0 || hud_split_[2] > 0 || (scene_ && !scene_->hud_bands.empty()));
 }
 
 // Sega Rally 2: between a stage's START!! card and the race the game shows,

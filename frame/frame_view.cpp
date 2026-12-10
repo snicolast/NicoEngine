@@ -180,6 +180,7 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out.view_count = f.views.size(), out.views = as_api<NicoView>(f.views);
     out.model_count = f.models.size(), out.models = as_api<NicoModel>(f.models);
     out.band_count = f.bands.size(), out.bands = as_api<NicoBand>(f.bands);
+    out.band_right_down = f.band_right_down.size() == f.bands.size() && !f.bands.empty() ? f.band_right_down.data() : nullptr;
     out.letter_count = f.letters.size(), out.letters = as_api<NicoLetter>(f.letters);
 
     auto picture = [&](const std::shared_ptr<const Picture>& p, Kept& kept, NicoPicture& view) -> const NicoPicture* {
@@ -256,6 +257,7 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     copy_list(v.views, v.view_count, out.views);
     copy_list(v.models, v.model_count, out.models);
     copy_list(v.bands, v.band_count, out.bands);
+    copy_values(v.band_right_down, v.band_right_down ? out.bands.size() : 0, out.band_right_down);
     copy_list(v.letters, v.letter_count, out.letters);
 
     // (a shared part: the copy kept while its serial stays, a new one when it changes)

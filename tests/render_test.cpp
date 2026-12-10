@@ -925,7 +925,9 @@ static void test_bands() {
     f.bands = {{0, 384, 100, 400}};
     CHECK(bands_to_splits(f, s, r) && s[0] == 100 && s[1] == 400 && s[2] == 0 && rows(384, 384, 384));
 
-    // What the shader cannot do: nothing goes out, the views neither
+    // What the three bands cannot be: the bands as they are instead, where
+    // they are in the screen with their ends in order (R3DScene::hud_bands);
+    // nothing goes out otherwise, the views neither
     const std::vector<Band> not_these[] = {
         {{0, 128, 150, 300}, {128, 200, 160, 496}},              // the left end parts elsewhere below the top band
         {{128, 200, 150, 496}},                                  // ... or is only below
@@ -954,8 +956,35 @@ static void test_bands() {
         s[0] = s[1] = s[2] = r[0] = r[1] = r[2] = 7;
         CHECK(!bands_to_splits(f, s, r) && none());
         frame_to_scene(f, scene);
-        CHECK(scene.viewports[1].side == 0);
+        std::vector<R3DScene::HudBand> as_they_are;
+        const bool kept = hud_bands(f, as_they_are);
+        CHECK(scene.hud_bands.size() == as_they_are.size() && (kept ? as_they_are.size() == bands.size() : as_they_are.empty()));
+        CHECK(scene.viewports[1].side == (kept ? f.side_of(f.views[1]) : 0));
     }
+    // (ends that cross, rows the screen has not: none)
+    f.bands = {{0, 128, 300, 150}, {128, 200, 300, 496}};
+    CHECK(!hud_bands(f, scene.hud_bands) && scene.hud_bands.empty());
+    f.bands = {{0, 400, 100, 400}};
+    CHECK(!hud_bands(f, scene.hud_bands) && scene.hud_bands.empty());
+    // A HUD whose right end goes lower (a dialogue box at the bottom left, a
+    // shield gauge under it at the right): the bands as they are, the three
+    // never, even for bands they could be
+    f.bands = {{0, 52, 311, 311}, {52, 278, 48, 496}, {278, 321, 48, 48}, {321, 384, 380, 380}};
+    f.band_right_down = {0, 0, 24, 24};
+    f.views[1].x = 16, f.views[1].y = 320, f.views[1].w = 48, f.views[1].h = 32;
+    CHECK(!bands_to_splits(f, s, r) && none());
+    frame_to_scene(f, scene);
+    CHECK(scene.hud_bands.size() == 4 && scene.hud_bands[2].down == 24 && scene.hud_bands[0].down == 0 && scene.hud_bands[3].left == 380);
+    CHECK(scene.viewports[1].side == -1);   // (the emblem beside the dialogue box goes with it)
+    f.bands = {{264, 384, 240, 240}};
+    f.band_right_down = {24};
+    CHECK(!bands_to_splits(f, s, r) && none());
+    f.band_right_down = {0};
+    CHECK(bands_to_splits(f, s, r));
+    frame_to_scene(f, scene);
+    CHECK(scene.hud_bands.empty());
+    f.band_right_down.clear();
+    f.views[1].x = 16, f.views[1].y = 300, f.views[1].w = 96, f.views[1].h = 64;
     // (a screen that is not the renderer's)
     f.bands = {{264, 384, 240, 240}};
     f.screen_w = 640;

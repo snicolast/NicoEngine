@@ -34,6 +34,23 @@ uint32_t r3d_flags(const Material& m) {
 
 }   // namespace
 
+bool hud_bands(const Frame& frame, std::vector<R3DScene::HudBand>& out) {
+    out.clear();
+    const float wide = frame.screen_w, tall = frame.screen_h;
+    if (frame.bands.empty() || frame.bands.size() > size_t(R3DScene::MAX_HUD_BANDS)) return false;
+    const bool downs = frame.band_right_down.size() == frame.bands.size();
+    for (size_t i = 0; i < frame.bands.size(); i++) {
+        const Band& b = frame.bands[i];
+        const float down = downs ? frame.band_right_down[i] : 0.0f;
+        if (!(b.y0 >= 0 && b.y1 > b.y0 && b.y1 <= tall && b.left >= 0 && b.right >= b.left && b.right <= wide && std::fabs(down) <= tall)) {
+            out.clear();
+            return false;
+        }
+        out.push_back({b.y0, b.y1, b.left, b.right, down});
+    }
+    return true;
+}
+
 bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
     const float wide = frame.screen_w, tall = frame.screen_h;
     // The top band, the one under it that keeps its left end, and the bottom one
@@ -53,6 +70,8 @@ bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
         else known = false;
     }
     known = known && (top || bottom) && !(under && bottom && bottom->y0 < under->y1);
+    // (a right end that goes lower is not one of the three's)
+    for (float down : frame.band_right_down) known = known && down == 0;
     for (int k = 0; k < 3; k++) splits[k] = 0;
     rows[0] = rows[1] = 0, rows[2] = int(tall);
     if (!known) return false;
@@ -110,7 +129,11 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     }
 
     int splits[3], rows[3];
-    const bool sides = bands_to_splits(frame, splits, rows);
+    // (the three bands the composition is told, or else the bands as they are)
+    const bool packed = bands_to_splits(frame, splits, rows);
+    if (packed) out.hud_bands.clear();
+    else hud_bands(frame, out.hud_bands);
+    const bool sides = packed || !out.hud_bands.empty();
     out.viewports.resize(frame.views.size());
     for (size_t i = 0; i < frame.views.size(); i++) {
         const View& view = frame.views[i];

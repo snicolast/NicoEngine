@@ -1,6 +1,7 @@
 // A Nico Frame across the game API (frame_view.h)
 #include "frame_view.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <type_traits>
@@ -231,6 +232,17 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out.space = f.in_space ? uint32_t(NICO_SPACE_WORLD) : 0u;
     out.starfield = f.starfield;
     memcpy(out.starfield_axes, f.starfield_axes, sizeof(out.starfield_axes));
+    out.glow_count = uint32_t(std::min<size_t>(f.glows.size(), NICO_MAX_GLOWS));
+    for (uint32_t i = 0; i < NICO_MAX_GLOWS; i++) {
+        NicoGlow& g = out.glows[i];
+        if (i >= out.glow_count) {
+            g = NicoGlow{};
+            continue;
+        }
+        const Frame::Glow& from = f.glows[i];
+        memcpy(g.a, from.a, sizeof(g.a)), memcpy(g.b, from.b, sizeof(g.b)), memcpy(g.color, from.color, sizeof(g.color));
+        g.radius = from.radius, g.strength = from.strength;
+    }
 }
 
 void FrameReader::read(const NicoFrameView& v, Frame& out) {
@@ -322,6 +334,13 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     else {
         static const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         memcpy(out.starfield_axes, identity, sizeof(identity));
+    }
+    out.glows.resize(std::min<size_t>(v.glow_count, NICO_MAX_GLOWS));
+    for (size_t i = 0; i < out.glows.size(); i++) {
+        const NicoGlow& from = v.glows[i];
+        Frame::Glow& g = out.glows[i];
+        memcpy(g.a, from.a, sizeof(g.a)), memcpy(g.b, from.b, sizeof(g.b)), memcpy(g.color, from.color, sizeof(g.color));
+        g.radius = from.radius, g.strength = from.strength;
     }
 }
 

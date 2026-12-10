@@ -322,6 +322,15 @@ static void test_particles() {
         const R3DVertex& x = s.vertices[first + i];
         CHECK(x.flags == (R3D_DUST | R3D_WORLD | R3D_NO_SHADOW) && x.surface == (i < 6 ? 0u : R3D_PARTICLE_FIRE));
     }
+    CHECK(s.glows.empty());
+    // What glows: its lights given to the renderer as they are, MAX_GLOWS at most
+    Frame::Glow blade;
+    blade.a[2] = -3, blade.b[1] = 1, blade.b[2] = -3, blade.color[1] = 1, blade.radius = 0.4f, blade.strength = 0.45f;
+    f.glows.assign(R3DScene::MAX_GLOWS + 2, blade);
+    f.glows[0].radius = 2;
+    frame_to_scene(f, s, true);
+    CHECK(s.glows.size() == size_t(R3DScene::MAX_GLOWS) && s.glows[0].radius == 2 && s.glows[1].radius == 0.4f);
+    CHECK(s.glows[1].b[1] == 1 && s.glows[1].a[2] == -3 && s.glows[1].color[1] == 1 && s.glows[1].strength == 0.45f);
 }
 
 static void test_extras() {
@@ -450,6 +459,9 @@ static void test_extras() {
             {"fx_space_look", 1, ex([](Extras& x) { x.space_look = true; }), lv([](ExtraLevels& l) { l.space_look = true; })},
             // (the game draws them, while the player has them on: nothing for the renderer to be told)
             {"fx_explosions", 1, ex([](Extras& x) { x.explosions = true; }), lv([](ExtraLevels&) {})},
+            {"fx_glow_light", 1, ex([](Extras& x) { x.glow_light = true; }), lv([](ExtraLevels& l) { l.glow_light = true; })},
+            {"fx_glossy_black", 1, ex([](Extras& x) { x.glossy_black = true; }), lv([](ExtraLevels& l) { l.glossy_black = true; })},
+            {"fx_sand", 1, ex([](Extras& x) { x.sand = true; }), lv([](ExtraLevels& l) { l.sand = true; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -494,7 +506,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 28);
+    CHECK(page.size() == 31);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
@@ -503,9 +515,10 @@ static void test_extras() {
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
         CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[27].section == "For this game");
+        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[30].id == "fx_sand" && page[30].section == "For this game");
         // What the game is told the player has on (NicoHost::touches_on): its touches alone
-        CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions));
+        CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions | TouchGlowLight |
+                                                         TouchGlossyBlack | TouchSand));
         Extras blasts = none;
         blasts.explosions = true, blasts.haze = true;
         CHECK(touches_of(blasts) == TouchExplosions);

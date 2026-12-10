@@ -87,6 +87,9 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_dark_ahead(l.dark_ahead);
     r3d_.set_space_backdrop(l.space_backdrop);
     r3d_.set_space_look(l.space_look);
+    r3d_.set_glow_light(l.glow_light);
+    r3d_.set_glossy_black(l.glossy_black);
+    r3d_.set_sand(l.sand);
     r3d_.set_light_shafts(l.shafts ? 1.0f : 0.0f);
     // (weather 0: the game's, as it asks for one: set_game_weather; none, its
     // own light, R3DWeather::preset's default)

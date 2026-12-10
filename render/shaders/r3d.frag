@@ -757,6 +757,31 @@ void main() {
         t.rgb = mix(t.rgb, g, k);
     }
 
+    // A desert's sand a game marks (SURFACE_SAND; not in the original): its
+    // texture is small and stretched, so near the eye it is a flat colour.
+    // Wind ripples (a long wave bent by a slow noise, a lit and a shaded side)
+    // and fine grains, both in the texture's space so they lie on the ground;
+    // they fade where they would be smaller than a pixel, and the dunes
+    // change colour slowly, also far away
+    bool sand = atm.glow_info.z > 0.0 && surface == SURFACE_SAND;
+    if (sand) {
+        ivec2 tsize = ivec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
+        vec2 st = uv * vec2(tsize);
+        // (texels to a pixel from the derivatives taken in uniform control flow, main's first lines)
+        float texel_px = max(length(duv_dx * vec2(tsize)), length(duv_dy * vec2(tsize))) / lod_scale;
+        vec2 q = st * 0.35;
+        float warp = atm_noise(vec3(q * 0.18, 1.7)) * 6.0 + atm_noise(vec3(q * 0.6, 4.1)) * 1.2;
+        float phase = dot(q, vec2(0.92, 0.38)) + warp;
+        float ripple = sin(phase * 6.2831853);
+        float lit = ripple + 0.6 * sin(phase * 12.566 + 1.1);   // sharper crests on one side
+        float ripple_fade = 1.0 - smoothstep(0.06, 0.25, texel_px);   // ~ 3 to 1 pixels per ripple
+        float grain = atm_noise(vec3(st * 9.0, 0.3)) * 0.6 + atm_noise(vec3(st * 23.0, 2.9)) * 0.4;
+        float grain_fade = 1.0 - smoothstep(0.02, 0.09, texel_px);
+        float tone = 1.0 + 0.07 * lit * ripple_fade + 0.16 * (grain - 0.5) * grain_fade;
+        float dune = atm_noise(vec3(st * 0.045, 7.3));
+        t.rgb *= tone * mix(vec3(0.93, 0.9, 0.86), vec3(1.03, 1.01, 0.97), dune);
+    }
+
     float ambient = vp.params.x;
     float fixed_shade = params.x;
     // Self-lit polygons: brighter by their fixed shade where they have one;
@@ -764,7 +789,7 @@ void main() {
     // coloured, the menus, the selection screens, the cars' painted shine and
     // glass; a game's own figure otherwise). A tool's mark always as coloured
     if ((flags & LUMINOUS) != 0u)
-        col.rgb *= (flags & FIXED_SHADE) != 0u ? 1.0 + fixed_shade + ambient : (flags & MARK) != 0u ? 1.0 : atm.looks.w;
+        col.rgb *= (flags & FIXED_SHADE) != 0u ? 1.0 + fixed_shade + ambient : (flags & MARK) != 0u ? 1.0 : atm.looks.w * (sand ? 0.8 : 1.0);
 
     vec4 c = t * col;
     if (c.a < 1.0 / 32.0) discard;
@@ -936,6 +961,28 @@ void main() {
             // of it, car_shadow.y; at 0.35 the car came out darker than that ground)
             light += vec3(1.0, 0.92, 0.80) * world_sun * fill * (0.6 + 0.4 * down) * mix(atm.car_shadow.y, 1.0, probe.x) * probe.y;
         }
+        // What glows in the world (R3DScene::glows; not in the original): a
+        // light along each blade or bolt, or round a fireball, falling off with
+        // the distance to its nearest point, wrapped a little round the
+        // surfaces it meets; a glint of it on what shines
+        vec3 glow_hi = vec3(0.0);
+        bool glossy = atm.glow_info.y > 0.0 && (surface == SURFACE_GLOSSY_BLACK || surface == SURFACE_GLOSSY_BLACK_HARD);
+        for (int i = 0; i < int(atm.glow_info.x); i++) {
+            vec3 ga = atm.glow[i * 3].xyz, gb = atm.glow[i * 3 + 1].xyz, ab = gb - ga;
+            float gr = atm.glow[i * 3].w;
+            float h = clamp(dot(view_pos - ga, ab) / max(dot(ab, ab), 1e-10), 0.0, 1.0);
+            vec3 d = ga + ab * h - view_pos;
+            float dist2 = dot(d, d);
+            if (dist2 > 36.0 * gr * gr) continue;   // too far to matter (under 3%)
+            float dist = sqrt(dist2);
+            float att = 1.0 / (1.0 + dist2 / (gr * gr));
+            vec3 gl = d / max(dist, 1e-6);
+            float ndl = length(n) > 0.0 ? max(dot(normalize(n), gl), 0.0) * 0.8 + 0.2 : 0.6;
+            vec3 gcol = atm.glow[i * 3 + 2].rgb * atm.glow[i * 3 + 1].w * att;
+            light += gcol * ndl;
+            if (length(n) > 0.0 && ((flags & SPECULAR) != 0u || glossy))
+                glow_hi += gcol * pow(max(dot(normalize(n), normalize(gl + normalize(-view_pos))), 0.0), 48.0) * (glossy ? 1.0 : 0.5);
+        }
         // The spotlight: in the original a flat lobe. The modern torch (not in
         // the original; MODERN TORCH) comes from the eye, so it shades the
         // surfaces it meets (faces turned away get less), is warm, and glints
@@ -978,7 +1025,28 @@ void main() {
             night_lights = (1.0 - day) * speck * 2.4 * mix(vec3(1.0, 0.72, 0.38), vec3(1.0, 0.9, 0.7), step(0.8, tint));
         }
         c.rgb *= light;
-        c.rgb += night_lights;
+        c.rgb += night_lights + glow_hi;
+        // Black that shines (SURFACE_GLOSSY_BLACK; not in the original):
+        // armour and a helmet are glossy, as in the films. A sharp highlight
+        // of the key light, and the room reflected at grazing angles (a cool
+        // blue from above, dark below); only on the dark texels, buttons and
+        // grey parts keep their look. _HARD: shinier, sharper (a helmet)
+        if (glossy && length(n) > 0.0) {
+            vec3 nn = normalize(n), eye = normalize(-view_pos);
+            float black = 1.0 - smoothstep(0.08, 0.3, dot(t.rgb, vec3(0.2126, 0.7152, 0.0722)));
+            bool hard = surface == SURFACE_GLOSSY_BLACK_HARD;
+            float ndv = clamp(dot(nn, eye), 0.0, 1.0);
+            float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+            vec3 r = reflect(-eye, nn);
+            float up = dot(r, atm.axes[1].xyz);
+            vec3 room = mix(vec3(0.015, 0.018, 0.03), vec3(0.2, 0.27, 0.42), smoothstep(-0.3, 0.7, up));
+            vec3 key = length(vp.sun.xyz) > 0.01 ? normalize(vp.sun.xyz) : normalize(atm.axes[1].xyz + eye + vec3(1e-4));
+            vec3 hl = normalize(key + eye);
+            float hi = pow(max(dot(nn, hl), 0.0), hard ? 90.0 : 40.0) * (hard ? 1.6 : 0.7) * max(vp.sun.w, 0.35);
+            // a broad soft sheen too, so the folds read in the dark
+            float sheen = pow(max(dot(nn, hl), 0.0), 8.0) * 0.06;
+            c.rgb += black * ((room * fres * (hard ? 1.4 : 0.8)) + vec3(hi + sheen) * vec3(0.9, 0.95, 1.0));
+        }
         c.rgb += glint * atm.spot_color.rgb * TORCH_TINT;
         if ((flags & SPECULAR) != 0u) {
             uint shin = (flags >> 10) & 3u;

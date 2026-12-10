@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 10: what a game gives, which game gives it today, and how each piece
+version 11: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,32 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 11 adds: what glows, glossy black and sand
+
+- **The light of what glows** (`NicoFrameView::glows`, `glow_count`;
+  `nico::Frame::glows`): up to `NICO_MAX_GLOWS` segments of light in the
+  world view's space (a blade, a bolt; a point for a fireball), each with its
+  colour, the distance where its light has fallen to half and how strong.
+  Under Light from glows (`fx_glow_light`, `NICO_TOUCH_GLOW_LIGHT`) they
+  light what is near them, wrapped a little round it, with a glint on what
+  shines. The board's adapter reads them from the scene's `glows` where the
+  game's builder has them.
+- **Glossy black** (`NICO_SURFACE_GLOSSY_BLACK`, `_HARD`): black armour and
+  helmets shine, a highlight of the key light and the room reflected at
+  grazing angles, on their dark texels only (Glossy black,
+  `fx_glossy_black`, `NICO_TOUCH_GLOSSY_BLACK`). `_HARD` is shinier and
+  sharper.
+- **Sand** (`NICO_SURFACE_SAND`): wind ripples and fine grain in the
+  texture's space, the dunes' slow change of colour, less of a self-lit
+  polygon's glare (Sand ripples, `fx_sand`, `NICO_TOUCH_SAND`).
+
+A game whose marks need more than a vertex's flags (which pages of its
+textures are a helmet) may give its `game_scene.h` a `traits(const
+R3DVertex&)` in place of `traits(uint32_t flags)`; the adapter takes
+whichever it has. The three switches are off by default and listed only for
+a game that asks for them. `glows` ends `NicoFrameView`: a game of an older
+version leaves none.
 
 ## What version 10 adds: explosions
 

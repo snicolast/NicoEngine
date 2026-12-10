@@ -10,6 +10,7 @@ const uint TEXTURED = 1u, ALPHA_TEST = 2u, MIRROR_U = 4u, MIRROR_V = 8u, SMOOTH_
            CASTS_NO_SHADOW = 2097152u, RAIN = 4194304u, DUST = 8388608u;
 // The renderer's own rules for a surface (R3DVertex::surface, r3d.frag's surface; R3D_SURFACE_*)
 const uint SURFACE_NIGHT_LIGHTS = 1u;
+const uint SURFACE_GLOSSY_BLACK = 2u, SURFACE_GLOSSY_BLACK_HARD = 3u, SURFACE_SAND = 4u;
 // A DUST particle's kind, in the same bits (0: dust; R3D_PARTICLE_*)
 const uint PARTICLE_FIRE = 3u;   // an explosion's parts: r3d.frag's explosion()
 

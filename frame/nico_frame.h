@@ -104,6 +104,14 @@ struct Material {
         // with a thin lit limb, specks of warm light in the darker texels of
         // the night half (its cities, its trenches)
         NightLights = 1,
+        // Black that shines (armour, a helmet): on its dark texels a highlight
+        // of the key light and the room reflected at grazing angles; Hard:
+        // shinier and sharper
+        GlossyBlack = 2,
+        GlossyBlackHard = 3,
+        // A desert's sand: wind ripples and fine grain, the dunes' slow change
+        // of colour, less of a self-lit polygon's glare
+        Sand = 4,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     // What kind of particle a Particle is, in the same bits (0: dust, as
@@ -429,6 +437,18 @@ struct Frame {
     // in its place, turning with them
     uint32_t starfield = 0;
     float starfield_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // The lights given off by what glows in the world (a blade, a bolt, a
+    // fireball), the nearest first: a segment from a to b in the world
+    // view's space (a == b: a point) lighting what is near it, falling to
+    // half at `radius` from its nearest point. MAX_GLOWS at most
+    struct Glow {
+        float a[3] = {}, b[3] = {};
+        float color[3] = {};
+        float radius = 0, strength = 0;
+        bool operator==(const Glow&) const = default;
+    };
+    static constexpr size_t MAX_GLOWS = 8;
+    std::vector<Glow> glows;
 
     const Material& material(const Vertex& v) const {
         static const Material none;

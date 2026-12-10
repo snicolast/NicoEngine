@@ -73,6 +73,13 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.backs.clear();
     out.dark_far = frame.dark_far;
     memcpy(out.star_axes, frame.starfield_axes, sizeof(out.star_axes));
+    out.glows.clear();
+    for (const Frame::Glow& g : frame.glows) {
+        if (out.glows.size() >= size_t(R3DScene::MAX_GLOWS)) break;
+        R3DScene::Glow& to = out.glows.emplace_back();
+        memcpy(to.a, g.a, sizeof(to.a)), memcpy(to.b, g.b, sizeof(to.b)), memcpy(to.color, g.color, sizeof(to.color));
+        to.radius = g.radius, to.strength = g.strength;
+    }
 
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);

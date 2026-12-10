@@ -24,11 +24,22 @@ constexpr struct {
     {R3D_WORLD, Material::InWorld},        {R3D_ACTOR, Material::Actor},
 };
 
+// What the game marks of a vertex: by its flags alone, or, for a game whose
+// game_scene.h reads the whole vertex (its texture too), by the vertex
+template <class X>
+auto traits_of(const X& x, int) -> decltype(uint32_t(game::traits(x))) {
+    return game::traits(x);
+}
+template <class X>
+uint32_t traits_of(const X& x, long) {
+    return game::traits(x.flags);
+}
+
 Material material_of(const R3DVertex& x) {
     Material m;
     for (const auto& f : FLAGS)
         if (x.flags & f.r3d) m.flags |= f.material;
-    m.flags |= game::traits(x.flags);
+    m.flags |= traits_of(x, 0);
     if (game::drawn_shadow(x)) m.flags |= Material::DrawnShadow;
     if (game::rain(x)) m.flags |= Material::Rain;
     m.texture = x.tex;
@@ -74,6 +85,23 @@ auto starfield_axes(const S& s, float* out, int) -> decltype(void(s.star_axes[8]
 }
 template <class S>
 void starfield_axes(const S&, float*, long) {}
+// The lights of what glows, for a builder whose scene has them (glows: ends,
+// colour, radius, strength), the nearest first as it gives them
+template <class S>
+auto glows_of(const S& s, std::vector<nico::Frame::Glow>& out, int) -> decltype(void(s.glows[0].strength)) {
+    out.clear();
+    for (const auto& from : s.glows) {
+        if (out.size() >= nico::Frame::MAX_GLOWS) break;
+        nico::Frame::Glow g;
+        for (int k = 0; k < 3; k++) g.a[k] = from.a[k], g.b[k] = from.b[k], g.color[k] = from.color[k];
+        g.radius = from.radius, g.strength = from.strength;
+        out.push_back(g);
+    }
+}
+template <class S>
+void glows_of(const S&, std::vector<nico::Frame::Glow>& out, long) {
+    out.clear();
+}
 
 // The frame's materials while its vertices are read: one for each kind of
 // surface that is met
@@ -167,6 +195,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     for (size_t i = 0; i < scene.viewports.size() && !out.starfield; i++)
         if (starfield(scene.viewports[i], 0)) out.starfield = uint32_t(i) + 1;
     if (out.starfield) starfield_axes(scene, out.starfield_axes, 0);
+    glows_of(scene, out.glows, 0);
     for (size_t i = 0; i < scene.viewports.size(); i++) {
         const R3DViewport& v = scene.viewports[i];
         nico::View view;
@@ -280,6 +309,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.dark_far = 0;
         out.in_space = false;
         out.starfield = 0;
+        out.glows.clear();
         return;
     }
     game::bands(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out.bands);

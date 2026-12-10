@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 10: what a game gives the engine.
+/* Nico Engine's game API, version 11: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -25,7 +25,9 @@
  * renderer may draw anew (starfield, starfield_axes). Version 10 adds a
  * particle's kind (NicoParticle in a NICO_MAT_PARTICLE material's surface
  * bits), the remade explosions, and which drawings the player has on
- * (NicoHost::touches_on). A game says the version it
+ * (NicoHost::touches_on). Version 11 adds lights given off by what glows
+ * (NicoFrameView::glows) and two surfaces: glossy black and sand
+ * (NICO_SURFACE_GLOSSY_BLACK, NICO_SURFACE_SAND). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -39,7 +41,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 10
+#define NICO_GAME_API_VERSION 11
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -100,6 +102,16 @@ typedef enum NicoSurface {
      * with a thin lit limb, and specks of warm light in the darker texels
      * of the night half (cities, trenches) */
     NICO_SURFACE_NIGHT_LIGHTS = 1,
+    /* From version 11: black that shines, armour or a helmet: on its dark
+     * texels a highlight of the scene's key light and the room reflected at
+     * grazing angles (a cool light from above, dark below); the lighter
+     * texels keep their look. _HARD is shinier and sharper (a helmet) */
+    NICO_SURFACE_GLOSSY_BLACK = 2,
+    NICO_SURFACE_GLOSSY_BLACK_HARD = 3,
+    /* From version 11: a desert's sand: wind ripples and fine grain in the
+     * texture's space, a slow change of colour over the dunes, less of the
+     * glare of a self-lit polygon */
+    NICO_SURFACE_SAND = 4,
 } NicoSurface;
 
 /* The renderer's own drawings a game asks for (NicoGame::touches, from
@@ -114,6 +126,9 @@ enum { NICO_TOUCH_SPACE_BACKDROP = 1u << 2, NICO_TOUCH_SPACE_LOOK = 1u << 3 };
  * the game adds in place of its own sprites while the player has it on
  * (NicoHost::touches_on) */
 enum { NICO_TOUCH_EXPLOSIONS = 1u << 4 };
+/* From version 11: what glows lights what is near it (NicoFrameView::glows);
+ * NICO_SURFACE_GLOSSY_BLACK's shine; NICO_SURFACE_SAND's ripples */
+enum { NICO_TOUCH_GLOW_LIGHT = 1u << 5, NICO_TOUCH_GLOSSY_BLACK = 1u << 6, NICO_TOUCH_SAND = 1u << 7 };
 
 /* NicoFrameView::space, from version 9 */
 enum { NICO_SPACE_WORLD = 1u << 0 };
@@ -422,6 +437,17 @@ typedef struct NicoDrawnSky {
     uint8_t picture;
 } NicoDrawnSky;
 
+/* A light given off by what glows (from version 11): a segment from a to b
+ * in the world view's space (a == b: a point), lighting what is near it,
+ * falling to half at `radius` from its nearest point, and how strong */
+#define NICO_MAX_GLOWS 8
+typedef struct NicoGlow {
+    float a[3], b[3];
+    float color[3];
+    float radius;
+    float strength;
+} NicoGlow;
+
 /* The parts a frame shares with the frames made after it, while they stay
  * the same (the pictures behind and over the views, the drawn skies, the
  * scroll of the picture behind, the texture memory). `serial` names one: a
@@ -495,6 +521,11 @@ typedef struct NicoFrameView {
     uint32_t space;
     uint32_t starfield;
     float starfield_axes[9];
+    /* From version 11 (0 in a frame of an older game): the lights given off
+     * by what glows in the world (a blade, a bolt, a fireball), the nearest
+     * first, glow_count of them (NICO_MAX_GLOWS at most) */
+    uint32_t glow_count;
+    NicoGlow glows[NICO_MAX_GLOWS];
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

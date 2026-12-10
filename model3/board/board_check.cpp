@@ -3,14 +3,18 @@
 // Compiled with the game's build/gen:
 //
 //   board_check DATA_FOLDER [--frames N] [--step 20|21] [--security ADDR[,WORDS]]
-//               [--coin FRAME] [--start FRAME] [--out FOLDER]
+//               [--coin FRAME] [--start FRAME] [--out FOLDER] [--wav FILE]
 //
 // Runs N vblanks (600 by default) at full speed, then prints the board's
 // report, how many 3D frames the game closed, a hash of its RAM and of the 2D
 // layers' memory, and the text of the 2D layers' first plane as characters
 // (most games write their texts there in ASCII). --out writes the RAM, the
-// 2D layers' memory and the texture RAM there for a closer look.
+// 2D layers' memory and the texture RAM there for a closer look. The sound
+// board (model3/sound) runs too when data/ has its program: --wav writes what
+// it played, and the check prints how loud that was.
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +23,7 @@
 #include <thread>
 
 #include "board.h"
+#include "sound_board.h"
 
 using namespace model3;
 
@@ -51,7 +56,15 @@ uint64_t fnv(const uint8_t* p, size_t n) {
 struct CheckGame : BoardGame {
     uint64_t coin = 0, start = 0;
     std::atomic<uint64_t> midi_bytes{0};
-    void midi(uint8_t) override { midi_bytes++; }
+    SoundBoard sound;
+    double sum_sq = 0;
+    uint64_t samples = 0;
+    float peak = 0;
+    void midi(uint8_t v) override {
+        midi_bytes++;
+        sound.midi_write(v);
+    }
+    void sound_frame(double frame_hz) override { sound.run_frame(frame_hz); }
     void vblank(uint64_t frame) override {
         uint8_t sys = 0xFF;
         if (coin && frame >= coin && frame < coin + 6) sys &= ~0x01;
@@ -91,6 +104,22 @@ int main(int argc, char** argv) {
     }
     read_file(data + "/banked_crom.bin", roms.banked);
     read_file(data + "/vrom.bin", roms.vrom);
+    std::vector<uint8_t> program, samples;
+    std::string wav;
+    for (int i = 2; i + 1 < argc; i += 2)
+        if (std::string(argv[i]) == "--wav") wav = argv[i + 1];
+    if (read_file(data + "/sound_program.bin", program)) {
+        read_file(data + "/sound_samples.bin", samples);
+        game.sound.mix_over = [](float* buffer, int n, float) {
+            for (int i = 0; i < n * 4; i++) {
+                game.sum_sq += double(buffer[i]) * buffer[i];
+                game.peak = std::max(game.peak, std::fabs(buffer[i]));
+            }
+            game.samples += uint64_t(n);
+        };
+        game.sound.init(std::move(program), std::move(samples), nullptr);
+        if (!wav.empty()) game.sound.dump_wav(wav.c_str());
+    }
     board_init(cfg, std::move(roms), &game, "");
     board_shared().realtime = false;
     board_set_fast(true);
@@ -106,6 +135,10 @@ int main(int argc, char** argv) {
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
     board_report();
+    if (game.samples)
+        printf("[check] sound: %.1f s played, loudness (RMS) %.4f, peak %.3f (full scale 1)\n",
+               double(game.samples) / 44100.0, std::sqrt(game.sum_sq / double(game.samples * 4)), double(game.peak));
+    game.sound.close_wav();
     uint64_t r3d = 0;
     {
         std::lock_guard<std::mutex> lock(board_shared().r3d_mutex);

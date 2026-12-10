@@ -16,7 +16,11 @@ It names no game. A game describes its board and adds what is its own.
 | `ppc_rt.h` | The runtime the recompiled code includes. A game's hooks (`BEFORE`, `AFTER`, `ON_ENTRY`, `WRAP` in its `tools/model3_game.py`) call functions the game declares in its own `game_hooks.h`, which `ppc_rt.h` includes when the game has one. |
 | `r3d_memory.h`, `.cpp` | The Real3D's memory as the renderer reads it: the frames the board publishes (`R3DFrameState`), their reader, and texture RAM. `R3DFrameState::extra` holds what a game adds to its frames. |
 | `eeprom.*`, `jtag.*`, `disk_writer.*` | The 93C46 EEPROM, the Real3D's JTAG chain (Step 2.1 checks the ASICs' IDs at boot), the EEPROM's file written off the game thread. |
-| `board_check.cpp` | A game on the kit with no window and no sound: runs N vblanks at full speed and prints the board's report, the 3D frames closed, hashes of RAM and the 2D layers, and can write RAM, the 2D layers' memory and texture RAM to files. Compiled with a game's `build/gen`. |
+| `../sound/sound_board.*` | The sound board: its 68000 and two SCSPs, fed by the MIDI port; a game mixes its own sound over it (`mix_over`). From The Lost World's, with that game's weather left to it. |
+| `../sound/scsp.*` | The SCSP: slots, envelopes, LFOs, DSP, timers, MIDI. |
+| `../sound/audio_stream.*`, `audio_out.*` | The four channels to the PC's output (WASAPI; nothing heard off Windows yet). |
+| `third_party/musashi` | Karl Stenerud's 68000 (MIT licence, its readme), as the games kept it; its opcode tables are made by its generator at build time. |
+| `board_check.cpp` | A game on the kit with no window (and its sound written to a WAV file with `--wav`): runs N vblanks at full speed and prints the board's report, the 3D frames closed, hashes of RAM and the 2D layers, and can write RAM, the 2D layers' memory and texture RAM to files. Compiled with a game's `build/gen`. |
 
 ## What a game gives it
 
@@ -37,12 +41,14 @@ channels are.
 ## Not in it yet
 
 - Step 1.x (The Lost World: the MPC105, the 53C810, a smaller CROM).
-- The sound boards (SCSP and its 68000, the DSB): the next step, from the
-  games' `src/audio`.
+- The DSB (Star Wars Trilogy's music board): stays the game's for now.
 - A drive board (Star Wars Trilogy's lever): stays the game's, through
   `read8`/`write8`.
 
 ## Checks
+
+- `tests/model3_sound_test.cpp`: the sound board with a stand-in 68000
+  program, a second of frames, a game's mix taking its turn.
 
 - `tests/model3_board_test.cpp`: a stand-in program through the devices, the
   inputs, the security chip, a closed 3D frame, the 2D layers' copy and the
@@ -52,4 +58,5 @@ channels are.
   untranslated instruction met, 3D frames closed every frame after the boot,
   the 2D layers showing INSERT COIN(S) and © SEGA 1998; with a coin and START
   the game goes into its first mission (LAS VEGAS, DESTROY TARGET IN THIS
-  AREA).
+  AREA). With its sound board on, 78 s of sound: silent through the boot,
+  then the attract and the mission (loudness 0.06 to 0.21 of full scale).

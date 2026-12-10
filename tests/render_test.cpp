@@ -436,6 +436,8 @@ static void test_extras() {
             {"fx_lightning", 1, ex([](Extras& x) { x.lightning = true; }), lv([](ExtraLevels& l) { l.lightning = true; })},
             {"fx_night_lights", 1, ex([](Extras& x) { x.night_lights = true; }), lv([](ExtraLevels& l) { l.night_lights = true; })},
             {"fx_dark_ahead", 1, ex([](Extras& x) { x.dark_ahead = true; }), lv([](ExtraLevels& l) { l.dark_ahead = true; })},
+            {"fx_space_backdrop", 1, ex([](Extras& x) { x.space_backdrop = true; }), lv([](ExtraLevels& l) { l.space_backdrop = true; })},
+            {"fx_space_look", 1, ex([](Extras& x) { x.space_look = true; }), lv([](ExtraLevels& l) { l.space_look = true; })},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -480,7 +482,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 25);
+    CHECK(page.size() == 27);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
@@ -489,7 +491,7 @@ static void test_extras() {
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
         CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[24].section == "For this game");
+        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[26].section == "For this game");
     }
     std::set<std::string> ids;
     for (const Setting& s : page) {

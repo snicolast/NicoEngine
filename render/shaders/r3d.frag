@@ -95,6 +95,9 @@ float sun_shadow(vec3 n) {
             // The 2x2 texels from (b-1, b-1) + 2 * (x, y): gathered at their shared corner
             vec4 d = textureGather(shadow_map, (b + 2.0 * vec2(x, y)) / size, 0);
             vec4 hit = vec4(greaterThan(d, vec4(lc.z + atm.shadow.w)));
+            // Space: a caster far in front of the surface (a ship before a
+            // planet or a station) is not near enough to shadow it
+            if (atm.space.x > 0.0) hit *= vec4(lessThan(d, vec4(lc.z + atm.space.x)));
             // textureGather's order: x (0,1), y (1,1), z (1,0), w (0,0)
             shade += hit.w * wx[2 * x] * wy[2 * y] + hit.z * wx[2 * x + 1] * wy[2 * y] +
                      hit.x * wx[2 * x] * wy[2 * y + 1] + hit.y * wx[2 * x + 1] * wy[2 * y + 1];
@@ -187,10 +190,12 @@ float sun_ray(SunRays r, float a, float radius) {
     vec3 dir = normalize(r.L + (r.X * cos(a) + r.Y * sin(a)) * radius);
     // (a car in a viewport of its own: the scenery only, not its own bodywork
     // nor the other cars)
-    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
-    if (!r.apart) return rt_light(r.origin, dir, SUN_RANGE, RT_LOW | RT_ACTOR);
-    float light = rt_light(r.origin, dir, SUN_RANGE, RT_LOW);
-    return light > 0.0 ? light * rt_light(r.near, dir, min(SUN_RANGE, 60.0), RT_ACTOR) : 0.0;
+    // (in space: what is near, not a planet far behind, atm.space.y)
+    float range = atm.space.y > 0.0 ? atm.space.y : SUN_RANGE;
+    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, range, RT_LOW);
+    if (!r.apart) return rt_light(r.origin, dir, range, RT_LOW | RT_ACTOR);
+    float light = rt_light(r.origin, dir, range, RT_LOW);
+    return light > 0.0 ? light * rt_light(r.near, dir, min(range, 60.0), RT_ACTOR) : 0.0;
 }
 // (A fractional part in rt.z: every pixel traces the four rim rays itself, as before, for comparing)
 bool sun_probe_alone() { return fract(atm.rt.z) > 0.4; }
@@ -623,6 +628,25 @@ void main() {
         if ((flags & INVERT_RGB) != 0u) t.rgb = 1.0 - t.rgb;
         if ((flags & (TEX_ALPHA | ALPHA_TEST)) == 0u) t.a = 1.0;
         if ((flags & ALPHA_TEST) != 0u && t.a < 32.0 / 255.0) discard;
+    }
+
+    // Space (R3DViewport::space; not in the original): the hulls of the films
+    // are a weathered light grey, not the game's clean white: whites come down
+    // more than the darker panel lines, with a faint grime from panel to panel.
+    // Not what gives off light (engines, lasers), nor a planet hundreds of
+    // thousands of units away, where its panels of grime were big squares over
+    // its clouds; a world's surface seen from space stays lighter
+    float hull_far = 1.0 - smoothstep(40000.0, 80000.0, length(view_pos));
+    if (atm.space.z > 0.0 && hull_far > 0.0 && (flags & (WORLD | LUMINOUS | TEXTURED)) == (WORLD | TEXTURED)) {
+        float k = atm.space.z * hull_far * (surface == SURFACE_NIGHT_LIGHTS ? 0.45 : 1.0);
+        vec3 g = pow(t.rgb, vec3(1.35)) * 0.86;
+        float lum = dot(g, vec3(0.2126, 0.7152, 0.0722));
+        g = mix(vec3(lum), g, 0.85) * vec3(0.98, 0.985, 1.0);
+        ivec2 tsize = ivec2(32 << int((tex >> 22) & 7u), 32 << int((tex >> 25) & 7u));
+        vec2 panel = floor(uv * vec2(tsize) / 8.0);
+        float grime = fract(sin(dot(panel, vec2(41.31, 289.17))) * 15731.743);
+        g *= 0.92 + 0.12 * grime;
+        t.rgb = mix(t.rgb, g, k);
     }
 
     float ambient = vp.params.x;

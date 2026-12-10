@@ -71,6 +71,19 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 spot2;      // the other player's lamp, both drawn (R3DRenderer::set_lamp_turns): as spot, its colour and reach spot's (z 0: none)
     vec4 surfaces;   // x: 1 = night lights on the surfaces a game marks (r3d.frag, SURFACE_NIGHT_LIGHTS; R3DRenderer::set_night_lights);
                      // y: distance ahead where the world's scenery has faded into the dark (0 = none), z: how much of that dark
+    // The world in space (R3DViewport::space): x how far past what it shadows a
+    // caster may be in the shadow map's depth (0: any), y the sun rays' reach
+    // (0: SUN_RANGE), z hulls toned to the films' grey (r3d.frag)
+    vec4 space;
+    // x: the full glow of a dark scene, y: the films' grade, z: 1 = the
+    // renderer's space drawn behind (compose.frag)
+    vec4 space_look;
+    // The renderer's space in place of the game's star field: its axes in view
+    // space (w of the first: 1 = drawn), its viewport's projection (as view)
+    // and its rectangle in the 3D image (fractions; compose.frag's sky_space)
+    vec4 stars[3];
+    vec4 stars_view;
+    vec4 stars_rect;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

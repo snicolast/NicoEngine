@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 8: what a game gives the engine.
+/* Nico Engine's game API, version 9: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -20,7 +20,9 @@
  * module (NICO_MODULE_LEVER: its buttons, and what it needs of the game,
  * NicoLeverNeeds). Version 8 adds the renderer's own rules for a surface
  * (NICO_MAT_SURFACE: NicoSurface) and the dark a world fades into ahead
- * (NicoFrameView::dark_far). A game says the version it
+ * (NicoFrameView::dark_far). Version 9 adds space: a world with no
+ * ground (NicoFrameView::space) and the game's star field, which a
+ * renderer may draw anew (starfield, starfield_axes). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -34,7 +36,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 8
+#define NICO_GAME_API_VERSION 9
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -101,6 +103,13 @@ typedef enum NicoSurface {
  * version 8): the night side of a NICO_SURFACE_NIGHT_LIGHTS surface with its
  * lights, the scenery fading into the dark ahead (NicoFrameView::dark_far) */
 enum { NICO_TOUCH_NIGHT_LIGHTS = 1u << 0, NICO_TOUCH_DARK_AHEAD = 1u << 1 };
+/* From version 9: the renderer's own space in place of the game's star field
+ * (NicoFrameView::starfield), and the look of the films in space (grey hulls,
+ * the glow of the dark, their grade; NicoFrameView::space) */
+enum { NICO_TOUCH_SPACE_BACKDROP = 1u << 2, NICO_TOUCH_SPACE_LOOK = 1u << 3 };
+
+/* NicoFrameView::space, from version 9 */
+enum { NICO_SPACE_WORLD = 1u << 0 };
 
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
  * each kind its own way. A new kind is added here, for every game */
@@ -464,6 +473,15 @@ typedef struct NicoFrameView {
      * view's units (0: it does not). Scenery the game adds a stretch at a
      * time at its far end comes out of the dark there instead of popping up */
     float dark_far;
+    /* From version 9 (0 in a frame of an older game). space: the world view
+     * is in space (NICO_SPACE_WORLD: no ground, no haze, every thing casts
+     * sun shadows). starfield: the view that is the game's star field (its
+     * index + 1; 0: none), and starfield_axes its x, y, z axes in view space
+     * (three unit vectors): a renderer may draw its own sky turning with
+     * them in that view's place */
+    uint32_t space;
+    uint32_t starfield;
+    float starfield_axes[9];
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

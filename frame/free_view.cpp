@@ -363,6 +363,8 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
     out.bands = base.bands;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade, out.dark_far = base.dark_far;
+    out.in_space = base.in_space, out.starfield = base.starfield;
+    memcpy(out.starfield_axes, base.starfield_axes, sizeof(out.starfield_axes));
     out.skies = base.skies;
     out.behind_scroll = base.behind_scroll, out.behind_moves = base.behind_moves, out.behind_turn = base.behind_turn;
     const bool shifted = cam.pos[0] != 0 || cam.pos[1] != 0 || cam.pos[2] != 0;
@@ -403,6 +405,8 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
         else cam.to_view(v.game_origin, v.game_origin);
         for (int k = 0; k < 3; k++) cam.rotate(v.game_axes + 3 * k, v.game_axes + 3 * k);
     }
+    // (the star field turns as what only turns with the camera)
+    for (int k = 0; k < 3; k++) cam.rotate(out.starfield_axes + 3 * k, out.starfield_axes + 3 * k);
     for (Model& m : out.models) {
         if (m.view >= out.views.size() || !out.views[m.view].follows()) continue;
         if (out.views[m.view].role == View::Role::Backdrop) cam.rotate(m.origin, m.origin);
@@ -436,6 +440,8 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         if (p.behind ? opt.behind : opt.overlays) out.placed.push_back(p);
     out.fade = seen.fade;
     out.dark_far = seen.dark_far;
+    out.in_space = seen.in_space, out.starfield = seen.starfield;
+    memcpy(out.starfield_axes, seen.starfield_axes, sizeof(out.starfield_axes));
     Derived derived(out.materials);
     const Model* picked = opt.selected >= 0 && size_t(opt.selected) < seen.models.size() ? &seen.models[size_t(opt.selected)] : nullptr;
     for (size_t i = 0; i < seen.views.size(); i++) {

@@ -40,6 +40,12 @@ struct Extras {
     // The scenery fading into the dark ahead where a game says so
     // (Frame::dark_far): a trench comes out of the black instead of popping up
     bool dark_ahead = false;
+    // The renderer's own space in place of a game's star field (Frame::starfield):
+    // stars, the Milky Way and nebulae, turning with it
+    bool space_backdrop = false;
+    // Space as the films show it where a game's world is in space
+    // (Frame::in_space): grey hulls, the glow of the dark, the films' grade
+    bool space_look = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -108,7 +114,7 @@ struct ExtraLevels {
     float saturation = 1, gamma = 1;
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
-    bool night_lights = false, dark_ahead = false;
+    bool night_lights = false, dark_ahead = false, space_backdrop = false, space_look = false;
     bool rim = false, torch = false, night_sky = false, shafts = false;
     int weather = 0, rain = 0;   // as Extras'
     bool lightning = false;

@@ -109,6 +109,12 @@ struct R3DViewport {
     float camera[3] = {};       // camera position in the tracked world frame
     float ground = 0;           // world height of the ground around the camera
     float scenery_far = 0;      // distance of the farthest scenery (most of it is nearer)
+    // The world in space (nico::Frame::in_space): no ground, no haze, every
+    // thing casts the sun's shadows
+    bool space = false;
+    // The game's star field (nico::Frame::starfield): drawn anew, in its
+    // place, as the renderer's own space (R3DScene::star_axes) where that is on
+    bool stars = false;
 };
 
 // SUN (`strength` 0..1): more contrast in clear outdoor scenes (sunlit, little
@@ -143,4 +149,7 @@ struct R3DScene {
     // How far ahead of the world's camera its scenery has faded into the
     // dark (nico::Frame::dark_far), 0: it does not
     float dark_far = 0;
+    // The star field's x, y, z axes in view space (nico::Frame::starfield_axes),
+    // when a viewport is one (R3DViewport::stars)
+    float star_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 };

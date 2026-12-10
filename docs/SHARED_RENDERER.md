@@ -156,3 +156,14 @@ smallest change. What does not match yet:
 | The window while the program starts and compiles its pipelines | Nothing to call. `init` opens the window dark and shows the engine's mark (`wait_picture.*`, `logo.png` kept inside the program as `logo_png.cpp`); `R3DRenderer::init` adds "Compiling shaders" and a bar when the pipelines' file is not for this run's shaders (`VkPresenter::pipelines_kept`: their number is kept beside the file, `<file>.for`). It stays until the owner's first `frame`. Anything else of the owner's that takes long can say so with `show_wait(line, done)`. A game's build adds `wait_picture.cpp` and `logo_png.cpp` |
 | A window that keeps its size (decided 2026-12-03: a game's picture has no use for a window stretched to any shape) | Nothing to call. `VkPresenter` opens it with no borders to drag and no maximise; its size is the game's RESOLUTION (`set_mode`), or full screen. `set_resizable(true)` is for a tool that wants room: the engine's editor, while its panels show. Back to fixed, a maximised window goes back to the size it had |
 | A white border for light guns with a camera (asked by a Sinden player, 2026-12-05: its own border program cannot draw over a full-screen game, and the window no longer stretches to make room for it) | `set_gun_border(of_height)`, each picture: four bands of white copied onto the finished image, over everything the owner drew, menus too, in a window, borderless or full screen. The engine's light gun module keeps the players' choice (`gun_border`, Off to 5% of the height); the engine draws it while a game fills its window |
+## A scene of a game's own about the camera (2026-12-10)
+
+A game whose own program draws a scene the arcade never had (a cockpit about the camera, with images of its
+own) gives `render/` its builder's scene as The Lost World does, and finds there what such a scene needs:
+
+| What | Where |
+|---|---|
+| Its own images (the cockpit's panels and screens) | the texture pack's slots: `add_replacements`, and each vertex's `replace`. Trilinear and anisotropic, repeating, mirrored in the shader as the game's textures are |
+| Things fixed about the camera that shade one another (the canopy's frame over the dashboard) | `R3DScene::casters`: their shadow casters, triangles placed in the world viewport's view space by `casters_m` (and `casters_was`, the frame before), in a structure of the ray tracer's own built once (`R3DRayTracer::set_fixed`, `RT_FIXED`). Their polygons are `R3D_NO_SHADOW` without `R3D_WORLD`: with the traced sun shadows, the sun through those casters (`r3d.frag`, `fixed_shadow`); with the traced occlusion, the dark between their panels (`fixed_open`) |
+| How bright it is meant to look | `R3DScene::exposure_average`: the HDR exposure takes it in place of the picture's own (0: the picture's own) |
+| Its explosions | the particles of fire the explosions drawn anew are (`R3D_PARTICLE_FIRE`, game API version 10), laid out by the game's builder |

@@ -113,6 +113,10 @@ struct AtmosphereUniform {
     // Surface relief (set_relief): x how far the textures' slopes tilt the
     // light (0: off), y the distance where it has faded out (view units)
     float relief[4];
+    // Things fixed about the camera with casters of their own (R3DScene::
+    // casters: a cockpit): x 1 = their sun shadows traced through them, y
+    // how much their traced occlusion darkens them (0: none)
+    float fixed_things[4];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2223,6 +2227,11 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // Surface relief: detail only where it can be seen (it costs two more texture reads)
     u.relief[0] = relief_;
     u.relief[1] = relief_reach_;
+    // The fixed things' own shadows and occlusion: with the traced sun
+    // shadows, and with the traced occlusion as strong as the world's
+    const bool fixed_casters = rt_frame_ && scene_ && scene_->casters && !scene_->casters->empty();
+    u.fixed_things[0] = fixed_casters && u.rt[0] > 0 ? 1.0f : 0.0f;
+    u.fixed_things[1] = fixed_casters && rt_ao_ ? std::min(ao_strength_, 1.0f) * 0.85f : 0.0f;
     if (w && scene_ && scene_->open_sky) {   // only inside the world's viewport (a letterboxed one too)
         u.open_sky[0] = 1.0f;
         const bool full = w->x <= 0.5f && w->w >= SCREEN_W - 0.5f;
@@ -2459,6 +2468,11 @@ void R3DRenderer::record_ray_tracing(const Frame& f) {
     if (!rt_frame_ || !rt_world_) return;
     // the high level too: the cars' reflections (r3d.frag) see the canopies and roofs
     rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f, true, actors_solid_);
+    // Things fixed about the camera that shade one another (R3DScene::casters:
+    // a cockpit): where their casters stand in this image
+    float fixed_m[12];
+    for (int i = 0; i < 12; i++) fixed_m[i] = scene_->casters_was[i] + (scene_->casters_m[i] - scene_->casters_was[i]) * interp_;
+    rt_.set_fixed(scene_->casters, fixed_m);
     if (rt_.generation() != rt_generation_) {
         rt_generation_ = rt_.generation();
         VkDescriptorBufferInfo cut{rt_.cutouts(), 0, VK_WHOLE_SIZE};
@@ -3463,6 +3477,7 @@ void R3DRenderer::record_exposure(const Frame& f, const ComposePush& pc) {
         vkCmdSetScissor(cmd, 0, 1, &eb);
         ComposePush ep = pc;
         ep.sky[3] = 2;   // measure mode
+        ep.sky[1] = scene_ ? scene_->exposure_average : 0.0f;   // (a scene that says its own)
         vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ep), &ep);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);

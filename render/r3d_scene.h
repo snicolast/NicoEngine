@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 struct R3DVertex {
@@ -172,6 +173,18 @@ struct R3DScene {
     };
     static constexpr int MAX_GLOWS = 8;
     std::vector<Glow> glows;
+    // Things fixed about the camera that shade one another (a cockpit about
+    // a scene's camera; their polygons R3D_NO_SHADOW without R3D_WORLD): their
+    // shadow casters, triangles (9 floats each) placed in the world
+    // viewport's view space by casters_m, rows of a 3x4 matrix, now and in
+    // the frame before. The ray tracer keeps them in a structure of their
+    // own, built once (R3DRayTracer::set_fixed)
+    std::shared_ptr<const std::vector<float>> casters;
+    float casters_m[12] = {}, casters_was[12] = {};
+    // The average brightness the HDR exposure takes for this frame instead of
+    // the picture's own (0: the picture's own): a scene that knows how bright
+    // it is meant to look
+    float exposure_average = 0;
     // The HUD's bands that go out to the sides of a wider picture, as they
     // are (nico::Frame::bands), where the three the composition is told
     // otherwise cannot be them (frame_scene.h, bands_to_splits; empty then):

@@ -15,9 +15,12 @@
 // canopies and roofs, which the ambient occlusion also sees). Each has two
 // geometries: solid triangles, which stop a ray at once, and cut-out ones
 // (alpha-tested foliage, texture alpha), whose texture the shader reads to
-// decide whether a ray passes through.
+// decide whether a ray passes through. One more instance (RT_FIXED) holds
+// the shadow casters of things fixed about the camera (a cockpit:
+// R3DScene::casters), built once and placed in every image (set_fixed).
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "r3d_scene.h"
@@ -44,7 +47,7 @@ public:
     // own (the cars, people): they cast sun shadows and show in reflections,
     // but the ambient occlusion leaves them out (traced from a car, it met
     // the car itself and the ground under it: the bodywork went dark)
-    enum : uint32_t { RT_LOW = 1, RT_HIGH = 2, RT_ACTOR = 4 };
+    enum : uint32_t { RT_LOW = 1, RT_HIGH = 2, RT_ACTOR = 4, RT_FIXED = 8 };
     static constexpr int LEVELS = 3;
 
     // false: the device has no ray queries (VkPresenter::ray_query)
@@ -69,6 +72,12 @@ public:
     // rest in the high one), cut-outs by their texture, nothing see-through
     void prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
                  float camera_height, float max_height, bool high, bool actors_solid = true);
+    // The shadow casters of things fixed about the camera (R3DScene::casters:
+    // a cockpit), an instance of their own (RT_FIXED) placed by `m` (rows of
+    // a 3x4 matrix into the world viewport's view space). Their structure is
+    // built when they change (by the pointer), then only placed. No
+    // triangles: none this image
+    void set_fixed(const std::shared_ptr<const std::vector<float>>& triangles, const float m[12]);
     // Builds the structures (or refits them, or nothing when they are as they
     // were); afterwards fragment shaders can trace through them
     void record(VkCommandBuffer cmd);
@@ -130,6 +139,17 @@ private:
     bool reserve(uint32_t triangles);   // capacity of each bottom level and of the inputs
     void build_info(VkAccelerationStructureBuildGeometryInfoKHR& info, VkAccelerationStructureGeometryKHR geo[2],
                     const Level& level) const;
+    // The fixed casters: positions, structure and scratch of their own
+    std::shared_ptr<const std::vector<float>> fixed_src_;
+    Buffer fixed_positions_, fixed_storage_, fixed_scratch_;
+    VkAccelerationStructureKHR fixed_blas_ = VK_NULL_HANDLE;
+    VkDeviceAddress fixed_address_ = 0;
+    uint32_t fixed_count_ = 0;       // triangles
+    bool fixed_build_ = false;       // still to be built (record)
+    bool fixed_on_ = false;          // in this image
+    bool fixed_in_tlas_ = false;     // in the top level as it was last built
+    void fixed_info(VkAccelerationStructureBuildGeometryInfoKHR& info, VkAccelerationStructureGeometryKHR& geo) const;
+    void drop_fixed();
 
     VkPresenter* vk_ = nullptr;
     VkDevice dev_ = VK_NULL_HANDLE;

@@ -91,6 +91,13 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // x: how many glows; y: 1 = the glossy black a game marks shines
     // (SURFACE_GLOSSY_BLACK); z: 1 = its sand has ripples (SURFACE_SAND)
     vec4 glow_info;
+    // The HUD's bands as they are (R3DScene::hud_bands; compose.frag), where
+    // the three of the push constants cannot be them: rows y0, y1, columns
+    // left, right; how many rows lower each right end goes (four to a vec4);
+    // x of hud_info: how many (0: the three of the push constants, or none)
+    vec4 hud_band[8];
+    vec4 hud_band_down[2];
+    vec4 hud_info;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

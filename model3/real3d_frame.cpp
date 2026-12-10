@@ -9,6 +9,16 @@
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
+// The hooks a game's game_scene.h may leave out (side_rows) are looked for
+// below as game::name(...). A qualified name is looked up where the template
+// is written, so clang refuses one the namespace does not declare at all:
+// this stand-in, which nothing can call, makes the name exist and lets the
+// game's own overload, or none, decide.
+namespace game {
+struct AdapterNoHook {};
+float side_rows(AdapterNoHook);
+}   // namespace game
+
 namespace {
 
 using nico::Material;
@@ -85,6 +95,17 @@ auto starfield_axes(const S& s, float* out, int) -> decltype(void(s.star_axes[8]
 }
 template <class S>
 void starfield_axes(const S&, float*, long) {}
+// How many rows lower a vertex that goes out to a side goes too, for a game
+// whose game_scene.h says it (side_rows); 0 for one that does not
+template <class X>
+auto side_rows_of(const X& x, int) -> decltype(float(game::side_rows(x))) {
+    return game::side_rows(x);
+}
+template <class X>
+float side_rows_of(const X&, long) {
+    return 0;
+}
+
 // The lights of what glows, for a builder whose scene has them (glows: ends,
 // colour, radius, strength), the nearest first as it gives them
 template <class S>
@@ -176,13 +197,19 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     // as many times as wide, so a pixel of the screen is this much across at
     // a unit from the eye whatever `wide` is
     const float sides = nico::sides_out(float(SCREEN_W), float(SCREEN_H), float(SCREEN_W) * wide);
-    auto to_sides = [&](const std::vector<R3DVertex>& list, uint32_t first, uint32_t count, uint32_t at, float lens) {
+    auto to_sides = [&](const std::vector<R3DVertex>& list, uint32_t first, uint32_t count, uint32_t at, float lens, float lens_y) {
         const float pixel = 2.0f / (lens * float(SCREEN_W));
+        // (a row of the screen at a unit from the eye, down the screen: the lens's own sign)
+        const float row = lens_y != 0 ? 2.0f / (lens_y * float(SCREEN_H)) : 0.0f;
         for (size_t i = first; i < size_t(first) + count && i < list.size(); i++)
             if (const int side = game::side(list[i])) {
                 nico::Vertex& v = out.vertices[at + i];
                 v.pos[0] += float(side) * sides * pixel * -v.pos[2];
                 v.moved[0] += float(side) * sides * pixel * -v.moved[2];   // (where it was went out by its own depth)
+                if (const float rows = side_rows_of(list[i], 0); rows != 0 && sides > 0) {
+                    v.pos[1] += rows * row * -v.pos[2];
+                    v.moved[1] += rows * row * -v.moved[2];
+                }
             }
     };
 
@@ -237,9 +264,9 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         view.source = uint32_t(i);
         const bool full = v.x <= 0.5f && v.w >= SCREEN_W - 0.5f;
         if (full && sides > 0 && v.proj[0] != 0) {
-            to_sides(scene.vertices, v.opaque_first, v.opaque_count, 0, v.proj[0]);
-            to_sides(scene.vertices, v.trans_first, v.trans_count, 0, v.proj[0]);
-            to_sides(backs.vertices, backs.viewport(i).first, backs.viewport(i).count, drawn, v.proj[0]);
+            to_sides(scene.vertices, v.opaque_first, v.opaque_count, 0, v.proj[0], v.proj[5]);
+            to_sides(scene.vertices, v.trans_first, v.trans_count, 0, v.proj[0], v.proj[5]);
+            to_sides(backs.vertices, backs.viewport(i).first, backs.viewport(i).count, drawn, v.proj[0], v.proj[5]);
         }
         // Its role: the game's word first, then the rule for every game of the board
         int follows = game::follows(v);
@@ -277,6 +304,19 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     }
 }
 
+// The bands of the screen that go out to its sides, for a game whose
+// game_scene.h also says how many rows lower their right ends go
+template <class S>
+auto bands_of(const S& scene, const nico::Picture* over, nico::Frame& out, int)
+    -> decltype(game::bands(scene, over, out.bands, out.band_right_down)) {
+    return game::bands(scene, over, out.bands, out.band_right_down);
+}
+template <class S>
+void bands_of(const S& scene, const nico::Picture* over, nico::Frame& out, long) {
+    game::bands(scene, over, out.bands);
+    out.band_right_down.clear();
+}
+
 void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& out) {
     out.behind = layers.behind;
     out.over = layers.over;
@@ -286,6 +326,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
     out.skies = layers.skies;
     out.behind_scroll = layers.scroll;
     out.bands.clear();
+    out.band_right_down.clear();
     if (!scene) return;
     if (game::nothing_to_show(*scene, out.letters)) {
         static const std::shared_ptr<const nico::Picture> black = [] {
@@ -312,5 +353,5 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.glows.clear();
         return;
     }
-    game::bands(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out.bands);
+    bands_of(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out, 0);
 }

@@ -14,9 +14,10 @@ in plain C, and it runs the control modules the game is played with. From
 version 6 the frames cross in plain C too, so that a game can be a module
 the engine loads (the design doc "Juegos como módulos", agreed with Sergi
 on 2026-12-04); what the board's adapter reads around each frame stays its
-C++, compiled into the game's module with it. The Lost World
-keeps version 2 (since 2026-11-28); a game not audited yet keeps its side in
-the engine's `model3/games/<game>/`, through the C++ of version 1. Agreed
+C++, compiled into the game's module with it. The Lost World and Star Wars
+Trilogy are modules of their own (versions 6 and 7, their `src/engine/`); a
+game not audited yet keeps its side in the engine's `model3/games/<game>/`,
+through the C++ of version 1. Agreed
 with Sergi on 2026-11-27 (the design doc "API de Nico Engine para los
 juegos").
 
@@ -52,17 +53,17 @@ it for the game today · **–** = not for that game.
 
 | # | Piece | What the engine asks | SR2 | SWT | LW |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Identity | `NicoGameInfo` | engine | engine | game |
+| 1 | Identity | `NicoGameInfo` | engine | game | game |
 | 2 | Scene | `R3DSceneBuilder` with `build`, `set_vrom`, `instances()` and `R3DViewport::build_index` | game | game | game |
 | 3 | Frame state | `R3DFrameState`, `LWS1` snapshots | game | game | game |
-| 4 | Material traits | `NICO_MAT_*` on the game's surfaces | engine | engine | game (its builder's `R3D_*`, read by the engine) |
+| 4 | Material traits | `NICO_MAT_*` on the game's surfaces | engine | game (its builder's `R3D_*`, read by the engine) | game (its builder's `R3D_*`, read by the engine) |
 | 5 | Culled faces | the faces the game leaves out, to see from another camera | game | – | – |
-| 6 | Wide screen and HUD | `NicoSide` marks on the HUD, bands, a wider view | engine | engine | game (C++; its builder's `R3D_HUD_*`) |
+| 6 | Wide screen and HUD | `NicoSide` marks on the HUD, bands, a wider view | engine | game (C++: a wider view) | game (C++; its builder's `R3D_HUD_*`) |
 | 7 | Packs and skies | the game reads art packs in the common format from `NicoHost::pack_dir` | game | – | game |
-| 8 | Life | `start`, `hold`, `shown`, `stop` | engine | engine | game |
-| 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | engine (2) | game (14 stand-ins, its `live_host.cpp`) |
-| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4); the lever's `NicoLeverNeeds` (version 7) | engine + the game's wheel | engine (its lever: the engine's lever module, `modules/lever.h`, from version 7) | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
-| 11 | Settings | `NicoSetting`, set by id | engine | engine | game |
+| 8 | Life | `start`, `hold`, `shown`, `stop` | engine | game | game |
+| 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | game (9 stand-ins, its `live_host.cpp`) | game (14 stand-ins, its `live_host.cpp`) |
+| 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4); the lever's `NicoLeverNeeds` (version 7) | engine + the game's wheel | game, with the engine's lever module (`modules/lever.h`, version 7) | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
+| 11 | Settings | `NicoSetting`, set by id | engine | game | game |
 | 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h` | game | game | game |
 | 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
 

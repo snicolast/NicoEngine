@@ -91,6 +91,8 @@ static nico::Frame test_frame(uint64_t number) {
     blade.radius = 0.4f, blade.strength = 0.45f;
     f.glows = {blade, blade};
     f.glows[1].radius = 2;
+    f.open_sky.on = true;
+    f.open_sky.top[2] = 0.8f, f.open_sky.horizon[0] = 0.74f, f.open_sky.haze[1] = 0.95f;
     return f;
 }
 
@@ -98,7 +100,7 @@ static bool same_frame(const nico::Frame& a, const nico::Frame& b) {
     bool same = a.number == b.number && a.number_before == b.number_before && a.ready == b.ready && a.screen_w == b.screen_w &&
                 a.screen_h == b.screen_h && a.polygons == b.polygons && a.behind_moves == b.behind_moves && a.behind_turn == b.behind_turn &&
                 a.fade == b.fade && a.dark_far == b.dark_far && a.in_space == b.in_space && a.starfield == b.starfield &&
-                same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes)) && a.glows == b.glows;
+                same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes)) && a.glows == b.glows && a.open_sky == b.open_sky;
     same = same && a.vertices.size() == b.vertices.size() && a.materials == b.materials && a.views.size() == b.views.size() &&
            a.models.size() == b.models.size() && a.bands == b.bands && a.band_right_down == b.band_right_down && a.letters == b.letters && a.placed == b.placed;
     same = same && (a.vertices.empty() || same_bytes(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(nico::Vertex)));

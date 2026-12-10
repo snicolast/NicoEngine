@@ -233,6 +233,9 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out.space = f.in_space ? uint32_t(NICO_SPACE_WORLD) : 0u;
     out.starfield = f.starfield;
     memcpy(out.starfield_axes, f.starfield_axes, sizeof(out.starfield_axes));
+    out.open_sky = f.open_sky.on ? 1u : 0u;
+    memcpy(out.open_sky_colours, f.open_sky.top, 12), memcpy(out.open_sky_colours + 3, f.open_sky.horizon, 12);
+    memcpy(out.open_sky_colours + 6, f.open_sky.haze, 12);
     out.glow_count = uint32_t(std::min<size_t>(f.glows.size(), NICO_MAX_GLOWS));
     for (uint32_t i = 0; i < NICO_MAX_GLOWS; i++) {
         NicoGlow& g = out.glows[i];
@@ -336,6 +339,12 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     else {
         static const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         memcpy(out.starfield_axes, identity, sizeof(identity));
+    }
+    out.open_sky = Frame::OpenSky{};
+    if (v.open_sky) {
+        out.open_sky.on = true;
+        memcpy(out.open_sky.top, v.open_sky_colours, 12), memcpy(out.open_sky.horizon, v.open_sky_colours + 3, 12);
+        memcpy(out.open_sky.haze, v.open_sky_colours + 6, 12);
     }
     out.glows.resize(std::min<size_t>(v.glow_count, NICO_MAX_GLOWS));
     for (size_t i = 0; i < out.glows.size(); i++) {

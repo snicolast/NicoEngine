@@ -92,6 +92,9 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     out.backs.clear();
     out.dark_far = frame.dark_far;
     memcpy(out.star_axes, frame.starfield_axes, sizeof(out.star_axes));
+    out.open_sky = frame.open_sky.on;
+    memcpy(out.open_sky_colours, frame.open_sky.top, 12), memcpy(out.open_sky_colours + 3, frame.open_sky.horizon, 12);
+    memcpy(out.open_sky_colours + 6, frame.open_sky.haze, 12);
     out.glows.clear();
     for (const Frame::Glow& g : frame.glows) {
         if (out.glows.size() >= size_t(R3DScene::MAX_GLOWS)) break;

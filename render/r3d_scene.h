@@ -179,4 +179,9 @@ struct R3DScene {
     };
     static constexpr int MAX_HUD_BANDS = 8;
     std::vector<HudBand> hud_bands;
+    // The world's sky dome left out by the game, for a sky with drifting
+    // clouds in its place (nico::Frame::open_sky): its colours at the top, at
+    // the horizon, and of the haze below it
+    bool open_sky = false;
+    float open_sky_colours[9] = {};
 };

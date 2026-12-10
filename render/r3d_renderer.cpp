@@ -103,6 +103,13 @@ struct AtmosphereUniform {
     float hud_band[R3DScene::MAX_HUD_BANDS * 4];
     float hud_band_down[R3DScene::MAX_HUD_BANDS];
     float hud_info[4];
+    // x: 1 = a sky with clouds in the place of the sky dome the game left out
+    // (R3DScene::open_sky), in the world viewport's rectangle (open_sky_rect,
+    // fractions of the 3D image) and of its colours (top, horizon, haze);
+    // y: 1 = the thin gaps between pieces of scenery filled (set_fill_gaps)
+    float open_sky[4];
+    float open_sky_rect[4];
+    float open_sky_colour[12];
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2208,6 +2215,18 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         }
         u.hud_info[0] = float(n);
     }
+    u.open_sky[1] = fill_gaps_ ? 1.0f : 0.0f;
+    if (w && scene_ && scene_->open_sky) {   // only inside the world's viewport (a letterboxed one too)
+        u.open_sky[0] = 1.0f;
+        const bool full = w->x <= 0.5f && w->w >= SCREEN_W - 0.5f;
+        const float x0 = full ? 0.0f : w->x + lay.game_x0, ww = full ? lay.view_w : w->w;
+        u.open_sky_rect[0] = x0 / lay.view_w;
+        u.open_sky_rect[1] = w->y / SCREEN_H;
+        u.open_sky_rect[2] = (x0 + ww) / lay.view_w;
+        u.open_sky_rect[3] = (w->y + w->h) / SCREEN_H;
+        for (int k = 0; k < 3; k++)
+            for (int i = 0; i < 3; i++) u.open_sky_colour[k * 4 + i] = scene_->open_sky_colours[k * 3 + i];
+    }
     u.glow_info[1] = glossy_black_ ? 1.0f : 0.0f;
     u.glow_info[2] = sand_ ? 1.0f : 0.0f;
     {   // the lights of what glows (R3DScene::glows)
@@ -2393,7 +2412,8 @@ static float clouds_drift() {
 // strips drawn in turn over the panorama's 32 pictures differ by far less
 // than a pixel. Nothing is drawn while no drawn sky shows
 void R3DRenderer::record_sky_fields(const Frame& f) {
-    if (!sky_drawn_ && night_level_ < 0.004f) return;   // (the night sky: too faint to show below that)
+    // (the night sky: too faint to show below that; the open sky in the place of a sky dome)
+    if (!sky_drawn_ && night_level_ < 0.004f && !(scene_ && scene_->open_sky)) return;
     VkCommandBuffer cmd = f.cmd;
     const float drift = clouds_drift();
     // (a layer pixel is 1/64 of the drift's unit: sky_procedural.glsl)

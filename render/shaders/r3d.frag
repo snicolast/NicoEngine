@@ -687,6 +687,57 @@ void opaque_coverage(float alpha) {
     }
 }
 
+#ifdef RAY_TRACING
+// The sun inside things fixed about the camera with casters of their own
+// (R3DScene::casters: a cockpit): how much of it gets past those casters
+// (the canopy's frame over the dashboard). Everything is within arm's
+// reach, so the rays start a couple of millimetres off the surface
+float fixed_shadow(vec3 n) {
+    float nl = length(n);
+    vec3 N = nl > 0.0 ? n / nl : vec3(0.0);
+    vec3 L = normalize(vp.sun.xyz);
+    vec3 origin = view_pos + N * 0.003 + L * 0.001;
+    vec3 X = normalize(cross(abs(L.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), L));
+    vec3 Y = cross(L, X);
+    int rays = max(int(atm.rt.z), 1);
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + atm.rt.w) * 6.2831853;
+    float lit = 0.0;
+    for (int i = 0; i < rays; i++) {
+        float r = sqrt((float(i) + 0.5) / float(rays)) * atm.rt.y;
+        float a = float(i) * 2.3999632 + turn;
+        vec3 dir = normalize(L + (X * cos(a) + Y * sin(a)) * r);
+        if (rt_trace(origin, dir, 8.0, RT_FIXED, true) < 0.0) lit += 1.0;
+        if (i == 1 && rays > 2 && (lit == 0.0 || lit == 2.0)) return lit * 0.5;
+    }
+    return lit / float(rays);
+}
+
+// ... and how open each point of them is to the light that fills the
+// inside: short rays over the hemisphere above the surface (as ao.frag's,
+// which only sees the world); the gaps between panels and under the pipes
+// go dark
+float fixed_open(vec3 n) {
+    const float radius = 0.12;
+    float nl = length(n);
+    vec3 N = nl > 0.0 ? n / nl : vec3(0.0, 0.0, 1.0);
+    vec3 origin = view_pos + N * 0.003;
+    vec3 T = normalize(cross(abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
+    vec3 B = cross(N, T);
+    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + atm.rt.w);
+    const int rays = 4;
+    float hidden = 0.0;
+    for (int i = 0; i < rays; i++) {
+        float u = (float(i) + 0.5) / float(rays);
+        float a = (float(i) * 0.618034 + noise) * 6.2831853;
+        float r = sqrt(u);
+        vec3 dir = normalize(T * (r * cos(a)) + B * (r * sin(a)) + N * sqrt(1.0 - u));
+        float hit = rt_trace(origin, dir, radius, RT_FIXED, false);
+        if (hit >= 0.0) hidden += (1.0 - hit / radius) * (1.0 - hit / radius);
+    }
+    return 1.0 - clamp(hidden / float(rays) * 2.0, 0.0, 1.0);
+}
+#endif
+
 void main() {
     // (quality.z: with DLSS upscaling, the size of the 3D image over that of
     // the picture it makes: the textures are filtered for the latter)
@@ -910,6 +961,15 @@ void main() {
             s *= shade;
             if (car_pixel) car_sun = shade;
         }
+#ifdef RAY_TRACING
+        // Things fixed about the camera with casters of their own (R3D_NO_SHADOW
+        // without R3D_WORLD, R3DScene::casters: a cockpit): their own shadows
+        // and the dark between their panels
+        if ((flags & (WORLD | NO_SHADOW | FIXED_SHADE)) == NO_SHADOW) {
+            if (s > 0.0 && atm.fixed_things.x > 0.0) s *= fixed_shadow(n);
+            if (atm.fixed_things.y > 0.0) ambient *= mix(1.0, fixed_open(n), atm.fixed_things.y);
+        }
+#endif
         // (the car in the shade: its sun, and the highlights with it, go;
         // under a roof or beside a wall, some of its sky too)
         if (!car_pixel) s *= probe.x;

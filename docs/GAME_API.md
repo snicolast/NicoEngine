@@ -64,7 +64,7 @@ it for the game today · **–** = not for that game.
 | 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | game (9 stand-ins, its `live_host.cpp`) | game (14 stand-ins, its `live_host.cpp`) |
 | 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4); the lever's `NicoLeverNeeds` (version 7) | engine + the game's wheel | game, with the engine's lever module (`modules/lever.h`, version 7) | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
 | 11 | Settings | `NicoSetting`, set by id | engine | game | game |
-| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h` | game | game | game |
+| 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h`; made by the engine's Model 3 tools from the game's `tools/model3_game.py` ([MODEL3_TOOLS.md](MODEL3_TOOLS.md)), for a game that uses them | game | game | game |
 | 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
 
 **game (C++)**: the game gives it from its `src/engine/`, through the engine's

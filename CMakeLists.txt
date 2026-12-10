@@ -919,6 +919,12 @@ elseif(WIN32)
 endif()
 
 if(NICO_TESTS)
+    # The Model 3 tools (tools/model3/: ROM tool, analyser, recompiler) on a
+    # made-up game, no ROM: run where there is a Python 3.10 or later
+    find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME model3_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model3_tools_test.py)
+    endif()
     # Nico Frame and its tools by themselves: no game is compiled in
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp frame/gizmo.cpp)
     target_include_directories(frame_test PRIVATE frame api)

@@ -83,6 +83,12 @@ static nico::Frame test_frame(uint64_t number) {
     f.starfield = 2;
     const float axes[9] = {0, 1, 0, -1, 0, 0, 0, 0, 1};
     memcpy(f.starfield_axes, axes, sizeof(axes));
+    nico::Frame::Glow blade;
+    blade.a[2] = -3, blade.b[1] = 1, blade.b[2] = -3.5f;
+    blade.color[0] = 0.2f, blade.color[1] = 1, blade.color[2] = 0.3f;
+    blade.radius = 0.4f, blade.strength = 0.45f;
+    f.glows = {blade, blade};
+    f.glows[1].radius = 2;
     return f;
 }
 
@@ -90,7 +96,7 @@ static bool same_frame(const nico::Frame& a, const nico::Frame& b) {
     bool same = a.number == b.number && a.number_before == b.number_before && a.ready == b.ready && a.screen_w == b.screen_w &&
                 a.screen_h == b.screen_h && a.polygons == b.polygons && a.behind_moves == b.behind_moves && a.behind_turn == b.behind_turn &&
                 a.fade == b.fade && a.dark_far == b.dark_far && a.in_space == b.in_space && a.starfield == b.starfield &&
-                same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes));
+                same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes)) && a.glows == b.glows;
     same = same && a.vertices.size() == b.vertices.size() && a.materials == b.materials && a.views.size() == b.views.size() &&
            a.models.size() == b.models.size() && a.bands == b.bands && a.letters == b.letters && a.placed == b.placed;
     same = same && (a.vertices.empty() || same_bytes(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(nico::Vertex)));

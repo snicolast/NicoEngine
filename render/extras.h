@@ -51,6 +51,13 @@ struct Extras {
     // of the game's own pictures of them. The game itself swaps them in when
     // a player has it on (touches_on, frame/settings.h)
     bool explosions = false;
+    // What glows in a game's world lights what is near it (Frame::glows): a
+    // blade, a bolt, a fireball, with a glint on what shines
+    bool glow_light = false;
+    // The shine of black armour and helmets a game marks (Material::Surface::GlossyBlack)
+    bool glossy_black = false;
+    // Wind ripples and grain on the sand a game marks (Material::Surface::Sand)
+    bool sand = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -123,6 +130,7 @@ struct ExtraLevels {
     int ray_tracing = 0, bounced = 0;
     bool soft = false, hdr = false, reflections = false, fxaa = false, car_probes = false, car_shadows = false;
     bool night_lights = false, dark_ahead = false, space_backdrop = false, space_look = false;
+    bool glow_light = false, glossy_black = false, sand = false;
     bool rim = false, torch = false, night_sky = false, shafts = false;
     int weather = 0, rain = 0;   // as Extras'
     bool lightning = false;

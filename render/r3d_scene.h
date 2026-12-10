@@ -35,7 +35,12 @@ enum : uint32_t {
     R3D_SURFACE_NIGHT_LIGHTS = 1,   // a world seen from space: a lit half, a night half with specks of light
 };
 // An R3D_DUST particle's kind, in the same field (nico::Material::ParticleKind, r3d.frag's PARTICLE_*; 0: dust)
-enum : uint32_t { R3D_PARTICLE_FIRE = 3 };   // an explosion's parts: r3d.frag's explosion()
+enum : uint32_t { R3D_PARTICLE_FIRE = 3 };
+enum : uint32_t {
+    R3D_SURFACE_GLOSSY_BLACK = 2,        // black that shines: a highlight and the room reflected on its dark texels
+    R3D_SURFACE_GLOSSY_BLACK_HARD = 3,   // ... shinier and sharper (a helmet)
+    R3D_SURFACE_SAND = 4,                // a desert's sand: wind ripples, grain, the dunes' colour
+};   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {
     R3D_TEXTURED = 1 << 0,
@@ -154,4 +159,14 @@ struct R3DScene {
     // The star field's x, y, z axes in view space (nico::Frame::starfield_axes),
     // when a viewport is one (R3DViewport::stars)
     float star_axes[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // The lights of what glows in the world (nico::Frame::glows): a segment
+    // in view space lighting what is near it, the nearest first
+    struct Glow {
+        float a[3], b[3];   // its ends (equal for a point)
+        float color[3];
+        float radius;       // distance where its light has fallen to half
+        float strength;
+    };
+    static constexpr int MAX_GLOWS = 8;
+    std::vector<Glow> glows;
 };

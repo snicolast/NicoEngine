@@ -925,6 +925,15 @@ if(NICO_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME model3_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model3_tools_test.py)
     endif()
+    # The Model 3 board kit (model3/board/) running a stand-in program
+    add_executable(model3_board_test tests/model3_board_test.cpp model3/board/board.cpp model3/board/eeprom.cpp
+        model3/board/jtag.cpp model3/board/disk_writer.cpp model3/board/r3d_memory.cpp)
+    target_include_directories(model3_board_test PRIVATE model3/board tests/model3_board)
+    if(NOT WIN32)
+        find_package(Threads REQUIRED)
+        target_link_libraries(model3_board_test PRIVATE Threads::Threads)
+    endif()
+    add_test(NAME model3_board COMMAND model3_board_test)
     # Nico Frame and its tools by themselves: no game is compiled in
     add_executable(frame_test tests/frame_test.cpp frame/free_view.cpp frame/mod.cpp frame/model_log.cpp frame/entities.cpp frame/gizmo.cpp)
     target_include_directories(frame_test PRIVATE frame api)

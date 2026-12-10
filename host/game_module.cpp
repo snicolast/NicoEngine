@@ -117,7 +117,8 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
     game.source = [table] { return table_source(table->new_source()); };
     game.extras = table->extras != 0;
     static_assert(NICO_TOUCH_NIGHT_LIGHTS == TouchNightLights && NICO_TOUCH_DARK_AHEAD == TouchDarkAhead &&
-                      NICO_TOUCH_SPACE_BACKDROP == TouchSpaceBackdrop && NICO_TOUCH_SPACE_LOOK == TouchSpaceLook,
+                      NICO_TOUCH_SPACE_BACKDROP == TouchSpaceBackdrop && NICO_TOUCH_SPACE_LOOK == TouchSpaceLook &&
+                      NICO_TOUCH_EXPLOSIONS == TouchExplosions,
                   "the game API's touches are nico::Touch");
     game.touches = info.api_version >= 8 ? table->touches : 0u;
     return module;

@@ -107,6 +107,7 @@ bool GameTable::start(const std::string& data_dir, const std::string& save_dir, 
     host_.pack_dir = pack_dir_.c_str();
     host_.gun_outputs = host_gun_outputs;
     host_.pad_style = host_pad_style;
+    host_.touches_on = host_touches_on;
     if (gives_outputs()) {   // (before the game's thread can give a frame)
         const uint32_t have = game_->gun_outputs_have;
         outputs_.game(game_->gun_outputs_game, (have & NICO_OUTPUTS_SHOTS ? gun_outputs::SHOTS : 0u) |
@@ -534,6 +535,7 @@ void GameTable::host_wheel_force(void*, float, float, float) {}
 
 // How a pad's buttons are named now: as the program set it (settings.h)
 int GameTable::host_pad_style(void*) { return int(pad_style()); }
+uint32_t GameTable::host_touches_on(void*) { return touches_on(); }
 
 // One of the game's frames, on its own thread: what it shows of its players
 // for the light guns' force feedback (not read while it is off)

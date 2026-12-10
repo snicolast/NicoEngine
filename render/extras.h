@@ -46,6 +46,11 @@ struct Extras {
     // Space as the films show it where a game's world is in space
     // (Frame::in_space): grey hulls, the glow of the dark, the films' grade
     bool space_look = false;
+    // Explosions drawn anew where a game asks (Frame's Material::Particle of
+    // ParticleKind::Fire): a fireball, sparks, smoke and torn hull, in place
+    // of the game's own pictures of them. The game itself swaps them in when
+    // a player has it on (touches_on, frame/settings.h)
+    bool explosions = false;
     // An edge of light along the silhouettes of the world's creatures, people
     // and vehicles. Not in Extras::all(): made for The Lost World, whose own
     // program starts with it on
@@ -90,6 +95,9 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
 // One of them set by its setting's id. false: it is not one of them, or not
 // a value it may have (`extras` is left as it was)
 bool set_extra(Extras& extras, const std::string& id, int value);
+// Which of a game's own touches (Game::touches) a player has on: what the
+// engine tells the game it runs (set_touches_on, NicoHost::touches_on)
+uint32_t touches_of(const Extras& extras);
 
 // Whether the sun's shadows are traced: then everything casts one, and the
 // dark patches a game draws in the place of a shadow (Material::DrawnShadow)

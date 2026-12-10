@@ -307,10 +307,20 @@ static void test_particles() {
             CHECK(x.flags == (R3D_DUST | R3D_WORLD | R3D_NO_SHADOW));
             CHECK(x.tex == m.texture && x.spec == m.specular && x.fog == 1 && x.replace == 0 && x.shade == from.shade && x.color == from.color);
             CHECK(memcmp(x.pos, from.pos, 12) == 0 && memcmp(x.uv, from.uv, 8) == 0 && memcmp(x.nrm, from.normal, 12) == 0);
+            CHECK(x.surface == 0);   // (dust: the kind before there were kinds)
         }
         // (and nothing else of the frame is one)
         for (uint32_t i = 0; i < first; i++) CHECK(!(s.vertices[i].flags & R3D_DUST));
         CHECK(s.backs.size() == 9);   // (the world's culled faces and the car's far side, as without them)
+    }
+    // A particle of an explosion: the same particle, of its own kind (r3d.frag's explosion())
+    f.materials[first_material + 1].flags |= Material::with(Material::ParticleKind::Fire);
+    CHECK(f.materials[first_material + 1].particle_kind() == Material::ParticleKind::Fire && f.materials[first_material].particle_kind() == Material::ParticleKind::Dust);
+    R3DScene s;
+    frame_to_scene(f, s, true);
+    for (uint32_t i = 0; i < 12 && first + i < s.vertices.size(); i++) {
+        const R3DVertex& x = s.vertices[first + i];
+        CHECK(x.flags == (R3D_DUST | R3D_WORLD | R3D_NO_SHADOW) && x.surface == (i < 6 ? 0u : R3D_PARTICLE_FIRE));
     }
 }
 
@@ -438,6 +448,8 @@ static void test_extras() {
             {"fx_dark_ahead", 1, ex([](Extras& x) { x.dark_ahead = true; }), lv([](ExtraLevels& l) { l.dark_ahead = true; })},
             {"fx_space_backdrop", 1, ex([](Extras& x) { x.space_backdrop = true; }), lv([](ExtraLevels& l) { l.space_backdrop = true; })},
             {"fx_space_look", 1, ex([](Extras& x) { x.space_look = true; }), lv([](ExtraLevels& l) { l.space_look = true; })},
+            // (the game draws them, while the player has them on: nothing for the renderer to be told)
+            {"fx_explosions", 1, ex([](Extras& x) { x.explosions = true; }), lv([](ExtraLevels&) {})},
             {"fx_hdr", 1, ex([](Extras& x) { x.hdr = true; }), lv([](ExtraLevels& l) { l.hdr = true; })},
             {"fx_reflections", 1, ex([](Extras& x) { x.reflections = true; }), lv([](ExtraLevels& l) { l.reflections = true; })},
             {"fx_bounced_light", 1, ex([](Extras& x) { x.bounced = true; }), lv([](ExtraLevels& l) { l.bounced = 1; })},
@@ -482,7 +494,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 27);
+    CHECK(page.size() == 28);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
@@ -491,7 +503,12 @@ static void test_extras() {
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
         CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[26].section == "For this game");
+        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[27].section == "For this game");
+        // What the game is told the player has on (NicoHost::touches_on): its touches alone
+        CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions));
+        Extras blasts = none;
+        blasts.explosions = true, blasts.haze = true;
+        CHECK(touches_of(blasts) == TouchExplosions);
     }
     std::set<std::string> ids;
     for (const Setting& s : page) {

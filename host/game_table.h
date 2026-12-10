@@ -93,6 +93,7 @@ private:
     static void host_wheel_force(void* self, float constant, float spring, float damper);
     static void host_gun_outputs(void* self, const NicoGunOutputs* now);
     static int host_pad_style(void* self);
+    static uint32_t host_touches_on(void* self);
     float vibration() const;
     float trigger_vibration() const;
     // Whether a pad shakes for the modules the game is played with (its Vibration settings)

@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 9: what a game gives, which game gives it today, and how each piece
+version 10: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,31 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 10 adds: explosions
+
+The first of a game's drawings the engine draws in its place, while the
+player has it on:
+
+- **A particle's kind** (in a `NICO_MAT_PARTICLE` material's surface bits,
+  a `NicoParticle`; `nico::Material::ParticleKind`). 0, or any material of an
+  older version, is dust, as before. `NICO_PARTICLE_FIRE` is an explosion's:
+  the texture word says which part of it (bits 0-1: the fireball, a spark, a
+  puff of smoke, a piece of hull) and a seed (bits 8-23); the vertex's shade
+  how old it is (0 to 1), the material's specular the fireball's radius, a
+  spark's brightness, a puff's size or a piece's heat. The renderer draws
+  each part: a billowing fireball, white hot, then orange, red and soot
+  breaking up into wisps; streaks of sparks; ragged smoke; pieces of hull lit
+  by the sun, red hot at first.
+- **What the player has on** (`NicoHost::touches_on`, read only of a host
+  of version 10 or more): which of the touches the game asks for
+  (`NicoGame::touches`) are on now. A game that swaps its own drawing for
+  the renderer's (its explosion sprites for these particles) does so only
+  while its touch is on, so with the switch off the player sees the game's
+  own.
+
+Explosions (`fx_explosions`, `NICO_TOUCH_EXPLOSIONS`) is off by default and
+listed, as version 8's, only for a game that asks for it.
 
 ## What version 9 adds: space
 

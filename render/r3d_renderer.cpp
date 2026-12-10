@@ -94,6 +94,8 @@ struct AtmosphereUniform {
     float stars[12];
     float stars_view[4];
     float stars_rect[4];
+    float glow[R3DScene::MAX_GLOWS * 12];   // the lights of what glows (R3DScene::glows): an end + radius, the other + strength, colour
+    float glow_info[4];   // x how many; y glossy black (set_glossy_black), z sand (set_sand)
 };
 
 // The cars, stands and poles are a few units big, so the map covers little
@@ -2189,6 +2191,19 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // in and out (a few frames without it, as the game builds the next
     // stretch, cannot make it blink), its distance eased towards the frame's
     u.surfaces[0] = night_lights_ ? 1.0f : 0.0f;
+    u.glow_info[1] = glossy_black_ ? 1.0f : 0.0f;
+    u.glow_info[2] = sand_ ? 1.0f : 0.0f;
+    {   // the lights of what glows (R3DScene::glows)
+        const int n = glow_light_ && scene_ ? std::min<int>(int(scene_->glows.size()), R3DScene::MAX_GLOWS) : 0;
+        for (int i = 0; i < n; i++) {
+            const R3DScene::Glow& g = scene_->glows[size_t(i)];
+            float* o = u.glow + i * 12;
+            o[0] = g.a[0], o[1] = g.a[1], o[2] = g.a[2], o[3] = g.radius;
+            o[4] = g.b[0], o[5] = g.b[1], o[6] = g.b[2], o[7] = g.strength;
+            o[8] = g.color[0], o[9] = g.color[1], o[10] = g.color[2], o[11] = 0;
+        }
+        u.glow_info[0] = float(n);
+    }
     {
         const float ahead = dark_ahead_ && w && scene_ ? scene_->dark_far : 0.0f;   // (not `far`: a word of windows.h)
         dark_amount_ += std::clamp((ahead > 0 ? 1.0f : 0.0f) - dark_amount_, -0.03f, 0.03f);

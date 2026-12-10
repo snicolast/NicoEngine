@@ -84,6 +84,13 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 stars[3];
     vec4 stars_view;
     vec4 stars_rect;
+    // The lights of what glows (R3DScene::glows; r3d.frag), three each: [0]
+    // one end in view space, w the distance where its light has fallen to
+    // half; [1] the other end, w how strong; [2] its colour
+    vec4 glow[24];
+    // x: how many glows; y: 1 = the glossy black a game marks shines
+    // (SURFACE_GLOSSY_BLACK); z: 1 = its sand has ripples (SURFACE_SAND)
+    vec4 glow_info;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

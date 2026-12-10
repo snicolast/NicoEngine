@@ -33,7 +33,11 @@ static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) 
               uint32_t(NICO_MAT_SURFACE_MASK) == uint32_t(nico::Material::SurfaceBits) &&
               uint32_t(NICO_SURFACE_NIGHT_LIGHTS) == uint32_t(nico::Material::Surface::NightLights) &&
               uint32_t(NICO_PARTICLE_FIRE) == uint32_t(nico::Material::ParticleKind::Fire) &&
-              uint32_t(NICO_PARTICLE_SMOKE) == uint32_t(nico::Material::ParticleKind::Smoke),
+              uint32_t(NICO_PARTICLE_SMOKE) == uint32_t(nico::Material::ParticleKind::Smoke) &&
+              uint32_t(NICO_SURFACE_GLOSSY_BLACK) == uint32_t(nico::Material::Surface::GlossyBlack) &&
+              uint32_t(NICO_SURFACE_GLOSSY_BLACK_HARD) == uint32_t(nico::Material::Surface::GlossyBlackHard) &&
+              uint32_t(NICO_SURFACE_SAND) == uint32_t(nico::Material::Surface::Sand) &&
+              NICO_MAX_GLOWS == nico::Frame::MAX_GLOWS && sizeof(NicoGlow) == sizeof(float) * 11,
               "the game API's material bits are nico::Material's");
 #include "mod.h"
 #include "model_log.h"
@@ -293,6 +297,17 @@ static void test_seen_from() {
     // in the world; what only turns and what stays put are seen from where they were
     CHECK(close_to(seen.views[WORLD].game_eye[0], -6) && seen.views[WORLD].game_eye[1] == 0 && seen.views[WORLD].game_eye[2] == 0);
     for (int k = 0; k < 3; k++) CHECK(seen.views[BACKDROP].game_eye[k] == 0 && seen.views[HUD].game_eye[k] == 0);
+    // What glows is where its world is: a blade 6 units to the left of it now
+    {
+        Frame lit = base;
+        Frame::Glow blade;
+        blade.a[2] = -10, blade.b[1] = 1, blade.b[2] = -10, blade.radius = 0.5f, blade.strength = 0.45f;
+        lit.glows = {blade};
+        Frame lit_seen;
+        seen_from(lit, cam, lit_seen);
+        CHECK(lit_seen.glows.size() == 1 && close_to(lit_seen.glows[0].a[0], -6) && close_to(lit_seen.glows[0].b[0], -6) &&
+              close_to(lit_seen.glows[0].b[1], 1) && close_to(lit_seen.glows[0].a[2], -10) && lit_seen.glows[0].radius == 0.5f);
+    }
 
     // Turned right round: the world and the star are behind, the light comes
     // from the other side, the gauge has not moved

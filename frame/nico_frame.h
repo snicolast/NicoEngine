@@ -413,6 +413,12 @@ struct Frame {
     float behind_moves = 0, behind_turn = 0;
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
     std::vector<Band> bands;                // no row is in two of them
+    // How many rows lower the right end of each band goes as it goes out (as
+    // many as `bands`, or none: none does). A shield gauge at the bottom right
+    // under a dialogue box at the bottom left: both out, the gauge lower. Its
+    // left end and its middle are by the band's own rows, its right end by
+    // the rows it goes to
+    std::vector<float> band_right_down;
     // What a pack draws sharp in the place of parts of those pictures, where
     // the adapter was asked for it. From the back: `behind`, the placed
     // pictures that are behind, the views, the other placed pictures in

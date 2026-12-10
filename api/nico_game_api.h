@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 11: what a game gives the engine.
+/* Nico Engine's game API, version 12: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -27,7 +27,9 @@
  * bits), the remade explosions, and which drawings the player has on
  * (NicoHost::touches_on). Version 11 adds lights given off by what glows
  * (NicoFrameView::glows) and two surfaces: glossy black and sand
- * (NICO_SURFACE_GLOSSY_BLACK, NICO_SURFACE_SAND). A game says the version it
+ * (NICO_SURFACE_GLOSSY_BLACK, NICO_SURFACE_SAND). Version 12 lets the right
+ * end of a HUD band go lower as it goes out (NicoFrameView::band_right_down)
+ * and any number of bands. A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -41,7 +43,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 11
+#define NICO_GAME_API_VERSION 12
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -526,6 +528,11 @@ typedef struct NicoFrameView {
      * first, glow_count of them (NICO_MAX_GLOWS at most) */
     uint32_t glow_count;
     NicoGlow glows[NICO_MAX_GLOWS];
+    /* From version 12 (NULL in a frame of an older game): how many rows lower
+     * each band's right end goes as it goes out to the right, band_count of
+     * them (NULL: none does). A band is taken by its own rows for its left
+     * end and its middle, and by the rows it goes to for its right end */
+    const float* band_right_down;
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

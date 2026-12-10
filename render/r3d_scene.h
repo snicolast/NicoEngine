@@ -169,4 +169,14 @@ struct R3DScene {
     };
     static constexpr int MAX_GLOWS = 8;
     std::vector<Glow> glows;
+    // The HUD's bands that go out to the sides of a wider picture, as they
+    // are (nico::Frame::bands), where the three the composition is told
+    // otherwise cannot be them (frame_scene.h, bands_to_splits; empty then):
+    // rows y0 to y1, what is before `left` to the left, from `right` on to
+    // the right and `down` rows lower
+    struct HudBand {
+        float y0, y1, left, right, down;
+    };
+    static constexpr int MAX_HUD_BANDS = 8;
+    std::vector<HudBand> hud_bands;
 };

@@ -14,6 +14,18 @@ constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72, MOUSE_BUTTON[BUTTONS] = {0x01, 0x02,
 
 // As Star Wars Trilogy's own window reads a pad (its gamepad.cpp)
 constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f, LEVER_FULL = 0.95f;
+// TO DO when Star Wars Trilogy's controls move here (its window still reads
+// them itself, December 2026): its OPTIONS > CONTROLS has STICK DEAD ZONE
+// (0..30 %, 15 by default: STICK_DEAD), STICK RESPONSE (CURVE: the curves
+// below; LINEAR: straight, and with the sticks as the lever the whole lever at
+// 85% and no swing-over speed, as MAME reads a joystick) and JOYSTICK DEAD
+// ZONE (0..20 %, 4 by default: a flight stick or a cabinet's yoke as the
+// lever). With the sticks moving the sight, its pad also skips the game's dead
+// band in the lever's middle (the 10 values its table gives no step for).
+// All of it is in its src/runtime/stick_shape.h, tests/stick_shape_test.cpp
+// and settings.ini's pad_dead_zone, pad_response and joystick_dead_zone:
+// take them over with those ids, as settings here (Controls), reading the
+// sticks through input/stick.h as the light guns do
 constexpr float TRIGGER_DOWN = 0.35f;
 
 // 1..10 around 5 = 1: each step about 19% faster

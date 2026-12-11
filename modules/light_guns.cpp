@@ -5,6 +5,8 @@
 #include <iterator>
 #include <utility>
 
+#include "../input/stick.h"
+
 namespace nico::gun {
 
 namespace {
@@ -13,7 +15,7 @@ namespace {
 constexpr int KEY_F2 = 0x71, KEY_F3 = 0x72, MOUSE_LEFT = 0x01, MOUSE_RIGHT = 0x02;
 
 // As The Lost World's own window reads a pad (its gamepad.cpp), where this was first made
-constexpr float STICK_DEAD = 0.15f, STICK_FULL = 0.92f;
+constexpr float STICK_FULL = 0.92f;   // (the dead zone: Stick dead zone)
 constexpr float TRIGGER_DOWN = 0.35f;
 constexpr float SCREEN_W = 496.0f, SCREEN_H = 384.0f;   // a Model 3's screen
 constexpr float SCREEN_ASPECT = SCREEN_W / SCREEN_H;    // the sight moves as many pixels up as across
@@ -40,6 +42,7 @@ constexpr const char* ACTION_ID[Controls::ACTIONS] = {"up", "down", "left", "rig
 constexpr const char* ACTION_NAME[Controls::ACTIONS] = {"Aim up", "Aim down", "Aim left", "Aim right", "Shoot", "Reload", "Coin", "START"};
 constexpr const char* KEY_PAGE[2] = {"Player 1 keys", "Player 2 keys"};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
+constexpr const char* RESPONSE[] = {"Curve", "Linear"};
 constexpr const char* HIDE[] = {"Never", "After 3 s", "After 5 s", "After 10 s"};
 constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
 constexpr const char* BORDER[] = {"Off", "1%", "2%", "3%", "4%", "5%"};
@@ -87,6 +90,14 @@ void each_setting(C& c, const Controls& first, F&& f) {
     speed.least = 1, speed.most = 10, speed.step = 1;
     speed.hint = "How fast the sticks move the gun's sight";
     f(std::move(speed), &c.stick_speed);
+    Setting dead = setting("pad_stick_dead_zone", "Pad", "Stick dead zone", Setting::Kind::Level, c.stick_dead, first.stick_dead);
+    dead.least = 0, dead.most = nico::stick::DEAD_MOST, dead.step = 1, dead.unit = "%";
+    dead.hint = "How far a stick moves before the sight does. Lower: it answers sooner. Raise it if the sight creeps by itself (a worn stick)";
+    f(std::move(dead), &c.stick_dead);
+    Setting response = setting("pad_stick_response", "Pad", "Stick response", Setting::Kind::Choice, c.stick_response, first.stick_response);
+    response.choices.assign(std::begin(RESPONSE), std::end(RESPONSE));
+    response.hint = "Curve: gentle near the middle for fine aim, quick at the edge. Linear: as far as the stick is pushed, half way half the speed";
+    f(std::move(response), &c.stick_response);
     Setting assist = setting("pad_aim_assist", "Pad", "Aim assist", Setting::Kind::Choice, c.assist, first.assist);
     assist.choices.assign(std::begin(ASSIST), std::end(ASSIST));
     assist.hint = "Over a target the sight slows down, follows it and is drawn to its middle";
@@ -139,16 +150,19 @@ void each_setting(C& c, const Controls& first, F&& f) {
     }
 }
 
-// A pad's two sticks as one push, each with a round dead zone and its travel
-// on a curve that is gentle by the centre (fine aim) and steep at the edge;
-// `tilt`: how far the one pushed the most is, 0..1
-void push(const nico::Pad& pad, float& x, float& y, float& tilt) {
+// A pad's two sticks as one push, each with a round dead zone (Stick dead
+// zone) and its travel on a curve that is gentle by the centre (fine aim) and
+// steep at the edge, or straight (Stick response Linear); `tilt`: how far
+// the one pushed the most is, 0..1
+void push(const nico::Pad& pad, const Controls& c, float& x, float& y, float& tilt) {
     x = y = tilt = 0;
+    const float dead = float(std::clamp(c.stick_dead, 0, nico::stick::DEAD_MOST)) / 100.0f;
     for (const auto& s : pad.stick) {
         const float m = std::sqrt(s[0] * s[0] + s[1] * s[1]);
-        if (m < STICK_DEAD) continue;
-        const float t = std::min((m - STICK_DEAD) / (STICK_FULL - STICK_DEAD), 1.0f), c = 0.2f * t + 0.8f * t * t * t;
-        x += s[0] / m * c, y += s[1] / m * c;
+        const float t = nico::stick::travel(m, dead, STICK_FULL);
+        if (t <= 0) continue;
+        const float k = c.stick_response == nico::stick::Linear ? t : 0.2f * t + 0.8f * t * t * t;
+        x += s[0] / m * k, y += s[1] / m * k;
         tilt = std::max(tilt, t);
     }
 }
@@ -468,7 +482,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
         // The sticks move the sight: so many screen widths a second, up to
         // 70% faster after a moment all the way over
         float x, y, tilt;
-        push(*pad, x, y, tilt);
+        push(*pad, c, x, y, tilt);
         // ... and, once the players turn it on, so does turning a pad that has a gyroscope
         float gx = 0, gy = 0;
         if (c.gyro && pad->gyro) {

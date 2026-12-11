@@ -114,6 +114,8 @@ struct Controls {
     int mouse = 1;         // 0: the mouse is not read; 1: it is player 1's gun
     int edge_reload = 1;   // 1: the mouse's shot off the picture, or on its very edge, reloads; 0: it is a shot there
     int stick_speed = 5;   // 1..10: how fast a pad's sticks move the sight
+    int stick_dead = 15;   // 0..30: a pad's sticks' dead zone, % of their travel (input/stick.h)
+    int stick_response = 0;   // 0: a curve gentle by the middle and steep at the edge; 1: as far as the stick is pushed
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
     int gyro = 0;          // 1: turning a pad with a gyroscope moves its sight too (off at first: it surprises stick players)
     int gyro_speed = 5;    // 1..10: how far a turn of the pad moves the sight

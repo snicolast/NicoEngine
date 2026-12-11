@@ -274,6 +274,21 @@ void test_pad_sight() {
     was = d.gun[0].x;
     CHECK(near(b.step().gun[0].x - was, -STEP / 2));
     CHECK(b.shooters.set("pad_stick_speed", 5));
+    pad.stick[0][0] = 0;
+
+    // Stick dead zone: the sight answers from there; Stick response Linear: half way, half the speed
+    pad.pressed[Pad::LeftStick] = true;
+    b.step();
+    pad.pressed[Pad::LeftStick] = false;
+    CHECK(b.shooters.set("pad_stick_dead_zone", 5));
+    pad.stick[0][0] = 0.1f;   // (inside 15%, past 5%)
+    CHECK(b.step().gun[0].x > 0.5f);
+    CHECK(b.shooters.set("pad_stick_dead_zone", 0) && b.shooters.set("pad_stick_response", 1));
+    pad.stick[0][0] = 0.46f;   // (half way to where it gives everything, 0.92)
+    was = b.step().gun[0].x;
+    CHECK(near(b.step().gun[0].x - was, STEP * 0.5f));
+    CHECK(b.shooters.set("pad_stick_dead_zone", 15) && b.shooters.set("pad_stick_response", 0));
+    pad.stick[0][0] = -1.0f;
 
     // The sight goes as far as the picture does: its sides, never above or below
     b.seen.reach = 0.25f;
@@ -742,7 +757,7 @@ void test_settings() {
         for (const char* a : {"up", "down", "left", "right", "shoot", "reload", "coin", "start"})
             for (const char* also : {"", "_also"}) ids.push_back(std::string(p) + a + also);
     const size_t K = ids.size();   // (38: the keys; the rest as before)
-    for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
+    for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_stick_dead_zone", "pad_stick_response", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
                            "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_size", "sight_hide",
                            "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"})
         ids.push_back(id);
@@ -751,7 +766,7 @@ void test_settings() {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
         const size_t j = i < K ? 0 : i - K + 6;   // (as the list was before the players' keys)
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 22 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 20 ? "Pad" : j < 23 ? "Crosshair" : "Mouse"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 22 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 25 ? "Crosshair" : "Mouse"));
         CHECK(a.fixed == (i < 6));
         if (i >= 6 && i < K) CHECK(a.kind == nico::Setting::Kind::Key && a.value == 0 && (a.label.find(", also") != std::string::npos) == (i % 2 == 1));
     }
@@ -760,19 +775,21 @@ void test_settings() {
     CHECK(at(6).kind == nico::Setting::Kind::Switch && at(6).value == 1);
     CHECK(at(7).kind == nico::Setting::Kind::Switch && at(7).value == 1);
     CHECK(at(8).kind == nico::Setting::Kind::Level && at(8).value == 5 && at(8).least == 1 && at(8).most == 10);
-    CHECK(at(9).kind == nico::Setting::Kind::Choice && at(9).value == 2 && at(9).choices.size() == 4);
-    CHECK(at(10).kind == nico::Setting::Kind::Switch && at(10).value == 0);
-    CHECK(at(11).kind == nico::Setting::Kind::Level && at(11).value == 5 && at(11).least == 1 && at(11).most == 10);
-    CHECK(at(12).value == Pad::RightTrigger && at(13).value == Pad::RightShoulder && at(14).value == Pad::South);
-    CHECK(at(15).value == Pad::LeftTrigger && at(16).value == Pad::LeftShoulder && at(17).value == Pad::West);
-    CHECK(at(18).value == Pad::Back && at(19).value == Pad::Start);
-    CHECK(at(20).kind == nico::Setting::Kind::Choice && at(20).value == nico::Sight::RingCross && at(20).choices.size() == nico::Sight::LOOKS);
-    CHECK(at(21).kind == nico::Setting::Kind::Level && at(21).value == 5 && at(21).least == 1 && at(21).most == 10);
-    CHECK(at(22).kind == nico::Setting::Kind::Choice && at(22).value == 0 && at(22).choices.size() == 4);
-    CHECK(at(23).kind == nico::Setting::Kind::Switch && at(23).value == 1);
-    CHECK(at(24).kind == nico::Setting::Kind::Switch && at(24).value == 0);
-    CHECK(at(25).kind == nico::Setting::Kind::Choice && at(25).value == 0 && at(25).choices.size() == 6);
-    CHECK(at(26).kind == nico::Setting::Kind::Kept && at(26).value == 0 && at(27).kind == nico::Setting::Kind::Kept && at(27).value == 0);
+    CHECK(at(9).kind == nico::Setting::Kind::Level && at(9).value == 15 && at(9).least == 0 && at(9).most == 30 && at(9).unit == "%");
+    CHECK(at(10).kind == nico::Setting::Kind::Choice && at(10).value == 0 && at(10).choices.size() == 2);
+    CHECK(at(11).kind == nico::Setting::Kind::Choice && at(11).value == 2 && at(11).choices.size() == 4);
+    CHECK(at(12).kind == nico::Setting::Kind::Switch && at(12).value == 0);
+    CHECK(at(13).kind == nico::Setting::Kind::Level && at(13).value == 5 && at(13).least == 1 && at(13).most == 10);
+    CHECK(at(14).value == Pad::RightTrigger && at(15).value == Pad::RightShoulder && at(16).value == Pad::South);
+    CHECK(at(17).value == Pad::LeftTrigger && at(18).value == Pad::LeftShoulder && at(19).value == Pad::West);
+    CHECK(at(20).value == Pad::Back && at(21).value == Pad::Start);
+    CHECK(at(22).kind == nico::Setting::Kind::Choice && at(22).value == nico::Sight::RingCross && at(22).choices.size() == nico::Sight::LOOKS);
+    CHECK(at(23).kind == nico::Setting::Kind::Level && at(23).value == 5 && at(23).least == 1 && at(23).most == 10);
+    CHECK(at(24).kind == nico::Setting::Kind::Choice && at(24).value == 0 && at(24).choices.size() == 4);
+    CHECK(at(25).kind == nico::Setting::Kind::Switch && at(25).value == 1);
+    CHECK(at(26).kind == nico::Setting::Kind::Switch && at(26).value == 0);
+    CHECK(at(27).kind == nico::Setting::Kind::Choice && at(27).value == 0 && at(27).choices.size() == 6);
+    CHECK(at(28).kind == nico::Setting::Kind::Kept && at(28).value == 0 && at(29).kind == nico::Setting::Kind::Kept && at(29).value == 0);
     // (the white border: none at first, then hundredths of the window's height, five at most)
     CHECK(s.border() == 0.0f);
     CHECK(s.set("gun_border", 3) && near(s.border(), 0.03f));
@@ -786,12 +803,13 @@ void test_settings() {
     CHECK(s.controls.key[0][nico::gun::Controls::Coin][0] == 'C' && s.controls.key[0][nico::gun::Controls::Start][0] == 'S');
     CHECK(!s.set("key_coin", '5') && !s.set("key_coin_2", 'X') && !s.set("key_test", 'T') && !s.set("no_such", 1) && !s.set("p1_up", 256));
     CHECK(!s.set("pad_stick_speed", 0) && !s.set("pad_stick_speed", 11) && !s.set("pad_aim_assist", 4) && !s.set("mouse_aim", 2) && !s.set("pad_fire", Pad::INPUTS));
+    CHECK(!s.set("pad_stick_dead_zone", 31) && !s.set("pad_stick_dead_zone", -1) && !s.set("pad_stick_response", 2));
     CHECK(!s.set("pad_gyro", 2) && !s.set("pad_gyro_speed", 0) && !s.set("sight_hide", 4) && !s.set("edge_reload", -1));
     const std::vector<nico::Setting> now = s.settings();
     auto now_at = [&](size_t j) -> const nico::Setting& { return now[j - 6 + K]; };
     CHECK(now[0].value == '5' && now[18].id == "p1_coin" && now[18].value == 'C' && now[18].initial == 0 && now[20].value == 'S');
-    CHECK(now_at(17).value == Pad::East && now_at(17).initial == Pad::West && now_at(13).value == -1);
-    CHECK(now_at(8).value == 5 && now_at(9).value == 2 && now_at(6).value == 1 && now_at(10).value == 0);
+    CHECK(now_at(19).value == Pad::East && now_at(19).initial == Pad::West && now_at(15).value == -1);
+    CHECK(now_at(8).value == 5 && now_at(11).value == 2 && now_at(6).value == 1 && now_at(12).value == 0);
 
     // ... and the controls are then those
     Bench b;

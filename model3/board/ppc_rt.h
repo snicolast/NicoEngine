@@ -105,13 +105,17 @@ void rt_trace(Ctx& c, uint32_t fn);
 extern uint32_t g_recent_fn[64];
 extern uint32_t g_recent_idx;
 void rt_print_recent();
-void rt_dma_copy(uint32_t dst, uint32_t src, uint32_t n, bool swap = false);   // Real3D DMA
+void rt_dma_copy(uint32_t dst, uint32_t src, uint32_t n, bool swap = false);   // Real3D DMA, the 53C810
 #define ENTER(pc) do { g_recent_fn[g_recent_idx++ & 63] = (pc); \
     if (g_trace_bits[((pc) >> 5) & 511] & (1 << (((pc) >> 2) & 7))) rt_trace(c, pc); POLL(pc); } while (0)
 
 #define POLL(pc) do { c.pc_hint = (pc); if (c.cycles >= c.next_event) rt_event(c); } while (0)
 extern bool g_fast_idle;   // idle loops (tools/recomp.py IDLE_LOOPS) skip to the next event
-#define IDLE(pc) do { if (g_fast_idle && c.cycles < c.next_event) c.cycles = c.next_event; POLL(pc); } while (0)
+// While set (board_call_idle), idle loops call rt_idle first (BoardGame::idle)
+extern std::atomic<bool> g_idle_call;
+void rt_idle(Ctx& c);
+#define IDLE(pc) do { if (g_idle_call.load(std::memory_order_relaxed)) { rt_idle(c); } \
+    if (g_fast_idle && c.cycles < c.next_event) c.cycles = c.next_event; POLL(pc); } while (0)
 
 // ---- Condition registers ----
 static inline uint32_t crbit(const Ctx& c, int bi) { return (c.cr >> (31 - bi)) & 1; }

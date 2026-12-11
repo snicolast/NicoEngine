@@ -9,8 +9,9 @@
 // device of its own, what happens at each vblank, the bytes it sends the
 // sound board). Nothing here names a game.
 //
-// Steps 2.0 and 2.1 for now (the PowerPC 603e, the MPC106 bridge, the
-// Real3D DMA); Step 1.x comes when a game of it moves onto the kit.
+// Steps 1.5, 2.0 and 2.1: the PowerPC 603e with the MPC105 bridge, the
+// 53C810's copies and the smaller fixed CROM (1.x), or the MPC106 bridge, the
+// Real3D DMA, the JTAG chain and the security chip (2.x).
 #pragma once
 #include <atomic>
 #include <condition_variable>
@@ -27,8 +28,8 @@
 namespace model3 {
 
 struct BoardConfig {
-    int step = 21;                      // 20 (Step 2.0) or 21 (Step 2.1)
-    uint64_t cpu_hz = 166666667;        // 166 MHz (2.1), 166 MHz too on 2.0
+    int step = 21;                      // 15 (Step 1.5), 20 (Step 2.0) or 21 (Step 2.1)
+    uint64_t cpu_hz = 166666667;        // 166 MHz (2.1), 166 MHz too on 2.0; 100 MHz on 1.5
     uint32_t pvr = 0x00071202;          // PowerPC 603ev: the boot code wants more than 0x00070000
     uint32_t boot = 0xFFF00100;         // where the CPU starts (the reset vector)
     // The security chip (315-5881): the text it hands back, read from the
@@ -67,6 +68,16 @@ struct BoardGame {
     virtual void closing_frame(R3DFrameState& /*state*/) {}
     // A function the game asked to hear about (rt_hook_function) was entered
     virtual void entered(Ctx& /*c*/, uint32_t /*fn*/) {}
+    // An indirect call (a function pointer, a table) to `addr`, before the
+    // board looks for it: true if the game ran something of its own instead
+    virtual bool call(Ctx& /*c*/, uint32_t /*addr*/) { return false; }
+    // While board_call_idle is set, the program's waits for the vblank (its
+    // idle loops, IDLE in ppc_rt.h) come here first: where a game may take or
+    // put back the whole state of the program (board_save_memory)
+    virtual void idle(Ctx& /*c*/) {}
+    // The program called `addr`, which is not recompiled (once for each): the
+    // game may note it for its next build (`from` is where, roughly)
+    virtual void missing(uint32_t /*addr*/, uint32_t /*from*/) {}
 };
 
 // The I/O board's inputs as the game reads them, active low (0xFF = none).
@@ -87,6 +98,11 @@ struct BoardRoms {
     std::vector<uint8_t> vrom;      // vrom.bin: textures the texture port reads
 };
 
+// The 2D layers' memory the renderer reads: the layers, their palette and the
+// tile generator's registers (0xF1180000), in 64 KB pages
+constexpr uint32_t TILEGEN_SIZE = 0x190000;
+constexpr uint32_t TILEGEN_PAGES = TILEGEN_SIZE >> 16;
+
 // What the board gives whoever hosts it (the renderer's side, the menus):
 // read from other threads
 struct BoardShared {
@@ -100,6 +116,10 @@ struct BoardShared {
     std::mutex video_mutex;
     std::vector<uint8_t> video_vram;
     uint64_t video_frame = 0;
+    // Bumped each time a page of video_vram is copied again (video_mutex):
+    // only the pages the game wrote since the last vblank are. A copy of
+    // video_vram only needs the pages whose number has changed since
+    uint64_t video_page_serial[TILEGEN_PAGES] = {};
     // Pacing and stopping
     std::atomic<bool> realtime{true};   // keep the game at the cabinet's speed
     std::atomic<bool> hold{false};      // the game stands still while set (menus)
@@ -109,10 +129,6 @@ struct BoardShared {
     // frames, in microseconds: whoever reads them may take them back to 0
     std::atomic<uint64_t> busy_us{0}, busy_frames{0};
 };
-
-// The 2D layers' memory the renderer reads: the layers, their palette and the
-// tile generator's registers (0xF1180000)
-constexpr uint32_t TILEGEN_SIZE = 0x190000;
 
 // Sets up the board. The game's RAM and devices start cleared. `roms` are
 // moved in; with none (an empty crom) the board keeps those put in
@@ -157,7 +173,32 @@ void board_hold_events(bool held);
 // Every device read the program makes is appended to `log` as (address,
 // size in bytes, value) triples, while set (null: none)
 void board_log_reads(std::vector<uint32_t>* log);
-// The diagnostic report (missing functions, untranslated instructions, interrupts)
+// The diagnostic report (missing functions, untranslated instructions,
+// interrupts, the 53C810's copies on Step 1.x)
 void board_report();
+
+// The program's waits for the vblank call BoardGame::idle while set (any thread)
+void board_call_idle(bool on);
+// The game thread is inside an interrupt handler (an exception's call)
+bool board_in_interrupt();
+
+// The devices' memory as it stands (game thread): with the program's CPU
+// state and RAM, which the game keeps itself, the whole of a game's state to
+// put back later (a game's saved states). The Real3D's pages the last
+// published frame still holds are shared with it, not copied
+struct BoardMemory {
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> pages;            // (address >> 16, 64 KB)
+    std::vector<std::pair<uint32_t, std::shared_ptr<const R3DPage>>> shared;   // (address >> 16, the frame's page)
+    std::vector<uint16_t> texture;                                           // texture RAM (2048 x 2048)
+};
+void board_save_memory(BoardMemory& out);
+// Every device page is cleared, then those of `memory` put back; the next
+// frame publishes the Real3D's pages again and the next vblank the 2D
+// layers'; the texture FIFO not yet uploaded is dropped
+void board_load_memory(const BoardMemory& memory);
+// The MIDI control port as the game last wrote it (the sound board's
+// interrupts), for a game's saved states
+uint8_t board_midi_control();
+void board_set_midi_control(uint8_t v);
 
 }  // namespace model3

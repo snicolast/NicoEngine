@@ -72,6 +72,10 @@ its side names: `set(NICO_GAME_KIT board sound)` in its
 `model3/kit.cmake` (`NICO_KIT_BOARD_SOURCES`, `NICO_KIT_SOUND_SOURCES`,
 `NICO_KIT_INCLUDE`). A game with no `src/video/r3d_state.cpp` of
 its own reads the Real3D's memory through the kit's `r3d_memory.cpp`.
+A side that also names `scene` draws with the kit's scene builder and 2D
+layers ([MODEL3_SCENE.md](MODEL3_SCENE.md)) instead of its own `src/video`,
+and gets the engine's 68000 (`third_party/musashi`) when it names none of
+its own (`NICO_GAME_MUSASHI`).
 
 `BoardInputs`: whoever hosts the game sets the I/O board's ports (system,
 each player's) and the ADC's eight channels; the game says what its bits and

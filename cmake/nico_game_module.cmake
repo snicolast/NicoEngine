@@ -12,7 +12,8 @@
 #     window's stand-in), as its nico_game.cmake lists it: the same lists
 #     the engine read when it compiled the game into itself;
 #   - its scene builder and 2D (src/video/), compiled as the engine's
-#     adapter reads them (NICO_IN_ENGINE);
+#     adapter reads them (NICO_IN_ENGINE), or the kit's (model3/scene, for a
+#     side that names scene in NICO_GAME_KIT: docs/MODEL3_SCENE.md);
 #   - the engine's Model 3 adapter (model3/) and the game API's frames
 #     (frame/), which make the frames its table gives (new_source,
 #     new_live_frames);
@@ -22,6 +23,9 @@
 #     recompiled program.
 # Each game has its own library, so nothing of it is put in a namespace of
 # its own or renamed, as the engine did to fit several games in one program.
+#
+# A side on the kit's sound (sound in NICO_GAME_KIT) that names no 68000 of
+# its own (NICO_GAME_MUSASHI) gets the engine's (third_party/musashi).
 #
 # FOLDER: the game's folder (default: the folder of the CMakeLists.txt that
 # calls it). PROGRAM: the game's recompiled program as its own program
@@ -95,8 +99,14 @@ function(nico_model3_module id)
         endif()
     endif()
 
-    # The engine's adapter and the game's scene builder and 2D
-    set(video ${dir}/src/video)
+    # The engine's adapter and the game's scene builder and 2D (its own, or
+    # the kit's). A game's own extra files (NICO_GAME_ADAPTER_SOURCES) are
+    # in its src/video either way
+    set(game_video ${dir}/src/video)
+    set(video ${game_video})
+    if("scene" IN_LIST NICO_GAME_KIT)
+        set(video ${engine}/model3/scene)
+    endif()
     set(adapter
         ${engine}/model3/capture.cpp
         ${engine}/model3/real3d_frame.cpp
@@ -113,13 +123,16 @@ function(nico_model3_module id)
         ${video}/r3d_world.cpp
         ${video}/tilegen.cpp
         ${video}/sky_pack.cpp)
+    if(NOT "${video}" STREQUAL "${game_video}")
+        list(APPEND adapter ${video}/sky_procedural.cpp)   # (the kit's skies: its own, whole)
+    endif()
     foreach(f texture_pack.cpp text_hd.cpp pack2d.cpp)   # (the packs, for a game that has them: model3/game_packs.h)
         if(EXISTS ${video}/${f})
             list(APPEND adapter ${video}/${f})
         endif()
     endforeach()
     foreach(f ${NICO_GAME_ADAPTER_SOURCES})
-        list(APPEND adapter ${video}/${f})
+        list(APPEND adapter ${game_video}/${f})
     endforeach()
     # The Model 3 kit's parts the game runs on (docs/MODEL3_BOARD.md):
     # board (its memory, devices, the game thread; the Real3D's memory as the
@@ -149,6 +162,9 @@ function(nico_model3_module id)
     # (the side's files before the engine's: both have files of the same
     # name. The engine's own folder last, for <render/...>)
     set(adapter_include ${side} ${kit_include} ${engine}/model3 ${video} ${engine}/frame ${engine}/api ${engine})
+    if(NOT "${video}" STREQUAL "${game_video}" AND EXISTS ${game_video})
+        list(APPEND adapter_include ${game_video})
+    endif()
     if(EXISTS ${video}/image_io.cpp)   # (the reading of pictures: the game's own, or the engine's)
         list(APPEND adapter ${video}/image_io.cpp)
     else()
@@ -169,8 +185,17 @@ function(nico_model3_module id)
     foreach(f ${NICO_GAME_LIVE_INCLUDE})
         list(APPEND game_include ${dir}/${f})
     endforeach()
+    # (the sound board's 68000: the side's copy, or the engine's for a side
+    # on the kit's sound that names none)
+    set(musashi)
+    set(musashi_own TRUE)
     if(NICO_GAME_MUSASHI)
         set(musashi ${dir}/${NICO_GAME_MUSASHI})
+    elseif("sound" IN_LIST NICO_GAME_KIT)
+        set(musashi ${engine}/third_party/musashi)
+        set(musashi_own FALSE)
+    endif()
+    if(musashi)
         list(APPEND game_include ${musashi})
         if(M_MUSASHI)
             # (its tables made by the game's own build, for its program: the
@@ -195,7 +220,10 @@ function(nico_model3_module id)
                 COMMENT "Musashi opcode tables (the module nico_${id})")
             list(APPEND c_sources ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)
             # (its disassembler, where the game's own build has it)
-            file(STRINGS ${dir}/CMakeLists.txt dasm REGEX "m68kdasm\\.c")
+            set(dasm)
+            if(musashi_own)
+                file(STRINGS ${dir}/CMakeLists.txt dasm REGEX "m68kdasm\\.c")
+            endif()
             if(dasm)
                 list(APPEND c_sources ${musashi}/m68kdasm.c)
             endif()

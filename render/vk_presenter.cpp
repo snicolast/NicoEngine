@@ -474,7 +474,7 @@ std::vector<std::pair<int, int>> VkPresenter::display_modes() const {
     return usual;
 }
 
-bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) {
+bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, bool start_fullscreen) {
     HINSTANCE inst = GetModuleHandleA(nullptr);
     WNDCLASSEXA wc{};
     wc.cbSize = sizeof(wc);
@@ -495,13 +495,22 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     // Debugging aid: NICO_BACKGROUND, the window behind all the others, never
     // taking the keyboard (test runs while somebody is using the computer)
     static const bool background = nico::env("NICO_BACKGROUND") != nullptr;
+    const char* at = nico::env("NICO_WINDOW_POS");
+    const bool borderless = start_fullscreen && !background && !at && !nico::env("NICO_DISPLAY_DRY_RUN");
     hwnd_ = CreateWindowExA(background ? WS_EX_NOACTIVATE : 0, wc.lpszClassName, title,
-                            window_style() | (background ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
+                            window_style() | (background || borderless ? 0 : WS_VISIBLE), CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd_) return false;
     if (background)
         SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    if (const char* at = nico::env("NICO_WINDOW_POS")) {   // debugging aid: the window there (e.g. -30000,0: out of sight)
+    if (borderless) {
+        // Save the normal placement and fit the monitor while still hidden.
+        // F11 must restore a visible window, even though it was hidden here.
+        set_mode(1, 0, 0);
+        placement_.showCmd = SW_SHOWNORMAL;
+        SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    }
+    if (at) {   // debugging aid: the window there (e.g. -30000,0: out of sight)
         int x = 0, y = 0;
         if (sscanf(at, "%d,%d", &x, &y) == 2) SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -812,6 +821,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx) 
     vkCreateFence(device_, &fi, nullptr, &fence_);
 
     if (!create_swapchain()) return false;
+    resized_ = false;   // the initial swapchain already has the start-up size
     show_wait();
     return true;
 }

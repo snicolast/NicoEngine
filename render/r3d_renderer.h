@@ -157,7 +157,14 @@ public:
     void set_sides_reach(float aspect) { sides_reach_ = aspect; }
     // The part of the window the picture goes in (an editor's panels around
     // it), in window pixels; a width or height of 0: the whole window
-    void set_area(float x, float y, float w, float h) { area_[0] = x, area_[1] = y, area_[2] = w, area_[3] = h; }
+    void set_area(float x, float y, float w, float h) {
+        if (area_[0] == x && area_[1] == y && area_[2] == w && area_[3] == h) return;
+        area_[0] = x, area_[1] = y, area_[2] = w, area_[3] = h;
+        // Switching views can leave the swapchain the same size. Even a
+        // repeated frame (Max FPS) must draw into the new area immediately.
+        repeat_frame_.reset();
+        repeat_push_.reset();
+    }
     void set_pixel_aspect(float a) { px_aspect_ = a; }   // Options::pixel_aspect
     // true: 2D layers upscaled with xBR; false: plain square pixels
     void set_smooth_2d(bool smooth) { smooth_2d_ = smooth; }

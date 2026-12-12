@@ -12,6 +12,7 @@
 // up for it (tests/game_table_test.cpp).
 #pragma once
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,8 @@ private:
     bool vibrates() const { return uses(NICO_MODULE_GUN) || uses(NICO_MODULE_LEVER); }
     // What the lever module needs of the game now (and its buttons named, as the game names them)
     lever::Seen lever_seen();
+    // A setting of the engine's own (the modules' pages, a pad's vibration): false, none such or a value it does not take
+    bool set_engine(const std::string& id, int value);
 
     const NicoGame* game_;
     NicoHost host_{};
@@ -109,6 +112,7 @@ private:
     gun::Shooters guns_;
     lever::Pilot lever_;
     std::vector<std::string> lever_names_ = {"(none said)"};   // its buttons, as the game last named them
+    std::map<std::string, int> starts_;   // the engine's own settings as the game starts them (version 15)
     std::vector<Mouse> mice_;
     bool mice_given_ = false, stepped_ = true;   // stepped_: the controls were given since the mice last were
     // "Gun test": picking the guns (1: player 1's is fired next, 2: player

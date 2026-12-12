@@ -76,5 +76,17 @@ game's `tools/recomp.py` run from an archive as a game's build has it and from
 On 2026-12-10, with The Lost World's and Star Wars Trilogy's own scripts'
 constants and hooks written as such files, the engine's `recomp.py` gave the
 same `build/gen` as each game's own script, file for file, and the engine's
-`romtool.py` the same regions as Star Wars Trilogy's. Neither game uses these
-tools yet: each moves to them when its own work reaches its board.
+`romtool.py` the same regions as Star Wars Trilogy's.
+
+## Who uses them
+
+| Game | Since | Its file |
+| --- | --- | --- |
+| L.A. Machineguns | its start (nicolam-dev PR 3) | `tools/model3_game.py` |
+| The Lost World | 2026-12-13 (LostWorldNative PR 292, news 44) | `tools/model3_game.py`: its own scripts deleted. Checked on 2026-12-12 with the real ROM at `deb27de`: the same `build/gen`, `out/` listing and report and `data/ram_boot.bin` as its scripts gave |
+| Star Wars Trilogy | not yet: still its own scripts | |
+
+A game that moves to them runs `get_deps` before its ROM steps (the tools
+are read from the pinned archive), and any script of its own that imported
+its old `analyze.py` takes the engine's through `nico_tools.engine_tools()`
+(The Lost World's `tools/encounters.py`).

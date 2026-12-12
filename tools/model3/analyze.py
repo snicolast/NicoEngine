@@ -85,6 +85,8 @@ def jump_table(mem, insns, a):
         if op == 10 and limit is None:
             limit = (w & 0xFFFF) + 1
             break
+    if base is None and limit is not None:
+        base = hoisted_table(insns, a, mem.game.JUMP_TABLE_REACH)
     if base is None or limit is None or limit > 1024:
         return []
     targets = []
@@ -93,6 +95,36 @@ def jump_table(mem, insns, a):
         if mem.valid(t) and t % 4 == 0:
             targets.append(t)
     return targets
+
+
+def hoisted_table(insns, a, reach):
+    """The table's address when the compiler set it up before a loop, above
+    the bound's check (lis/addi rT, TABLE ; ... loop: ... cmplwi ; bgt ;
+    lwzx r0, rT, rI ; add ; mtctr ; bctr): the lis/addi that last wrote the
+    register the lwzx reads the table through. None: not found."""
+    reg = None
+    for k in range(1, 8):
+        ins = insns.get(a - 4 * k)
+        if ins is None:
+            return None
+        w = ins.word
+        if w >> 26 == 31 and (w >> 1) & 0x3FF == 23:   # lwzx rD, rA, rB
+            reg = (w >> 16) & 31
+            break
+    if not reg:
+        return None
+    for k in range(1, reach):
+        ins = insns.get(a - 4 * k)
+        if ins is None:
+            return None
+        w = ins.word
+        if w >> 26 == 14 and (w >> 21) & 31 == reg:   # addi rT, rS, lo
+            prev = insns.get(a - 4 * (k + 1))
+            src = (w >> 16) & 31
+            if prev is not None and prev.word >> 26 == 15 and (prev.word >> 21) & 31 == src and not (prev.word >> 16) & 31:
+                return (((prev.word & 0xFFFF) << 16) + sx(w & 0xFFFF, 16)) & 0xFFFFFFFF
+            return None
+    return None
 
 
 def discover(mem):

@@ -5,7 +5,12 @@
 #include <unordered_map>
 #include <utility>
 
+// (the hash of the game's own folders, or the scene kit's: docs/MODEL3_SCENE.md)
+#if __has_include("../common/fnv1a.h")
 #include "../common/fnv1a.h"
+#else
+#include "fnv1a.h"
+#endif
 #include "game_scene.h"
 #include "image_io.h"
 #include "tilegen.h"

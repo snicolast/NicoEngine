@@ -37,6 +37,9 @@ struct BoardConfig {
     // (0: the game has no security chip). `security_words` halfwords, in turn
     uint32_t security_text = 0;
     uint32_t security_words = 0x38;
+    // ... or the chip itself, for a game that has it decrypt its data (its
+    // pictures): the game's key, as MAME gives it for the game (0: none)
+    uint32_t security_key = 0;
     double frame_hz = 57.524;           // Model 3 refresh rate
 };
 

@@ -32,6 +32,7 @@
 #include "fns.h"     // the game's recompiled program (build/gen): g_fn_table
 #include "jtag.h"
 #include "scsi53c810.h"
+#include "security5881.h"
 
 // ---- What the recompiled code shares with the board (ppc_rt.h) ----
 Ctx g_ctx;
@@ -277,16 +278,35 @@ uint8_t rtc_read(uint32_t a) {
     }
 }
 
-// Security chip (315-5881) at 0xF01A0000. The game reads its text through
-// the data register (0x1C, two bytes per word in its high half, low byte
-// first) and compares it with the copy in its RAM; the chip decrypts data
-// stored on the board, and here it hands back that copy. The first read
-// after the address registers (0x10/0x14) are written returns 0xFFFF
+// Security chip (315-5881) at 0xF01A0000. With the game's key
+// (BoardConfig::security_key) it is the whole chip (security5881.h): the
+// game writes encrypted, often compressed, data into its RAM at 0xF0180000
+// and reads it back clear through the data register (0x1C, the word's high
+// byte first). Without one, it hands back text the game only compares: the
+// game reads it through the data register (two bytes per word in its high
+// half, low byte first) and compares it with the copy in its RAM, which is
+// what is handed back. The first read after the address registers
+// (0x10/0x14) are written returns 0xFFFF
+Security5881 g_security5881;
+uint16_t security_ram_word(uint32_t index) {   // (big-endian, a word every 4 bytes)
+    if (index >= 0x8000) return 0;
+    const uint8_t* p = dev_ptr(0xF0180000 + 4 * index);
+    return uint16_t(p[0] << 8 | p[1]);
+}
+void security_wrote(uint32_t a) {
+    const uint8_t* r = dev_ptr(0xF01A0000);
+    if (a == 0xF01A0011) g_security5881.address_low(uint16_t(r[0x10] << 8 | r[0x11]));
+    if (a == 0xF01A0013) g_security5881.address_high(uint16_t(r[0x12] << 8 | r[0x13]));
+    if (a == 0xF01A0019) g_security5881.subkey(uint16_t(r[0x18] << 8 | r[0x19]));
+}
 bool g_security_first = true;
 uint32_t g_security_pos = 0;
 uint8_t security_read(uint32_t a) {
     static uint8_t word[4] = {0xFF, 0xFF, 0, 0};
-    if (a == 0xF01A001C) {
+    if (a == 0xF01A001C && g_cfg.security_key) {
+        uint16_t v = g_security5881.data();
+        word[0] = uint8_t(v >> 8), word[1] = uint8_t(v), word[2] = word[3] = 0;
+    } else if (a == 0xF01A001C) {
         if (g_security_first || !g_cfg.security_text) {
             g_security_first = false;
             word[0] = word[1] = 0xFF;
@@ -367,6 +387,7 @@ void dev_write8(uint32_t a, uint8_t v) {
     if (a == 0xF004003C) g_adc_channel = v & 7;
     *dev_ptr(a) = v;
     mark_tilegen_dirty(a);
+    if (g_cfg.security_key && (a >> 8) == 0xF01A00 && !step1()) security_wrote(a);
     if (a == 0xF0C00CFF)
         g_pci_cfg[le32_at(dev_ptr(0xF0800CF8)) & 0xFFFFFFFC] = le32_at(dev_ptr(0xF0C00CFC));
     if (a >= 0xC1000000 && a < 0xC1000100 && step1()) g_scsi.wrote8(a & 0xFF, v, dev_ptr(0xC1000000));
@@ -568,6 +589,7 @@ void board_init(const BoardConfig& config, BoardRoms roms, BoardGame* game, cons
     LINE_CYCLES = FRAME_CYCLES / 424;
     if (!eeprom_path.empty()) g_eeprom.load(eeprom_path);
     g_shared.video_vram.assign(TILEGEN_SIZE, 0);
+    g_security5881.reset(g_cfg.security_key, security_ram_word);
 }
 
 void board_run() {

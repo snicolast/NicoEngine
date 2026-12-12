@@ -14,6 +14,7 @@ It names no game. A game describes its board and adds what is its own.
 | File | What it is |
 | --- | --- |
 | `board.h`, `board.cpp` | The board: RAM, the fixed and banked CROM (laid out as Step 1.x or 2.x has it), the device pages, the Step 2.x mirror of the system devices at `0xFExxxxxx`, the PCI configuration (the MPC105 and the 53C810 on Step 1.x, the MPC106 on 2.x), the interrupt controller, the frame's timeline (424 lines, VBlank, the Real3D ping-pong flip), the decrementer and time base, the Real3D DMA (2.x), the texture FIFO and texture port, the RTC, the security chip (2.x), the I/O board's inputs and ADC, the MIDI port's interrupts, the game thread and its pacing. Everything `ppc_rt.h` declares for the recompiled code. The plain memories (the Real3D's, the texture FIFO, the 2D layers below their registers) take whole halfwords and words at once, and the 2D layers' pages are copied at each vblank only when the game wrote them (`BoardShared::video_page_serial` says which). |
+| `security5881.h` | The Sega 315-5881 security chip whole: the cipher and the decompression a game asks it for when it keeps data encrypted (2D pictures). Ported from MAME's `315-5881_crypt.cpp` (BSD-3-Clause, its notice in the file); a header that `board.cpp` includes. |
 | `scsi53c810.*` | The NCR 53C810 of Step 1.x boards, which the games use only to copy blocks (SCRIPTS of Memory Moves and an INT) between RAM and the Real3D. From The Lost World's. |
 | `ppc_rt.h` | The runtime the recompiled code includes. A game's hooks (`BEFORE`, `AFTER`, `ON_ENTRY`, `WRAP` in its `tools/model3_game.py`) call functions the game declares in its own `game_hooks.h`, which `ppc_rt.h` includes when the game has one. |
 | `r3d_memory.h`, `.cpp` | The Real3D's memory as the renderer reads it: the frames the board publishes (`R3DFrameState`), their reader, and texture RAM. `R3DFrameState::extra` holds what a game adds to its frames. |
@@ -27,8 +28,10 @@ It names no game. A game describes its board and adds what is its own.
 ## What a game gives it
 
 `BoardConfig`: the Step (1.5, 2.0 or 2.1), the CPU's speed, the PVR, the
-reset vector and, for a game with a security chip, where in its RAM the game
-keeps the text the chip must hand back.
+reset vector and, for a game with a security chip, either where in its RAM
+the game keeps the text the chip must hand back (`security_text`, a game
+that only compares it) or the chip's key (`security_key`, as MAME gives it
+for the game) for a game that has the chip decrypt its data.
 
 `BoardGame`, all optional: a device of its own (`read8`, `write8`), its work
 at each VBlank (outputs, marks the renderer reads), what it decides from the

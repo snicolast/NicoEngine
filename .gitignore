@@ -16,3 +16,11 @@ mods/
 reports/
 # The libraries third_party/deps.txt names, when saved by hand (a download that failed)
 third_party/downloads/
+# What the engine keeps beside itself between runs: its editor's layout, the
+# projects it opened, its compiled pipelines (and the hash of what they were
+# compiled from)
+NicoEngine-editor.ini
+NicoViewer-editor.ini
+NicoEngine-projects.txt
+NicoEngine-pipelines.bin
+NicoEngine-pipelines.bin.for

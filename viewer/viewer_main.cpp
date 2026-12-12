@@ -48,6 +48,8 @@ std::string usage() {
            "           [--msaa N] [--aspect A:B] [--log-models FILE [--log-ids ID,ID...]]\n"
            "           [--shot FILE [--frames N] [--size WxH]] [--set ID=VALUE]...\n"
            "\n"
+           "  Opens full screen. F11 or Alt+Enter switches to a window. P toggles the editor during play.\n"
+           "\n"
            "  snapshot.bin    a snapshot saved by a game with F9 (out\\snap\\snap_<frame>.bin).\n"
            "                  Without it: the newest one of the projects opened last and the games that\n"
            "                  are found, or the start screen\n"
@@ -1288,8 +1290,8 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     return run(c->cmd);
 }
 
-// P while the game plays: from the editor's picture to the whole screen (full
-// screen, the editor hidden), or back into the editor's picture and the window.
+// P switches between the editor's picture and the game alone. Both use
+// the whole monitor. F11 and Alt+Enter bring the window back.
 // Play in the editor follows, and is kept as the menu keeps it
 bool Viewer::play_place() {
     if (!editor_.ok()) return false;
@@ -1299,10 +1301,7 @@ bool Viewer::play_place() {
         set_own("play_in_editor", to_editor);
         keep("play_in_editor", to_editor);
     }
-    // (back in the editor: its window as it was before full screen, maximised
-    // or not; a game's fixed one would come back at its own size)
-    if (to_editor) presenter_.set_resizable(true);
-    if (presenter_.fullscreen() == to_editor) presenter_.toggle_fullscreen();
+    if (!presenter_.fullscreen()) presenter_.toggle_fullscreen();
     return true;
 }
 
@@ -1659,7 +1658,10 @@ int Viewer::run(const Args& args) {
     const int width = args.width > 0 ? args.width : int(1280 * std::max(scale, 0.5f)), height = args.height > 0 ? args.height : int(720 * std::max(scale, 0.5f));
     // (the pipelines the GPU's driver compiles, kept beside the exe for the next run)
     presenter_.set_pipeline_cache_file(exe_folder() + "NicoEngine-pipelines.bin");
-    if (!presenter_.init(APP_NAME, width, height, true)) {
+    // Show the logo and the first snapshot at the same size. Scripted
+    // screenshots and explicit window sizes keep their original dimensions.
+    const bool fullscreen = args.shot.empty() && args.width == 0 && args.height == 0;
+    if (!presenter_.init(APP_NAME, width, height, true, fullscreen)) {
         report("Could not start Vulkan. Update the graphics driver: the engine needs Vulkan 1.3, or 1.2 with VK_KHR_dynamic_rendering.", true);
         return 1;
     }
@@ -1759,6 +1761,9 @@ int Viewer::run(const Args& args) {
             open_project(next);   // (one that cannot be opened leaves the one in hand)
         }
 
+        // A fixed game window can restore a maximised editor and vice versa.
+        // Set the frame before both GetClientRect and ImGui's NewFrame.
+        presenter_.set_resizable(editor_on());
         RECT rc;
         GetClientRect(presenter_.hwnd(), &rc);
         if (rc.right != client_w_ || rc.bottom != client_h_) {
@@ -1844,20 +1849,18 @@ int Viewer::run(const Args& args) {
         // pointer, and the size with them, back and forth
         if (text_size_drawn_ != text_size_ && !(editor_.ok() && ImGui::GetIO().MouseDown[0])) text_size_drawn_ = text_size_;
         editor_.begin(float(text_size_drawn_) * k);
-        // (a game's window keeps its size; the editor's may be stretched, for its panels)
-        presenter_.set_resizable(editor_on());
         // (the light guns' white border while a game fills the window, its menus over it too)
         presenter_.set_gun_border(session_.running() && !editor_on() ? session_.running()->gun_border() : 0.0f);
         if (editor_on()) draw_editor();
         if (editor_.ok()) draw_end_ask();
         if (menu_.is_open() && editor_.ok()) draw_options();
+        place_picture();   // the overlays and this frame share the new area
         if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
         if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!(sights && (!playing_in_editor() || mouse_on_picture())));
         mark(parts[3]);
         editor_.end();
-        place_picture();
         mark(parts[4]);
 
         {

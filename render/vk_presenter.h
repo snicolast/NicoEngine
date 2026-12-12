@@ -25,7 +25,9 @@ public:
 
     // with_ngx: also enables the Vulkan extensions NVIDIA's NGX features (DLSS,
     // DLAA) need: their list is fixed at device creation
-    bool init(const char* title, int width, int height, bool with_ngx = false);
+    // start_fullscreen: borderless from the first picture. width and height
+    // then give the size of the window F11 brings back.
+    bool init(const char* title, int width, int height, bool with_ngx = false, bool start_fullscreen = false);
     void shutdown();
 
     // Processes window messages; returns false once it is closed

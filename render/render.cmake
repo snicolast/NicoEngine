@@ -21,7 +21,14 @@
 get_filename_component(nico_render_dir "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
 get_filename_component(nico_render_engine_dir "${nico_render_dir}/.." ABSOLUTE)
 set(NICO_RENDER_SOURCES
-    ${nico_render_dir}/r3d_renderer.cpp
+    ${nico_render_dir}/r3d_renderer.cpp   # (and its parts, r3d_renderer_internal.h:)
+    ${nico_render_dir}/r3d_pipelines.cpp
+    ${nico_render_dir}/r3d_targets.cpp
+    ${nico_render_dir}/r3d_uploads.cpp
+    ${nico_render_dir}/r3d_atmosphere.cpp
+    ${nico_render_dir}/r3d_world.cpp
+    ${nico_render_dir}/r3d_post.cpp
+    ${nico_render_dir}/r3d_timing.cpp
     ${nico_render_dir}/r3d_raytrace.cpp
     ${nico_render_dir}/r3d_rain.cpp
     ${nico_render_dir}/r3d_shelter.cpp

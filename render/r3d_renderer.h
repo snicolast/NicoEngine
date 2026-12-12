@@ -419,7 +419,7 @@ private:
     void free_spent();
 
     // record(), pass by pass. Frame: what they all need; ComposePush: the
-    // push constants of compose.frag (both defined in r3d_renderer.cpp)
+    // push constants of compose.frag (both defined in r3d_renderer_internal.h)
     struct Frame;
     struct ComposePush;
     void record_uploads(const Frame& f);
@@ -643,7 +643,7 @@ private:
     std::vector<float> back_rows_ = std::vector<float>(384 * 4);   // per back layer row: colour sum, pixels
     float back_luma_ = 0;   // average brightness of the back layer (0..1, set_layers)
     // A HUD whose ends go to the sides of a widescreen window
-    // (r3d_renderer.cpp, hud_to_corners; Sega Rally 2's race, its corners). The
+    // (r3d_post.cpp, hud_to_corners; Sega Rally 2's race, its corners). The
     // 2D columns where the top left (the rows above hud_rows_[1]) and the
     // top right (those above hud_rows_[0]) part from the middle, and where
     // the bottom band (from row hud_rows_[2] down) splits into left / right

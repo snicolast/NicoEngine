@@ -4,7 +4,7 @@
 // the composition shades and samples instead of working the clouds out for
 // every pixel of the screen: x around the camera (the layer's 512 pixels,
 // wrapping), y from the horizon (top) to the zenith (bottom), see
-// sky_procedural.glsl. r3d_renderer.cpp redraws a strip of it every picture
+// sky_procedural.glsl. r3d_world.cpp redraws a strip of it every picture
 // with the clouds' drift of that moment (record_sky_fields).
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 fields;

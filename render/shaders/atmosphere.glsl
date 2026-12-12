@@ -174,7 +174,7 @@ float atm_noise(vec3 x) {
                    mix(atm_hash(i + vec3(0, 1, 1)), atm_hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
-// The lightning channel (r3d_renderer.cpp) seen in a world direction d: a
+// The lightning channel (r3d_atmosphere.cpp) seen in a world direction d: a
 // thin white core with a glow around it, the branches fainter. It shows in
 // the light of the fog (lightning_glow), so scenery in front hides it.
 float lightning_channel(vec3 d) {

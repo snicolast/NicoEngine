@@ -40,6 +40,15 @@ What is the engine's own is `frame_renderer.*` and `frame_scene.*`: a frame turn
 the renderer takes; and `extras.*`: the effects the renderer adds to a frame, as values, as a menu's settings and
 as what the renderer is told.
 
+## A game's program that draws with it
+
+`render.cmake` names the renderer's files and builds its shaders, for the engine and for a game's own exe, which
+compiles them from the engine it pins: `include(${NICO_ENGINE_DIR}/render/render.cmake)`, then
+`NICO_RENDER_SOURCES` in its sources, `NICO_RENDER_INCLUDE` and `NICO_RENDER_SHADER_OUT` in its include folders,
+and `nico_render_shaders(shaders)` for the target that makes the shaders (with the variants the renderer wants,
+such as `r3d_rt.frag.h`). A file the renderer gains or splits, or a new variant, is then taken by pinning a newer
+engine, without changing the game's CMakeLists.txt. DLSS, volk and the Vulkan headers stay the game's to choose.
+
 ## What it is not yet
 
 - It is a Model 3 renderer. The shaders read the board's texture memory by the Real3D texture word

@@ -657,43 +657,11 @@ endforeach()
 string(APPEND text "    (void)game;\n    return false;\n}\n")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/nico_games.h CONTENT "${text}" @ONLY)
 
-# The renderer's shaders, compiled to SPIR-V in headers. VARIANTS: the ones
-# the renderer wants a second time with a word defined (r3d.frag:RAY_TRACING:rt
-# is r3d_rt.frag.h)
+# The renderer's files and shaders (SPIR-V in headers), as a game's own
+# program takes them too: render/render.cmake
 add_subdirectory(${NICO_THIRD_PARTY}/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
-set(shader_dir ${CMAKE_SOURCE_DIR}/render/shaders)
-set(shader_out ${CMAKE_BINARY_DIR}/shaders)
-file(GLOB shader_sources ${shader_dir}/*.vert ${shader_dir}/*.frag ${shader_dir}/*.comp)
-set(shader_headers)
-foreach(src ${shader_sources})
-    get_filename_component(name ${src} NAME)
-    string(REPLACE "." "_" var ${name})
-    set(out ${shader_out}/${name}.h)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
-        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 --vn spv_${var} --depfile ${out}.d -o ${out} ${src}
-        DEPENDS ${src} glslang-standalone
-        DEPFILE ${out}.d
-        COMMENT "Shader ${name}")
-    list(APPEND shader_headers ${out})
-endforeach()
-foreach(variant r3d.frag:RAY_TRACING:rt ao.frag:RAY_TRACING:rt r3d.vert:RAY_TRACING:rt car_probe.frag:RAY_TRACING:rt)
-    string(REPLACE ":" ";" parts ${variant})
-    list(GET parts 0 src)
-    list(GET parts 1 define)
-    list(GET parts 2 suffix)
-    string(REPLACE "." "_${suffix}." name ${src})
-    string(REPLACE "." "_" var ${name})
-    set(out ${shader_out}/${name}.h)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_out}
-        COMMAND $<TARGET_FILE:glslang-standalone> -V --target-env vulkan1.2 -D${define} --vn spv_${var} --depfile ${out}.d -o ${out} ${shader_dir}/${src}
-        DEPENDS ${shader_dir}/${src} glslang-standalone
-        DEPFILE ${out}.d
-        COMMENT "Shader ${src} (${define})")
-    list(APPEND shader_headers ${out})
-endforeach()
-add_custom_target(shaders DEPENDS ${shader_headers})
+include(render/render.cmake)
+nico_render_shaders(shaders)
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -860,19 +828,9 @@ add_executable(NicoEngine
     render/frame_renderer.cpp
     render/frame_scene.cpp
     render/real3d_textures.cpp
-    render/image_io.cpp
     ${NICO_DLSS_SOURCE}
-    render/vk_presenter.cpp
-    render/wait_picture.cpp
-    render/logo_png.cpp
-    render/ui_overlay.cpp
+    ${NICO_RENDER_SOURCES}
     res/nicoengine.rc
-    render/switches.cpp
-    render/r3d_renderer.cpp
-    render/r3d_raytrace.cpp
-    render/r3d_rain.cpp
-    render/r3d_shelter.cpp
-    render/sky_motion.cpp
     input/raw_mice.cpp
     input/sdl_devices.cpp
     input/pad_icons.cpp
@@ -880,7 +838,7 @@ add_executable(NicoEngine
 )
 add_dependencies(NicoEngine shaders)
 target_include_directories(NicoEngine PRIVATE
-    ${shader_out}
+    ${NICO_RENDER_SHADER_OUT}
     ${CMAKE_BINARY_DIR}/generated
     viewer
     frame

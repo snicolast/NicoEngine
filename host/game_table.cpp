@@ -51,6 +51,13 @@ Setting setting_of(const NicoSetting& in) {
 
 GameTable::GameTable(const NicoGame* game) : game_(game) {
     if (uses(NICO_MODULE_LEVER)) lever_seen();   // (its buttons by their names, for the menus, before it starts)
+    // (members a game's table has from version 15 on: the engine's own settings
+    // as it starts them; one that is no such setting, or a value it does not take, left out)
+    if (version() >= 15 && game_->setting_starts)
+        for (size_t i = 0; i < game_->setting_start_count; i++) {
+            const NicoSettingStart& start = game_->setting_starts[i];
+            if (start.id && set_engine(start.id, start.value)) starts_[start.id] = start.value;
+        }
 }
 
 // (members a game's table has from version 7 on: a table of version 6 ends before them)
@@ -425,6 +432,7 @@ std::vector<Setting> GameTable::settings() const {
             if (game_->setting(i, &s) && s.id) out.push_back(setting_of(s));
         }
     if (!vibrates()) return out;
+    const size_t own = out.size();
     // The modules' pages, a pad's vibration and its triggers' first on its own
     Setting vibration;
     vibration.id = VIBRATION_ID, vibration.group = "Pad", vibration.label = "Vibration", vibration.kind = Setting::Kind::Choice;
@@ -453,10 +461,17 @@ std::vector<Setting> GameTable::settings() const {
         outputs.value = outputs_on_, outputs.initial = 0;
         out.push_back(outputs);
     }
+    // (their first values: the engine's own, or the game's start of them)
+    for (size_t i = own; i < out.size(); i++)
+        if (const auto start = starts_.find(out[i].id); start != starts_.end()) out[i].initial = start->second;
     return out;
 }
 
 bool GameTable::set(const std::string& id, int value) {
+    return set_engine(id, value) || (game_ && game_->set && game_->set(id.c_str(), value) != 0);
+}
+
+bool GameTable::set_engine(const std::string& id, int value) {
     if (vibrates()) {
         if (id == VIBRATION_ID) {
             if (value < 0 || value > 3) return false;
@@ -479,7 +494,7 @@ bool GameTable::set(const std::string& id, int value) {
         }
         if (guns_.set(id, value)) return true;
     }
-    return game_ && game_->set && game_->set(id.c_str(), value) != 0;
+    return false;
 }
 
 std::vector<Sight> GameTable::sights() const { return uses(NICO_MODULE_GUN) ? guns_.sights() : std::vector<Sight>{}; }

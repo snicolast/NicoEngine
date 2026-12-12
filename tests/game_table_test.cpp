@@ -150,6 +150,19 @@ const NicoGame LEVER_SIX = {&SIX_INFO,  made_start, made_hold, made_shown, made_
                             made_keys,  made_setting_count, made_setting, made_set, nullptr, nullptr, nullptr, nullptr,
                             nullptr,    nullptr, nullptr, 0, nullptr, nullptr, 0, made_lever_needs};
 
+// ... and one that starts some of the engine's settings otherwise (version
+// 15): its crosshair Off, a pad's vibration Low, and two it cannot have (no
+// such setting; a value the crosshair does not take), left out
+const NicoSettingStart STARTS[] = {{"sight", 0}, {"pad_vibration", 1}, {"no_such_setting", 3}, {"sight_size", 99}, {nullptr, 1}};
+const NicoGame STARTS_GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                              made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                              made_weather,  made_weather_heard, nullptr, 0, nullptr, nullptr, 0, nullptr, 0, STARTS, 5};
+// The same written for version 14: its table ends before the starts
+const NicoGameInfo FOURTEEN_INFO = {14, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+const NicoGame STARTS_FOURTEEN = {&FOURTEEN_INFO, made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                                  made_keys,      made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                                  made_weather,   made_weather_heard, nullptr, 0, nullptr, nullptr, 0, nullptr, 0, STARTS, 5};
+
 // ---- The devices: pads made up by hand, and what shook ---------------------
 class Pads final : public nico::Devices {
 public:
@@ -257,6 +270,29 @@ void test_settings() {
     CHECK(sw.size() == 1 && sw[0].name == "MADE_FAST" && sw[0].about == "the game at full speed" && sw[0].value == 0);
     CHECK(t.set_switch("MADE_FAST", 1) && g.fast == 1 && t.switches()[0].value == 1);
     CHECK(!t.set_switch("MADE_SLOW", 1));
+}
+
+void test_starts() {
+    g = Made{};
+    const std::vector<Setting> plain = GameTable(&GAME).settings();
+    const Setting* sight = find(plain, "sight");
+    const Setting* size = find(plain, "sight_size");
+    CHECK(sight && sight->value != 0 && sight->initial == sight->value && size && !size->takes(99));
+    // Its starts: the values the settings have, and their first ones
+    GameTable t(&STARTS_GAME);
+    std::vector<Setting> all = t.settings();
+    CHECK(find(all, "sight")->value == 0 && find(all, "sight")->initial == 0);
+    CHECK(find(all, "pad_vibration")->value == 1 && find(all, "pad_vibration")->initial == 1);
+    // ... those it cannot have, left out
+    CHECK(find(all, "sight_size")->value == size->value && find(all, "sight_size")->initial == size->initial && !find(all, "no_such_setting"));
+    // ... the game's own as they were
+    CHECK(find(all, "volume")->initial == 5);
+    // ... and what the player sets (the settings' file) still wins
+    CHECK(t.set("sight", sight->value) && find(t.settings(), "sight")->value == sight->value && find(t.settings(), "sight")->initial == 0);
+    // A table of version 14: no starts read
+    GameTable old(&STARTS_FOURTEEN);
+    all = old.settings();
+    CHECK(find(all, "sight")->value == sight->value && find(all, "sight")->initial == sight->initial && find(all, "pad_vibration")->initial == 2);
 }
 
 void test_controls() {
@@ -602,12 +638,13 @@ int main() {
 #endif
     test_life();
     test_settings();
+    test_starts();
     test_controls();
     test_lever();
     test_weather();
     test_gun_test();
     test_gun_outputs();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
     return 0;
 }

@@ -1,4 +1,4 @@
-/* Nico Engine's game API, version 14: what a game gives the engine.
+/* Nico Engine's game API, version 15: what a game gives the engine.
  *
  * A game is a module: its own code, built by NicoLauncher on the player's
  * PC with the player's own ROM, that the engine loads and talks to through
@@ -49,7 +49,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 14
+#define NICO_GAME_API_VERSION 15
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -311,6 +311,13 @@ typedef struct NicoSetting {
     const char* hint;       /* a line about it, shown while it is chosen ("": none) */
     const char* unit;       /* NICO_SETTING_LEVEL: what follows the number, "%" ("": none) */
 } NicoSetting;
+
+/* One of the engine's own settings as a game would have it start (version
+ * 15, NicoGame::setting_starts): its id, as the menu lists it, and the value */
+typedef struct NicoSettingStart {
+    const char* id;
+    int value;
+} NicoSettingStart;
 
 /* ---- Debugging switches ------------------------------------------------ */
 /* The game's switches for whoever studies it (today, environment variables
@@ -747,6 +754,17 @@ typedef struct NicoGame {
      * the engine's Effects page lists the switch of such a drawing for a game
      * that asks for it alone */
     uint32_t touches;
+    /* 11. The engine's own settings that start otherwise for this game, from
+     * version 15 on (read only of a game whose NicoGameInfo::api_version is
+     * 15 or more; NULL or a count of 0: the engine's own first values): the
+     * value a setting of the modules' pages (its gun module's, its lever's,
+     * a pad's vibration) has until the player changes it, and the one its
+     * menu's arrow puts back. What the player set, kept in the settings'
+     * file, still wins. An id that is no such setting, or a value it does
+     * not take, is left out ({"sight", 0}: a game that draws its own sights
+     * starts with the engine's crosshair Off) */
+    const NicoSettingStart* setting_starts;
+    size_t setting_start_count;
 } NicoGame;
 
 /* The one name a game's module exports */

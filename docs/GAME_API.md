@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 14: what a game gives, which game gives it today, and how each piece
+version 15: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -63,7 +63,7 @@ it for the game today · **–** = not for that game.
 | 8 | Life | `start`, `hold`, `shown`, `stop` | engine | game | game |
 | 9 | Runtime hooks | inside the game; the engine and the game's window are two hosts of its runtime | engine (4 stand-ins) | game (9 stand-ins, its `live_host.cpp`) | game (14 stand-ins, its `live_host.cpp`) |
 | 10 | Controls | `NICO_MODULE_*`: the engine's pad, wheel, gun and lever modules, run by the host; `NicoControls`, `NicoGunNeeds`; the guns' force feedback, `NicoGunOutputs` (version 4); the lever's `NicoLeverNeeds` (version 7) | engine + the game's wheel | game, with the engine's lever module (`modules/lever.h`, version 7) | game, with the engine's gun module (`modules/light_guns.h`); no force feedback given yet |
-| 11 | Settings | `NicoSetting`, set by id | engine | game | game |
+| 11 | Settings | `NicoSetting`, set by id; the engine's own a game starts otherwise, `NicoSettingStart` (version 15) | engine | game | game |
 | 12 | Recompiled program | `build/gen` with `files.cmake` and `fns.h`, `ppc_rt.h`; made by the engine's Model 3 tools from the game's `tools/model3_game.py` ([MODEL3_TOOLS.md](MODEL3_TOOLS.md)), for a game that uses them | game | game | game |
 | 13 | Weather | `NicoGame::weather` (`NicoWeather`) and `weather_heard` (`NicoWeatherHeard`), from version 3 | – | – | game (hears it) |
 
@@ -91,6 +91,20 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 15 adds: the engine's settings as a game starts them
+
+- **A start of its own for the engine's settings** (`NicoGame::setting_starts`,
+  `setting_start_count`, `NicoSettingStart`): the settings of the modules'
+  pages (the gun module's, the lever's, a pad's vibration) start for this
+  game at the values it gives, until the player changes them. The menu's
+  arrow puts that value back, and what the settings' file keeps still wins.
+  A game whose cabinet draws big sights of its own starts with the engine's
+  crosshair Off: `{"sight", 0}`. An id that is no such setting, or a value it
+  does not take, is left out; a game's own settings keep their `initial`.
+
+The new members end `NicoGame`: a game of an older version has the engine's
+own first values.
 
 ## What version 14 adds: surface relief, and more of a game's calibration
 

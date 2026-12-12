@@ -116,6 +116,7 @@ public:
     // says why (the renderer: "Compiling shaders"). It stays until the
     // owner's first frame()
     void show_wait(const char* line = nullptr, float done = -1.0f);
+    static void poll_wait();   // keep the window responsive without presenting another picture
     VkQueue queue() const { return queue_; }
     uint32_t queue_family() const { return queue_family_; }
     uint32_t image_count() const { return image_count_; }

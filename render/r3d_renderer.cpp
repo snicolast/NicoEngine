@@ -1,10 +1,13 @@
 #include "r3d_renderer.h"
+#include "pipeline_build.h"
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <mutex>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "nico_frame.h"   // sides_out
@@ -656,10 +659,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     pli.pPushConstantRanges = &apr;
     vkCreatePipelineLayout(dev_, &pli, nullptr, &ao_layout_);
 
-    starting_ = true;
-    bool ok = create_pipelines();
-    starting_ = false;
-    return ok;
+    return create_pipelines(true);
 }
 
 // The composition's sets: the main one and, as set 1, the bloom / exposure /
@@ -822,11 +822,11 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     VkPipeline p = VK_NULL_HANDLE;
     if (VkResult r = vkCreateGraphicsPipelines(dev_, vk_->pipeline_cache(), 1, &gp, nullptr, &p); r != VK_SUCCESS)
         fprintf(stderr, "[vulkan] vkCreateGraphicsPipelines failed (%d)\n", int(r));
-    if (wait_of_) vk_->show_wait(WAIT_LINE, std::min(1.0f, float(++wait_made_) / float(wait_of_)));
     return p;
 }
 
-bool R3DRenderer::create_pipelines() {
+bool R3DRenderer::create_pipelines(bool startup) {
+    const auto start = std::chrono::steady_clock::now();
     // The shaders' own number (FNV-1a of their SPIR-V, and below of what else
     // the pipelines are made for): the presenter knows by it whether the file
     // of compiled pipelines is for them
@@ -858,18 +858,11 @@ bool R3DRenderer::create_pipelines() {
     bool motion = motion_pass_ = dlaa_.ready();
     uint32_t made_for[2] = {uint32_t(samples_), motion ? 1u : 0u};
     mix(made_for, sizeof(made_for));
-    // At start-up, pipelines the file does not hold are compiled now, which
-    // takes a while: the window says so, with a bar that fills as they are
-    // made (make_pipeline)
-    bool kept = vk_->pipelines_kept(shaders);
-    wait_made_ = 0;
-    wait_of_ = starting_ && !kept ? 19 : 0;
-    if (wait_of_) vk_->show_wait(WAIT_LINE, 0.0f);
+    const bool kept = vk_->pipelines_kept(shaders);
     // The world: 3D geometry into the HDR image, with the motion and glow slots
     PipelineDesc world{.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
                        .depth = true, .depth_write = true, .vertex_input = true, .samples = samples_,
                        .motion = motion, .glow = true, .stencil = true};
-    opaque_ = make_pipeline(world);
     // Their depth first (what decides it only: r3d.frag's DEPTH_PREPASS),
     // then their colour where the depth is theirs, without writing it: each
     // pixel shaded once, its nearest surface. Drawn the other way, every
@@ -878,17 +871,13 @@ bool R3DRenderer::create_pipelines() {
     PipelineDesc prepass = world;
     prepass.depth_only = true;
     prepass.prepass = true;
-    opaque_prepass_ = make_pipeline(prepass);
     PipelineDesc shaded = world;
     shaded.depth_write = false;
-    opaque_shaded_ = make_pipeline(shaded);
     PipelineDesc translucent = world;
     translucent.depth_write = false;
     translucent.blend = true;
-    translucent_ = make_pipeline(translucent);
     PipelineDesc trans_depth = world;
     trans_depth.depth_only = true;
-    trans_depth_ = make_pipeline(trans_depth);
     // The game's dark patch under each car (its shadow), made of several
     // shapes laid over each other: blended over one another they came out
     // nearly black. It is blended once at each pixel instead, with the
@@ -898,53 +887,84 @@ bool R3DRenderer::create_pipelines() {
     // won, the patch blended twice there and flickering black streaks crossed it)
     PipelineDesc blob = translucent;
     blob.once = true;
-    blob_ = make_pipeline(blob);
-    shadow_ = make_pipeline({.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
-                             .depth = true, .depth_write = true, .vertex_input = true});
     // Full-screen passes: a triangle over the target, no vertex input
     compose_format_ = vk_->swap_format();
     PipelineDesc compose{.vs = c_vs, .fs = c_fs, .layout = compose_layout_, .color = compose_format_};
-    compose_ = make_pipeline(compose);
     PipelineDesc blur{.vs = c_vs, .fs = b_fs, .layout = bloom_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM};
-    bloom_ = make_pipeline(blur);
     PipelineDesc rays = blur;
     rays.fs = rays_fs;
-    rays_ = make_pipeline(rays);
     // A twentieth of the way per frame: the eye adapts over about a second
     PipelineDesc measure = compose;
     measure.color = VK_FORMAT_R16_SFLOAT;
     measure.ease = 0.05f;
-    compose_measure_ = make_pipeline(measure);
     PipelineDesc glow = compose;
     glow.color = VK_FORMAT_R8G8B8A8_UNORM;
     glow.additive = true;
-    compose_glow_ = make_pipeline(glow);
-    ao_pass_ = make_pipeline({.vs = c_vs, .fs = ao_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT});
-    ao_apply_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
-                               .samples = samples_, .multiply = true});
-    ao_apply_glow_ = make_pipeline({.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
-                                    .samples = samples_, .multiply = true});
-    // (its second target, in the motion vectors' slot: images gathered and distance)
-    ao_history_ = make_pipeline({.vs = c_vs, .fs = aoh_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
-                                 .motion = true});
-    alpha_taa_ = make_pipeline({.vs = c_vs, .fs = alpha_fs, .layout = alpha_layout_, .color = VK_FORMAT_R8_UNORM});
-    sky_fields_pipe_ = make_pipeline({.vs = c_vs, .fs = sky_fs, .layout = sky_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM});
-    // The cars' light probes: blended over the stored ones by the alpha the shader gives
-    car_probe_pass_ = make_pipeline({.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
-                                     .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true});
+    struct Job {
+        VkPipeline* out;
+        const char* name;
+        PipelineDesc desc;
+    };
+    const Job jobs[] = {
+        {&opaque_, "opaque", world},
+        {&opaque_prepass_, "opaque_prepass", prepass},
+        {&opaque_shaded_, "opaque_shaded", shaded},
+        {&translucent_, "translucent", translucent},
+        {&trans_depth_, "trans_depth", trans_depth},
+        {&blob_, "blob", blob},
+        {&shadow_, "shadow", {.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
+                              .depth = true, .depth_write = true, .vertex_input = true}},
+        {&compose_, "compose", compose},
+        {&bloom_, "bloom", blur},
+        {&rays_, "rays", rays},
+        {&compose_measure_, "compose_measure", measure},
+        {&compose_glow_, "compose_glow", glow},
+        {&ao_pass_, "ao", {.vs = c_vs, .fs = ao_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT}},
+        {&ao_apply_, "ao_apply", {.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                  .samples = samples_, .multiply = true}},
+        {&ao_apply_glow_, "ao_apply_glow", {.vs = c_vs, .fs = aoa_fs, .layout = ao_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM,
+                                            .samples = samples_, .multiply = true}},
+        // Its second target holds the images gathered and distance.
+        {&ao_history_, "ao_history", {.vs = c_vs, .fs = aoh_fs, .layout = ao_layout_, .color = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                      .motion = true}},
+        {&alpha_taa_, "alpha_taa", {.vs = c_vs, .fs = alpha_fs, .layout = alpha_layout_, .color = VK_FORMAT_R8_UNORM}},
+        {&sky_fields_pipe_, "sky_fields", {.vs = c_vs, .fs = sky_fs, .layout = sky_layout_, .color = VK_FORMAT_R8G8B8A8_UNORM}},
+        // The cars' light probes blend over the stored ones.
+        {&car_probe_pass_, "car_probe", {.vs = c_vs, .fs = probe_fs, .layout = r3d_layout_,
+                                         .color = VK_FORMAT_R16G16B16A16_SFLOAT, .blend = true}},
+    };
+    constexpr size_t count = std::size(jobs);
+    // Each job writes a different handle. The presenter creates a normal
+    // Vulkan pipeline cache (the driver synchronizes its shared use).
+    auto build = [&](size_t i) { *jobs[i].out = make_pipeline(jobs[i].desc); };
+    if (startup) {
+        const char* setting = nico::env("NICO_PIPELINE_THREADS");
+        const unsigned limit = setting ? unsigned(std::max(0, atoi(setting))) : 0;
+        size_t shown = 0;
+        const unsigned threads = nico::build_pipelines(count, limit, build, [&](size_t done) {
+            // show_wait uploads a whole image and waits for the queue. Keep
+            // the spinner for quick builds and redraw only when the bar moves.
+            if (!kept && done > shown && done < count) {
+                vk_->show_wait("Compiling shaders", float(done) / float(count));
+                shown = done;
+            } else {
+                vk_->poll_wait();
+            }
+        });
+        if (shown) vk_->show_wait();
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        printf("[vulkan] %zu pipelines in %.1f ms (threads %u, cache %s)\n",
+               count, std::chrono::duration<double, std::milli>(elapsed).count(), threads, kept ? "matched" : "unmatched");
+    } else {
+        // Rebuilding at a frame boundary after an MSAA change.
+        for (size_t i = 0; i < count; ++i) build(i);
+    }
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, aoh_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
-    if (wait_of_) vk_->show_wait();   // (compiled: the mark alone until the first picture)
-    wait_of_ = 0;
     // Name the ones missing, so a report says which pass this GPU could not build
     bool ok = true;
-    for (auto [p, name] : {std::pair{opaque_, "opaque"}, {opaque_prepass_, "opaque_prepass"}, {opaque_shaded_, "opaque_shaded"},
-                           {translucent_, "translucent"}, {blob_, "blob"},
-                           {trans_depth_, "trans_depth"}, {shadow_, "shadow"}, {rays_, "rays"},
-                           {compose_measure_, "compose_measure"}, {compose_, "compose"}, {compose_glow_, "compose_glow"},
-                           {bloom_, "bloom"}, {ao_pass_, "ao"}, {ao_apply_, "ao_apply"}, {ao_apply_glow_, "ao_apply_glow"},
-                           {ao_history_, "ao_history"}, {alpha_taa_, "alpha_taa"}, {sky_fields_pipe_, "sky_fields"}, {car_probe_pass_, "car_probe"}})
-        if (!p) {
-            fprintf(stderr, "[vulkan] no %s pipeline%s\n", name, rt_.ready() ? " (ray tracing on)" : "");
+    for (const auto& job : jobs)
+        if (!*job.out) {
+            fprintf(stderr, "[vulkan] no %s pipeline%s\n", job.name, rt_.ready() ? " (ray tracing on)" : "");
             ok = false;
         }
     return ok;
@@ -1018,7 +1038,7 @@ void R3DRenderer::apply_pending() {
     vkDeviceWaitIdle(dev_);
     samples_ = dlaa_.ready() || fxaa_fallback_ ? VK_SAMPLE_COUNT_1_BIT : msaa_level(msaa_wanted_);
     destroy_pipelines();
-    if (!create_pipelines()) fprintf(stderr, "[vulkan] could not make the pipelines again (MSAA %dx)\n", int(samples_));
+    if (!create_pipelines(false)) fprintf(stderr, "[vulkan] could not make the pipelines again (MSAA %dx)\n", int(samples_));
     destroy_image(color_);   // ensure_targets makes every target again
     repeat_frame_.reset();   // (record_repeat: nothing of the old targets to compose again)
     repeat_push_.reset();

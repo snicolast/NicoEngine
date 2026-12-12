@@ -105,6 +105,15 @@ bool VkPresenter::pipelines_kept(uint64_t shaders) {
     return shaders && shaders == shaders_kept_ && pipeline_cache_saved_ > 0;
 }
 
+void VkPresenter::poll_wait() {
+    // A look at the window's messages, taking none of them: while the
+    // pipelines compile nobody reads them, and after five seconds Windows took
+    // the window for hung ("Not responding", the picture whitened over). A
+    // look is enough for it; what is waiting stays for the owner's own loop
+    MSG msg;
+    PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
+}
+
 void VkPresenter::show_wait(const char* line, float done) {
     if (!device_ || !swapchain_) return;
     wait_line_ = line ? line : "";
@@ -155,12 +164,7 @@ void VkPresenter::show_wait(const char* line, float done) {
     if (buffer || memory) vkQueueWaitIdle(queue_);
     if (buffer) vkDestroyBuffer(device_, buffer, nullptr);
     if (memory) vkFreeMemory(device_, memory, nullptr);
-    // A look at the window's messages, taking none of them: while the
-    // pipelines compile nobody reads them, and after five seconds Windows took
-    // the window for hung ("Not responding", the picture whitened over). A
-    // look is enough for it; what is waiting stays for the owner's own loop
-    MSG msg;
-    PeekMessageA(&msg, nullptr, 0, 0, PM_NOREMOVE);
+    poll_wait();
     // No line (start-up's mark alone, or the compile done): the spinner says
     // the program is still at work; with a line, its bar says it instead
     if (shown) spinner_.show(hwnd_, wait_line_.empty());

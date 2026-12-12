@@ -16,6 +16,7 @@
 #include "frame_scene.h"
 #include "lamp_turns.h"
 #include "nico_frame.h"
+#include "pipeline_build.h"
 #include "real3d_textures.h"
 #include "rt_gate.h"
 #include "switches.h"
@@ -1270,6 +1271,35 @@ static void test_rays_gate() {
     CHECK(rays_too_weak(0x8086, 0x7D55, true, "Intel(R) Arc(TM) Graphics"));
 }
 
+// Every output must be ready exactly once before its shader modules go away.
+// Only the caller may touch the window during a slow build.
+static void test_pipeline_build() {
+    const auto owner = std::this_thread::get_id();
+    for (unsigned limit : {1u, 2u, 0u, 99u}) {
+        std::atomic<int> visits[19]{};
+        std::atomic<bool> wrong_thread{false};
+        size_t last = 0;
+        unsigned threads = build_pipelines(19, limit, [&](size_t i) {
+            if (limit == 1 && std::this_thread::get_id() != owner) wrong_thread = true;
+            ++visits[i];
+        }, [&](size_t done) {
+            CHECK(std::this_thread::get_id() == owner);
+            CHECK(done >= last && done <= 19);
+            last = done;
+        });
+        CHECK(threads >= 1 && threads <= 4 && (!limit || threads <= limit));
+        CHECK(!wrong_thread);
+        for (auto& n : visits) CHECK(n == 1);
+    }
+    size_t progress = 0;
+    build_pipelines(2, 1, [](size_t i) {
+        if (!i) std::this_thread::sleep_for(std::chrono::milliseconds(110));
+    }, [&](size_t done) {
+        if (!progress) progress = done;
+    });
+    CHECK(progress == 1);
+}
+
 int main() {
     test_sharp();
     test_empty();
@@ -1282,6 +1312,7 @@ int main() {
     test_layers();
     test_textures();
     test_switches();
+    test_pipeline_build();
     test_lamp_turns();
     test_rays_gate();
     if (g_failed) return 1;

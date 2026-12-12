@@ -18,6 +18,7 @@ import zlib
 
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ENGINE, "tools", "picture_check.py")
+sys.dont_write_bytecode = True   # (no __pycache__ left in tools/)
 sys.path.insert(0, os.path.join(ENGINE, "tools"))
 import picture_check as pc  # noqa: E402
 

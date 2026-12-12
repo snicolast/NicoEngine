@@ -16,11 +16,12 @@
 //             controls.ini: aim up, down, left and right, shoot, reload,
 //             coin and START, none at first), each a key, a joystick's button
 //             (a light gun's in gamepad mode: "BUTTON 9 @ GUN4IR") or a
-//             mouse's middle, 4 or 5 button, of any mouse or of one ("MOUSE
-//             4 @ GUN4IR Pro Micro P2"): settings.h's inputs
+//             mouse's right, middle, 4 or 5 button, of any mouse or of one
+//             ("MOUSE 4 @ GUN4IR Pro Micro P2"): settings.h's inputs
 //   Mouse     player 1's gun: it points where the mouse does, the left
-//             button fires and the right one reloads, and so does the middle
-//             one unless a player's key has it. A shot outside the
+//             button fires and the right and middle ones reload, unless a
+//             player's key has them: one gun's (named), that gun's reload
+//             alone; any mouse's, every gun's (reloads). A shot outside the
 //             picture, or on its very edge, reloads, as on a cabinet (unless
 //             the players turn that off)
 //   2nd mouse a second mouse, or a light gun that is seen as one, is player
@@ -160,6 +161,11 @@ public:
     // Whose gun a mouse is now: 0, 1; -1 nobody's (not a second mouse yet,
     // all of them player 1's pointer)
     int player_of(const std::string& id) const;
+    // A mouse's right or middle button held reloads its gun: not when a
+    // player's key has that button, of any mouse or of this one (named as
+    // nico::input_held names it among `all`, every mouse read by itself).
+    // For a page that shows the guns (Gun test)
+    bool reloads(const nico::Mouse& m, const std::vector<nico::Mouse>& all) const;
     // Two mice are the two guns
     bool two_mice() const { return !mouse_of_[1].empty(); }
     // Whether the pointer is to be kept in the window while the game plays
@@ -205,7 +211,10 @@ private:
     // when they were last used (a sight moved with keys is in that player's hands)
     bool keys_blocked_[2] = {false, false};
     double keys_used_[2] = {-1e9, -1e9};
-    bool takes_middle() const;            // a player's key is the mouse's middle button (it reloads no more)
+    // A player's key has this mouse button (nico::KEY_MOUSE_RIGHT, MIDDLE):
+    // of any mouse, or one mouse's that names the mouse `i` of `all` (all
+    // nullptr: one mouse's, whichever)
+    bool takes(int button, const std::vector<nico::Mouse>* all, size_t i) const;
     // The mice read by themselves: whose each is, by its id ("": none), the
     // last to fire while there was one gun, what each did as last seen, and
     // each player's mouse's sight (a mouse that moves: moved by as much as

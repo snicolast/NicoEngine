@@ -808,6 +808,11 @@ void test_inputs() {
     CHECK(nico::input_label(start) == "GUN4IR Pro Micro: button 9" && nico::input_label(0x06) == "Mouse 5" && nico::input_label('A') == "A");
     CHECK(input_from_name("MOUSE 4") == nico::KEY_MOUSE_4 && input_from_name("MOUSE 1 @ x") == -1 && input_from_name("BUTTON @ x") == -1 && input_from_name("BUTTON 3 @") == -1);
     CHECK(input_from_name("BUTTON 999 @ x") == -1 && input_from_name("AXIS 1 @ x") == -1);
+    // A mouse's right button too (it then reloads that gun no more); the left one never (the gun's trigger)
+    CHECK(input_name(0x02) == "MOUSE RIGHT" && input_from_name("mouse right") == nico::KEY_MOUSE_RIGHT && nico::input_label(0x02) == "Mouse right");
+    const int right = input_from_name("MOUSE RIGHT @ GUN4IR #2");
+    CHECK(nico::is_mouse_input(right) && nico::input_button(right) == nico::KEY_MOUSE_RIGHT && input_name(right) == "MOUSE RIGHT @ GUN4IR #2");
+    CHECK(nico::input_label(right) == "GUN4IR #2: mouse right" && input_from_name("MOUSE LEFT @ x") == -1 && nico::mouse_input("x", 0x01) == -1);
     // A key's row takes them; one that names no device known is no input
     Setting key = make("p1_start", "Player 1 keys", "START", Setting::Kind::Key, 0);
     CHECK(key.takes(start) && key.takes(coin) && key.takes(0x41) && !key.takes(256) && !key.takes(nico::JOY_INPUT + 255 * 256 * 100) && !key.takes(-1));
@@ -823,6 +828,13 @@ void test_inputs() {
     CHECK(nico::devices_named("1234:abcd", all) == std::vector<bool>({false, false, false, true, false}));
     CHECK(nico::devices_named("xbox", all) == std::vector<bool>({false, true, false, false, false}));
     CHECK(nico::devices_named("#2", all) == std::vector<bool>(5, false) && nico::devices_named("nothing", all) == std::vector<bool>(5, false));
+    // "GUN4IR #2": the second of those whose names have it, whatever else their names say
+    CHECK(nico::devices_named("GUN4IR #2", all) == std::vector<bool>({false, false, true, false, false}));
+    // "#1" is not "#10"
+    const std::vector<nico::DeviceName> ten(10, nico::DeviceName{"Gun", 0, 0});
+    std::vector<bool> first(10, false), tenth(10, false);
+    first[0] = tenth[9] = true;
+    CHECK(nico::devices_named("Gun #1", ten) == first && nico::devices_named("Gun #10", ten) == tenth && nico::device_labels(ten)[9] == "Gun #10");
 
     // controls.ini: as Virtua Cop 2 writes it, read; and written back with the rows' names
     const std::string vc2 =

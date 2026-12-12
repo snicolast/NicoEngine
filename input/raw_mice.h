@@ -50,6 +50,9 @@ public:
     const std::vector<Device>& devices();
     // The system's pointer kept inside the window (its client area), or let go
     void confine(bool on);
+    // A window of this program is in front (else no report comes: devices()
+    // lets every button go)
+    bool in_front() const;
 
 private:
     struct Mouse {
@@ -60,6 +63,7 @@ private:
     Mouse& find(HANDLE handle);
     void list_all();
     void area();
+    void release_all();
 
     HWND window_ = nullptr;
     std::vector<Mouse> mice_;
@@ -73,20 +77,20 @@ private:
 // What a menu waiting for a key hears besides the keyboard (frame/settings.h's
 // inputs, as Virtua Cop 2's controls.ini names them): a joystick's button (a
 // gamepad's too, a GUN4IR in gamepad or hybrid mode) or a mouse's or light
-// gun's middle, 4 or 5 button, each by its device. Asked once a picture, also
-// while nobody listens: it keeps what every mouse had pressed so far
+// gun's right, middle, 4 or 5 button, each by its device. Asked once a
+// picture, also while nobody listens: it keeps what every mouse had pressed so far
 class InputListener {
 public:
     // A press since the last call, as an input (0: none). `refused`: a left
-    // or right button was pressed, which stay the gun's trigger and reload:
-    // the line that says so ("" none). `devices`: the joysticks (nullptr:
-    // none); `mice` nullptr or with no devices: the mouse's buttons of any
-    // mouse, as keys (VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2)
+    // button was pressed, which stays the gun's trigger: the line that says
+    // so ("" none). `devices`: the joysticks (nullptr: none); `mice` nullptr
+    // or with no devices: the mouse's buttons of any mouse, as keys
+    // (KEY_MOUSE_RIGHT, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2)
     int hear(const Devices* devices, RawMice* mice, std::string* refused = nullptr);
 
 private:
     std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs_;
-    bool keys_were_[3] = {false, false, false};
+    bool keys_were_[4] = {false, false, false, false};
 };
 
 }   // namespace nico

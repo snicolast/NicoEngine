@@ -76,12 +76,12 @@ void each_setting(C& c, const Controls& first, F&& f) {
                 case Controls::Start: s.hint = who + "'s START, besides " + (p ? "2" : "1"); break;
                 default: s.hint = who + "'s sight moves while it is held, as fast as a pad's stick (Stick speed)"; break;
                 }
-                s.hint += ". A key, a joystick's button (a light gun's in gamepad mode) or a mouse's or light gun's middle, 4 or 5 button: "
-                          "choose the row and press it. Kept in controls.ini, as Virtua Cop 2 keeps them";
+                s.hint += ". A key, a joystick's button (a light gun's in gamepad mode) or a mouse's or light gun's right, middle, 4 or 5 button "
+                          "(a right or middle one then reloads that gun no more): choose the row and press it. Kept in controls.ini, as Virtua Cop 2 keeps them";
                 f(std::move(s), &c.key[p][a][k]);
             }
     Setting mouse = setting("mouse_aim", "Mouse", "Mouse gun", Setting::Kind::Switch, c.mouse, first.mouse);
-    mouse.hint = "Player 1's gun points where the mouse does: left button fires, right reloads";
+    mouse.hint = "Player 1's gun points where the mouse does: left button fires, right and middle reload, unless a player's key has them";
     f(std::move(mouse), &c.mouse);
     Setting edge = setting("edge_reload", "Mouse", "Shot off the picture reloads", Setting::Kind::Switch, c.edge_reload, first.edge_reload);
     edge.hint = "A shot outside the picture, or on its very edge (where a light gun puts one that misses the screen), reloads, as on the cabinet";
@@ -175,12 +175,28 @@ int mouse_key(const std::string& id) {
     return int(h % 999999u) + 1;
 }
 
-bool Shooters::takes_middle() const {
+bool Shooters::takes(int button, const std::vector<nico::Mouse>* all, size_t i) const {
+    std::vector<nico::DeviceName> names;
+    if (all)
+        for (const nico::Mouse& m : *all) names.push_back({m.name, 0, 0});
     for (const auto& player : controls.key)
         for (const auto& action : player)
-            for (const int in : action)
-                if (in == nico::KEY_MOUSE_MIDDLE || (nico::is_mouse_input(in) && nico::input_button(in) == nico::KEY_MOUSE_MIDDLE)) return true;
+            for (const int in : action) {
+                if (in == button) return true;   // (of any mouse: every gun's)
+                if (!nico::is_mouse_input(in) || nico::input_button(in) != button) continue;
+                if (!all) return true;
+                // (one gun's: the same rule as for the button held, nico::input_held)
+                const std::vector<bool> named = nico::devices_named(nico::input_device(in), names);
+                if (i < named.size() && named[i]) return true;
+            }
     return false;
+}
+
+bool Shooters::reloads(const nico::Mouse& m, const std::vector<nico::Mouse>& all) const {
+    size_t i = 0;
+    while (i < all.size() && all[i].id != m.id) i++;
+    const std::vector<nico::Mouse>* among = i < all.size() ? &all : nullptr;
+    return (m.right && !takes(nico::KEY_MOUSE_RIGHT, among, i)) || (m.middle && !takes(nico::KEY_MOUSE_MIDDLE, among, i));
 }
 
 std::vector<nico::Setting> Shooters::settings() const {
@@ -222,7 +238,7 @@ std::vector<std::string> Shooters::lines() const {
         }
         if (!line.empty()) out.push_back(std::string(p ? "Player 2's keys: " : "Player 1's keys: ") + line);
     }
-    if (c.mouse) out.push_back(std::string("Mouse: player 1's gun; left fires, right reloads") + (c.edge_reload ? " (so does a shot outside the picture)" : ""));
+    if (c.mouse) out.push_back(std::string("Mouse: player 1's gun; left fires, right and middle reload unless a player's key has them") + (c.edge_reload ? " (so does a shot outside the picture)" : ""));
     if (c.mouse && c.second_mouse) out.push_back("  A second mouse or light gun that fires during a game is player 2's");
     out.push_back(std::string("Pad: the sticks") + (c.gyro ? " and turning it" : "") + " move the sight, " + any(c.pad_fire) + " fires,");
     out.push_back("  " + any(c.pad_reload) + " reloads, " + pad(c.pad_coin) + " coin, " + pad(c.pad_start) + " joins the game");
@@ -328,8 +344,9 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     d.start[0] = down('1') || key_held(0, Controls::Start);
     d.coin[1] = down('6') || key_held(1, Controls::Coin), d.start[1] = down('2') || key_held(1, Controls::Start);
     d.test = down(KEY_F2), d.service = down(KEY_F3);
-    // (the mouse's middle button reloads, as on light guns that move reload to it, unless a player's key has it)
-    const bool middle_reloads = !takes_middle();
+    // (the mouse's right and middle buttons reload, the middle one as on
+    // light guns that move reload to it, unless a player's key has them: on
+    // that gun alone when it is one gun's, reloads())
     // (a shot outside the picture, or on its very edge, where a light gun
     // puts one that misses the screen: a reload)
     auto off_picture = [&](float x, float y) { return x <= -reach || y <= 0 || x >= 1 + reach || y >= 1; };
@@ -385,7 +402,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
     // pointer was (player 2's: where the mouse first was), kept on the
     // picture. true: it moved
     auto mouse_gun = [&](int p, const nico::Mouse& m, bool& fire, bool& reload) {
-        fire = m.left, reload = m.right || (m.middle && middle_reloads);   // (light guns that move reload to another button send the middle one)
+        fire = m.left, reload = reloads(m, *mice);
         if (gun_blocked_[p]) {
             if (fire || reload) fire = reload = false;
             else gun_blocked_[p] = false;
@@ -430,7 +447,20 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             in_hand_[p] = in_hand_[p] || now - gun_moved_[p] < USED;
         }
     } else if (c.mouse) {
-        bool fire = down(MOUSE_LEFT), reload = down(MOUSE_RIGHT) || (middle_reloads && down(nico::KEY_MOUSE_MIDDLE));
+        // (the system's buttons are every mouse's: one held reloads if a mouse
+        // that holds it may reload with it; held by none of the mice read by
+        // themselves, a program's or a pen's, unless a player's key has it at all)
+        auto still_reloads = [&](int button, bool nico::Mouse::*held) {
+            bool by_one = false;
+            for (size_t i = 0; mice && i < mice->size(); i++)
+                if ((*mice)[i].*held) {
+                    if (!takes(button, mice, i)) return true;
+                    by_one = true;
+                }
+            return !by_one && !takes(button, nullptr, 0);
+        };
+        bool fire = down(MOUSE_LEFT), reload = (down(MOUSE_RIGHT) && still_reloads(nico::KEY_MOUSE_RIGHT, &nico::Mouse::right)) ||
+                                               (down(nico::KEY_MOUSE_MIDDLE) && still_reloads(nico::KEY_MOUSE_MIDDLE, &nico::Mouse::middle));
         if (mouse_blocked_) {
             if (fire || reload) fire = reload = false;
             else mouse_blocked_ = false;

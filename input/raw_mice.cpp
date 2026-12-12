@@ -144,6 +144,10 @@ void RawMice::on_input(HRAWINPUT input) {
 
 const std::vector<RawMice::Device>& RawMice::devices() {
     area();
+    // (without a window of this program in front no report comes, so a
+    // button let go meanwhile would stay held, a player's COIN or START
+    // among them: none is held while another program has the focus)
+    if (window_ && !in_front()) release_all();
     if (const double now = now_seconds(); listed_at_ < 0 || now - listed_at_ >= 0.25) listed_at_ = now, list_all();
     out_.clear();
     for (HANDLE h : listed_) {
@@ -156,6 +160,17 @@ const std::vector<RawMice::Device>& RawMice::devices() {
         out_.push_back(std::move(d));
     }
     return out_;
+}
+
+bool RawMice::in_front() const {
+    const HWND front = GetForegroundWindow();
+    DWORD process = 0;
+    if (front) GetWindowThreadProcessId(front, &process);
+    return front && process == GetCurrentProcessId();
+}
+
+void RawMice::release_all() {
+    for (Mouse& m : mice_) m.d.left = m.d.right = m.d.middle = m.d.x1 = m.d.x2 = false;
 }
 
 void RawMice::confine(bool on) {
@@ -184,14 +199,17 @@ int InputListener::hear(const Devices* devices, RawMice* mice, std::string* refu
             if (!sticks[i].pressed.empty()) heard = joy_input(labels[i], sticks[i].pressed.front());
     }
     // A mouse's or a light gun's button, by its device (raw input: even
-    // pointing off the window). Left and right stay the gun's trigger and reload
+    // pointing off the window). The left one stays the gun's trigger; the
+    // right one may be a player's key (then it reloads that gun no more).
+    // A mouse's left and right as the hand has them, as the game reads them:
+    // the other way round for a left-handed one (a light gun's as they come)
     static const std::vector<RawMice::Device> NONE;
     const std::vector<RawMice::Device>& all = mice ? mice->devices() : NONE;
     std::vector<DeviceName> names;
     for (const RawMice::Device& d : all) names.push_back({d.name, 0, 0});
     const std::vector<std::string> labels = device_labels(names);
-    static constexpr const char* BUTTON[5] = {"left", "right", "middle", "4", "5"};
-    static constexpr int KEY_OF[5] = {0, 0, KEY_MOUSE_MIDDLE, KEY_MOUSE_4, KEY_MOUSE_5};
+    const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+    static constexpr int KEY_OF[5] = {0, KEY_MOUSE_RIGHT, KEY_MOUSE_MIDDLE, KEY_MOUSE_4, KEY_MOUSE_5};
     std::vector<std::pair<std::string, std::array<unsigned, 5>>> downs;
     for (size_t i = 0; i < all.size(); i++) {
         const RawMice::Device& d = all[i];
@@ -200,18 +218,19 @@ int InputListener::hear(const Devices* devices, RawMice* mice, std::string* refu
         const auto was = std::find_if(downs_.begin(), downs_.end(), [&](const auto& m) { return m.first == d.id; });
         for (int b = 0; was != downs_.end() && b < 5 && !heard && why.empty(); b++) {
             if (now[size_t(b)] == was->second[size_t(b)]) continue;
-            if (KEY_OF[b]) heard = mouse_input(labels[i], KEY_OF[b]);
-            else why = "That was the " + std::string(BUTTON[b]) + " button of " + labels[i] + (b ? ": it reloads" : ": the gun's trigger") +
-                       ", kept. Press another";
+            const int as = swapped && !d.absolute && b < 2 ? 1 - b : b;
+            if (KEY_OF[as]) heard = mouse_input(labels[i], KEY_OF[as]);
+            else why = "That was the left button of " + labels[i] + ": the gun's trigger, kept. Press another";
         }
         downs.push_back({d.id, now});
     }
     downs_ = std::move(downs);
     // Without raw input, the mouse's buttons as keys: of any mouse
-    static constexpr int MOUSE_KEYS[3] = {VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
-    for (int b = 0; b < 3; b++) {
+    // (GetAsyncKeyState tells them as they are on the mouse)
+    const int MOUSE_KEYS[4] = {swapped ? VK_LBUTTON : VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+    for (int b = 0; b < 4; b++) {
         const bool down = (GetAsyncKeyState(MOUSE_KEYS[b]) & 0x8000) != 0;
-        if (down && !keys_were_[b] && all.empty() && !heard) heard = MOUSE_KEYS[b];
+        if (down && !keys_were_[b] && all.empty() && !heard) heard = b ? MOUSE_KEYS[b] : KEY_MOUSE_RIGHT;
         keys_were_[b] = down;
     }
     if (refused) *refused = heard ? std::string() : why;

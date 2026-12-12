@@ -345,7 +345,7 @@ std::vector<Row> GameTable::rows(int page) const {
         r.value = player < 0 ? "No player" : std::string(player ? "Player 2" : "Player 1") + (chosen ? "" : " (auto)");
         r.hint = m.absolute ? "Points at the screen (a light gun)" : "Moves the pointer (a mouse)";
         if (newest - m.heard > 1.0) r.hint += ", idle";
-        r.hint += m.right || m.middle ? ": reload held" : "";
+        r.hint += guns_.reloads(m, mice_) ? ": reload held" : "";   // (not a button a player's key has)
         r.meter = Row::Meter::Button;
         r.live = m.left ? 1.0f : 0.0f;
         r.points = true;

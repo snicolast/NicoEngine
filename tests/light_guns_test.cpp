@@ -1124,7 +1124,7 @@ void test_second_mouse_and_pad() {
 }
 
 // Each player's keys, as Virtua Cop 2's controls.ini has them: a key, a
-// joystick's button, one mouse's middle, 4 or 5 button
+// joystick's button, one mouse's right, middle, 4 or 5 button
 void test_player_keys() {
     using C = nico::gun::Controls;
     Bench b;
@@ -1196,6 +1196,109 @@ void test_player_keys() {
     CHECK(b.step().coin[0]);
 }
 
+// A gun's right button as a player's key (Virtua Cop 2's issue 77): that gun
+// reloads with it no more, the other gun does; a middle button set on one gun
+// stops that gun's reload alone; any mouse's right button: every gun's
+void test_gun_right_button() {
+    using nico::input_from_name;
+    Bench b;
+    b.add_mouse("g1", 0.3f, 0.3f, true).name = "GUN4IR Pro Micro";
+    b.add_mouse("g2", 0.6f, 0.6f, true).name = "GUN4IR Pro Micro";
+    b.shooters.controls.gun[0] = nico::gun::mouse_key("g1");
+    b.shooters.controls.gun[1] = nico::gun::mouse_key("g2");
+    b.seen.playing[0] = b.seen.playing[1] = true;
+    b.step();
+    CHECK(b.shooters.two_mice() && b.shooters.player_of("g1") == 0 && b.shooters.player_of("g2") == 1);
+    // Both guns reload with their right and middle buttons
+    b.mouse_of("g1").right = true;
+    Guns d = b.step();
+    CHECK(d.gun[0].reload && !d.gun[1].reload && b.shooters.reloads(b.mouse_of("g1"), b.mice));
+    b.mouse_of("g1").right = false;
+    // Player 1's coin is gun 1's right button: it no longer reloads gun 1
+    CHECK(b.shooters.set("p1_coin", input_from_name("MOUSE RIGHT @ GUN4IR Pro Micro #1")));
+    b.mouse_of("g1").right = true;
+    d = b.step();
+    CHECK(d.coin[0] && !d.gun[0].reload && !b.shooters.reloads(b.mouse_of("g1"), b.mice));
+    b.mouse_of("g1").right = false;
+    // ... gun 2's still does, and is no coin
+    b.mouse_of("g2").right = true;
+    d = b.step();
+    CHECK(!d.coin[0] && d.gun[1].reload && b.shooters.reloads(b.mouse_of("g2"), b.mice));
+    b.mouse_of("g2").right = false;
+    // ... nor gun 1's middle one
+    b.mouse_of("g1").middle = true;
+    d = b.step();
+    CHECK(!d.coin[0] && d.gun[0].reload);
+    b.mouse_of("g1").middle = false;
+    // A middle button set on gun 1: gun 2's middle one still reloads
+    CHECK(b.shooters.set("p1_start", input_from_name("MOUSE MIDDLE @ GUN4IR Pro Micro #1")));
+    b.mouse_of("g2").middle = true;
+    d = b.step();
+    CHECK(d.gun[1].reload && !d.start[0]);
+    b.mouse_of("g2").middle = false;
+    b.mouse_of("g1").middle = true;
+    d = b.step();
+    CHECK(!d.gun[0].reload && d.start[0]);
+    b.mouse_of("g1").middle = false;
+    CHECK(b.shooters.set("p1_start", 0));
+    // "GUN4IR #2": the second of the devices whose names have it, gun 2 alone
+    CHECK(b.shooters.set("p1_coin", input_from_name("MOUSE RIGHT @ GUN4IR #2")));
+    b.mouse_of("g2").right = true;
+    d = b.step();
+    CHECK(d.coin[0] && !d.gun[1].reload);
+    b.mouse_of("g2").right = false;
+    b.mouse_of("g1").right = true;
+    d = b.step();
+    CHECK(!d.coin[0] && d.gun[0].reload);
+    b.mouse_of("g1").right = false;
+    // Any mouse's right button: no gun reloads with it, and it is the coin (a key of the mouse)
+    CHECK(b.shooters.set("p1_coin", input_from_name("MOUSE RIGHT")));
+    CHECK(b.shooters.controls.key[0][nico::gun::Controls::Coin][0] == nico::KEY_MOUSE_RIGHT);
+    b.mouse_of("g1").right = true;
+    b.keys.down = {MOUSE_RIGHT};
+    d = b.step();
+    CHECK(d.coin[0] && !d.gun[0].reload);
+    b.mouse_of("g1").right = false;
+    b.mouse_of("g2").right = true;
+    d = b.step();
+    CHECK(d.coin[0] && !d.gun[1].reload);
+}
+
+// One pointer (SECOND MOUSE off): the system's right button reloads if a
+// mouse that holds it may reload with it
+void test_one_pointer_right_button() {
+    using nico::input_from_name;
+    Bench b;
+    b.point(0.5f, 0.5f);
+    b.add_mouse("m", 0.3f, 0.3f).name = "Office Mouse";
+    b.add_mouse("g", 0.6f, 0.6f, true).name = "GUN4IR Pro Micro";
+    b.shooters.controls.second_mouse = 0;
+    b.step();
+    CHECK(b.shooters.set("p1_coin", input_from_name("MOUSE RIGHT @ GUN4IR")));
+    // The gun's right button: player 1's coin, no reload
+    b.mouse_of("g").right = true;
+    b.keys.down = {MOUSE_RIGHT};
+    Guns d = b.step();
+    CHECK(d.coin[0] && !d.gun[0].reload);
+    b.mouse_of("g").right = false;
+    // The mouse's: a reload, no coin
+    b.mouse_of("m").right = true;
+    d = b.step();
+    CHECK(!d.coin[0] && d.gun[0].reload);
+    b.mouse_of("m").right = false;
+    // Held by none of them (a program's click): no reload while a key has it at all
+    d = b.step();
+    CHECK(!d.coin[0] && !d.gun[0].reload);
+    CHECK(b.shooters.set("p1_coin", 0));
+    d = b.step();
+    CHECK(d.gun[0].reload);
+    // Held by a mouse alone, not by the system (a click on the editor's panels): nothing
+    b.keys.down.clear();
+    b.mouse_of("m").right = true;
+    d = b.step();
+    CHECK(!d.gun[0].reload);
+}
+
 int main() {
     test_keyboard();
     test_mouse();
@@ -1214,6 +1317,8 @@ int main() {
     test_picked_guns();
     test_second_mouse_and_pad();
     test_player_keys();
+    test_gun_right_button();
+    test_one_pointer_right_button();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;

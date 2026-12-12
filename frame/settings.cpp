@@ -85,7 +85,7 @@ namespace {
 // controls.ini's names of the keys: Sega Rally 2's, which Virtua Cop 2 took
 // (Windows' own names for the signs: OEM 1, by their place on the keyboard)
 constexpr Named INI_KEYS[] = {
-    {0x04, "MOUSE MIDDLE"}, {0x05, "MOUSE 4"},     {0x06, "MOUSE 5"},      {0x08, "BACKSPACE"},  {0x09, "TAB"},        {0x0D, "ENTER"},
+    {0x02, "MOUSE RIGHT"},  {0x04, "MOUSE MIDDLE"}, {0x05, "MOUSE 4"},     {0x06, "MOUSE 5"},      {0x08, "BACKSPACE"},  {0x09, "TAB"},        {0x0D, "ENTER"},
     {0x10, "SHIFT"},        {0x11, "CTRL"},        {0x12, "ALT"},          {0x13, "PAUSE"},      {0x14, "CAPS LOCK"},  {0x1B, "ESC"},
     {0x20, "SPACE"},        {0x21, "PAGE UP"},     {0x22, "PAGE DOWN"},    {0x23, "END"},        {0x24, "HOME"},       {0x25, "LEFT"},
     {0x26, "UP"},           {0x27, "RIGHT"},       {0x28, "DOWN"},         {0x2D, "INSERT"},     {0x2E, "DELETE"},     {0x6A, "NUM *"},
@@ -117,7 +117,9 @@ std::string lower(std::string s) {
 
 bool same_text(const std::string& a, const std::string& b) { return lower(a) == lower(b); }
 
-std::string mouse_button_name(int key) { return key == KEY_MOUSE_MIDDLE ? "MIDDLE" : key == KEY_MOUSE_4 ? "4" : key == KEY_MOUSE_5 ? "5" : "?"; }
+std::string mouse_button_name(int key) {
+    return key == KEY_MOUSE_RIGHT ? "RIGHT" : key == KEY_MOUSE_MIDDLE ? "MIDDLE" : key == KEY_MOUSE_4 ? "4" : key == KEY_MOUSE_5 ? "5" : "?";
+}
 
 // A device's name as controls.ini can hold it: none of its separators, nothing that is not plain
 std::string plain_name(const std::string& name) {
@@ -129,7 +131,7 @@ std::string plain_name(const std::string& name) {
 }   // namespace
 
 int mouse_input(const std::string& device, int key) {
-    if (key != KEY_MOUSE_MIDDLE && key != KEY_MOUSE_4 && key != KEY_MOUSE_5) return -1;
+    if (!is_mouse_button_key(key)) return -1;
     const std::string name = trimmed(device);
     if (name.empty()) return key;
     std::lock_guard<std::mutex> hold(g_devices.lock);
@@ -152,7 +154,7 @@ std::string input_device(int code) {
     if (is_mouse_input(code)) {
         const size_t d = size_t((code - MOUSE_INPUT) / MOUSE_SLOTS);
         const int key = (code - MOUSE_INPUT) % MOUSE_SLOTS;
-        return d < g_devices.mice.size() && (key == KEY_MOUSE_MIDDLE || key == KEY_MOUSE_4 || key == KEY_MOUSE_5) ? g_devices.mice[d] : "";
+        return d < g_devices.mice.size() && is_mouse_button_key(key) ? g_devices.mice[d] : "";
     }
     if (is_joy_input(code)) {
         const size_t d = size_t((code - JOY_INPUT) / JOY_BUTTONS);
@@ -190,7 +192,7 @@ int input_from_name(const std::string& text) {
         if (device.empty()) return -1;
         if (what.rfind("mouse ", 0) == 0) {
             const std::string b = trimmed(what.substr(6));
-            return mouse_input(device, b == "middle" ? KEY_MOUSE_MIDDLE : b == "4" ? KEY_MOUSE_4 : b == "5" ? KEY_MOUSE_5 : -1);
+            return mouse_input(device, b == "right" ? KEY_MOUSE_RIGHT : b == "middle" ? KEY_MOUSE_MIDDLE : b == "4" ? KEY_MOUSE_4 : b == "5" ? KEY_MOUSE_5 : -1);
         }
         if (what.rfind("button ", 0) == 0) {
             const std::string n = trimmed(what.substr(7));
@@ -213,6 +215,7 @@ int input_from_name(const std::string& text) {
 
 std::string input_label(int code) {
     if (code > 0 && code <= 255) {
+        if (code == KEY_MOUSE_RIGHT) return "Mouse right";
         if (code == KEY_MOUSE_MIDDLE) return "Mouse middle";
         if (code == KEY_MOUSE_4 || code == KEY_MOUSE_5) return code == KEY_MOUSE_4 ? "Mouse 4" : "Mouse 5";
         return key_name(code);
@@ -221,7 +224,7 @@ std::string input_label(int code) {
     if (device.empty()) return "?";
     if (is_mouse_input(code)) {
         const int b = input_button(code);
-        return device + ": mouse " + (b == KEY_MOUSE_MIDDLE ? std::string("middle") : mouse_button_name(b));
+        return device + ": mouse " + (b == KEY_MOUSE_RIGHT ? std::string("right") : b == KEY_MOUSE_MIDDLE ? std::string("middle") : mouse_button_name(b));
     }
     return device + ": button " + std::to_string(input_button(code));
 }
@@ -284,7 +287,7 @@ bool input_held(int code, const std::function<bool(int)>& keys, const Devices* d
         const std::vector<bool> named = devices_named(device, names);
         for (size_t i = 0; i < mice->size(); i++) {
             const Mouse& m = (*mice)[i];
-            if (named[i] && (b == KEY_MOUSE_MIDDLE ? m.middle : b == KEY_MOUSE_4 ? m.x1 : m.x2)) return true;
+            if (named[i] && (b == KEY_MOUSE_RIGHT ? m.right : b == KEY_MOUSE_MIDDLE ? m.middle : b == KEY_MOUSE_4 ? m.x1 : m.x2)) return true;
         }
         return false;
     }
@@ -453,8 +456,10 @@ std::string write_controls(const SettingValues& values, const std::vector<Settin
         "; Names: A..Z, 0..9, NUM 0..NUM 9, F1..F24, LEFT, RIGHT, UP, DOWN, SPACE,\n"
         "; ENTER, BACKSPACE, TAB, ESC, LEFT / RIGHT SHIFT, CTRL and ALT, INSERT, DELETE,\n"
         "; HOME, END, PAGE UP, PAGE DOWN, NUM * + - . /, OEM 1..OEM 7 (the signs).\n"
-        "; A mouse's MOUSE MIDDLE, MOUSE 4, MOUSE 5; with @ name, of that mouse or\n"
-        "; light gun alone: p2_start = MOUSE 4 @ GUN4IR Pro Micro P2\n"
+        "; A mouse's MOUSE RIGHT, MOUSE MIDDLE, MOUSE 4, MOUSE 5; with @ name, of that\n"
+        "; mouse or light gun alone: p2_start = MOUSE 4 @ GUN4IR Pro Micro P2. A right\n"
+        "; or middle button a control has no longer reloads (that gun's alone): a shot\n"
+        "; off the picture still does\n"
         "; A joystick's button (a light gun's in gamepad mode, a GUN4IR's START):\n"
         "; BUTTON 9 @ name, the name being part of the device's, or its VID:PID, with\n"
         "; #2 after it for the second of two alike: p1_start = BUTTON 9 @ GUN4IR\n"

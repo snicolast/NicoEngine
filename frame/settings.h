@@ -55,13 +55,16 @@ std::string key_name(int vk);
 // What a key's row may have besides a key (Setting::Kind::Key), as Virtua
 // Cop 2's controls.ini has them (its src/runtime/bindings.h, issue 77: a
 // GUN4IR in gamepad or hybrid mode sends its START and SELECT as a
-// joystick's buttons, or as a mouse's middle, 4 and 5 buttons):
+// joystick's buttons, or as a mouse's right, middle, 4 and 5 buttons):
 //
 //   1..255    a key, by its Windows virtual-key code. The mouse's buttons are
-//             keys too: 4 its middle one, 5 and 6 its buttons 4 and 5, of any
-//             mouse ("MOUSE MIDDLE", "MOUSE 4", "MOUSE 5")
-//   MOUSE_INPUT and up: the middle, 4 or 5 button of one mouse or light gun
-//             ("MOUSE 4 @ GUN4IR Pro Micro P2"), read by itself (raw input)
+//             keys too: 2 its right one, 4 its middle one, 5 and 6 its
+//             buttons 4 and 5, of any mouse ("MOUSE RIGHT", "MOUSE MIDDLE",
+//             "MOUSE 4", "MOUSE 5"). The left one never: the gun's trigger
+//   MOUSE_INPUT and up: the right, middle, 4 or 5 button of one mouse or
+//             light gun ("MOUSE 4 @ GUN4IR Pro Micro P2"), read by itself
+//             (raw input). A right or middle button a row has no longer
+//             reloads, on that gun alone (gun::Shooters::reloads)
 //   JOY_INPUT and up: a joystick's button, a gamepad's too ("BUTTON 9 @
 //             GUN4IR Pro Micro")
 //
@@ -72,26 +75,28 @@ std::string key_name(int vk);
 // with " #2", the second of those. Who has such a device in hand never
 // changes it: the name a row was given is the one it keeps. (The devices
 // named are kept in a table for the run: the same name is the same number)
-constexpr int MOUSE_INPUT = 0x1000;     // + device * 8 + the button's key code (4, 5, 6)
+constexpr int MOUSE_INPUT = 0x1000;     // + device * 8 + the button's key code (2, 4, 5, 6)
 constexpr int JOY_INPUT = 0x100000;     // + device * 256 + the button's number
 inline bool is_mouse_input(int code) { return code >= MOUSE_INPUT && code < JOY_INPUT; }
 inline bool is_joy_input(int code) { return code >= JOY_INPUT; }
-constexpr int KEY_MOUSE_MIDDLE = 0x04, KEY_MOUSE_4 = 0x05, KEY_MOUSE_5 = 0x06;
+constexpr int KEY_MOUSE_RIGHT = 0x02, KEY_MOUSE_MIDDLE = 0x04, KEY_MOUSE_4 = 0x05, KEY_MOUSE_5 = 0x06;
+// One of those a row may have: right, middle, 4 or 5
+inline bool is_mouse_button_key(int key) { return key == KEY_MOUSE_RIGHT || key == KEY_MOUSE_MIDDLE || key == KEY_MOUSE_4 || key == KEY_MOUSE_5; }
 // One device's button as a row's input (-1: not one there can be; `device`
-// empty: a mouse's is any mouse's key, 4, 5 or 6)
+// empty: a mouse's is any mouse's key, 2, 4, 5 or 6)
 int mouse_input(const std::string& device, int key);
 int joy_input(const std::string& device, int button);
 // The device and the button of such an input ("" and -1: not one)
 std::string input_device(int code);
-int input_button(int code);   // a mouse's: its key code (4, 5, 6)
+int input_button(int code);   // a mouse's: its key code (2, 4, 5, 6)
 // An input as controls.ini writes it, in Sega Rally 2's and Virtua Cop 2's
-// names: "A", "7", "NUM 0", "F5", "LEFT CTRL", "OEM 1", "MOUSE 4",
+// names: "A", "7", "NUM 0", "F5", "LEFT CTRL", "OEM 1", "MOUSE RIGHT", "MOUSE 4",
 // "BUTTON 9 @ GUN4IR Pro Micro", "MOUSE 4 @ GUN4IR Pro Micro P2" (0: "")
 std::string input_name(int code);
 // ...and read back (the engine's names of the keys too: "Left Shift"). -1:
 // not an input
 int input_from_name(const std::string& name);
-// As a menu shows it: a key's key_name, "GUN4IR Pro Micro: button 9", "Mouse 4"
+// As a menu shows it: a key's key_name, "GUN4IR Pro Micro: button 9", "Mouse right", "Mouse 4"
 std::string input_label(int code);
 // How controls.ini names each of these devices, in this order: its name
 // without the file's separators (',' ';' '@'), " #2" after the second of

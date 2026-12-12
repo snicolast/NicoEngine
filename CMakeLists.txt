@@ -882,6 +882,8 @@ if(NICO_TESTS)
     find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME model3_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model3_tools_test.py)
+        # tools/picture_check.py (the renderer's pictures before and after a change), with a stand-in engine
+        add_test(NAME picture_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/picture_check_test.py)
     endif()
     # The Model 3 board kit (model3/board/) running a stand-in program
     add_executable(model3_board_test tests/model3_board_test.cpp model3/board/board.cpp model3/board/eeprom.cpp

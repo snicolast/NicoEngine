@@ -49,6 +49,15 @@ and `nico_render_shaders(shaders)` for the target that makes the shaders (with t
 such as `r3d_rt.frag.h`). A file the renderer gains or splits, or a new variant, is then taken by pinning a newer
 engine, without changing the game's CMakeLists.txt. DLSS, volk and the Vulkan headers stay the game's to choose.
 
+## Checking that a change leaves the picture as it was
+
+`tools/picture_check.py` draws saved snapshots of the games with `NicoEngine.exe --shot`, once with the engine as it
+was and once with the change, and compares the pictures pixel by pixel. Each picture is taken twice, so the
+engine's own noise (the temporal effects, the rain) is measured and not taken for a change. It says, for each
+picture, how much of it differs and whether that is more than the noise, and leaves a picture of where it differs.
+The snapshots stay on the PC, inside each game's folder (they hold what was read from the ROM); the tool's own help
+says how to list them and how a round goes.
+
 ## What it is not yet
 
 - It is a Model 3 renderer. The shaders read the board's texture memory by the Real3D texture word

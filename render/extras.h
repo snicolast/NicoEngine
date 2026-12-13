@@ -73,6 +73,7 @@ struct Extras {
     bool torch = false;
     // A night sky behind dark scenes the game leaves on black. Not in Extras::all(): as rim
     bool night_sky = false;
+    bool fixed_clouds = false;   // the game's panorama follows the horizon without wind
     // Shafts of sunlight from the sun in or near the picture. Not in Extras::all(): as rim
     bool shafts = false;
     // The weather over the game's light, outdoors in daylight: 0 the game's

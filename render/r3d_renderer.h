@@ -23,6 +23,7 @@
 #include "image_io.h"
 #include "lamp_turns.h"
 #include "screen_2d.h"
+#include "sky_fields.h"
 #include "sky_motion.h"
 #include "vk_presenter.h"
 
@@ -109,6 +110,7 @@ public:
     // back layer pixel shows (SKY_COORDS_W x SKY_COORDS_H BGRA texels)
     void add_sky_pictures(const std::vector<RgbaImage>& images);
     void set_sky_coords(const uint32_t* coords);
+    void set_fixed_clouds(bool fixed) { fixed_clouds_ = fixed; }
     // How the back layers scrolled in a game frame (nico::Scroll::rows: per
     // screen row the layer, x and y), fed once per such frame for their
     // motion between frames (sky_motion.h)
@@ -461,16 +463,15 @@ private:
     Image sky_coords_;   // per back layer pixel: backdrop replacement picture and position (tilegen.h)
     // The drawn skies' clouds (sky_fields.frag) as a panorama of the pair of
     // sky layers that the composition shades and samples, in place of working
-    // the clouds out for every pixel of the sky: a strip of it is redrawn per
-    // picture while a drawn sky shows (record_sky_fields)
+    // the clouds out for every pixel of the sky. Animated skies refresh a
+    // strip per picture. Fixed clouds reuse the full panorama.
     static constexpr uint32_t SKY_FIELDS_W = 1024, SKY_FIELDS_H = 2048;   // 2 texels per layer pixel each way
-    static constexpr uint32_t SKY_FIELDS_ROWS = 64;                       // per picture: the whole in 32 pictures
     Image sky_fields_;
     VkSampler sky_sampler_ = VK_NULL_HANDLE;   // linear, wrapping around
     VkPipelineLayout sky_layout_ = VK_NULL_HANDLE;
     VkPipeline sky_fields_pipe_ = VK_NULL_HANDLE;
-    uint32_t sky_fields_row_ = 0;       // the next strip starts here
-    float sky_fields_drift_ = -1.0f;    // the clouds' drift at the last strip drawn (below 0: none yet)
+    SkyFieldsUpdate sky_update_;
+    bool fixed_clouds_ = false;
     bool sky_drawn_ = false;            // some back layer pixel shows a drawn sky (set_sky_coords)
     void record_sky_fields(const Frame& f);
     Image texture_ram_, back_, front_, color_, depth_, color_ms_;   // color_ms_: MSAA target, resolved into color_

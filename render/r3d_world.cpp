@@ -11,23 +11,14 @@ static float clouds_drift() {
     return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() * 0.005f;
 }
 
-// The drawn skies' clouds into their panorama (sky_fields.frag): a strip of
-// SKY_FIELDS_ROWS rows per picture, the whole of it when the last strip is
-// from too long ago (the first time, or when no drawn sky showed for a
-// while). The clouds drift about a layer pixel every three seconds, so the
-// strips drawn in turn over the panorama's 32 pictures differ by far less
-// than a pixel. Nothing is drawn while no drawn sky shows
+// The panorama stores only the clouds. The composition still applies the
+// game's scroll, sky colours, fades and light to it every frame.
 void R3DRenderer::record_sky_fields(const Frame& f) {
-    // (the night sky: too faint to show below that; the open sky in the place of a sky dome)
     if (!sky_drawn_ && night_level_ < 0.004f && !(scene_ && scene_->open_sky)) return;
+    const float drift = fixed_clouds_ ? 0.0f : clouds_drift();
+    const auto [y0, rows] = sky_update_.next(sky_fields_.h, fixed_clouds_, drift);
+    if (!rows) return;
     VkCommandBuffer cmd = f.cmd;
-    const float drift = clouds_drift();
-    // (a layer pixel is 1/64 of the drift's unit: sky_procedural.glsl)
-    const bool all = sky_fields_drift_ < 0.0f || drift - sky_fields_drift_ > 1.0f / 64.0f;
-    uint32_t y0 = all ? 0 : sky_fields_row_;
-    uint32_t rows = all ? sky_fields_.h : SKY_FIELDS_ROWS;
-    sky_fields_row_ = (y0 + rows) % sky_fields_.h;
-    sky_fields_drift_ = drift;
     transition(cmd, sky_fields_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo a{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     a.imageView = sky_fields_.view;

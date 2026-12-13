@@ -122,7 +122,8 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
                       NICO_TOUCH_EXPLOSIONS == TouchExplosions && NICO_TOUCH_GLOW_LIGHT == TouchGlowLight &&
                       NICO_TOUCH_GLOSSY_BLACK == TouchGlossyBlack && NICO_TOUCH_SAND == TouchSand &&
                       NICO_TOUCH_FILL_GAPS == TouchFillGaps && NICO_TOUCH_RELIEF == TouchRelief && NICO_EXTRAS_ALL == ExtrasAll &&
-                      NICO_EXTRAS_NIGHT_SKY == ExtrasNightSky && NICO_EXTRAS_SHAFTS == ExtrasShafts,
+                      NICO_EXTRAS_NIGHT_SKY == ExtrasNightSky && NICO_EXTRAS_SHAFTS == ExtrasShafts &&
+                      NICO_EXTRAS_FIXED_CLOUDS == ExtrasFixedClouds,
                   "the game API's touches are nico::Touch");
     game.touches = info.api_version >= 8 ? table->touches : 0u;
     return module;

@@ -40,6 +40,23 @@ What is the engine's own is `frame_renderer.*` and `frame_scene.*`: a frame turn
 the renderer takes; and `extras.*`: the effects the renderer adds to a frame, as values, as a menu's settings and
 as what the renderer is told.
 
+## The 3D renderer's files
+
+`R3DRenderer` (`r3d_renderer.h`) is one class whose code is in files by what it does, all compiled together
+(`render.cmake` names them):
+
+| File | What is in it |
+| --- | --- |
+| `r3d_renderer.cpp` | `record` (a picture, pass by pass), `record_repeat`, `shutdown`, the screen's layout |
+| `r3d_pipelines.cpp` | start-up: buffers, images, `init`, descriptor sets and pipelines, with the shaders |
+| `r3d_targets.cpp` | antialiasing (MSAA, DLAA, DLSS, changed while running) and the images drawn into |
+| `r3d_uploads.cpp` | what a game hands over: 2D layers and their motion, text, packs, pictures, and their uploads |
+| `r3d_atmosphere.cpp` | the camera's pose, the sun on drawn skies, weather and lightning, the atmosphere's uniform |
+| `r3d_world.cpp` | the 3D passes: sky fields, the rays' structures, shadow map, the cars' probes, world, depth, see-through |
+| `r3d_post.cpp` | after the 3D: DLAA/DLSS, the HUD's place, sights, bloom, shafts, diffusion, exposure, composition |
+| `r3d_timing.cpp` | the graphics card's times and dynamic resolution |
+| `r3d_renderer_internal.h` | what only these share: the push constants' and uniform's layouts, sizes, a pass's `Frame` |
+
 ## A game's program that draws with it
 
 `render.cmake` names the renderer's files and builds its shaders, for the engine and for a game's own exe, which

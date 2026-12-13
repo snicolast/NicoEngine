@@ -708,7 +708,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     // Texture pack and 2D replacements: arrays of images indexed per polygon,
     // filled while earlier frames may still use the set. Their size is set at
-    // run time (the GPU's limits, r3d_renderer.cpp)
+    // run time (the GPU's limits, r3d_pipelines.cpp)
     bool partially = want(have12.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound");
     bool pending = want(have12.descriptorBindingUpdateUnusedWhilePending, "descriptorBindingUpdateUnusedWhilePending");
     bool nonuniform = want(have12.shaderSampledImageArrayNonUniformIndexing, "shaderSampledImageArrayNonUniformIndexing");

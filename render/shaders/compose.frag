@@ -812,7 +812,7 @@ void main() {
             color = vec4(vec3(dot(b, vec3(0.2126, 0.7152, 0.0722)) * pow(mu, 20.0)), 0.0);
             return;
         }
-        // Glow mode (r3d_renderer.cpp, bloom): the sky's bright part where the 3D leaves it visible
+        // Glow mode (r3d_post.cpp, bloom): the sky's bright part where the 3D leaves it visible
         if (pc.sky.y > 0.0) {
             // A sky hidden by the scroll fog is just fog: it glows no more than
             // the fogged scenery in front of it

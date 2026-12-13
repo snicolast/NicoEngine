@@ -39,22 +39,35 @@ bands at the sides of a wide picture, its skies). Files of its own besides
 `src/engine` comes before the kit on the include path, so a game may put a
 `look.h` there.
 
-## Motion Smooth for rigid scenery
+## Motion Smooth
 
-The scene kit uses `model3/motion/rigid_motion.h` automatically. A game with
+The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with
 its own builder can add `motion` to `NICO_GAME_KIT` for the DLL and use
 `NICO_KIT_MOTION_INCLUDE` (also in `NICO_KIT_INCLUDE`) from `model3/kit.cmake`
-for its standalone build. Both can then include `rigid_motion.h`. The custom
+for its standalone build. Both can then include `vertex_motion.h`. The custom
 builder still decides which models qualify and when the camera is tracked.
 
-Keep one `model3_motion::RigidMotion` per builder. Call `begin_frame` on every
-build, including empty scenes. After pairing repeated instances, call
-`observe` for rigid VROM scenery using a key made from the viewport, node
-path and complete LOD table. Check `rigid_basis` before normalising the axes.
-Use `find` with the current instance key to place the current mesh in the
-previous view, even when the selected detail level changed. Only apply it
-to world vertices outside actors. For ordinary vertex pairs, `travel_limit`
-allows twice the distance only for tracked scenery two ticks apart.
+Keep one `model3_motion::VertexMotion` per builder. Call `rigid.begin_frame`
+on every build, including empty scenes. After pairing repeated instances,
+call `rigid.observe` for rigid VROM scenery using a key made from the
+viewport, node path and complete LOD table. Check `rigid_basis` before
+normalising the axes. Builders that only need rigid transforms can still
+use `RigidMotion` directly.
+
+Call one of the following once per build, before reordering the vertices.
+Both take the scene, instances grouped by viewport, keys and a predicate
+that identifies scenery. Exclude actors and independently moving effects.
+The high 32 bits of each key are the instance id.
+
+* `link_vertices` accepts separate visible and back key lists.
+* `link_polygons` accepts one list, visible keys followed by back keys.
+  The low three bits number consecutive corners starting at zero. It
+  indexes the first corner and checks the complete key of each match.
+  It swaps the key buffer with last frame's, so clear it before reuse.
+
+Both fill `prev` and return the visible and total counts of moved vertices.
+The history includes back faces, rejects excessive turns and allows twice
+the normal travel only for tracked scenery two ticks apart.
 
 ## What comes next
 

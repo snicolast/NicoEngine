@@ -1,15 +1,23 @@
 #include "r3d_draw_list.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <utility>
 
 namespace model3_mesh {
 
-Mode environment_mode() {
+Options environment_options(Mode game_default) {
     const char* value = std::getenv("NICO_R3D_MESH");
-    if (value && !std::strcmp(value, "check")) return Mode::Check;
-    if (value && !std::strcmp(value, "replay")) return Mode::Replay;
-    return Mode::Off;
+    if (!value || !*value) return {game_default, game_default == Mode::Check};
+    if (!std::strcmp(value, "check")) return {Mode::Check, true};
+    if (!std::strcmp(value, "replay")) return {Mode::Replay, true};
+    return {Mode::Off, false};   // "off" or an unrecognised override
+}
+
+void DrawList::report(const Cache& cache) const {
+    if (!mismatches && (draws.empty() || frame % 120 != 0)) return;
+    std::fprintf(stderr, "Real3D meshes frame %llu: %zu meshes, %zu hits, %zu draws, %zu RAM, %zu fallback, %zu checked, %zu mismatches\n",
+                 (unsigned long long)frame, cache.size(), cache.hits(), draws.size(), ram, fallback, checked, mismatches);
 }
 
 void Cache::bind(const uint8_t* data, size_t bytes) {

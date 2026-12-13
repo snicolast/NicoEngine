@@ -15,13 +15,21 @@ struct Draw {
 };
 
 enum class Mode { Off, Check, Replay };
-Mode environment_mode();
+// An explicit diagnostic run keeps the counters on stderr. A game that
+// chooses Replay for ordinary play gets the same draw list without the log.
+struct Options {
+    Mode mode;
+    bool diagnostics;
+};
+Options environment_options(Mode game_default = Mode::Off);
+inline Mode environment_mode() { return environment_options().mode; }
 
 struct DrawList {
     uint64_t frame = 0;
     std::vector<Draw> draws;   // no_mesh means the ordinary path (including RAM)
     size_t ram = 0, fallback = 0, checked = 0, mismatches = 0;
 
+    void report(const Cache& cache) const;
     void begin(uint64_t number) {
         frame = number;
         draws.clear();

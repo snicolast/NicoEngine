@@ -174,7 +174,39 @@ static int boundaries() {
     return 0;
 }
 
+// Change the environment only in this test process. Verify the same builder
+// setup a game uses, including a frame that would print periodic counters.
+static int policy(const char* value, Mode expected, bool diagnostics) {
+#ifdef _WIN32
+    CHECK(_putenv_s("NICO_R3D_MESH", value) == 0);
+#else
+    CHECK((*value ? setenv("NICO_R3D_MESH", value, 1) : unsetenv("NICO_R3D_MESH")) == 0);
+#endif
+    const auto options = model3_mesh::environment_options(Mode::Replay);
+    CHECK(options.mode == expected && options.diagnostics == diagnostics);
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    auto state = memory.state(120);
+    R3DSceneBuilder builder;
+    builder.set_vrom(rom.data(), rom.size());
+    R3DScene out;
+    if (!*value) {
+        builder.build(*state, out);
+        CHECK(builder.meshes().size() == 0 && builder.draw_list().draws.empty());
+    }
+    builder.set_mesh_default(Mode::Replay);
+    builder.build(*state, out);
+    CHECK(out.vertices.size() == 12);
+    CHECK(builder.meshes().size() == (expected == Mode::Off ? 0u : 1u));
+    CHECK(builder.draw_list().checked == (expected == Mode::Check ? 2u : 0u));
+    CHECK(!builder.draw_list().mismatches);
+    return 0;
+}
+
 int main() {
+    if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
+        policy("replay", Mode::Replay, true) || policy("unknown", Mode::Off, false) ||
+        policy("", Mode::Replay, false)) return 1;
     for (bool alpha : {false, true})
         for (bool backs : {false, true})
             if (copies(alpha, backs)) return 1;

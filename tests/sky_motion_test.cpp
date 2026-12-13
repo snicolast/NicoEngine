@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 
+#include "sky_fields.h"
 #include "sky_motion.h"
 
 static int g_failed = 0;
@@ -80,6 +81,21 @@ static void steps(const std::vector<Drawn>& d, float& back, float& forward, int 
 }
 
 int main() {
+    {   // The same renderer can switch between games with and without wind.
+        SkyFieldsUpdate fields;
+        CHECK(fields.next(2048, true, 0).count == 2048);
+        for (int i = 0; i < 120; ++i) CHECK(fields.next(2048, true, 0).count == 0);
+        CHECK(fields.next(2048, false, 0).count == 2048);
+        for (uint32_t i = 0; i < 65; ++i) {
+            auto r = fields.next(2048, false, float(i) * 0.0001f);
+            CHECK(r.first == i % 32 * 64 && r.count == 64);
+        }
+        CHECK(fields.next(2048, false, 0.1f).count == 2048);
+        CHECK(fields.next(2048, true, 0).count == 2048);
+        CHECK(fields.next(2048, true, 0).count == 0);
+        fields = {};   // GPU texture recreated
+        CHECK(fields.next(2048, true, 0).count == 2048);
+    }
     {   // A slow turn: the game writes 10, 10, 10, 11, 11, 11, 12...: the sky must
         // move on steadily, never back, and never stray far from the game's scroll
         std::vector<int> xs;

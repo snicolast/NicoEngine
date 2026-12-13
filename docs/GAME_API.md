@@ -148,7 +148,9 @@ world in space, which has the films' look of its own. The new members end
   `NICO_EXTRAS_ALL` the extras of before (any nonzero value from a game of
   an older version means it); `NICO_EXTRAS_NIGHT_SKY` and
   `NICO_EXTRAS_SHAFTS` start the night sky behind dark worlds and the sun's
-  shafts on too, where a player never said.
+  shafts on too, where a player never said. `NICO_EXTRAS_FIXED_CLOUDS`
+  keeps the procedural clouds fixed to the horizon. The game still controls
+  the panorama's scroll. Hosts without this flag ignore it.
 
 `open_sky` ends `NicoFrameView`: a game of an older version leaves none.
 

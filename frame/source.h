@@ -327,6 +327,7 @@ enum ExtrasOn : uint32_t {
     ExtrasAll = 1u << 0,
     ExtrasNightSky = 1u << 1,
     ExtrasShafts = 1u << 2,
+    ExtrasFixedClouds = 1u << 3,
 };
 
 // A game the engine has an adapter for: one compiled into it, or one of a

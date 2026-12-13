@@ -460,6 +460,7 @@ nico::Extras Viewer::first_extras() const {
     // (and what not every game starts with: as the game's own program does)
     if (on & nico::ExtrasNightSky) e.night_sky = true;
     if (on & nico::ExtrasShafts) e.shafts = true;
+    if (on & nico::ExtrasFixedClouds) e.fixed_clouds = true;
     // (and the colour saturation the game is calibrated with: its look.h)
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));
     return e;

@@ -923,14 +923,16 @@ if(NICO_TESTS)
         target_link_libraries(model3_sound_test PRIVATE Threads::Threads)
     endif()
     add_test(NAME model3_sound COMMAND model3_sound_test)
-    # Its scene builder and 2D layers (model3/scene/), on frames with nothing
-    # in them (the reading of pictures is the renderer's: Windows only)
+    add_executable(model3_motion_test tests/model3_motion_test.cpp)
+    target_include_directories(model3_motion_test PRIVATE model3/motion)
+    add_test(NAME model3_motion COMMAND model3_motion_test)
+    # Scene builder and 2D layers on synthetic frames (image I/O uses Windows).
     if(WIN32)
         set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
         add_executable(model3_scene_test tests/model3_scene_test.cpp ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_world.cpp
             ${scene_kit}/r3d_screen.cpp ${scene_kit}/texture_pack.cpp ${scene_kit}/tilegen.cpp ${scene_kit}/sky_pack.cpp
             ${scene_kit}/sky_procedural.cpp ${scene_kit}/text_hd.cpp model3/board/r3d_memory.cpp render/image_io.cpp)
-        target_include_directories(model3_scene_test PRIVATE ${scene_kit} model3/board model3 frame api render ${CMAKE_CURRENT_SOURCE_DIR})
+        target_include_directories(model3_scene_test PRIVATE ${scene_kit} model3/motion model3/board model3 frame api render ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(model3_scene_test PRIVATE ole32 windowscodecs)
         add_test(NAME model3_scene COMMAND model3_scene_test)
     endif()

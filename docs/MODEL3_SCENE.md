@@ -39,6 +39,23 @@ bands at the sides of a wide picture, its skies). Files of its own besides
 `src/engine` comes before the kit on the include path, so a game may put a
 `look.h` there.
 
+## Motion Smooth for rigid scenery
+
+The scene kit uses `model3/motion/rigid_motion.h` automatically. A game with
+its own builder can add `motion` to `NICO_GAME_KIT` for the DLL and use
+`NICO_KIT_MOTION_INCLUDE` (also in `NICO_KIT_INCLUDE`) from `model3/kit.cmake`
+for its standalone build. Both can then include `rigid_motion.h`. The custom
+builder still decides which models qualify and when the camera is tracked.
+
+Keep one `model3_motion::RigidMotion` per builder. Call `begin_frame` on every
+build, including empty scenes. After pairing repeated instances, call
+`observe` for rigid VROM scenery using a key made from the viewport, node
+path and complete LOD table. Check `rigid_basis` before normalising the axes.
+Use `find` with the current instance key to place the current mesh in the
+previous view, even when the selected detail level changed. Only apply it
+to world vertices outside actors. For ordinary vertex pairs, `travel_limit`
+allows twice the distance only for tracked scenery two ticks apart.
+
 ## What comes next
 
 The builder expands every model into vertices each frame, as the games did.

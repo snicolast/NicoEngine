@@ -20,4 +20,6 @@ set(NICO_KIT_SOUND_SOURCES
     ${nico_kit_dir}/sound/audio_stream.cpp
     ${nico_kit_dir}/sound/scsp.cpp
     ${nico_kit_dir}/sound/sound_board.cpp)
-set(NICO_KIT_INCLUDE ${nico_kit_dir}/board ${nico_kit_dir}/sound)
+# A custom scene builder can also use the shared Motion Smooth header.
+set(NICO_KIT_MOTION_INCLUDE ${nico_kit_dir}/motion)
+set(NICO_KIT_INCLUDE ${nico_kit_dir}/board ${nico_kit_dir}/sound ${NICO_KIT_MOTION_INCLUDE})

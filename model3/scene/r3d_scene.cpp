@@ -96,14 +96,14 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     visited_viewports_.clear();
     viewport_instances_.clear();
     viewport(0x800000, 0);
-    world_.track(viewport_instances_, out);
+    const bool tracked = world_.track(viewport_instances_, out);
     // Draw order: priority 0..3, list order within a priority
     std::stable_sort(out.viewports.begin(), out.viewports.end(),
                      [](const R3DViewport& a, const R3DViewport& b) { return a.priority < b.priority; });
     if (remove_letterbox_) r3d_strip_letterbox(out);
     if (hud_edges_) r3d_anchor_hud(out);
     if (pack_ && texture_ram_ && pack_->active()) apply_texture_pack(out);
-    link_previous(out);
+    link_previous(out, tracked);
 }
 
 uint32_t R3DSceneBuilder::instance_key(uint32_t model_addr) {
@@ -176,10 +176,11 @@ void R3DSceneBuilder::pair_copies() {
             }
     }
     if (!rekey.empty())
-        for (uint64_t& k : keys_) {
-            auto it = rekey.find(uint32_t(k >> 32));
-            if (it != rekey.end()) k = uint64_t(it->second) << 32 | (k & 0xFFFFFFFFull);
-        }
+        for (auto* list : {&keys_, &back_keys_})
+            for (uint64_t& k : *list) {
+                auto it = rekey.find(uint32_t(k >> 32));
+                if (it != rekey.end()) k = uint64_t(it->second) << 32 | (k & 0xFFFFFFFFull);
+            }
     prev_instances_.clear();
     for (const auto& list : viewport_instances_)
         for (const R3DInstance& in : list)
@@ -190,9 +191,15 @@ void R3DSceneBuilder::pair_copies() {
 // jumped too far (a camera cut, a reused model), are not interpolated.
 // Neither are models that turned a lot since the previous frame (wheels):
 // blending their vertices in a straight line folds the polygons.
-void R3DSceneBuilder::link_previous(R3DScene& out) {
+void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     out.moving = 0;
     pair_copies();
+    motion_.begin_frame(out.frame, tracked);
+    for (const auto& v : out.viewports) {
+        if (!v.world || v.build_index >= viewport_instances_.size()) continue;
+        for (const auto& in : viewport_instances_[v.build_index])
+            if (in.lod) motion_.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
+    }
     auto& axes = axes_;
     auto& spinning = spinning_;
     axes.clear();
@@ -213,16 +220,32 @@ void R3DSceneBuilder::link_previous(R3DScene& out) {
     // turns round is found where it was)
     const size_t drawn = out.vertices.size(), total = drawn + out.backs.size();
     index_.reset(total);
+    uint32_t last_instance = 0;
+    bool spin = false;
+    const model3_motion::Transform* motion = nullptr;
     for (size_t i = 0; i < total; i++) {
         R3DVertex& v = i < drawn ? out.vertices[i] : out.backs[i - drawn];
         const uint64_t key = i < drawn ? keys_[i] : back_keys_[i - drawn];
         memcpy(v.prev, v.pos, sizeof(v.pos));
         index_.insert(key, uint32_t(i));
+        const uint32_t instance = uint32_t(key >> 32);
+        if (i == 0 || instance != last_instance) {
+            last_instance = instance;
+            spin = spinning.count(instance) != 0;
+            motion = motion_.find(instance);
+        }
+        if (spin) continue;
+        const bool scenery = (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
+        if (motion && scenery) {
+            motion->apply(v.pos, v.prev);
+            out.moving += memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
+            continue;
+        }
         uint32_t was = prev_index_.find(key);
-        if (was == KeyIndex::EMPTY || (!spinning.empty() && spinning.count(uint32_t(key >> 32)))) continue;
+        if (was == KeyIndex::EMPTY) continue;
         const float* p = prev_positions_[was].data();
         float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
-        float limit = 0.25f * std::max(1.0f, std::fabs(v.pos[2]));
+        const float limit = motion_.travel_limit(v.pos[2], scenery);
         if (dx * dx + dy * dy + dz * dz > limit * limit) continue;
         memcpy(v.prev, p, sizeof(v.prev));
         out.moving += dx != 0 || dy != 0 || dz != 0;
@@ -498,10 +521,13 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
         else if (fade < 1.0f / 32.0f) fade = 0;
         float parent_alpha = a.alpha;
         bool models = child & 0x01000000;
+        // Both meshes of a cross-fade share the same placement.
+        uint32_t lod = r3d_mix_key(node_key_, viewport_key_);
+        for (uint32_t e : entry) lod = r3d_mix_key(lod, e);
         auto visit = [&](uint32_t e, float alpha) {
             Attribs b = a;
             b.alpha = alpha;
-            if (models) model(e & 0xFFFFFF, m, b);
+            if (models) model(e & 0xFFFFFF, m, b, lod);
             else node(e & 0xFFFFFF, m, b, depth + 1);
         };
         if (fade > 0) visit(entry[k], parent_alpha * fade);
@@ -512,7 +538,7 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
     }
 }
 
-void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
+void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
     if (a.alpha <= 0) return;
     // Rotation part used for normals; normals are divided by the model scale
     float inv_scale = a.model_scale != 0 ? 1.0f / a.model_scale : 1.0f;
@@ -691,6 +717,8 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
         }
         in.path = path;
         in.start = start_addr;
+        // Polygon RAM may change shape independently of the model matrix.
+        if (lod && start_addr >= 0x100000 && model3_motion::rigid_basis(m.m)) in.lod = lod;
         in.back[0] = back_from, in.back[1] = uint32_t(backs_.size());
         instances_.push_back(in);
     }

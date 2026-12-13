@@ -16,7 +16,7 @@
 
 #include "r3d_state.h"
 #include "r3d_world.h"
-#include "rigid_motion.h"
+#include "vertex_motion.h"
 #include "texture_pack.h"
 
 // (the scene in the form the engine's Model 3 adapter reads)
@@ -93,20 +93,6 @@ private:
     // polygon that turns round between frames is found where it was
     std::vector<uint64_t> back_keys_, backs_keys_;
     bool keep_backs_ = false;
-    // Key -> first vertex with that key: an open-addressing table kept from
-    // frame to frame (a new std::unordered_map of every vertex each frame
-    // was most of the scene build's time)
-    struct KeyIndex {
-        static constexpr uint32_t EMPTY = ~0u;
-        std::vector<uint64_t> keys;
-        std::vector<uint32_t> vertex;   // EMPTY: free slot
-        uint32_t mask = 0;
-        void reset(size_t count);   // empty, with room for `count` keys
-        void insert(uint64_t key, uint32_t v);   // the first vertex with a key stays
-        uint32_t find(uint64_t key) const;       // EMPTY if absent
-    };
-    KeyIndex index_, prev_index_;                    // this frame's, the previous frame's
-    std::vector<std::array<float, 3>> prev_positions_;   // the previous frame's vertices
     struct PrevInstance {
         uint32_t key, path;
         float origin[3];
@@ -117,8 +103,6 @@ private:
     std::unordered_map<uint32_t, std::vector<R3DInstance*>> copies_now_;
     std::unordered_map<uint32_t, std::vector<const PrevInstance*>> copies_before_;
     std::unordered_map<uint32_t, uint32_t> rekey_;
-    std::unordered_map<uint32_t, std::array<float, 9>> prev_axes_, axes_;   // model instance -> its axes last frame, this frame
-    std::unordered_set<uint32_t> spinning_;   // instances that turned a lot since the previous frame
     std::unordered_map<uint32_t, uint32_t> instance_count_;
     uint32_t node_key_ = 0, viewport_key_ = 0;
     bool hud_edges_ = false;
@@ -131,5 +115,5 @@ private:
     std::vector<R3DInstance> instances_;                         // viewport being built
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
-    model3_motion::RigidMotion motion_;
+    model3_motion::VertexMotion motion_;
 };

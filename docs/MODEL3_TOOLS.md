@@ -84,9 +84,11 @@ same `build/gen` as each game's own script, file for file, and the engine's
 | --- | --- | --- |
 | L.A. Machineguns | its start (nicolam-dev PR 3) | `tools/model3_game.py` |
 | The Lost World | 2026-12-13 (LostWorldNative PR 292, news 44) | `tools/model3_game.py`: its own scripts deleted. Checked on 2026-12-12 with the real ROM at `deb27de`: the same `build/gen`, `out/` listing and report and `data/ram_boot.bin` as its scripts gave |
-| Star Wars Trilogy | not yet: still its own scripts | |
+| Star Wars Trilogy | 2026-12-13 (StarWarsTrilogyNative PR 188) | `tools/model3_game.py`: its own scripts deleted. Checked on 2026-12-13 with the real ROM at `3712ebe`: the same `build/gen`, `out/` listing, functions and report, `data/ram_boot.bin` and ROM regions as its scripts gave |
+| Sega Rally 2 | not yet: still its own recompiler | Step 2.0: its recompiler is compared with these first, as the others were |
 
 A game that moves to them runs `get_deps` before its ROM steps (the tools
-are read from the pinned archive), and any script of its own that imported
-its old `analyze.py` takes the engine's through `nico_tools.engine_tools()`
+are read from the pinned archive; Star Wars Trilogy's `build_linux.sh` and
+`build_mac.sh` run a `tools/get_deps.sh` for that), and any script of its
+own that imported its old `analyze.py` takes the engine's through `nico_tools.engine_tools()`
 (The Lost World's `tools/encounters.py`).

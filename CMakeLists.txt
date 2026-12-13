@@ -929,10 +929,15 @@ if(NICO_TESTS)
     add_executable(vertex_motion_test tests/vertex_motion_test.cpp)
     target_include_directories(vertex_motion_test PRIVATE model3/motion)
     add_test(NAME vertex_motion COMMAND vertex_motion_test)
+    # Real3D local meshes and instance lists, with synthetic memory and no image I/O.
+    set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
+    add_executable(model3_mesh_test tests/model3_mesh_test.cpp ${scene_kit}/r3d_mesh.cpp
+        ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_screen.cpp ${scene_kit}/r3d_world.cpp model3/board/r3d_memory.cpp)
+    target_include_directories(model3_mesh_test PRIVATE ${scene_kit} model3/motion model3/board frame ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME model3_mesh COMMAND model3_mesh_test)
     # Scene builder and 2D layers on synthetic frames (image I/O uses Windows).
     if(WIN32)
-        set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
-        add_executable(model3_scene_test tests/model3_scene_test.cpp ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_world.cpp
+        add_executable(model3_scene_test tests/model3_scene_test.cpp ${scene_kit}/r3d_mesh.cpp ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_world.cpp
             ${scene_kit}/r3d_screen.cpp ${scene_kit}/texture_pack.cpp ${scene_kit}/tilegen.cpp ${scene_kit}/sky_pack.cpp
             ${scene_kit}/sky_procedural.cpp ${scene_kit}/text_hd.cpp model3/board/r3d_memory.cpp render/image_io.cpp)
         target_include_directories(model3_scene_test PRIVATE ${scene_kit} model3/motion model3/board model3 frame api render ${CMAKE_CURRENT_SOURCE_DIR})

@@ -69,9 +69,62 @@ Both fill `prev` and return the visible and total counts of moved vertices.
 The history includes back faces, rejects excessive turns and allows twice
 the normal travel only for tracked scenery two ticks apart.
 
+## Local Real3D meshes (phase 1)
+
+The kit builder can now keep a VROM model in local space across frames.
+This is an opt-in CPU path. The renderer still receives the same expanded
+vertices, pass ranges and motion history. The game API, shaders and Vulkan
+buffers are unchanged. A game using the kit's `scene` gets this code when
+rebuilt against this revision. A game with its own builder needs separate
+integration, even if it already shares `motion`.
+
+Set `NICO_R3D_MESH` before starting the host. The builder reads it once
+when constructed.
+
+| Value | Behaviour |
+| --- | --- |
+| Unset or `off` | Read the model directly each time. No mesh or draw list is populated. |
+| `check` | Keep drawing from the live read. Compare each cached polygon header, all four local corners, the polygon count and the end address with that read. A mismatch marks the draw as uncached and reports the first model and viewport for that frame on stderr. |
+| `replay` | Read local polygons from the cache on the CPU, then apply the current instance state and use the existing passes. Other models still use the live read. |
+
+For a live run, check stderr every 120 frames with draws and on mismatches.
+Mesh count and hits are totals since the last VROM binding. Draw, RAM,
+fallback, checked and mismatch counts are per frame. In `check` look for
+nonzero checked counts, increasing hits and zero mismatches. Compare the
+same sequence with `off` and `replay` for the final picture. The checker
+compares local data and cannot detect a bug common to both decodes.
+
+### Lifetime and placement
+
+- `r3d_mesh.h` and `r3d_mesh.cpp` keep a cache per builder. Call `set_vrom`
+  whenever the immutable byte source changes, including a reload at the
+  same pointer. This invalidates all mesh IDs. Bind once per run.
+- Only complete, self-contained VROM lists qualify. Polygon RAM can change
+  each frame. A list starting with shared corners can depend on the previous
+  model. Both take the direct path. Cached polygons include discarded ones
+  to preserve motion keys and the last corners inherited by the next model.
+  The cache stops admitting entries at 65,536 addresses or 64 MiB of
+  polygon storage. A miss beyond either limit takes the direct path.
+- `r3d_draw_list.h` keeps one draw per recorded instance until the next
+  build. A draw carries the full placement matrix, scale, texture offsets
+  and page, colour-table address and alpha. Its mesh ID indexes
+  `builder.meshes()` or is `model3_mesh::no_mesh` for a direct draw.
+  Resolve the final motion key through
+  `builder.instances()[draw.viewport][draw.instance]` after pairing.
+  Viewports use build order, before sorting by priority. Mesh IDs are
+  local resource handles and have no persistent entity meaning.
+
+### Testing
+
+`ctest -R '^model3_mesh$' --output-on-failure` exercises the builder on
+synthetic memory without a ROM or graphics driver. It compares final vertex
+streams (including previous positions and kept backs), checks reordered
+copies, viewport priority, both passes, palette updates, shared corners,
+RAM, mirrored VROM and rebinding. The stale-data test deliberately changes
+VROM without rebinding and expects two mismatches on that frame.
+
 ## What comes next
 
-The builder expands every model into vertices each frame, as the games did.
-The next step reads each model once (from VROM or polygon RAM) and gives a
-list of instances per frame, so the renderer can keep a model's geometry and
-move its copies, and the editor can see them as entities.
+Validate with a live kit game and a custom builder, then measure VROM
+coverage and the cost of replay. Geometry residency on the GPU, dynamic
+RAM invalidation and editor entities are later steps.

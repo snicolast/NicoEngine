@@ -1,0 +1,184 @@
+// The complete kit builder on synthetic memory. No ROM, Vulkan, game or image I/O.
+#include "r3d_scene.h"
+#include "real3d_memory.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+uint32_t TexturePack::lookup(uint32_t, R3DTextureRam&) { std::abort(); }
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %s:%d: %s\n", __FILE__, __LINE__, #x); return 1; } } while (0)
+
+using model3_mesh::Mode;
+using model3_mesh::no_mesh;
+
+static void put(std::vector<uint8_t>& rom, uint32_t at, uint32_t value) {
+    std::memcpy(rom.data() + (at % VROM_WORDS) * 4, &value, 4);
+}
+
+static bool same_vertices(const std::vector<R3DVertex>& a, const std::vector<R3DVertex>& b) {
+    return a.size() == b.size() && (a.empty() || !std::memcmp(a.data(), b.data(), a.size() * sizeof(R3DVertex)));
+}
+
+static int copies(bool alpha, bool backs) {
+    // The strip crosses the physical end of a small mirrored VROM.
+    constexpr uint32_t at = 0x100000 + VROM_WORDS - 10;
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(at, &rom, alpha);
+    put(rom, at + 1, normal(-1));  // use the live colour table
+    put(rom, at + 4, 3 << 8);
+    memory.cull(NODE_A + 2, 0x8000 | (1 << 7));   // different texture origins
+
+    R3DSceneBuilder direct, check, replay;
+    direct.set_mesh_mode(Mode::Off);
+    check.set_mesh_mode(Mode::Check);
+    replay.set_mesh_mode(Mode::Replay);
+    for (auto* b : {&direct, &check, &replay}) {
+        b->set_vrom(rom.data(), rom.size());
+        b->set_keep_backs(backs);
+    }
+    for (unsigned f = 1; f <= 4; ++f) {
+        // Swap the copies. The list must refer to the instances after motion pairing.
+        memory.cullf(NODE_A + 5, f % 2 ? 0.f : 6.f);
+        memory.cullf(NODE_B + 5, f % 2 ? 6.f : 0.f);
+        memory.poly(0x403, f << 16);
+        auto state = memory.state(f);
+        R3DScene expected;
+        direct.build(*state, expected);
+        CHECK(direct.draw_list().draws.empty() && !direct.meshes().size());
+        CHECK(expected.vertices.size() == 12 && expected.backs.size() == (backs ? 6u : 0u));
+        CHECK((expected.vertices.front().color & 255) == f);
+        CHECK(expected.vertices.front().tex != expected.vertices.back().tex);
+        for (auto* b : {&check, &replay}) {
+            R3DScene actual;
+            b->build(*state, actual);
+            const auto& list = b->draw_list();
+            CHECK(list.frame == f && list.draws.size() == 2 && list.mismatches == 0);
+            CHECK(list.checked == (b == &check ? 2u : 0u));
+            CHECK(b->meshes().size() == 1 && b->meshes().hits() == f * 2 - 1);
+            CHECK(list.draws[0].mesh == 0 && list.draws[1].mesh == 0);
+            CHECK(b->meshes()[0].end == at + 42 && b->meshes()[0].polygons.size() == 2);
+            CHECK(b->meshes()[0].polygons[0].corners[0].pos[1] == -1.f);
+            CHECK(actual.polygons == expected.polygons && actual.moving == expected.moving);
+            CHECK(same_vertices(actual.vertices, expected.vertices) && same_vertices(actual.backs, expected.backs));
+            for (const auto& d : list.draws) {
+                CHECK(d.viewport == 0 && d.instance < 2);
+                const auto& in = b->instances()[d.viewport][d.instance];
+                const auto& ref = direct.instances()[d.viewport][d.instance];
+                CHECK(in.key == ref.key && in.path == ref.path && in.model_end == ref.model_end);
+                CHECK(in.start == at && in.origin[0] == d.matrix[12] && d.color_table == 0x400);
+            }
+        }
+    }
+    R3DFrameState empty;
+    R3DScene out;
+    replay.build(empty, out);
+    CHECK(replay.draw_list().draws.empty() && replay.meshes().size() == 1);
+    // Rebinding the same buffer is also an invalidation.
+    put(rom, at + 8, coord(7));
+    replay.set_vrom(rom.data(), rom.size());
+    CHECK(!replay.meshes().size() && !replay.meshes().hits());
+    replay.build(*memory.state(6), out);
+    CHECK(replay.meshes()[0].polygons[0].corners[0].pos[1] == 7.f);
+    return 0;
+}
+
+static int borrowed_corners() {
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    // B comes first. Its discarded quad supplies corners to its last triangle.
+    put(rom, VROM_MODEL, 0x340);
+    put(rom, VROM_MODEL + 23, 7);
+    put(rom, VROM_MODEL + 24, normal(-1) | 0x0e);
+    // A starts at the second polygon and needs the corners left by B.
+    memory.cull(NODE_A + 7, 0x01000000 | (VROM_MODEL + 23));
+    R3DSceneBuilder replay;
+    replay.set_mesh_mode(Mode::Replay);
+    replay.set_vrom(rom.data(), rom.size());
+    R3DScene out;
+    replay.build(*memory.state(1), out);
+    CHECK(out.vertices.size() == 6 && out.polygons == 2);
+    CHECK(replay.draw_list().draws.size() == 2 && replay.draw_list().fallback == 1);
+    CHECK(replay.draw_list().draws[1].mesh == no_mesh);
+    CHECK(out.vertices[3].pos[0] == -1 && out.vertices[3].uv[0] == 0 && out.vertices[4].uv[0] == 1);
+    CHECK(replay.meshes()[0].polygons[1].corners[0].nrm[0] == -1);
+
+    // The same transition to RAM must carry the last corners too. A RAM edit
+    // on the next build must be visible, even with an unchanged model address.
+    memory.cull(NODE_A + 7, 0x01000000 | MODEL);
+    memory.poly(MODEL, 7);
+    memory.poly(MODEL + 1, normal(-1) | 6);
+    memory.poly(MODEL + 6, 0x800000);
+    for (unsigned f = 2; f <= 3; ++f) {
+        memory.poly(MODEL + 4, f << 24);
+        replay.build(*memory.state(f), out);
+        CHECK(replay.draw_list().ram == 1 && replay.meshes().size() == 1);
+        CHECK(out.vertices.size() == 6 && out.vertices[3].pos[0] == -1 && (out.vertices[3].color & 255) == f);
+    }
+    return 0;
+}
+
+static int viewports() {
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    put(rom, VROM_MODEL + 6, 0x800401);   // opaque with texture alpha: both passes
+    constexpr uint32_t second = VIEWPORT + 0x80;
+    memory.cull(VIEWPORT, 3 << 3);
+    memory.cull(VIEWPORT + 1, second);
+    memory.cull(second + 1, 0x01000000);
+    memory.cull(second + 2, NODE_B);
+    memory.cull(second + 0x14, (496 * 4) | (384 * 4) << 16);
+    memory.cull(second + 0x16, MATRICES);
+    memory.cull(second + 0x17, LODS);
+    R3DSceneBuilder replay;
+    replay.set_mesh_mode(Mode::Replay);
+    replay.set_vrom(rom.data(), rom.size());
+    R3DScene out;
+    replay.build(*memory.state(1), out);
+    CHECK(out.viewports.size() == 2 && out.viewports[0].build_index == 1);
+    CHECK(out.viewports[0].opaque_count == 6 && out.viewports[0].trans_count == 6);
+    CHECK(out.viewports[1].opaque_count == 12 && out.viewports[1].trans_count == 12);
+    const auto& draws = replay.draw_list().draws;
+    CHECK(draws.size() == 3 && draws[2].viewport == 1 && draws[2].instance == 0);
+    CHECK(replay.meshes().size() == 1 && draws[0].mesh == draws[2].mesh);
+    return 0;
+}
+
+static int boundaries() {
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    model3_mesh::Cache cache;
+    CHECK(cache.find_or_decode(VROM_MODEL) == no_mesh);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    put(rom, VROM_MODEL + 29, 0);   // end marker instead of the triangle
+    cache.bind(rom.data(), rom.size());
+    CHECK(cache.find_or_decode(MODEL) == no_mesh && cache.size() == 0);
+    CHECK(cache.find_or_decode(VROM_MODEL) == 0 && cache[0].end == VROM_MODEL + 23);
+    put(rom, 0xfffff8, 0x40);
+    put(rom, 0xfffffe, 0x800000);
+    CHECK(cache.find_or_decode(0xfffff8) == no_mesh && cache.find_or_decode(0xffffff) == no_mesh);
+    CHECK(cache.size() == 1);
+
+    // Deliberately violate VROM immutability to exercise the checker. The
+    // original path still wins and both stale references are marked unusable.
+    R3DSceneBuilder check;
+    check.set_mesh_mode(Mode::Check);
+    check.set_vrom(rom.data(), rom.size());
+    R3DScene out;
+    check.build(*memory.state(1), out);
+    CHECK(check.draw_list().checked == 2 && !check.draw_list().mismatches);
+    put(rom, VROM_MODEL + 8, coord(-9));
+    check.build(*memory.state(2), out);
+    CHECK(check.draw_list().mismatches == 2 && check.draw_list().fallback == 2);
+    CHECK(out.vertices.size() == 12 && out.vertices[6].pos[0] == -9);
+    return 0;
+}
+
+int main() {
+    for (bool alpha : {false, true})
+        for (bool backs : {false, true})
+            if (copies(alpha, backs)) return 1;
+    if (borrowed_corners() || viewports() || boundaries()) return 1;
+    std::puts("model3 meshes: ok");
+    return 0;
+}

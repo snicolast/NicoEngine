@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "r3d_state.h"
+#include "r3d_draw_list.h"
 #include "r3d_world.h"
 #include "vertex_motion.h"
 #include "texture_pack.h"
@@ -24,7 +25,14 @@
 
 class R3DSceneBuilder {
 public:
-    void set_vrom(const uint8_t* data, size_t size) { vrom_ = data; vrom_words_ = size / 4; }
+    void set_vrom(const uint8_t* data, size_t size) {
+        meshes_.bind(data, size);
+        draws_.begin(0);
+        prev_ = {};
+    }
+    void set_mesh_mode(model3_mesh::Mode mode) { mesh_mode_ = mode; }
+    const model3_mesh::Cache& meshes() const { return meshes_; }
+    const model3_mesh::DrawList& draw_list() const { return draws_; }
     void build(const R3DFrameState& state, R3DScene& out);
     // Each of the three below is off until the game's side asks for it
     // (game_scene.h, setup_builder).
@@ -57,13 +65,6 @@ private:
         float model_scale = 1, alpha = 1;
         bool no_cull = false;
     };
-    struct PrevVertex {
-        float pos[3] = {0, 0, 0};
-        float nrm[3] = {0, 0, 0};
-        float shade = 0;
-        uint16_t u = 0, v = 0;
-    };
-
     void viewport(uint32_t addr, int depth);
     void node(uint32_t addr, const Mat& m, Attribs a, int depth);
     void node_ptr(uint32_t ptr, const Mat& m, const Attribs& a, int depth);
@@ -76,14 +77,15 @@ private:
     void apply_texture_pack(R3DScene& out);
 
     R3DStateReader s_;   // the frame being built, its pages as flat tables
-    const uint8_t* vrom_ = nullptr;
-    size_t vrom_words_ = 0;
     R3DScene* out_ = nullptr;
     std::vector<R3DVertex> opaque_, trans_, backs_;
     uint32_t matrix_base_ = 0, lod_base_ = 0;
     uint32_t color_table_ = 0x400;
     Mat coord_sys_{};
-    PrevVertex prev_[4];
+    model3_mesh::Corners prev_{};
+    model3_mesh::Mode mesh_mode_ = model3_mesh::environment_mode();
+    model3_mesh::Cache meshes_;
+    model3_mesh::DrawList draws_;
     std::unordered_set<uint32_t> visited_viewports_;
     bool remove_letterbox_ = false;
     // Interpolation: every vertex gets a key (scene path + model instance +

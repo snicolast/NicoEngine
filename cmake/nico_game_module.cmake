@@ -124,6 +124,7 @@ function(nico_model3_module id)
         ${video}/tilegen.cpp
         ${video}/sky_pack.cpp)
     if(NOT "${video}" STREQUAL "${game_video}")
+        list(APPEND adapter ${video}/r3d_mesh.cpp)
         list(APPEND adapter ${video}/sky_procedural.cpp)   # (the kit's skies: its own, whole)
     endif()
     foreach(f texture_pack.cpp text_hd.cpp pack2d.cpp)   # (the packs, for a game that has them: model3/game_packs.h)

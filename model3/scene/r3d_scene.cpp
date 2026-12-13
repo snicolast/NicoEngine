@@ -68,6 +68,7 @@ uint32_t R3DSceneBuilder::model_word(uint32_t addr) {
 }
 
 void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
+    profile_.begin();
     draws_.begin(state.frame);
     s_.reset(state);
     out_ = &out;
@@ -83,6 +84,7 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     visited_viewports_.clear();
     viewport_instances_.clear();
     viewport(0x800000, 0);
+    profile_.walked();
     const bool tracked = world_.track(viewport_instances_, out);
     // Draw order: priority 0..3, list order within a priority
     std::stable_sort(out.viewports.begin(), out.viewports.end(),
@@ -91,6 +93,7 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     if (hud_edges_) r3d_anchor_hud(out);
     if (pack_ && texture_ram_ && pack_->active()) apply_texture_pack(out);
     link_previous(out, tracked);
+    profile_.finish(mesh_options_.mode, draws_, meshes_, viewport_instances_, out);
     if (mesh_options_.diagnostics) draws_.report(meshes_);
 }
 
@@ -445,6 +448,7 @@ void R3DSceneBuilder::node(uint32_t addr, const Mat& parent, Attribs a, int dept
 
 void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint32_t lod) {
     if (a.alpha <= 0) return;
+    const auto model_start = profile_.start_model();
     // Rotation part used for normals; normals are divided by the model scale
     float inv_scale = a.model_scale != 0 ? 1.0f / a.model_scale : 1.0f;
     const uint32_t start_addr = addr;
@@ -541,6 +545,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 float fog = float((h[6] >> 11) & 0x1F) / 16.0f;
                 float spec_coef = float(h[0] >> 26) / 63.0f;
 
+                const auto vertices_start = profile_.start_vertices();
                 // To view space
                 R3DVertex out[4];
                 for (int i = 0; i < nverts; i++) {
@@ -558,6 +563,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                     out[i].spec = spec_coef;
                     out[i].replace = 0;
                 }
+                profile_.end_vertices(vertices_start);
                 // Back-face test with the face normal (spec 5.4)
                 float fn[3];
                 M4::vec(m.m, face, fn);
@@ -642,4 +648,5 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
         in.back[0] = back_from, in.back[1] = uint32_t(backs_.size());
         instances_.push_back(in);
     }
+    profile_.end_model(model_start);
 }

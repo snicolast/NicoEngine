@@ -293,6 +293,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         double& into;
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
+    upload_bytes_ = 0;
     const Key key{serial, &scene, &world, interp, max_height, high, actors_solid};
     // The same game frame as the structures hold: the same triangles, moved
     // to this image's place in it (a refit), or not at all when the image is
@@ -321,6 +322,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             }
         }
         key_.interp = interp;
+        upload_bytes_ = triangles() * 9 * sizeof(float);
         todo_ = Todo::Refit;
         work_.refits++;
         return;
@@ -476,6 +478,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         first += l.solid + l.cut;
     }
     memcpy(instances_.mapped, inst, sizeof(inst));
+    upload_bytes_ = size_t(first) * (9 * sizeof(float) + sizeof(Cutout)) + LEVELS * sizeof(uint32_t) + sizeof(inst);
 }
 
 void R3DRayTracer::fixed_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
@@ -525,6 +528,7 @@ void R3DRayTracer::set_fixed(const std::shared_ptr<const std::vector<float>>& tr
         bool ok = create_buffer(fixed_positions_, bytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true);
         if (ok) {
             memcpy(fixed_positions_.mapped, triangles->data(), size_t(bytes));
+            upload_bytes_ += bytes;
             fixed_info(info, geo);
             vkGetAccelerationStructureBuildSizesKHR(dev_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &fixed_count_, &sizes);
             ok = create_buffer(fixed_storage_, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false) &&
@@ -554,6 +558,7 @@ void R3DRayTracer::set_fixed(const std::shared_ptr<const std::vector<float>>& tr
     inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     inst.accelerationStructureReference = fixed_address_;
     memcpy(static_cast<VkAccelerationStructureInstanceKHR*>(instances_.mapped) + LEVELS, &inst, sizeof(inst));
+    upload_bytes_ += sizeof(inst);
     fixed_on_ = true;
 }
 

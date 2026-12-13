@@ -16,6 +16,7 @@
 
 #include "dlss.h"
 #include "r3d_raytrace.h"
+#include "r3d_profile.h"
 #include "r3d_rain.h"
 #include "r3d_scene.h"
 #include "r3d_shelter.h"
@@ -562,6 +563,7 @@ private:
         GPU_START, GPU_UPLOADS, GPU_RT, GPU_SHADOWS, GPU_AO_FROM, GPU_AO_TO, GPU_WORLD, GPU_DLAA, GPU_BLOOM,
         GPU_DIFFUSION, GPU_EXPOSURE, GPU_COMPOSE, GPU_MARKS
     };
+    nico::profile::RenderProfile profile_;
     VkQueryPool gpu_times_ = VK_NULL_HANDLE;
     float timestamp_period_ = 1;
     double gpu_recent_[GPU_MARKS] = {};
@@ -574,7 +576,7 @@ private:
     std::mutex gpu_worst_mutex_;
     bool gpu_ao_marked_ = false;       // this frame's ambient occlusion has its two marks
     void gpu_time_mark(VkCommandBuffer cmd, uint32_t index);
-    void gpu_time_report(uint32_t out_w, uint32_t out_h);
+    void gpu_time_report(uint32_t out_w, uint32_t out_h, bool last = false);
     // Dynamic resolution: the share of the full 3D size drawn each way (1:
     // all of it), from the graphics card's time for the last images
     bool dynamic_resolution() const;

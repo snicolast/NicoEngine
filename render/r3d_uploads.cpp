@@ -363,6 +363,11 @@ void R3DRenderer::record_uploads(const Frame& f) {
     if (nbacks)
         memcpy(static_cast<R3DVertex*>(vertices_.mapped) + vcount, scene_->backs.data(), nbacks * sizeof(R3DVertex));
     backs_uploaded_ = nbacks;
+    if (f.profile) {
+        f.profile->vertices = vcount * sizeof(R3DVertex);
+        f.profile->backs = nbacks * sizeof(R3DVertex);
+        f.profile->rain = rain_vertices_.size() * sizeof(R3DVertex);
+    }
     // Our rain (fx_rain) after them
     R3DVertex* mapped = static_cast<R3DVertex*>(vertices_.mapped);
     if (!rain_vertices_.empty())

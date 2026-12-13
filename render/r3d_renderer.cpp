@@ -67,6 +67,14 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(vk_->gpu(), &props);
         timestamp_period_ = props.limits.timestampPeriod;
+        if (profile_.enabled()) {
+            uint32_t count = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(vk_->gpu(), &count, nullptr);
+            std::vector<VkQueueFamilyProperties> queues(count);
+            vkGetPhysicalDeviceQueueFamilyProperties(vk_->gpu(), &count, queues.data());
+            if (vk_->queue_family() < count)
+                profile_.timestamp_bits = queues[vk_->queue_family()].timestampValidBits;
+        }
     }
     // (the image before: its time decides the size of this one)
     gpu_time_report(drawn_w_ ? drawn_w_ : f.full_w, drawn_h_ ? drawn_h_ : f.full_h);
@@ -92,6 +100,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
         f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
         drawn_w_ = f.out_w, drawn_h_ = f.out_h;
     }
+    f.profile = profile_.begin(scene_ ? scene_->frame : 0, scene_serial_, f.out_w, f.out_h);
     gpu_ao_marked_ = false;
     if (gpu_times_) {
         vkCmdResetQueryPool(cmd, gpu_times_, 0, GPU_MARKS);
@@ -106,8 +115,10 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                 float time = (float(scene_->frame % 100000) + interp_) / 57.5f;
                 rain_.build(v, time, 2.0f / (std::fabs(v.proj[5]) * float(f.out_h)), rain_vertices_);
             }
+    const auto upload_start = f.profile ? nico::profile::now() : 0;
     flush_uploads(cmd);
     record_uploads(f);
+    if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
     // Motion vectors point to where each surface was in the previously
@@ -176,6 +187,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     repeat_frame_ = std::make_shared<Frame>(f);
     repeat_push_ = std::make_shared<ComposePush>(pc);
+    profile_.end();
 }
 
 void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) {
@@ -185,17 +197,21 @@ void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExten
     }
     // Everything the composition reads is as the last record() left it,
     // with the pictures uploaded since
+    const auto start = repeat_frame_->profile ? nico::profile::now() : 0;
     flush_uploads(cmd);
     Frame f = *repeat_frame_;
+    f.repeat = true;
     f.cmd = cmd;
     ComposePush pc = *repeat_push_;
     place_sights(f.lay, pc);
     record_compose(f, pc, target);
+    if (f.profile) f.profile->repeat_ns += nico::profile::now() - start;
 }
 
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
+    if (profile_.enabled()) gpu_time_report(drawn_w_, drawn_h_, true);
     destroy_pipelines();
     for (Upload& u : uploads_) destroy_image(u.img), destroy_buffer(u.staging);
     uploads_.clear();

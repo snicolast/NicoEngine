@@ -129,7 +129,7 @@ void R3DRenderer::record_shadows(const Frame& f) {
             vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(pc), &pc);
             vkCmdDraw(cmd, v.opaque_count, 1, v.opaque_first, 0);
-            // (the world's back faces too: shadowmap_backs)
+            // (the world's back faces too: shadowmap_backs, r3d_uploads.cpp)
             if (v.world && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
                 vkCmdDraw(cmd, v.back_count, 1, uint32_t(vcount + v.back_first), 0);
         }

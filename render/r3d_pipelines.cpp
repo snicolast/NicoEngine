@@ -22,6 +22,20 @@
 #include "rays.frag.h"
 #include "sky_fields.frag.h"
 
+namespace {
+
+VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
+    VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    ci.codeSize = bytes;
+    ci.pCode = code;
+    VkShaderModule m = VK_NULL_HANDLE;
+    if (VkResult r = vkCreateShaderModule(dev, &ci, nullptr, &m); r != VK_SUCCESS)
+        fprintf(stderr, "[vulkan] vkCreateShaderModule failed (%d)\n", int(r));
+    return m;
+}
+
+}  // namespace
+
 bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage, bool device_local) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;

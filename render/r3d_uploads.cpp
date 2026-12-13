@@ -4,6 +4,21 @@
 
 #include "r3d_renderer_internal.h"
 
+namespace {
+
+// The shadow map's casters include the world's polygons turned away from the
+// camera (R3DScene::backs), as the traced shadows' do: left out, about half
+// the scenery cast no shadow, and as the camera turned the hills' and
+// cliffs' sides came and went, their shadows sweeping over the road in
+// chunks (GitHub issue #131). Uploaded after the scene's vertices.
+// NICO_SHADOWMAP_BACKS=0: as before
+bool shadowmap_backs() {
+    static const bool on = !(nico::env("NICO_SHADOWMAP_BACKS") && atoi(nico::env("NICO_SHADOWMAP_BACKS")) == 0);
+    return on;
+}
+
+}  // namespace
+
 void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
     uint8_t* dst = static_cast<uint8_t*>(layer_staging_.mapped);
     memcpy(dst, back, BACK_W * SCREEN_H * 4);

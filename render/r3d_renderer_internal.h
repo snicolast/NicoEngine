@@ -1,7 +1,8 @@
 // What the 3D renderer's own files (r3d_renderer.cpp and its parts,
 // r3d_*.cpp) share and no one else needs: the push constants' and the
 // atmosphere uniform's layouts (as the shaders have them), a few sizes and
-// formats, the passes' frame. Included by those files alone.
+// formats, the passes' frame. Included by those files alone; what only one
+// of them uses stays in that one.
 #pragma once
 
 #include "r3d_renderer.h"
@@ -114,28 +115,8 @@ struct AtmosphereUniform {
 // ground at a fine texel (at 220 units and 2048 texels the shadows without
 // ray tracing were blotchy and thin ones vanished)
 constexpr uint32_t SHADOW_SIZE = 4096;   // shadow map, square
-// The shadow map's casters include the world's polygons turned away from the
-// camera (R3DScene::backs), as the traced shadows' do: left out, about half
-// the scenery cast no shadow, and as the camera turned the hills' and
-// cliffs' sides came and went, their shadows sweeping over the road in
-// chunks (GitHub issue #131). Uploaded after the scene's vertices.
-// NICO_SHADOWMAP_BACKS=0: as before
-bool shadowmap_backs() {
-    static const bool on = !(nico::env("NICO_SHADOWMAP_BACKS") && atoi(nico::env("NICO_SHADOWMAP_BACKS")) == 0);
-    return on;
-}
 // The 3D pass's depth, with a stencil for the cars' patch (blob_)
 constexpr VkFormat DEPTH_STENCIL = VK_FORMAT_D32_SFLOAT_S8_UINT;
-
-VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
-    VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    ci.codeSize = bytes;
-    ci.pCode = code;
-    VkShaderModule m = VK_NULL_HANDLE;
-    if (VkResult r = vkCreateShaderModule(dev, &ci, nullptr, &m); r != VK_SUCCESS)
-        fprintf(stderr, "[vulkan] vkCreateShaderModule failed (%d)\n", int(r));
-    return m;
-}
 
 }  // namespace
 
@@ -147,8 +128,9 @@ struct R3DRenderer::ComposePush {
 };
 
 // Whether the vertices may go to the GPU's own memory (debugging aid:
-// NICO_VERTICES_SYSTEM_MEMORY keeps them in the system's, to compare)
-static bool vertices_in_gpu() {
+// NICO_VERTICES_SYSTEM_MEMORY keeps them in the system's, to compare).
+// inline: one answer for every file that asks (r3d_pipelines.cpp, r3d_uploads.cpp)
+inline bool vertices_in_gpu() {
     static const bool system_only = nico::env("NICO_VERTICES_SYSTEM_MEMORY") != nullptr;
     return !system_only;
 }

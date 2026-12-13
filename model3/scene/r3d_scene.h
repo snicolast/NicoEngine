@@ -30,7 +30,9 @@ public:
         draws_.begin(0);
         prev_ = {};
     }
-    void set_mesh_mode(model3_mesh::Mode mode) { mesh_mode_ = mode; }
+    // Game policy honours NICO_R3D_MESH. Tests can force a mode directly.
+    void set_mesh_default(model3_mesh::Mode mode) { mesh_options_ = model3_mesh::environment_options(mode); }
+    void set_mesh_mode(model3_mesh::Mode mode) { mesh_options_ = {mode, mode != model3_mesh::Mode::Off}; }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     const model3_mesh::DrawList& draw_list() const { return draws_; }
     void build(const R3DFrameState& state, R3DScene& out);
@@ -83,7 +85,7 @@ private:
     uint32_t color_table_ = 0x400;
     Mat coord_sys_{};
     model3_mesh::Corners prev_{};
-    model3_mesh::Mode mesh_mode_ = model3_mesh::environment_mode();
+    model3_mesh::Options mesh_options_ = model3_mesh::environment_options();
     model3_mesh::Cache meshes_;
     model3_mesh::DrawList draws_;
     std::unordered_set<uint32_t> visited_viewports_;

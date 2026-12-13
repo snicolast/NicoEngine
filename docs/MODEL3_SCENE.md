@@ -78,16 +78,31 @@ buffers are unchanged. A game using the kit's `scene` gets this code when
 rebuilt against this revision. A game with its own builder needs separate
 integration, even if it already shares `motion`.
 
-Set `NICO_R3D_MESH` before starting the host. The builder reads it once
-when constructed.
+Games opt in individually. In `game::setup_builder(R3DSceneBuilder& b)`
+in the game's `game_scene.h`, use this line for normal, silent replay:
+
+```cpp
+b.set_mesh_default(model3_mesh::Mode::Replay);
+```
+
+A custom builder can initialise its options with
+`model3_mesh::environment_options(model3_mesh::Mode::Replay)`. Use
+`options.mode` for decoding and call `draws.report(cache)` at the end of
+the frame if `options.diagnostics` is true. The kit reads the environment
+at construction and when setting the game default. Tests can still use
+`set_mesh_mode` to force a mode regardless of the environment.
+
+Set `NICO_R3D_MESH` before starting the host to override a game's default.
 
 | Value | Behaviour |
 | --- | --- |
-| Unset or `off` | Read the model directly each time. No mesh or draw list is populated. |
+| Unset or empty | Use the game default. Games without an opt-in still read directly. Normal replay keeps counters in memory and stays silent. |
+| `off` or an unknown value | Read the model directly each time. No mesh or draw list is populated. |
 | `check` | Keep drawing from the live read. Compare each cached polygon header, all four local corners, the polygon count and the end address with that read. A mismatch marks the draw as uncached and reports the first model and viewport for that frame on stderr. |
 | `replay` | Read local polygons from the cache on the CPU, then apply the current instance state and use the existing passes. Other models still use the live read. |
 
-For a live run, check stderr every 120 frames with draws and on mismatches.
+Explicit `check` and `replay` runs report on stderr every 120 frames with
+draws and on mismatches.
 Mesh count and hits are totals since the last VROM binding. Draw, RAM,
 fallback, checked and mismatch counts are per frame. In `check` look for
 nonzero checked counts, increasing hits and zero mismatches. Compare the

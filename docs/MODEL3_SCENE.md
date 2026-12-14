@@ -257,3 +257,24 @@ Check per-pass draws and captured output at matching scene and interpolation
 positions. Compare mean and p95 for vertex copy, upload, recording and GPU
 time. Include rain transitions, shadow backs, ray tracing and Motion Smooth
 off. The scene CSV alone cannot detect stale data in the mapped buffer.
+
+### Where the games stand (engine 6a291b6)
+
+The switch belongs to the program that owns the renderer. A module never
+sets it.
+
+- **TLW**: `LostWorld.exe` sets it to 1 at startup when it is unset
+  (TLW #307). `NICO_R3D_REUSE_UPLOADS=0` restores a copy on every image.
+  In the forest (3D frames 26441 to 27441) and Stage 4 polygon RAM
+  (11408 to 12408) ranges, alternating runs skipped about 52% of the
+  vertex and back-face bytes and halved `vertex_copy_ns`, with Motion
+  Smooth on or off. GPU times stayed within noise. CPU copies only, no
+  frame rate target.
+- **SWT**: `StarWarsTrilogy.exe` keeps its own renderer, so the switch
+  does not reach it. `nico_swt.dll` follows its host (SWT #196).
+- **LAM**: `nico_lam.dll` follows its host and keeps silent mesh replay
+  (LAM #13). Leave the switch unset for baseline measurements. The
+  LAM mission range skipped about 54% of those bytes when it was forced
+  on.
+- **NicoEngine.exe** leaves it off unless it is started with
+  `NICO_R3D_REUSE_UPLOADS=1`.

@@ -69,6 +69,28 @@ Both fill `prev` and return the visible and total counts of moved vertices.
 The history includes back faces, rejects excessive turns and allows twice
 the normal travel only for tracked scenery two ticks apart.
 
+### Experimental triangle index for vertex history (phase 3A)
+
+Set `NICO_R3D_MOTION_TRIANGLES=1` before starting the game or host to
+test the smaller index in `link_vertices`. Only `1` opts in. An unset
+variable or `0` keeps the original per-vertex index. The builder reads
+the switch at construction. Rebuild the game module with this header
+as well as the host. The separate `link_polygons` path is unchanged.
+
+The three low bits of a corner key run from 0 to 2 for the first triangle
+and 3 to 5 for the second triangle of a quad. Each triple needs one entry.
+A repeated face keeps the first occurrence of each triple across visible
+and back faces. If the stream includes an incomplete or reordered triple,
+the builder indexes every corner for that frame. The next frame reads
+whichever format was actually written. `indexed_triangles()` reports
+whether the last build stored a compact index.
+
+For an A/B run, keep mesh replay and upload reuse fixed and alternate
+`0` and `1` with a fresh `NICO_R3D_PROFILE` prefix for each run. Leave
+`NICO_R3D_PROFILE_VERTICES` unset. Compare `link_vertices_ns` and total
+`build_ns` on matching game frames. Verify hashes of current and previous
+positions and back faces with the same inputs, including skipped frames.
+
 ## Local Real3D meshes (phase 1)
 
 The kit builder can now keep a VROM model in local space across frames.

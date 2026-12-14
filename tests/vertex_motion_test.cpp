@@ -1,6 +1,8 @@
 // Exercise both Model 3 corner layouts without a renderer or game.
 #include "vertex_motion.h"
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d: %s\n", __LINE__, #x); return 1; } } while (0)
 
@@ -92,6 +94,61 @@ static int check_scenery() {
     return 0;
 }
 
+static bool triangles(const char* value) {
+#ifdef _WIN32
+    return _putenv_s("NICO_R3D_MOTION_TRIANGLES", value) == 0;
+#else
+    return setenv("NICO_R3D_MOTION_TRIANGLES", value, 1) == 0;
+#endif
+}
+
+static int check_triangles() {
+    CHECK(triangles("0"));
+    model3_motion::VertexMotion direct;
+    CHECK(triangles("1"));
+    model3_motion::VertexMotion compact;
+    Instances instances{{straight}};
+    uint64_t frame = 0;
+    auto compare = [&](std::vector<uint64_t> keys, std::vector<uint64_t> backs, bool grouped) -> int {
+        Scene a;
+        // Each occurrence has its own position, even for identical keys.
+        ++frame;
+        float x = float(frame);
+        for (size_t i = 0; i < keys.size(); ++i) a.vertices.push_back({{x++, 0, -200}});
+        for (size_t i = 0; i < backs.size(); ++i) a.backs.push_back({{x++, 0, -200}});
+        Scene b = a;
+        direct.rigid.begin_frame(frame, true);
+        compact.rigid.begin_frame(frame, true);
+        auto u = direct.link_vertices(a, instances, keys, backs, world);
+        auto v = compact.link_vertices(b, instances, keys, backs, world);
+        CHECK(!direct.indexed_triangles() && compact.indexed_triangles() == grouped);
+        CHECK(u.visible == v.visible && u.total == v.total);
+        for (size_t i = 0; i < keys.size(); ++i)
+            CHECK(!std::memcmp(a.vertices[i].prev, b.vertices[i].prev, sizeof(Vertex::prev)));
+        for (size_t i = 0; i < backs.size(); ++i)
+            CHECK(!std::memcmp(a.backs[i].prev, b.backs[i].prev, sizeof(Vertex::prev)));
+        return 0;
+    };
+    // The first triangle supplies 0..2, the first quad supplies 3..5.
+    // These keys can cross the boundary between visible and hidden faces.
+    CHECK(!compare({8,9,10}, {8,9,10,11,12,13,8,9,10,11,12,13}, true));
+    CHECK(!compare({8,9,10,11,12,13}, {8,9,10}, true));
+    // Break the sequence after one valid triple. Keep history in both
+    // directions across the fallback, including arbitrary corner numbers.
+    CHECK(!compare({8,9,10,13,11,12}, {14,15,9}, false));
+    CHECK(!compare({14,15,8,9}, {12}, false));
+    CHECK(!compare({8,9,10}, {11,12,13}, true));
+    CHECK(!compare({9,10,8}, {13,14,15}, false));
+    CHECK(!compare({8,9,10}, {11,12,13}, true));
+    CHECK(!compare({8,9,10,16,17,18}, {}, true));
+    CHECK(!compare({}, {}, false));
+    CHECK(!compare({}, {8,9,10}, true));
+    return 0;
+}
+
 int main() {
-    return check_pairs(false) || check_pairs(true) || check_scenery();
+    CHECK(triangles("0"));
+    CHECK(!check_pairs(false) && !check_pairs(true) && !check_scenery());
+    CHECK(triangles("1"));
+    return check_pairs(false) || check_pairs(true) || check_scenery() || check_triangles();
 }

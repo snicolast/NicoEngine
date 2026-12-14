@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -12,6 +14,8 @@
 namespace model3_motion {
 
 class VertexMotion {
+    enum class Layout { Vertices, Triangles, Polygons };
+
 public:
     RigidMotion rigid;
     struct Movement { size_t visible, total; };
@@ -22,10 +26,14 @@ public:
                            const std::vector<uint64_t>& backs, Scenery scenery) {
         const size_t drawn = scene.vertices.size();
         if (keys.size() != drawn || backs.size() != scene.backs.size()) return unpaired(scene);
-        index_.reset(drawn + scene.backs.size());
-        return link<false>(scene, instances, [&](size_t i) {
-            return i < drawn ? keys[i] : backs[i - drawn];
-        }, scenery);
+        const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
+        const size_t total = drawn + scene.backs.size();
+        if (triangle_index_) {
+            index_.build_triangles(total, key_at);
+            return link<Layout::Triangles>(scene, instances, key_at, scenery);
+        }
+        index_.reset(total);
+        return link<Layout::Vertices>(scene, instances, key_at, scenery);
     }
 
     // For large scenes with consecutive polygon corners (low three bits,
@@ -36,12 +44,21 @@ public:
         if (keys.size() != scene.vertices.size() + scene.backs.size()) return unpaired(scene);
         // Size for the actual number of faces, even for partial meshes.
         index_.reset(std::count_if(keys.begin(), keys.end(), [](uint64_t k) { return (k & 7) == 0; }));
-        const auto moving = link<true>(scene, instances, [&](size_t i) { return keys[i]; }, scenery);
+        const auto moving = link<Layout::Polygons>(scene, instances, [&](size_t i) { return keys[i]; }, scenery);
         previous_keys_.swap(keys);
         return moving;
     }
 
+    // Which index the last successful link_vertices call built for the next frame.
+    bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
+
 private:
+    static bool use_triangles() {
+        const char* value = std::getenv("NICO_R3D_MOTION_TRIANGLES");
+        return value && std::strcmp(value, "1") == 0;
+    }
+    bool triangle_index_ = use_triangles();
+
     // Open addressing, keeping both tables' storage between builds. A key
     // used more than once always refers to the first vertex that had it.
     struct Index {
@@ -49,8 +66,10 @@ private:
         std::vector<uint64_t> keys;
         std::vector<uint32_t> vertices;
         uint32_t mask = 0;
+        bool triangles = false;
 
         void reset(size_t count) {
+            triangles = false;
             size_t size = 1024;
             while (size < 2 * count) size *= 2;
             keys.resize(size);
@@ -72,10 +91,58 @@ private:
             }
         }
 
+        // The kit emits 0,1,2 and optionally 3,4,5. Index each triple
+        // separately: if a triangle and a quad share a key, corners 3..5
+        // belong to the first quad, even when the triangle came first.
+        template<class KeyAt>
+        void build_triangles(size_t count, KeyAt key_at) {
+            if (count && count % 3 == 0) {
+                reset(count / 3);
+                triangles = true;
+                for (size_t i = 0; i < count; i += 3) {
+                    const auto key = key_at(i);
+                    const auto corner = key & 7;
+                    if ((corner != 0 && corner != 3) || key_at(i + 1) != key + 1 || key_at(i + 2) != key + 2) {
+                        triangles = false;
+                        break;
+                    }
+                    insert(key, uint32_t(i));
+                }
+                if (triangles) return;
+            }
+            // Partial or reordered faces need the first occurrence of
+            // each exact key. Discard any partially built triangle table.
+            reset(count);
+            for (size_t i = 0; i < count; ++i) insert(key_at(i), uint32_t(i));
+        }
+
         uint32_t find(uint64_t key) const {
             return vertices.empty() ? empty : vertices[slot(key)];
         }
     };
+
+    // Neighbouring corners usually share one lookup. Cache the actual
+    // key since a turn or a rigid transform can skip individual corners.
+    struct TriangleLookup {
+        uint64_t last = ~uint64_t(0);
+        uint32_t first = Index::empty;
+
+        uint32_t find(const Index& previous, uint64_t key) {
+            // The previous frame may have needed the full index, even
+            // when the current one is regular (and vice versa).
+            if (!previous.triangles) return previous.find(key);
+            const auto corner = uint32_t(key & 7);
+            if (corner >= 6) return Index::empty;
+            const auto offset = corner % 3;
+            const auto base = key - offset;
+            if (base != last) {
+                first = previous.find(base);
+                last = base;
+            }
+            return first == Index::empty ? Index::empty : first + offset;
+        }
+    };
+
     Index index_, previous_;
     bool polygons_ = false;
     std::vector<uint64_t> previous_keys_;
@@ -113,15 +180,17 @@ private:
         previous_axes_.swap(axes_);
     }
 
-    template<bool Polygons, class Scene, class Instances, class KeyAt, class Scenery>
+    template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery>
     Movement link(Scene& scene, const Instances& instances, KeyAt key_at, Scenery scenery) {
         check_turns(instances);
         const size_t drawn = scene.vertices.size(), total = drawn + scene.backs.size();
-        if (polygons_ != Polygons) {
+        constexpr bool polygons = layout == Layout::Polygons;
+        if (polygons_ != polygons) {
             previous_.vertices.clear();
-            polygons_ = Polygons;
+            polygons_ = polygons;
         }
         Movement moving{};
+        TriangleLookup triangle;
         uint32_t last = 0;
         bool spin = false;
         const Transform* transform = nullptr;
@@ -129,8 +198,10 @@ private:
             auto& v = i < drawn ? scene.vertices[i] : scene.backs[i - drawn];
             std::memcpy(v.prev, v.pos, sizeof(v.pos));
             const uint64_t key = key_at(i);
-            const uint32_t corner = Polygons ? uint32_t(key & 7) : 0;
-            if (corner == 0) index_.insert(key, uint32_t(i));
+            const uint32_t corner = polygons ? uint32_t(key & 7) : 0;
+            if constexpr (layout != Layout::Triangles) {
+                if (corner == 0) index_.insert(key, uint32_t(i));
+            }
             const auto instance = uint32_t(key >> 32);
             if (i == 0 || instance != last) {
                 last = instance;
@@ -148,10 +219,11 @@ private:
                 if (std::memcmp(v.pos, v.prev, sizeof(v.pos)) != 0) moved();
                 continue;
             }
-            const auto was = previous_.find(key - corner);
+            const auto was = layout == Layout::Triangles ? triangle.find(previous_, key)
+                                                         : previous_.find(key - corner);
             if (was == Index::empty) continue;
             const size_t j = size_t(was) + corner;
-            if constexpr (Polygons) {
+            if constexpr (polygons) {
                 // A quad may now be a triangle, or be followed by another face.
                 if (j >= previous_keys_.size() || previous_keys_[j] != key) continue;
             }

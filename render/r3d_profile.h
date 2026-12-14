@@ -23,6 +23,7 @@ struct Image {
     uint64_t frame = 0, serial = 0, width = 0, height = 0;
     uint64_t vertices = 0, backs = 0, rain = 0, rt = 0;
     uint64_t record_ns = 0, upload_ns = 0, repeat_ns = 0;
+    uint64_t reused_bytes = 0, vertex_copy_ns = 0;
     uint32_t draws[size_t(Pass::Count)] = {};
     uint32_t repeats = 0;
     void count(Pass pass) { ++draws[size_t(pass)]; }
@@ -36,7 +37,8 @@ struct Image {
                 n(Pass::TransDepth), n(Pass::Trans), n(Pass::Blob), n(Pass::Rain), n(Pass::AO),
                 n(Pass::Alpha), n(Pass::Bloom), n(Pass::Shafts), n(Pass::Diffusion), n(Pass::Exposure),
                 n(Pass::Compose), repeats, record_ns, upload_ns, repeat_ns,
-                gpu.valid, gpu.total, gpu.uploads, gpu.rt, gpu.shadows, gpu.world, gpu.ao);
+                gpu.valid, gpu.total, gpu.uploads, gpu.rt, gpu.shadows, gpu.world, gpu.ao,
+                reused_bytes, vertex_copy_ns);
     }
 };
 
@@ -46,7 +48,8 @@ class RenderProfile {
             "frame,serial,width,height,vertex_bytes,back_bytes,rain_bytes,rt_bytes,draws,"
             "sky,shadow,probe,opaque_depth,opaque,trans_depth,trans,blob,rain,ao,alpha,bloom,shafts,"
             "diffusion,exposure,compose,repeat_draws,record_ns,upload_ns,repeat_ns,"
-            "gpu_valid,gpu_ns,gpu_uploads_ns,gpu_rt_ns,gpu_shadows_ns,gpu_world_ns,gpu_ao_ns");
+            "gpu_valid,gpu_ns,gpu_uploads_ns,gpu_rt_ns,gpu_shadows_ns,gpu_world_ns,gpu_ao_ns,"
+            "reused_bytes,vertex_copy_ns");
         return csv ? &csv : nullptr;
     }
     Csv* csv_ = output();

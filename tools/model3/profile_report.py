@@ -53,6 +53,13 @@ def show(path, first, last, warmup):
         if any(sum(r[k] for k in passes) != r["draws"] for r in rows):
             raise ValueError(f"{path} draw totals disagree with pass counters")
         print(f"GPU timestamps available for {sum(r['gpu_valid'] for r in rows)} images")
+        if "reused_bytes" in names:
+            written = sum(r["vertex_bytes"] + r["back_bytes"] for r in rows)
+            reused = sum(r["reused_bytes"] for r in rows)
+            hits = sum(r["reused_bytes"] > 0 for r in rows)
+            fraction = reused / (written + reused) if written + reused else 0
+            print(f"Scene vertices and backs   {hits} images reused   {written:,} bytes written   "
+                  f"{reused:,} bytes skipped ({fraction:.1%})")
     else:
         if any(r['mismatches'] for r in rows):
             print("WARNING  cache mismatches detected")

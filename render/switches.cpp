@@ -20,6 +20,7 @@ const std::vector<Switch>& switches() {
         {"NICO_NO_VSYNC", "LW_NO_VSYNC", "set: no adaptive vsync and no mailbox, as when the driver forces vsync off"},
         {"NICO_PIPELINE_THREADS", "", "1-4: limit threads building pipelines at start-up (1: serial)"},
         {"NICO_RT_ANY_GPU", "", "1: ray tracing on any graphics card that has it, integrated ones and those with no RT cores too"},
+        {"NICO_R3D_REUSE_UPLOADS", "", "1: reuse scene vertices between images of the same scene (experimental)"},
         // Timing
         {"NICO_GPU_TIME", "SR2_GPUTIME,LW_GPUTIME", "set: what each part of the frame takes on the GPU, in the console now and then"},
         {"NICO_GPU_LOG", "SR2_GPULOG", "file: the same, every frame, written to that file"},

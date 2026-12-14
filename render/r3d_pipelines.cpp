@@ -183,6 +183,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     // What the GPU reads every image (the vertices, several times a frame)
     // goes to its own memory when there is some the host can write
     // (NICO_VERTICES_SYSTEM_MEMORY: the system's, to compare)
+    vertex_upload_.invalidate();
     if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu())) return false;
     if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
         return false;

@@ -2,6 +2,7 @@
 #include "model3/scene/r3d_scene_profile.h"
 #include "model3/scene/r3d_world.h"
 #include "render/r3d_profile.h"
+#include "render/r3d_vertex_upload.h"
 
 #include <cstdio>
 #include <fstream>
@@ -48,6 +49,50 @@ static int runs() {
     return 0;
 }
 
+static int uploads() {
+    R3DVertexUpload upload;
+    R3DScene scene;
+    scene.vertices.resize(3);
+    scene.backs.resize(3);
+    scene.vertices[0].color = 17;
+    scene.vertices[2].prev[1] = 2.5f;
+    scene.backs[1].color = 33;
+    R3DVertex dst[7] = {};
+    dst[6].color = 88;   // reserved for generated rain
+    auto write = [&](uint64_t serial, size_t backs, bool allow = true) {
+        return upload.write(dst, &scene, serial, backs, allow);
+    };
+    CHECK(!write(0, 3));
+    CHECK(std::memcmp(dst, scene.vertices.data(), 3 * sizeof(R3DVertex)) == 0);
+    CHECK(std::memcmp(dst + 3, scene.backs.data(), 3 * sizeof(R3DVertex)) == 0);
+    CHECK(write(0, 3) && dst[6].color == 88);
+    // Same scene object, frame number and counts, new set_scene.
+    scene.vertices[0].color = 42;
+    CHECK(!write(1, 3) && dst[0].color == 42);
+    CHECK(write(1, 3));
+    CHECK(!write(1, 0));
+    dst[4].color = 0;   // generated rain occupied the old back range
+    CHECK(!write(1, 3) && dst[4].color == 33);
+    CHECK(write(1, 3));
+    // Disabled or about to fade the game's rain. Never retain patched colours.
+    CHECK(!write(1, 3, false));
+    dst[0].color = 0;
+    CHECK(!write(1, 3, false) && dst[0].color == 42);
+    dst[0].color = 0;
+    CHECK(!write(1, 3) && dst[0].color == 42);
+    CHECK(write(1, 3));
+    upload.invalidate();   // buffer grew for rain, same serial
+    dst[0].color = 0;
+    CHECK(!write(1, 3) && dst[0].color == 42);
+    CHECK(!upload.write(nullptr, nullptr, 1, 0, true));
+    CHECK(!write(1, 3));
+    scene.vertices.resize(2);
+    CHECK(!write(1, 3) && dst[3].color == 33);
+    scene.vertices.clear();
+    CHECK(!write(1, 0));
+    return 0;
+}
+
 static int images() {
     using namespace nico::profile;
     CHECK(elapsed_ticks(0xfffffff0, 3, 32) == 19);
@@ -59,6 +104,7 @@ static int images() {
     log.resolve();   // no previous image
     auto* image = log.begin(42, 7, 800, 600);
     image->vertices = 2048;
+    image->vertex_copy_ns = 101;
     image->count(Pass::Opaque);
     image->count(Pass::Trans);
     image->count(Pass::Trans);
@@ -67,6 +113,7 @@ static int images() {
     log.resolve({1234, 1, 2, 3, 4, 5, true});
     log.resolve();
     image = log.begin(42, 7, 640, 480);   // another image of the same game frame
+    image->reused_bytes = 2048;
     image->count(Pass::Compose);
     log.end();
     log.resolve();   // no timestamps available
@@ -91,6 +138,8 @@ static int images() {
         };
         CHECK(column("frame") == 42 && column("width") == (i ? 640 : 800));
         CHECK(column("vertex_bytes") == (i ? 0 : 2048));
+        CHECK(column("reused_bytes") == (i ? 2048 : 0));
+        CHECK(column("vertex_copy_ns") == (i ? 0 : 101));
         CHECK(column("draws") == (i ? 1 : 3) && column("trans") == (i ? 0 : 2));
         CHECK(column("repeat_draws") == 1 - i && column("compose") == i);
         CHECK(column("gpu_valid") == 1 - i && column("gpu_ns") == (i ? 0 : 1234));
@@ -100,5 +149,5 @@ static int images() {
 }
 
 int main() {
-    return runs() || images();
+    return runs() || uploads() || images();
 }

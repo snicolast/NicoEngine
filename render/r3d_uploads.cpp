@@ -356,27 +356,34 @@ void R3DRenderer::record_uploads(const Frame& f) {
     size_t total = vcount + nbacks + rain_vertices_.size();
     if (total * sizeof(R3DVertex) > vertices_.size) {
         vkDeviceWaitIdle(dev_);
+        vertex_upload_.invalidate();
         destroy_buffer(vertices_);
         create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu());
     }
-    if (vcount) memcpy(vertices_.mapped, scene_->vertices.data(), vcount * sizeof(R3DVertex));
-    if (nbacks)
-        memcpy(static_cast<R3DVertex*>(vertices_.mapped) + vcount, scene_->backs.data(), nbacks * sizeof(R3DVertex));
+    static const bool reuse = [] {
+        const char* value = nico::env("NICO_R3D_REUSE_UPLOADS");
+        return value && std::strcmp(value, "1") == 0;
+    }();
+    const float keep = 1.0f - rain_.amount();
+    const bool patch = vcount && keep < 1.0f && !rain_.game_streaks().empty();
+    R3DVertex* mapped = static_cast<R3DVertex*>(vertices_.mapped);
+    const auto start = f.profile ? nico::profile::now() : 0;
+    const bool reused = vertex_upload_.write(mapped, scene_, scene_serial_, nbacks, reuse && !patch);
     backs_uploaded_ = nbacks;
     if (f.profile) {
-        f.profile->vertices = vcount * sizeof(R3DVertex);
-        f.profile->backs = nbacks * sizeof(R3DVertex);
+        f.profile->vertex_copy_ns = nico::profile::now() - start;
+        f.profile->vertices = reused ? 0 : vcount * sizeof(R3DVertex);
+        f.profile->backs = reused ? 0 : nbacks * sizeof(R3DVertex);
+        f.profile->reused_bytes = reused ? (vcount + nbacks) * sizeof(R3DVertex) : 0;
         f.profile->rain = rain_vertices_.size() * sizeof(R3DVertex);
     }
-    // Our rain (fx_rain) after them
-    R3DVertex* mapped = static_cast<R3DVertex*>(vertices_.mapped);
+    // Our rain (fx_rain) changes with interpolation even on a reuse hit.
     if (!rain_vertices_.empty())
         memcpy(mapped + vcount + nbacks, rain_vertices_.data(), rain_vertices_.size() * sizeof(R3DVertex));
     // The game's own rain (Material::Rain) fades out as ours comes in. Its
     // colours come from the scene (the buffer is write-combined memory, slow
     // to read back)
-    const float keep = 1.0f - rain_.amount();
-    if (vcount && keep < 1.0f)
+    if (patch)
         for (uint32_t first : rain_.game_streaks())
             for (uint32_t k = first; k < first + 3 && k < vcount; k++) {
                 uint32_t color = scene_->vertices[k].color;

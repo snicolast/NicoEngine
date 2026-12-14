@@ -20,6 +20,7 @@
 #include "r3d_rain.h"
 #include "r3d_scene.h"
 #include "r3d_shelter.h"
+#include "r3d_vertex_upload.h"
 #include "r3d_weather.h"
 #include "image_io.h"
 #include "lamp_turns.h"
@@ -640,6 +641,7 @@ private:
     uint64_t scene_serial_ = 0, drawn_serial_ = 0, jitter_index_ = 0;
     float drawn_interp_ = 1.0f;   // interpolation of the previously displayed image
     Buffer texture_staging_, layer_staging_, vertices_;
+    R3DVertexUpload vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;
     float haze_color_[3] = {0.6f, 0.66f, 0.64f};   // horizon colour, eased from frame to frame

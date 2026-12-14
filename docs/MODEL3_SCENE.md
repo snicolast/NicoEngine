@@ -229,3 +229,31 @@ Stage 4 with polygon RAM. Check one image against a Vulkan capture when
 available. Compare opaque pass counts with the number of candidates.
 The current renderer can already draw an entire viewport's opaque range
 in one call per pass. A per-model path could increase that count.
+
+## Reusing the scene vertex buffer between images (phase 2A)
+
+Set `NICO_R3D_REUSE_UPLOADS=1` before launch to test the renderer with
+Motion Smooth. Any other value or an unset variable keeps the original
+copies. This works independently of mesh replay and profiling.
+
+The renderer writes the expanded scene vertices and shadow backs once
+per scene serial. Interpolated images can read that same range. A new
+`set_scene` always starts a new serial, even for a repeated frame number.
+Keep the supplied scene immutable until the next call. An empty scene,
+a buffer allocation or a change of range sizes invalidates reuse.
+Generated rain still gets fresh vertices after the scene. An image that
+edits the game's rain colours forces a full copy, as does the next clean
+image. Ray tracing, 2D uploads, draw order and interpolation stay separate.
+
+Compare alternating runs of the same build with the switch unset and set.
+Use a different `NICO_R3D_PROFILE` prefix each time. In the render CSV,
+`vertex_bytes` and `back_bytes` count actual writes. On a hit both are
+zero and `reused_bytes` counts the bytes skipped. The report computes the
+share skipped over these three columns alone. `vertex_copy_ns` measures
+the CPU decision and any copies of these two ranges inside `upload_ns`.
+A hit still includes timer overhead.
+
+Check per-pass draws and captured output at matching scene and interpolation
+positions. Compare mean and p95 for vertex copy, upload, recording and GPU
+time. Include rain transitions, shadow backs, ray tracing and Motion Smooth
+off. The scene CSV alone cannot detect stale data in the mapped buffer.

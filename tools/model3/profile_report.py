@@ -6,6 +6,27 @@ from pathlib import Path
 from statistics import fmean
 
 
+POST_WALK = ("world_track_ns", "viewport_sort_ns", "letterbox_ns", "hud_ns", "texture_pack_ns",
+             "pair_copies_ns", "rigid_ns", "link_vertices_ns", "post_other_ns")
+
+
+def stages(path, rows):
+    # Older captures only recorded the walk. Keep them usable as baselines.
+    if not any(k in rows[0] for k in POST_WALK):
+        return
+    if not all(k in rows[0] for k in POST_WALK):
+        raise ValueError(f"{path} has incomplete scene stage columns")
+    for r in rows:
+        if r["walk_ns"] + sum(r[k] for k in POST_WALK) != r["build_ns"]:
+            raise ValueError(f"{path} scene stages disagree with build_ns at frame {r['frame']}")
+    total = sum(r["build_ns"] for r in rows)
+    if not total:
+        return
+    costs = [(sum(r[k] for r in rows), k) for k in POST_WALK]
+    print(f"After walk   {sum(ns for ns, _ in costs) / total:.1%} of build time")
+    print("  ".join(f"{k[:-3]} {ns / total:.1%}" for ns, k in sorted(costs, reverse=True) if ns))
+
+
 def show(path, first, last, warmup):
     with path.open(encoding="ascii", newline="") as f:
         reader = csv.DictReader(f)
@@ -46,6 +67,7 @@ def show(path, first, last, warmup):
             print("Direct mode present. Cache and grouping counts only cover check/replay.")
         if any(r["vertex_blocks"] for r in rows):
             print("Detailed vertex timing active. Clock overhead affects CPU times.")
+        stages(path, rows)
     print(f"{'metric':24} {'mean':>12} {'p50':>12} {'p95':>12} {'p99':>12}")
     for k in names:
         if k in ("frame", "serial", "mode", "gpu_valid", "cache_hits", "cache_meshes"):

@@ -9,6 +9,8 @@
 #include <cstring>
 #include <cstdio>
 
+using model3_mesh::BuildStage;
+
 namespace {
 
 using std::uint32_t;
@@ -86,12 +88,23 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     viewport(0x800000, 0);
     profile_.walked();
     const bool tracked = world_.track(viewport_instances_, out);
+    profile_.end_stage(BuildStage::World);
     // Draw order: priority 0..3, list order within a priority
     std::stable_sort(out.viewports.begin(), out.viewports.end(),
                      [](const R3DViewport& a, const R3DViewport& b) { return a.priority < b.priority; });
-    if (remove_letterbox_) r3d_strip_letterbox(out);
-    if (hud_edges_) r3d_anchor_hud(out);
-    if (pack_ && texture_ram_ && pack_->active()) apply_texture_pack(out);
+    profile_.end_stage(BuildStage::Sort);
+    if (remove_letterbox_) {
+        r3d_strip_letterbox(out);
+        profile_.end_stage(BuildStage::Letterbox);
+    }
+    if (hud_edges_) {
+        r3d_anchor_hud(out);
+        profile_.end_stage(BuildStage::Hud);
+    }
+    if (pack_ && texture_ram_ && pack_->active()) {
+        apply_texture_pack(out);
+        profile_.end_stage(BuildStage::Textures);
+    }
     link_previous(out, tracked);
     profile_.finish(mesh_options_.mode, draws_, meshes_, viewport_instances_, out);
     if (mesh_options_.diagnostics) draws_.report(meshes_);
@@ -184,15 +197,18 @@ void R3DSceneBuilder::pair_copies() {
 // blending their vertices in a straight line folds the polygons.
 void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
     pair_copies();
+    profile_.end_stage(BuildStage::Copies);
     motion_.rigid.begin_frame(out.frame, tracked);
     for (const auto& v : out.viewports) {
         if (!v.world || v.build_index >= viewport_instances_.size()) continue;
         for (const auto& in : viewport_instances_[v.build_index])
             if (in.lod) motion_.rigid.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
     }
+    profile_.end_stage(BuildStage::Rigid);
     out.moving = motion_.link_vertices(out, viewport_instances_, keys_, back_keys_, [](const R3DVertex& v) {
         return (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
     }).total;
+    profile_.end_stage(BuildStage::Link);
 }
 
 // Marks every textured triangle with its replacement slot (0 = none)

@@ -203,6 +203,36 @@ uncached VROM. `cache_meshes` and `cache_hits` are cumulative since binding.
   attributes. `vertex_blocks` counts timed loops and `vertex_ns` sums them.
   This adds two clock reads per polygon and biases the timing of short loops.
 
+### Timing the work after the scene walk (phase 2B)
+
+The normal scene profile includes the following CPU intervals. Each stage
+ends at a single clock reading. Builders can run the stages in different
+orders. A skipped stage contributes zero. These intervals include timer
+overhead, so very short stages can be close to the clock resolution.
+
+| Column | Work |
+| --- | --- |
+| `world_track_ns` | Track world geometry and camera pose |
+| `viewport_sort_ns` | Stable priority sort of viewports |
+| `letterbox_ns` | Strip cinematic bars |
+| `hud_ns` | Anchor the HUD, including viewport splits where applicable |
+| `texture_pack_ns` | Resolve replacement slots for triangles |
+| `pair_copies_ns` | Match repeated model instances and update their keys |
+| `rigid_ns` | Begin rigid tracking and observe LOD instances |
+| `link_vertices_ns` | Link previous positions for visible and back vertices, including the index and history |
+| `post_other_ns` | Time from the last mark to the end of the build |
+
+For each build, the nine intervals plus `walk_ns` must sum to `build_ns`.
+The report checks every selected row and ranks the intervals by their
+share of total build time. It also reads older CSVs without the breakdown.
+Compare the means and p95 of individual stages. Percentiles of different
+stages can come from different frames and do not add up.
+
+A custom builder that only calls `walked()` and `finish()` attributes the
+entire remainder to `post_other_ns`. Rebuild that game with the stage marks
+in its own builder. Use the normal profiler without detailed vertex timing
+for these comparisons. Keep headless and windowed measurements separate.
+
 ### Renderer rows
 
 One row per full Vulkan recording. Multiple images can share a game `frame`

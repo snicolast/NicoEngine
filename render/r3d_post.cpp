@@ -202,7 +202,7 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
             const float spread = st.from == &glow_ ? float(f.out_w) / float(f.full_w) : st.spread;
             float bp[4] = {1.0f / float(st.from->w), 1.0f / float(st.from->h), st.mode, spread};
             vkCmdPushConstants(cmd, bloom_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), bp);
-            vkCmdDraw(cmd, 3, 1, 0, 0);
+            f.draw(nico::profile::Pass::Bloom, 3);
             if (st.mode == 0 && sky_glow > 0) {
                 // The sky as the composition shows it (the game's or its replacement,
                 // with the fogs, minus what the 3D covers): its brightest part
@@ -211,7 +211,7 @@ void R3DRenderer::record_bloom(const Frame& f, const ComposePush& pc) {
                 ComposePush gp = reduced(pc, *st.to);
                 gp.sky[1] = sky_glow;   // glow mode
                 vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(gp), &gp);
-                vkCmdDraw(cmd, 3, 1, 0, 0);
+                f.draw(nico::profile::Pass::Bloom, 3);
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_);
             }
             vkCmdEndRendering(cmd);
@@ -233,7 +233,7 @@ void R3DRenderer::record_light_shafts(const Frame& f, const ComposePush& pc, boo
         ComposePush mp = reduced(pc, rays_a_);
         mp.sky[3] = 1;   // mask mode
         vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(mp), &mp);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::Shafts, 3);
         vkCmdEndRendering(cmd);
         transition(cmd, rays_a_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         // ... smeared towards the sun
@@ -242,7 +242,7 @@ void R3DRenderer::record_light_shafts(const Frame& f, const ComposePush& pc, boo
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_layout_, 0, 1, &rays_set_, 0, nullptr);
         float rp[4] = {sun_uv_[0], sun_uv_[1], 0.5f * std::min(rays_strength_, 2.0f) * sun_light_, 0};
         vkCmdPushConstants(cmd, bloom_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rp), rp);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::Shafts, 3);
         vkCmdEndRendering(cmd);
         transition(cmd, rays_b_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     } else if (rays_b_.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
@@ -261,7 +261,7 @@ void R3DRenderer::record_diffusion(const Frame& f, const ComposePush& pc) {
         dp.sky[3] = 3;       // scene mode
         dp.effects[0] = 0;   // (no diffusion of the diffusion)
         vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(dp), &dp);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::Diffusion, 3);
         vkCmdEndRendering(cmd);
         transition(cmd, diff_a_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, bloom_);
@@ -272,7 +272,7 @@ void R3DRenderer::record_diffusion(const Frame& f, const ComposePush& pc) {
                                     nullptr);
             float bp[4] = {1.0f / float(to.w), 1.0f / float(to.h), pass == 0 ? 1.0f : 2.0f, 3.0f};
             vkCmdPushConstants(cmd, bloom_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), bp);
-            vkCmdDraw(cmd, 3, 1, 0, 0);
+            f.draw(nico::profile::Pass::Diffusion, 3);
             vkCmdEndRendering(cmd);
             transition(cmd, to, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
@@ -307,7 +307,7 @@ void R3DRenderer::record_exposure(const Frame& f, const ComposePush& pc) {
         ep.sky[3] = 2;   // measure mode
         ep.sky[1] = scene_ ? scene_->exposure_average : 0.0f;   // (a scene that says its own)
         vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ep), &ep);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::Exposure, 3);
         vkCmdEndRendering(cmd);
         transition(cmd, exposure_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
@@ -335,6 +335,6 @@ void R3DRenderer::record_compose(const Frame& f, const ComposePush& pc, VkImageV
     VkRect2D all{{0, 0}, extent};
     vkCmdSetScissor(cmd, 0, 1, &all);
     vkCmdPushConstants(cmd, compose_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    f.draw(nico::profile::Pass::Compose, 3);
     vkCmdEndRendering(cmd);
 }

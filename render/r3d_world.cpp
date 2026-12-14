@@ -37,7 +37,7 @@ void R3DRenderer::record_sky_fields(const Frame& f) {
     vkCmdSetScissor(cmd, 0, 1, &ri.renderArea);
     float sp[4] = {drift, 0, 0, 0};
     vkCmdPushConstants(cmd, sky_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(sp), sp);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    f.draw(nico::profile::Pass::Sky, 3);
     vkCmdEndRendering(cmd);
     transition(cmd, sky_fields_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
@@ -65,6 +65,7 @@ void R3DRenderer::record_ray_tracing(const Frame& f) {
         w.pBufferInfo = &cut;
         vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
     }
+    if (f.profile) f.profile->rt = rt_.upload_bytes();
     rt_.record(f.cmd);
 }
 
@@ -119,10 +120,10 @@ void R3DRenderer::record_shadows(const Frame& f) {
             pc.fog_color[3] = -1.0f;
             vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(pc), &pc);
-            vkCmdDraw(cmd, v.opaque_count, 1, v.opaque_first, 0);
+            f.draw(nico::profile::Pass::Shadow, v.opaque_count, v.opaque_first);
             // (the world's back faces too: shadowmap_backs, r3d_uploads.cpp)
             if (v.world && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
-                vkCmdDraw(cmd, v.back_count, 1, uint32_t(vcount + v.back_first), 0);
+                f.draw(nico::profile::Pass::Shadow, v.back_count, uint32_t(vcount + v.back_first));
         }
         vkCmdEndRendering(cmd);
         transition(cmd, shadow_map_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -284,7 +285,7 @@ void R3DRenderer::record_car_probes(const Frame& f) {
     vkCmdSetViewport(cmd, 0, 1, &pv);
     VkRect2D pr{{0, 0}, {car_probe_.w, car_probe_.h}};
     vkCmdSetScissor(cmd, 0, 1, &pr);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    f.draw(nico::profile::Pass::Probe, 3);
     vkCmdEndRendering(cmd);
     transition(cmd, car_probe_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
@@ -490,10 +491,10 @@ void R3DRenderer::record_world(const Frame& f) {
                         return (x.flags & (R3D_WORLD | R3D_LUMINOUS | R3D_TEXTURED)) == (R3D_WORLD | R3D_LUMINOUS) &&
                                (x.color & 0x00FFFFFFu) == 0 && (x.color >> 24) < 255;
                     };
-                    auto draw_runs = [&](VkPipeline other, VkPipeline blob) {
+                    auto draw_runs = [&](VkPipeline other, VkPipeline blob, nico::profile::Pass kind) {
                         if (!v.world) {
                             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, other);
-                            vkCmdDraw(cmd, count, 1, v.trans_first, 0);
+                            f.draw(kind, count, v.trans_first);
                             return;
                         }
                         uint32_t end = std::min<uint32_t>(v.trans_first + count, uint32_t(vs.size()));
@@ -504,7 +505,7 @@ void R3DRenderer::record_world(const Frame& f) {
                             b = std::min(b, end);
                             if (VkPipeline p = here ? blob : other) {
                                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
-                                vkCmdDraw(cmd, b - a, 1, a, 0);
+                                f.draw(here ? nico::profile::Pass::Blob : kind, b - a, a);
                             }
                             a = b;
                         }
@@ -514,7 +515,7 @@ void R3DRenderer::record_world(const Frame& f) {
                         pd.quality[0] = -1000.0f;
                         vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                            0, sizeof(pd), &pd);
-                        draw_runs(trans_depth_, VK_NULL_HANDLE);
+                        draw_runs(trans_depth_, VK_NULL_HANDLE, nico::profile::Pass::TransDepth);
                         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_);
                     }
                     vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
@@ -522,17 +523,17 @@ void R3DRenderer::record_world(const Frame& f) {
                     if (pass == 0) {
                         if (prepass) {   // its depth, then its colour where that depth is its own
                             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_prepass_);
-                            vkCmdDraw(cmd, count, 1, v.opaque_first, 0);
+                            f.draw(nico::profile::Pass::OpaqueDepth, count, v.opaque_first);
                             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_shaded_);
                         }
-                        vkCmdDraw(cmd, count, 1, v.opaque_first, 0);
+                        f.draw(nico::profile::Pass::Opaque, count, v.opaque_first);
                         continue;
                     }
-                    draw_runs(translucent_, blob_);
+                    draw_runs(translucent_, blob_, nico::profile::Pass::Trans);
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_);
                     // Our rain falls among the world's see-through surfaces
                     if (rain_here)
-                        vkCmdDraw(cmd, uint32_t(rain_vertices_.size()), 1, uint32_t(f.vcount + backs_uploaded_), 0);
+                        f.draw(nico::profile::Pass::Rain, uint32_t(rain_vertices_.size()), uint32_t(f.vcount + backs_uploaded_));
                 }
             }
             i = j;
@@ -642,7 +643,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
         VkRect2D fr{{0, 0}, {tw, th}};
         vkCmdSetScissor(cmd, 0, 1, &fr);
         vkCmdPushConstants(cmd, ao_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ap), ap);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::AO, 3);
         vkCmdEndRendering(cmd);
     };
     ao_.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // fully rewritten
@@ -689,7 +690,7 @@ void R3DRenderer::record_world_depth(const Frame& f, const R3DViewport& w, bool 
                              ao_hist_valid_ ? ao_prev_h_ : float(out_h), images, ao_hist_valid_ ? 0.0f : 1.0f, 0.1f,
                              show_env && atoi(show_env) != 0 ? 1.0f : 0.0f};
         vkCmdPushConstants(cmd, ao_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hp), hp);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
+        f.draw(nico::profile::Pass::AO, 3);
         vkCmdEndRendering(cmd);
         transition(cmd, hist, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         transition(cmd, meta, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -743,7 +744,7 @@ void R3DRenderer::record_alpha(const Frame& f) {
     float p[8] = {1.0f / float(f.full_w), 1.0f / float(f.full_h), alpha_history_valid_ ? 0.0f : 1.0f, 0.1f,
                   float(f.out_w) / float(f.full_w), float(f.out_h) / float(f.full_h), 0.0f, 0.0f};
     vkCmdPushConstants(cmd, alpha_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(p), p);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    f.draw(nico::profile::Pass::Alpha, 3);
     vkCmdEndRendering(cmd);
     transition(cmd, alpha_out_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     transition(cmd, alpha_history_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

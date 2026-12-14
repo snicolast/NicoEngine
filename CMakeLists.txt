@@ -935,6 +935,10 @@ if(NICO_TESTS)
         ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_screen.cpp ${scene_kit}/r3d_world.cpp model3/board/r3d_memory.cpp)
     target_include_directories(model3_mesh_test PRIVATE ${scene_kit} model3/motion model3/board frame ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME model3_mesh COMMAND model3_mesh_test)
+    add_executable(r3d_profile_test tests/r3d_profile_test.cpp)
+    target_include_directories(r3d_profile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME r3d_profile COMMAND r3d_profile_test)
+    set_tests_properties(r3d_profile PROPERTIES ENVIRONMENT "NICO_R3D_PROFILE=r3d_profile_test")
     # Scene builder and 2D layers on synthetic frames (image I/O uses Windows).
     if(WIN32)
         add_executable(model3_scene_test tests/model3_scene_test.cpp ${scene_kit}/r3d_mesh.cpp ${scene_kit}/r3d_scene.cpp ${scene_kit}/r3d_world.cpp

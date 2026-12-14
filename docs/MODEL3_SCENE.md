@@ -143,3 +143,89 @@ VROM without rebinding and expects two mismatches on that frame.
 Validate with a live kit game and a custom builder, then measure VROM
 coverage and the cost of replay. Geometry residency on the GPU, dynamic
 RAM invalidation and editor entities are later steps.
+
+## Measuring the scene and renderer (phase 1.5)
+
+Set `NICO_R3D_PROFILE` to a **file prefix** before starting a Release build.
+Use an existing writable directory and a different prefix for each game and
+run. The writer replaces the two CSV files for that prefix. With the variable
+unset or empty there are no profiling files, clock reads for these metrics,
+or run analysis. This switch does not change the mesh mode.
+
+For example, in CMD in the game directory:
+
+```bat
+set "NICO_R3D_PROFILE=D:\runs\forest"
+set "NICO_R3D_MESH="
+LostWorld.exe
+```
+
+For a module, start the updated engine host with the updated module in the
+same environment. The scene writer lives in the game module and the image
+writer in the host. A headless scene benchmark only needs the first file.
+Each file contains a header and integer samples. After a normal exit, from
+the engine checkout, run for example:
+
+```bat
+python tools/model3/profile_report.py D:\runs\forest.scene.csv D:\runs\forest.render.csv --warmup 300
+```
+
+Use `--first` and `--last` for inclusive **3D frame** numbers. Warmup then
+skips rows independently in each file. For an exact shared range with
+Motion Smooth use the frame limits alone. Keep resolution, camera, motion,
+weather, shadows and ray tracing fixed. Compare with an unprofiled run too.
+Profiling adds clock reads, analysis and file I/O. These timings cannot
+establish a change to the player's FPS.
+
+### Scene rows
+
+One row per build. `mode` is 0 for direct, 1 for check and 2 for replay.
+`instances` counts the original model records, including those without visible
+vertices. In direct mode there is no draw list, so cache and run metrics are
+unavailable (zero). `ram` counts polygon RAM in all modes. `fallback` is
+uncached VROM. `cache_meshes` and `cache_hits` are cumulative since binding.
+
+- `cached`, `unique_meshes` and `repeated` count references with valid cache
+  IDs, distinct IDs this frame, and their difference. A hit from an earlier
+  frame alone does not indicate reuse within this frame.
+- `opaque_candidates` counts cached records with opaque vertices and no
+  translucent vertices. A run needs at least two adjacent candidates with
+  the same mesh, viewport, page, texture offsets, colour table and alpha.
+  Any other record breaks the run. `runs` counts such sequences, `grouped`
+  counts all instances in them, and `longest` is zero when there is none.
+  These are candidates before HUD splitting, per-face visibility, renderer
+  materials and pass selection. Never interpret them as saved Vulkan draws.
+- `build_ns` covers the builder before CSV analysis. It includes `walk_ns`
+  (scene graph traversal), which includes `models_ns` (model processing
+  including lookup, decoding, transformation and emission). Do not add them.
+  For a separate detailed run set `NICO_R3D_PROFILE_VERTICES=1` to time
+  each polygon's vertex loop, including positions, normals, UVs and copying
+  attributes. `vertex_blocks` counts timed loops and `vertex_ns` sums them.
+  This adds two clock reads per polygon and biases the timing of short loops.
+
+### Renderer rows
+
+One row per full Vulkan recording. Multiple images can share a game `frame`
+and scene `serial`. Keep their timings separate from builder samples.
+The previous image is resolved on the next recording or at shutdown,
+without a new GPU wait. `gpu_valid=0` means unavailable. GPU times reuse
+the renderer's existing timestamps. `gpu_world_ns` excludes AO.
+`gpu_uploads_ns` includes sky fields. `gpu_ns` runs through composition.
+
+- `draws` counts the renderer's own vkCmdDraw calls, split by pass from
+  `sky` to `compose`. Excludes external DLSS work, the editor UI and
+  acceleration structure commands. Composition-only repeats contribute
+  `repeat_draws` and `repeat_ns` separately to the preceding full image.
+- `vertex_bytes`, `back_bytes` and `rain_bytes` are vertex data written
+  to mapped buffers. `rt_bytes` covers ray tracing geometry and instance
+  writes during preparation, including refits. Excludes resource allocation,
+  textures and 2D layers. These are payload sizes, not measured bus traffic.
+- `record_ns` times CPU command recording after target sizing and previous
+  GPU results, excluding presentation and pacing. `upload_ns` is its upload
+  section including texture and layer commands. The report converts ns to ms.
+
+Start with a busy scene in LAM, the forest in TLW and a section of TLW
+Stage 4 with polygon RAM. Check one image against a Vulkan capture when
+available. Compare opaque pass counts with the number of candidates.
+The current renderer can already draw an entire viewport's opaque range
+in one call per pass. A per-model path could increase that count.

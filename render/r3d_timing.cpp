@@ -4,11 +4,22 @@
 #include "r3d_renderer_internal.h"
 
 // The previous frame is done (one frame in flight): its times are added up
-void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
-    if (!gpu_times_ || !gpu_pending_) return;
+void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
     uint64_t t[GPU_MARKS];
-    if (vkGetQueryPoolResults(dev_, gpu_times_, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+    if (!gpu_times_ || !gpu_pending_ ||
+        vkGetQueryPoolResults(dev_, gpu_times_, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+        profile_.resolve();   // never block or carry this sample over to another image
         return;
+    }
+    if (profile_.enabled()) {
+        const auto ns = [&](GpuMark a, GpuMark b) {
+            return uint64_t(double(nico::profile::elapsed_ticks(t[a], t[b], profile_.timestamp_bits)) * timestamp_period_);
+        };
+        profile_.resolve({ns(GPU_START, GPU_COMPOSE), ns(GPU_START, GPU_UPLOADS), ns(GPU_UPLOADS, GPU_RT),
+                          ns(GPU_RT, GPU_SHADOWS), ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD),
+                          ns(GPU_AO_FROM, GPU_AO_TO), profile_.timestamp_bits != 0});
+    }
+    if (last) return;
     auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
     double total = ms(GPU_START, GPU_COMPOSE);
     update_dynamic_scale(total);

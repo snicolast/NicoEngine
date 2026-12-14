@@ -138,6 +138,15 @@ inline bool vertices_in_gpu() {
 // What every pass of a frame needs
 struct R3DRenderer::Frame {
     VkCommandBuffer cmd;
+    nico::profile::Image* profile = nullptr;
+    bool repeat = false;
+    void draw(nico::profile::Pass pass, uint32_t count, uint32_t first = 0) const {
+        if (profile) {
+            if (repeat) ++profile->repeats;
+            else profile->count(pass);
+        }
+        vkCmdDraw(cmd, count, 1, first, 0);
+    }
     VkExtent2D extent;       // the window
     ScreenLayout lay;        // placement of the game screen in it
     uint32_t out_w, out_h;   // internal 3D resolution: what is drawn this image

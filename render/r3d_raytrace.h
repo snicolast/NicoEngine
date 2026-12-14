@@ -87,6 +87,8 @@ public:
         uint32_t builds = 0, refits = 0, kept = 0;
         double cpu_ms = 0;
     };
+    // Host writes for the last prepare() and set_fixed(), excluding allocation.
+    uint64_t upload_bytes() const { return upload_bytes_; }
     Work take_work() {
         Work w = work_;
         work_ = Work{};
@@ -104,6 +106,7 @@ public:
     }
 
 private:
+    uint64_t upload_bytes_ = 0;
     struct Buffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;

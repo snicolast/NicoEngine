@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "r3d_state.h"
+#include "r3d_scene_profile.h"
 #include "r3d_draw_list.h"
 #include "r3d_world.h"
 #include "vertex_motion.h"
@@ -88,6 +89,7 @@ private:
     model3_mesh::Options mesh_options_ = model3_mesh::environment_options();
     model3_mesh::Cache meshes_;
     model3_mesh::DrawList draws_;
+    model3_mesh::SceneProfile profile_;
     std::unordered_set<uint32_t> visited_viewports_;
     bool remove_letterbox_ = false;
     // Interpolation: every vertex gets a key (scene path + model instance +

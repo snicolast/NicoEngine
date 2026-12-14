@@ -203,6 +203,35 @@ static int policy(const char* value, Mode expected, bool diagnostics) {
     return 0;
 }
 
+// Two modules can choose different defaults in the same host. Setup may
+// run again between frames and must preserve both history and overrides.
+static int motion_policy(const char* value, bool plain, bool opted_in) {
+#ifdef _WIN32
+    CHECK(_putenv_s("NICO_R3D_MOTION_TRIANGLES", value) == 0);
+#else
+    CHECK((*value ? setenv("NICO_R3D_MOTION_TRIANGLES", value, 1) : unsetenv("NICO_R3D_MOTION_TRIANGLES")) == 0);
+#endif
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    R3DSceneBuilder a, b;
+    for (auto* builder : {&a, &b}) {
+        builder->set_vrom(rom.data(), rom.size());
+        builder->set_keep_backs(true);
+    }
+    for (unsigned f = 1; f <= 2; ++f) {
+        b.prefer_triangle_index();
+        memory.cullf(NODE_A + 5, float(f));
+        const auto state = memory.state(f);
+        R3DScene x, y;
+        b.build(*state, y);
+        a.build(*state, x);
+        CHECK(a.indexed_triangles() == plain && b.indexed_triangles() == opted_in);
+        CHECK(x.moving == y.moving && (f == 1 || x.moving > 0));
+        CHECK(same_vertices(x.vertices, y.vertices) && same_vertices(x.backs, y.backs));
+    }
+    return 0;
+}
+
 int main() {
     if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
         policy("replay", Mode::Replay, true) || policy("unknown", Mode::Off, false) ||
@@ -211,6 +240,8 @@ int main() {
         for (bool backs : {false, true})
             if (copies(alpha, backs)) return 1;
     if (borrowed_corners() || viewports() || boundaries()) return 1;
+    if (motion_policy("0", false, false) || motion_policy("1", true, true) ||
+        motion_policy("unknown", false, false) || motion_policy("", false, true)) return 1;
     std::puts("model3 meshes: ok");
     return 0;
 }

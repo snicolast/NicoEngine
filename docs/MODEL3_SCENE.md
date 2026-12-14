@@ -69,13 +69,19 @@ Both fill `prev` and return the visible and total counts of moved vertices.
 The history includes back faces, rejects excessive turns and allows twice
 the normal travel only for tracked scenery two ticks apart.
 
-### Experimental triangle index for vertex history (phase 3A)
+### Triangle index for vertex history (phase 3A)
 
-Set `NICO_R3D_MOTION_TRIANGLES=1` before starting the game or host to
-test the smaller index in `link_vertices`. Only `1` opts in. An unset
-variable or `0` keeps the original per-vertex index. The builder reads
-the switch at construction. Rebuild the game module with this header
-as well as the host. The separate `link_polygons` path is unchanged.
+Games using the scene kit can call `b.prefer_triangle_index()` in
+`game::setup_builder`. A custom builder can call the same method on its
+`VertexMotion` at construction. This selects the smaller index for
+`link_vertices` in that builder only. Other builders keep the per-vertex
+index. The separate `link_polygons` path is unchanged.
+
+Set `NICO_R3D_MOTION_TRIANGLES` before starting the game or host to override
+the choice. Use `0` for the original index or `1` for triangles. An unset
+or empty variable leaves the choice to the game. Other values select the
+original index. Each builder reads the variable once at construction.
+Rebuild the game module with this header to pick up the change.
 
 The three low bits of a corner key run from 0 to 2 for the first triangle
 and 3 to 5 for the second triangle of a quad. Each triple needs one entry.

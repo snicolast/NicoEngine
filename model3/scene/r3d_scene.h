@@ -34,6 +34,8 @@ public:
     // Game policy honours NICO_R3D_MESH. Tests can force a mode directly.
     void set_mesh_default(model3_mesh::Mode mode) { mesh_options_ = model3_mesh::environment_options(mode); }
     void set_mesh_mode(model3_mesh::Mode mode) { mesh_options_ = {mode, mode != model3_mesh::Mode::Off}; }
+    void prefer_triangle_index() { motion_.prefer_triangle_index(); }
+    bool indexed_triangles() const { return motion_.indexed_triangles(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     const model3_mesh::DrawList& draw_list() const { return draws_; }
     void build(const R3DFrameState& state, R3DScene& out);

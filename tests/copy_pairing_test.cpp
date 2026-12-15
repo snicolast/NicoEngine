@@ -101,18 +101,27 @@ static int compare() {
     return 0;
 }
 
-static bool mode(const char* s, bool expected) {
+static bool mode(const char* s, bool plain, bool opted_in) {
 #ifdef _WIN32
     if (_putenv_s("NICO_R3D_PAIR_COPIES", s)) return false;
 #else
     if (*s ? setenv("NICO_R3D_PAIR_COPIES", s, 1) : unsetenv("NICO_R3D_PAIR_COPIES")) return false;
 #endif
-    return Pairing{}.fast() == expected;
+    Pairing a, b;
+    b.prefer_fast();
+    b.prefer_fast();
+    return a.fast() == plain && b.fast() == opted_in;
 }
 
 int main() {
-    CHECK(mode("", false) && mode("0", false) && mode("1", true));
+    CHECK(mode("", false, true));
+    Pairing game, forced_reference(false);
+    CHECK(mode("0", false, false));
+    game.prefer_fast();
+    forced_reference.prefer_fast();
+    CHECK(game.fast() && !forced_reference.fast());
+    CHECK(mode("1", true, true));
     Pairing existing;
-    CHECK(mode("invalid", false) && existing.fast());
+    CHECK(mode("invalid", false, false) && existing.fast());
     return swaps(false) || swaps(true) || limits(false) || limits(true) || compare();
 }

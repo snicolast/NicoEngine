@@ -131,11 +131,17 @@ including empty builds, before rigid tracking and vertex linking. It
 updates the instance ids and both key streams in place. Each instance
 supplies its key, path and three-component origin.
 
-Set `NICO_R3D_PAIR_COPIES=1` before launch to reuse the candidate buffer,
-keep assignments in bounded arrays and look up each consecutive run of
-an instance id once. The default and all other values use the reference
-storage and per-corner lookup. Both paths pair copies. Each builder reads
-the switch once. `fast_copy_pairing()` reports which path it selected.
+The scene kit keeps reference storage and per-corner lookup by default.
+Games can call `builder.prefer_fast_copy_pairing()` in `setup_builder`.
+Custom builders can call `copies_.prefer_fast()` on their pairing object.
+The fast path reuses the candidate buffer, keeps assignments in bounded
+arrays and looks up each consecutive run of an instance id once.
+
+Each builder reads `NICO_R3D_PAIR_COPIES` once at construction. An unset
+or empty value uses the game's preference. Set it to `1` for fast pairing
+or `0` for the reference. Other nonempty values select the reference.
+Repeating setup preserves the override and pairing history. Both paths
+pair copies. `fast_copy_pairing()` reports the effective choice.
 
 Both paths consider the same pairs in the same order, halve the distance
 for a matching id and sort by distance alone. A group larger than 64 in

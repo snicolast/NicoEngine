@@ -1,0 +1,118 @@
+// Repeated models, including interleaved visible and hidden corners.
+#include "copy_pairing.h"
+#include <cstdio>
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d: %s\n", __LINE__, #x); return 1; } } while (0)
+
+struct Instance {
+    uint32_t key, path;
+    float origin[3];
+    bool operator==(const Instance&) const = default;
+};
+using Views = std::vector<std::vector<Instance>>;
+using Keys = std::vector<uint64_t>;
+using Pairing = model3_motion::CopyPairing<Instance>;
+static uint32_t mix(uint32_t path, uint32_t n) { return path + n; }
+static uint64_t corner(uint32_t id, uint32_t low) { return uint64_t(id) << 32 | low; }
+
+static int swaps(bool fast) {
+    Pairing pairing(fast);
+    Views v{{{0, 7, {1}}, {~0u, 7, {9}}}, {{3, 8, {5}}}};
+    Keys keys, backs;
+    pairing.pair(v, keys, backs, mix);
+    v = {{{0, 7, {9}}, {~0u, 7, {1}}}, {{3, 8, {5}}}};
+    keys = {corner(0, 0), corner(0, ~0u), corner(~0u, 8), corner(3, 9), corner(0, 12)};
+    backs = {corner(~0u, 3), corner(0, 4), corner(0, 5)};
+    pairing.pair(v, keys, backs, mix);
+    CHECK(v[0][0].key == ~0u && v[0][1].key == 0 && v[1][0].key == 3);
+    CHECK(keys == Keys({corner(~0u, 0), corner(~0u, ~0u), 8, corner(3, 9), corner(~0u, 12)}));
+    CHECK(backs == Keys({3, corner(~0u, 4), corner(~0u, 5)}));
+
+    // After a cut, a lone copy keeps its own key. New copies skip the
+    // occupied keys when the group grows and the old one is drawn last.
+    v.clear();
+    pairing.pair(v, keys, backs, mix);
+    v = {{{7, 7, {9}}}};
+    pairing.pair(v, keys, backs, mix);
+    CHECK(v[0][0].key == 7);
+    v = {{{11, 7, {1}}, {12, 7, {2}}, {13, 7, {9}}}};
+    keys = {corner(11, 1), corner(12, 2), corner(13, 3)};
+    backs.clear();
+    pairing.pair(v, keys, backs, mix);
+    CHECK(keys == Keys({corner(8, 1), corner(9, 2), corner(7, 3)}));
+    // The closer copy at 9 loses to the list-order partner at 2 because
+    // the latter's distance is halved (4 / 2 versus 3).
+    v = {{{9, 7, {6}}}};
+    keys.clear();
+    backs = {corner(9, 0)};
+    pairing.pair(v, keys, backs, mix);
+    CHECK(v[0][0].key == 9 && backs[0] == corner(9, 0));
+    return 0;
+}
+
+static int limits(bool fast) {
+    Pairing pairing(fast);
+    Views v(1);
+    Keys keys, backs;
+    auto frame = [&](uint32_t n, uint32_t offset) {
+        v[0].clear();
+        keys.clear();
+        for (uint32_t i = 0; i < n; ++i) {
+            v[0].push_back({offset + i, 42, {float(i)}});
+            keys.push_back(corner(offset + i, i));
+        }
+        pairing.pair(v, keys, backs, mix);
+    };
+    frame(64, 0);
+    frame(64, 100);
+    CHECK(keys.front() == 0 && keys.back() == corner(63, 63));
+    frame(65, 200);
+    CHECK(keys.front() == corner(200, 0) && keys.back() == corner(264, 64));
+    frame(64, 300);
+    CHECK(keys.front() == corner(300, 0) && keys.back() == corner(363, 63));
+    return 0;
+}
+
+static int compare() {
+    Pairing reference(false), fast(true);
+    // Tied distances, repeated keys and changing group sizes over multiple
+    // viewports. Pass the same unmodified input to both histories.
+    uint32_t seed = 42;
+    auto next = [&] { return seed = seed * 1664525u + 1013904223u; };
+    for (unsigned f = 0; f < 240; ++f) {
+        Views a(3);
+        Keys visible, hidden;
+        for (uint32_t p = 0; p < (f == 2 ? 4100u : 11u); ++p) {
+            uint32_t n = f == 2 ? 1u : next() % 18;
+            for (uint32_t i = 0; i < n; ++i) {
+                uint32_t k = p * 128 + next() % 24;
+                a[p % 3].push_back({k, p * 128, {float(next() % 5), float(next() % 4), 0}});
+                uint32_t count = next() % 23;
+                for (uint32_t c = 0; c < count; ++c)
+                    (i % 3 ? visible : hidden).push_back(corner(k, next()));
+            }
+        }
+        auto b = a;
+        auto v = visible, h = hidden;
+        reference.pair(a, visible, hidden, mix);
+        fast.pair(b, v, h, mix);
+        CHECK(a == b && visible == v && hidden == h);
+    }
+    return 0;
+}
+
+static bool mode(const char* s, bool expected) {
+#ifdef _WIN32
+    if (_putenv_s("NICO_R3D_PAIR_COPIES", s)) return false;
+#else
+    if (*s ? setenv("NICO_R3D_PAIR_COPIES", s, 1) : unsetenv("NICO_R3D_PAIR_COPIES")) return false;
+#endif
+    return Pairing{}.fast() == expected;
+}
+
+int main() {
+    CHECK(mode("", false) && mode("0", false) && mode("1", true));
+    Pairing existing;
+    CHECK(mode("invalid", false) && existing.fast());
+    return swaps(false) || swaps(true) || limits(false) || limits(true) || compare();
+}

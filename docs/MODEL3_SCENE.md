@@ -97,6 +97,26 @@ For an A/B run, keep mesh replay and upload reuse fixed and alternate
 `build_ns` on matching game frames. Verify hashes of current and previous
 positions and back faces with the same inputs, including skipped frames.
 
+## World tracking experiment (phase 3B)
+
+Set `NICO_R3D_WORLD_COMPACT=1` before starting a game that uses the scene
+kit. Only the exact value `1` enables the experiment. Each tracker reads
+the setting once, at construction. An unset variable or `0` keeps the original
+tracker. Rebuild the module to test it. Games with their own world tracker
+need a separate integration.
+
+The compact tables keep placements and recent scenery in reusable rows.
+The model occurrence counters also identify scenery on the next frame.
+Matching by instance key still takes precedence on ties. The ground pass
+collects squared distances from the same opaque triangles used previously.
+The selected 95th percentile is converted back to distance before the
+existing clamp and smoothing.
+
+Compare `world_track_ns` and `build_ns` on the same frames with a fresh profile
+prefix per run. Keep the triangle index, mesh replay and upload policy fixed.
+Check camera position, world axes, ground, draw distance and fade flags as
+well as Motion Smooth positions, including across cuts and skipped frames.
+
 ## Local Real3D meshes (phase 1)
 
 The kit builder can now keep a VROM model in local space across frames.

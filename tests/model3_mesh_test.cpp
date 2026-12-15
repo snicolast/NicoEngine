@@ -232,6 +232,90 @@ static int motion_policy(const char* value, bool plain, bool opted_in) {
     return 0;
 }
 
+// Compare both trackers on the same draw lists. Include repeated models,
+// display-list key changes, missing frames, a cut and an empty title screen.
+static int world_history() {
+    auto mode = [](const char* value) {
+#ifdef _WIN32
+        return _putenv_s("NICO_R3D_WORLD_COMPACT", value);
+#else
+        return *value ? setenv("NICO_R3D_WORLD_COMPACT", value, 1) : unsetenv("NICO_R3D_WORLD_COMPACT");
+#endif
+    };
+    CHECK(mode("0") == 0);
+    R3DWorldTracker reference;
+    CHECK(mode("1") == 0);
+    R3DWorldTracker compact;
+    CHECK(mode("unknown") == 0 && !R3DWorldTracker{}.compact_history());
+    CHECK(mode("") == 0 && !R3DWorldTracker{}.compact_history());
+    CHECK(!reference.compact_history() && compact.compact_history());
+
+    bool tracked = false, faded = false, ground = false, actor = false;
+    for (unsigned f = 0; f < 22; ++f) {
+        std::vector<std::vector<R3DInstance>> lists(2);
+        R3DScene a;
+        a.frame = f * 2 + (f >= 10 ? 125 : 0);
+        a.viewports.resize(2);
+        auto& view = a.viewports[1];
+        // 64 of 127 distinct scenery keys survive the first expansion.
+        // Keep the shot continuous so the distant additions have to fade.
+        const unsigned count = f == 12 ? 2 : f == 0 ? 65 : f == 5 ? 40 : 129;
+        view.opaque_count = 3 * count;
+        view.trans_first = view.opaque_count;
+        view.trans_count = view.back_count = 3 * count;
+        a.vertices.resize(6 * count);
+        a.backs.resize(3 * count);
+        for (unsigned i = 0; i < count; ++i) {
+            R3DInstance in{};
+            in.key = (i == 0 ? 0u : i == 1 ? ~0u : i) ^ (f >= 3 ? 0x10000u : 0);
+            if (i == 80) --in.key;   // a repeated instance key keeps the last placement
+            in.model_end = i % 53 + (f >= 14 ? 200u : 0);
+            in.axes[0] = i == 1 ? -1.f : 1.f;
+            in.axes[4] = in.axes[8] = 1;
+            in.origin[0] = float(i * 5) - float(f) - (f >= 8 ? 375.f : 0.f);
+            in.origin[2] = -40;
+            in.polygons = 10;
+            in.opaque[0] = in.trans[0] = in.back[0] = 3 * i;
+            in.opaque[1] = in.trans[1] = in.back[1] = 3 * (i + 1);
+            lists[1].push_back(in);
+            for (unsigned j = 0; j < 3; ++j) {
+                auto& vertex = a.vertices[3 * i + j];
+                vertex.pos[0] = float(i + j);
+                vertex.pos[1] = -17;
+                vertex.pos[2] = -float(i % 8);
+                vertex.nrm[1] = 1;
+                vertex.flags = 5;
+            }
+        }
+        R3DScene b = a;
+        const bool ok = reference.track(lists, a);
+        CHECK(compact.track(lists, b) == ok);
+        tracked |= ok;
+        for (size_t i = 0; i < a.viewports.size(); ++i) {
+            const auto& x = a.viewports[i];
+            const auto& y = b.viewports[i];
+            CHECK(x.world == y.world);
+            CHECK(!std::memcmp(x.world_axes, y.world_axes, sizeof(x.world_axes)));
+            CHECK(!std::memcmp(x.camera, y.camera, sizeof(x.camera)));
+            CHECK(!std::memcmp(&x.ground, &y.ground, sizeof(float)));
+            CHECK(!std::memcmp(&x.scenery_far, &y.scenery_far, sizeof(float)));
+        }
+        CHECK(view.world == (f != 12));
+        ground |= view.ground == -17;
+        for (size_t i = 0; i < a.vertices.size(); ++i) {
+            CHECK(a.vertices[i].flags == b.vertices[i].flags);
+            actor |= (a.vertices[i].flags & R3D_ACTOR) != 0;
+            faded |= (a.vertices[i].flags >> R3D_FADE_IN_SHIFT) != 0;
+        }
+        for (size_t i = 0; i < a.backs.size(); ++i) CHECK(a.backs[i].flags == b.backs[i].flags);
+    }
+    CHECK(tracked);
+    CHECK(ground);
+    CHECK(faded);
+    CHECK(actor);
+    return 0;
+}
+
 int main() {
     if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
         policy("replay", Mode::Replay, true) || policy("unknown", Mode::Off, false) ||
@@ -242,6 +326,7 @@ int main() {
     if (borrowed_corners() || viewports() || boundaries()) return 1;
     if (motion_policy("0", false, false) || motion_policy("1", true, true) ||
         motion_policy("unknown", false, false) || motion_policy("", false, true)) return 1;
+    if (world_history()) return 1;
     std::puts("model3 meshes: ok");
     return 0;
 }

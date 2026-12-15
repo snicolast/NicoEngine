@@ -37,9 +37,12 @@ public:
     void set_mesh_default(model3_mesh::Mode mode) { mesh_options_ = model3_mesh::environment_options(mode); }
     void set_mesh_mode(model3_mesh::Mode mode) { mesh_options_ = {mode, mode != model3_mesh::Mode::Off}; }
     void prefer_triangle_index() { motion_.prefer_triangle_index(); }
+    void prefer_direct_emit() { direct_emit_.prefer_enabled(); }
+    void prefer_batch_triangles() { motion_.prefer_batch_triangles(); }
     void prefer_fast_copy_pairing() { copies_.prefer_fast(); }
     bool fast_copy_pairing() const { return copies_.fast(); }
-    bool direct_emit() const { return direct_emit_; }
+    bool direct_emit() const { return direct_emit_.enabled(); }
+    bool batch_triangles() const { return motion_.batch_triangles(); }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }
     bool compact_world() const { return world_.compact_history(); }
@@ -122,5 +125,5 @@ private:
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
     model3_motion::VertexMotion motion_;
-    bool direct_emit_ = model3_mesh::direct_emit_enabled();
+    model3::BuilderOption direct_emit_{"NICO_R3D_DIRECT_EMIT"};
 };

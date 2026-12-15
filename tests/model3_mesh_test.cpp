@@ -21,11 +21,11 @@ static bool same_vertices(const std::vector<R3DVertex>& a, const std::vector<R3D
     return a.size() == b.size() && (a.empty() || !std::memcmp(a.data(), b.data(), a.size() * sizeof(R3DVertex)));
 }
 
-static int emit_policy(const char* value) {
+static int emit_policy(const char* value, const char* key = "NICO_R3D_DIRECT_EMIT") {
 #ifdef _WIN32
-    return _putenv_s("NICO_R3D_DIRECT_EMIT", value);
+    return _putenv_s(key, value);
 #else
-    return setenv("NICO_R3D_DIRECT_EMIT", value, 1);
+    return *value ? setenv(key, value, 1) : unsetenv(key);
 #endif
 }
 
@@ -277,6 +277,8 @@ static int motion_policy(const char* value, bool plain, bool opted_in) {
     }
     for (unsigned f = 1; f <= 2; ++f) {
         b.prefer_triangle_index();
+        b.prefer_direct_emit();
+        b.prefer_batch_triangles();
         memory.cullf(NODE_A + 5, float(f));
         const auto state = memory.state(f);
         R3DScene x, y;
@@ -385,7 +387,36 @@ static int world_history() {
     return 0;
 }
 
+static int scene_policy() {
+    const char* triples = "NICO_R3D_LINK_TRIPLES";
+    CHECK(!emit_policy("") && !emit_policy("", triples));
+    R3DSceneBuilder plain, game;
+    CHECK(!plain.direct_emit() && !plain.batch_triangles());
+    CHECK(!emit_policy("0") && !emit_policy("1", triples));
+    R3DSceneBuilder staged;
+    CHECK(!staged.direct_emit() && staged.batch_triangles());
+    CHECK(!emit_policy("1") && !emit_policy("0", triples));
+    R3DSceneBuilder corners;
+    CHECK(corners.direct_emit() && !corners.batch_triangles());
+    CHECK(!emit_policy("unknown") && !emit_policy("unknown", triples));
+    R3DSceneBuilder invalid;
+    CHECK(!emit_policy("") && !emit_policy("", triples));
+    for (auto* b : {&game, &staged, &corners, &invalid}) {
+        b->prefer_direct_emit();
+        b->prefer_batch_triangles();
+        b->prefer_direct_emit();
+        b->prefer_batch_triangles();
+    }
+    CHECK(game.direct_emit() && game.batch_triangles());
+    CHECK(!plain.direct_emit() && !plain.batch_triangles());
+    CHECK(!staged.direct_emit() && staged.batch_triangles());
+    CHECK(corners.direct_emit() && !corners.batch_triangles());
+    CHECK(!invalid.direct_emit() && !invalid.batch_triangles());
+    return 0;
+}
+
 int main() {
+    if (scene_policy()) return 1;
     if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
         policy("replay", Mode::Replay, true) || policy("unknown", Mode::Off, false) ||
         policy("", Mode::Replay, false)) return 1;

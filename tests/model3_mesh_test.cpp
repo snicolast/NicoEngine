@@ -21,6 +21,14 @@ static bool same_vertices(const std::vector<R3DVertex>& a, const std::vector<R3D
     return a.size() == b.size() && (a.empty() || !std::memcmp(a.data(), b.data(), a.size() * sizeof(R3DVertex)));
 }
 
+static int emit_policy(const char* value) {
+#ifdef _WIN32
+    return _putenv_s("NICO_R3D_DIRECT_EMIT", value);
+#else
+    return setenv("NICO_R3D_DIRECT_EMIT", value, 1);
+#endif
+}
+
 static int copies(bool alpha, bool backs) {
     // The strip crosses the physical end of a small mirrored VROM.
     constexpr uint32_t at = 0x100000 + VROM_WORDS - 10;
@@ -39,9 +47,13 @@ static int copies(bool alpha, bool backs) {
 #endif
     };
     CHECK(pairing("0") == 0);
+    CHECK(!emit_policy("0"));
     R3DSceneBuilder direct, check, replay;
     CHECK(pairing("") == 0);
+    CHECK(!emit_policy("1"));
     R3DSceneBuilder plain, fast_replay;
+    CHECK(!direct.direct_emit() && fast_replay.direct_emit());
+    CHECK(!emit_policy(""));
     CHECK(!fast_replay.fast_copy_pairing());
     direct.set_mesh_mode(Mode::Off);
     check.set_mesh_mode(Mode::Check);
@@ -147,11 +159,40 @@ static int viewports() {
     memory.cull(second + 0x14, (496 * 4) | (384 * 4) << 16);
     memory.cull(second + 0x16, MATRICES);
     memory.cull(second + 0x17, LODS);
+    CHECK(!emit_policy("unknown"));
+    R3DSceneBuilder reference;
+    CHECK(!emit_policy("1"));
     R3DSceneBuilder replay;
-    replay.set_mesh_mode(Mode::Replay);
-    replay.set_vrom(rom.data(), rom.size());
-    R3DScene out;
-    replay.build(*memory.state(1), out);
+    CHECK(!emit_policy(""));
+    CHECK(!reference.direct_emit() && replay.direct_emit());
+    for (auto* b : {&reference, &replay}) {
+        b->set_mesh_mode(Mode::Replay);
+        b->set_vrom(rom.data(), rom.size());
+        b->set_keep_backs(true);
+    }
+    R3DScene out, expected;
+    for (unsigned f = 1; f <= 3; ++f) {
+        const auto state = memory.state(f);
+        replay.build(*state, out);
+        reference.build(*state, expected);
+        CHECK(same_vertices(out.vertices, expected.vertices) && same_vertices(out.backs, expected.backs));
+        CHECK(out.moving == expected.moving && out.viewports.size() == 2 && expected.viewports.size() == 2);
+        for (size_t i = 0; i < 2; ++i) {
+            const auto& a = out.viewports[i];
+            const auto& b = expected.viewports[i];
+            CHECK(a.opaque_first == b.opaque_first && a.opaque_count == b.opaque_count);
+            CHECK(a.back_first == b.back_first && a.back_count == b.back_count);
+            CHECK(a.trans_first == b.trans_first && a.trans_count == b.trans_count);
+            const auto& list = replay.instances()[i];
+            const auto& ref = reference.instances()[i];
+            CHECK(list.size() == ref.size());
+            for (size_t j = 0; j < list.size(); ++j) {
+                CHECK(!std::memcmp(list[j].opaque, ref[j].opaque, sizeof(list[j].opaque)));
+                CHECK(!std::memcmp(list[j].trans, ref[j].trans, sizeof(list[j].trans)));
+                CHECK(!std::memcmp(list[j].back, ref[j].back, sizeof(list[j].back)));
+            }
+        }
+    }
     CHECK(out.viewports.size() == 2 && out.viewports[0].build_index == 1);
     CHECK(out.viewports[0].opaque_count == 6 && out.viewports[0].trans_count == 6);
     CHECK(out.viewports[1].opaque_count == 12 && out.viewports[1].trans_count == 12);

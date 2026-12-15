@@ -152,9 +152,15 @@ and upload reuse held fixed.
 
 ## Direct output and triangle linking (phase 3D)
 
-Both optimizations are opt-in. Each builder reads the switches once at
-construction. Only the exact value `1` enables a switch. Clear either
-variable or set it to `0` to keep the reference path for that stage.
+The kit keeps both optimizations off until a game calls
+`b.prefer_direct_emit()` or `b.prefer_batch_triangles()` in
+`game::setup_builder`. A custom builder can opt in on its own
+`BuilderOption` and `VertexMotion`. Each setting is independent.
+
+Each builder reads both variables once at construction. Unset or empty
+uses the game's default. Set either to `0` for the reference path or
+`1` for the optimization. Other nonempty values select the reference.
+Repeating setup leaves launch overrides and motion history intact.
 
 * `NICO_R3D_DIRECT_EMIT=1` lets the walker append opaque and kept back
   vertices and their keys directly to the scene buffers for each viewport.

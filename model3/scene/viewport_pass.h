@@ -1,15 +1,14 @@
 // Viewport output shared by the kit and custom scene builders.
 #pragma once
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
+#include "../builder_option.h"
 #include <vector>
 
 namespace model3_mesh {
 
+// Keep the original helper available to custom builders.
 inline bool direct_emit_enabled() {
-    const char* value = std::getenv("NICO_R3D_DIRECT_EMIT");
-    return value && std::strcmp(value, "1") == 0;
+    return model3::BuilderOption("NICO_R3D_DIRECT_EMIT").enabled();
 }
 
 // Opaque and back faces are emitted in their final order. For direct output

@@ -1,11 +1,11 @@
 // Pair the corners of two Model 3 scenes after the builder has identified
 // repeated models and tracked the camera. One history per builder.
 #pragma once
+#include "../builder_option.h"
 #include "rigid_motion.h"
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
@@ -15,16 +15,14 @@ namespace model3_motion {
 
 class VertexMotion {
     enum class Layout { Vertices, Triangles, Polygons };
-    enum class TriangleIndex { GameDefault, Off, On };
 
 public:
     RigidMotion rigid;
     struct Movement { size_t visible, total; };
 
     // Per builder. A launch override always wins, even on repeated setup.
-    void prefer_triangle_index() {
-        if (triangle_index_ == TriangleIndex::GameDefault) triangle_index_ = TriangleIndex::On;
-    }
+    void prefer_triangle_index() { triangle_index_.prefer_enabled(); }
+    void prefer_batch_triangles() { batch_triangles_.prefer_enabled(); }
 
     // Keep back faces in the same index so a face can turn into view.
     template<class Scene, class Instances, class Scenery>
@@ -34,11 +32,11 @@ public:
         if (keys.size() != drawn || backs.size() != scene.backs.size()) return unpaired(scene);
         const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
         const size_t total = drawn + scene.backs.size();
-        if (triangle_index_ == TriangleIndex::On) {
+        if (triangle_index_.enabled()) {
             index_.build_triangles(total, key_at);
             // A validated triple has one instance and three consecutive keys.
             // Keep the per-corner path for a split face or an irregular frame.
-            if (batch_triangles_ && index_.triangles && indexed_triangles() && drawn % 3 == 0)
+            if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0)
                 return link_triangles(scene, instances, keys, backs, scenery);
             return link<Layout::Triangles>(scene, instances, key_at, scenery);
         }
@@ -59,22 +57,14 @@ public:
         return moving;
     }
 
-    bool batch_triangles() const { return batch_triangles_; }
+    bool batch_triangles() const { return batch_triangles_.enabled(); }
 
     // Which index the last successful link_vertices call built for the next frame.
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
 
 private:
-    static TriangleIndex triangle_setting() {
-        const char* value = std::getenv("NICO_R3D_MOTION_TRIANGLES");
-        if (!value || !*value) return TriangleIndex::GameDefault;
-        return std::strcmp(value, "1") == 0 ? TriangleIndex::On : TriangleIndex::Off;
-    }
-    TriangleIndex triangle_index_ = triangle_setting();
-    bool batch_triangles_ = [] {
-        const char* value = std::getenv("NICO_R3D_LINK_TRIPLES");
-        return value && std::strcmp(value, "1") == 0;
-    }();
+    model3::BuilderOption triangle_index_{"NICO_R3D_MOTION_TRIANGLES"};
+    model3::BuilderOption batch_triangles_{"NICO_R3D_LINK_TRIPLES"};
 
     // Open addressing, keeping both tables' storage between builds. A key
     // used more than once always refers to the first vertex that had it.

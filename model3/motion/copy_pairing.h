@@ -1,0 +1,171 @@
+// Match repeated instances before Motion Smooth links their vertices.
+// A game may reorder its display list between frames. Order alone would
+// then interpolate a counter element towards its neighbour.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace model3_motion {
+
+template<class Instance>
+class CopyPairing {
+    struct Previous {
+        uint32_t key, path;
+        float origin[3];
+    };
+    struct Pair { float d; uint32_t a, b; };
+    static constexpr uint32_t limit = 64;
+    using Copies = std::vector<Instance*>;
+    using Old = std::vector<const Previous*>;
+    using Keys = std::vector<uint64_t>;
+
+    std::vector<Previous> previous_;
+    std::unordered_map<uint32_t, Copies> now_;
+    std::unordered_map<uint32_t, Old> before_;
+    std::unordered_map<uint32_t, uint32_t> rekey_;
+    std::vector<Pair> scratch_;
+    bool fast_;
+
+    // The original per-group storage for A/B runs.
+    struct Reference {
+        std::vector<uint32_t> key;
+        std::vector<bool> paired, taken;
+        std::unordered_set<uint32_t> used;
+        Reference(size_t n, size_t m) : key(n), paired(n), taken(m) {}
+        void remember(uint32_t k) { used.insert(k); }
+        bool contains(uint32_t k) const { return used.count(k) != 0; }
+    };
+
+    // One assignment per current copy, including those with no old partner.
+    // Only unmatched copies need to check which keys are already in use.
+    struct Bounded {
+        std::array<uint32_t, limit> key, used;
+        std::array<bool, limit> paired{}, taken{};
+        size_t count = 0;
+        void remember(uint32_t k) { used[count++] = k; }
+        bool contains(uint32_t k) const {
+            return std::find(used.begin(), used.begin() + count, k) != used.begin() + count;
+        }
+    };
+
+    template<class Assignments, class Mix>
+    void match(uint32_t path, const Copies& copies, const Old& old, std::vector<Pair>& pairs,
+               Assignments& out, Mix mix) {
+        // Keep insertion order and the same distance-only sort, including ties.
+        for (uint32_t a = 0; a < copies.size(); ++a)
+            for (uint32_t b = 0; b < old.size(); ++b) {
+                float d = 0;
+                for (int c = 0; c < 3; ++c) d += std::fabs(copies[a]->origin[c] - old[b]->origin[c]);
+                // The list-order partner wins unless another is clearly closer.
+                if (copies[a]->key == old[b]->key) d *= 0.5f;
+                pairs.push_back({d, a, b});
+            }
+        std::sort(pairs.begin(), pairs.end(), [](const Pair& x, const Pair& y) { return x.d < y.d; });
+        for (const Pair& p : pairs)
+            if (!out.paired[p.a] && !out.taken[p.b]) {
+                out.paired[p.a] = out.taken[p.b] = true;
+                out.key[p.a] = old[p.b]->key;
+                out.remember(old[p.b]->key);
+            }
+        uint32_t n = 0;
+        for (uint32_t a = 0; a < copies.size(); ++a) {
+            if (out.paired[a]) continue;
+            uint32_t k;
+            do k = mix(path, n++);
+            while (out.contains(k));
+            out.remember(k);
+            out.key[a] = k;
+        }
+        for (uint32_t a = 0; a < copies.size(); ++a) {
+            if (out.key[a] == copies[a]->key) continue;
+            rekey_[copies[a]->key] = out.key[a];
+            copies[a]->key = out.key[a];
+        }
+    }
+
+    void remap(Keys& keys) const {
+        if (!fast_) {
+            for (uint64_t& k : keys) {
+                auto it = rekey_.find(uint32_t(k >> 32));
+                if (it != rekey_.end()) k = uint64_t(it->second) << 32 | (k & 0xFFFFFFFFull);
+            }
+            return;
+        }
+        // Adjacent corners usually share the high word. Look it up once per
+        // run, always using the original id, even when two ids swap places.
+        size_t i = 0;
+        while (i < keys.size()) {
+            const uint32_t id = uint32_t(keys[i] >> 32);
+            const auto it = rekey_.find(id);
+            if (it == rekey_.end()) {
+                do ++i; while (i < keys.size() && uint32_t(keys[i] >> 32) == id);
+            } else {
+                const uint64_t high = uint64_t(it->second) << 32;
+                do {
+                    keys[i] = high | uint32_t(keys[i]);
+                    ++i;
+                } while (i < keys.size() && uint32_t(keys[i] >> 32) == id);
+            }
+        }
+    }
+
+    static bool setting() {
+        const char* value = std::getenv("NICO_R3D_PAIR_COPIES");
+        return value && std::strcmp(value, "1") == 0;
+    }
+
+public:
+    explicit CopyPairing(bool fast = setting()) : fast_(fast) {}
+    bool fast() const { return fast_; }
+
+    // Once per build, including empty frames. Both key lists carry the
+    // instance id in the high word, and polygon and corner in the low word.
+    template<class Mix>
+    void pair(std::vector<std::vector<Instance>>& viewports, Keys& visible, Keys& backs, Mix mix) {
+        // Reuse lists but drop long-dead paths when changing stages.
+        if (now_.size() > 4096) now_.clear();
+        if (before_.size() > 4096) before_.clear();
+        for (auto& [path, list] : now_) list.clear();
+        for (auto& [path, list] : before_) list.clear();
+        rekey_.clear();
+        for (auto& list : viewports)
+            for (Instance& in : list) now_[in.path].push_back(&in);
+        for (const Previous& p : previous_) before_[p.path].push_back(&p);
+
+        for (auto& [path, copies] : now_) {
+            if (copies.empty()) continue;
+            auto it = before_.find(path);
+            if (it == before_.end() || it->second.empty()) continue;
+            const Old& old = it->second;
+            if (copies.size() == 1 && old.size() == 1) continue;
+            if (copies.size() > limit || old.size() > limit) continue;
+            if (fast_) {
+                scratch_.clear();
+                Bounded assigned;
+                match(path, copies, old, scratch_, assigned, mix);
+            } else {
+                std::vector<Pair> pairs;
+                Reference assigned(copies.size(), old.size());
+                match(path, copies, old, pairs, assigned, mix);
+            }
+        }
+        if (!rekey_.empty()) {
+            remap(visible);
+            remap(backs);
+        }
+        previous_.clear();
+        for (const auto& list : viewports)
+            for (const Instance& in : list)
+                previous_.push_back({in.key, in.path, {in.origin[0], in.origin[1], in.origin[2]}});
+    }
+};
+
+}  // namespace model3_motion

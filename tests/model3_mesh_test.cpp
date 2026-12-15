@@ -30,11 +30,25 @@ static int copies(bool alpha, bool backs) {
     put(rom, at + 4, 3 << 8);
     memory.cull(NODE_A + 2, 0x8000 | (1 << 7));   // different texture origins
 
+    // Run the fast matcher against the reference on the same frames.
+    auto pairing = [](const char* value) {
+#ifdef _WIN32
+        return _putenv_s("NICO_R3D_PAIR_COPIES", value);
+#else
+        return *value ? setenv("NICO_R3D_PAIR_COPIES", value, 1) : unsetenv("NICO_R3D_PAIR_COPIES");
+#endif
+    };
+    CHECK(pairing("0") == 0);
     R3DSceneBuilder direct, check, replay;
+    CHECK(pairing("1") == 0);
+    R3DSceneBuilder fast_replay;
+    CHECK(pairing("") == 0);
+    CHECK(!replay.fast_copy_pairing() && fast_replay.fast_copy_pairing());
     direct.set_mesh_mode(Mode::Off);
     check.set_mesh_mode(Mode::Check);
     replay.set_mesh_mode(Mode::Replay);
-    for (auto* b : {&direct, &check, &replay}) {
+    fast_replay.set_mesh_mode(Mode::Replay);
+    for (auto* b : {&direct, &check, &replay, &fast_replay}) {
         b->set_vrom(rom.data(), rom.size());
         b->set_keep_backs(backs);
     }
@@ -50,7 +64,7 @@ static int copies(bool alpha, bool backs) {
         CHECK(expected.vertices.size() == 12 && expected.backs.size() == (backs ? 6u : 0u));
         CHECK((expected.vertices.front().color & 255) == f);
         CHECK(expected.vertices.front().tex != expected.vertices.back().tex);
-        for (auto* b : {&check, &replay}) {
+        for (auto* b : {&check, &replay, &fast_replay}) {
             R3DScene actual;
             b->build(*state, actual);
             const auto& list = b->draw_list();

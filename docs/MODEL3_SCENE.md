@@ -122,6 +122,28 @@ prefix per run. Keep the triangle index, mesh replay and upload policy fixed.
 Check camera position, world axes, ground, draw distance and fade flags as
 well as Motion Smooth positions, including across cuts and skipped frames.
 
+## Pairing repeated models (phase 3C)
+
+The kit and custom builders can use `model3/motion/copy_pairing.h`. Keep
+one `model3_motion::CopyPairing<R3DInstance>` per builder. Call
+`pair(viewport_instances, keys, back_keys, r3d_mix_key)` once each build,
+including empty builds, before rigid tracking and vertex linking. It
+updates the instance ids and both key streams in place. Each instance
+supplies its key, path and three-component origin.
+
+Set `NICO_R3D_PAIR_COPIES=1` before launch to reuse the candidate buffer,
+keep assignments in bounded arrays and look up each consecutive run of
+an instance id once. The default and all other values use the reference
+storage and per-corner lookup. Both paths pair copies. Each builder reads
+the switch once. `fast_copy_pairing()` reports which path it selected.
+
+Both paths consider the same pairs in the same order, halve the distance
+for a matching id and sort by distance alone. A group larger than 64 in
+either frame keeps its original ids. The low 32 bits of every visible
+and hidden corner key are preserved. Compare `pair_copies_ns` and
+`build_ns` on matching frames with triangle indexing, world tracking
+and upload reuse held fixed.
+
 ## Local Real3D meshes (phase 1)
 
 The kit builder can now keep a VROM model in local space across frames.

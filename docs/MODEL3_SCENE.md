@@ -97,13 +97,18 @@ For an A/B run, keep mesh replay and upload reuse fixed and alternate
 `build_ns` on matching game frames. Verify hashes of current and previous
 positions and back faces with the same inputs, including skipped frames.
 
-## World tracking experiment (phase 3B)
+## Compact world tracking (phase 3B)
 
-Set `NICO_R3D_WORLD_COMPACT=1` before starting a game that uses the scene
-kit. Only the exact value `1` enables the experiment. Each tracker reads
-the setting once, at construction. An unset variable or `0` keeps the original
-tracker. Rebuild the module to test it. Games with their own world tracker
-need a separate integration.
+The scene kit keeps the original world tracker by default. A game can call
+`builder.prefer_compact_world()` in `setup_builder` before the first tracked
+frame. Repeating setup preserves the history. Once tracking starts, the
+choice is fixed, even across empty frames and camera cuts.
+
+Each tracker reads `NICO_R3D_WORLD_COMPACT` once at construction. Unset or
+empty uses the game's preference. Set it to `0` for the original tracker
+or `1` for compact history. Other nonempty values use the original tracker.
+Rebuild the module to pick up a new preference. Games with their own world
+tracker need a separate integration.
 
 The compact tables keep placements and recent scenery in reusable rows.
 The model occurrence counters also identify scenery on the next frame.

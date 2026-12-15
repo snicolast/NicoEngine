@@ -19,11 +19,17 @@ static constexpr float NEAR_GROUND = 60.0f;
 static constexpr size_t MIN_GROUNDS = 6;
 static constexpr float GROUND_FOLLOW = 1.0f / 30.0f, GROUND_CARRY = 1.0f / 1.5f;
 
-// Phase 3B is opt-in per tracker. Never change the history representation
-// between frames, even if the environment changes during a run.
+// Sample the override once. Unknown nonempty values keep the original path.
 R3DWorldTracker::R3DWorldTracker() {
     const char* mode = std::getenv("NICO_R3D_WORLD_COMPACT");
+    allow_game_default_ = !mode || !*mode;
     if (mode && std::strcmp(mode, "1") == 0) history_.emplace<1>();
+}
+
+void R3DWorldTracker::prefer_compact_history() {
+    if (!allow_game_default_) return;
+    history_.emplace<1>();
+    allow_game_default_ = false;
 }
 
 // Finds the viewport showing the game world and the camera position in a
@@ -31,6 +37,8 @@ R3DWorldTracker::R3DWorldTracker() {
 // of the drawn polygons is the world's; the camera position follows from
 // how the scenery models moved relative to it since the previous frame.
 bool R3DWorldTracker::track(const std::vector<std::vector<R3DInstance>>& instances, R3DScene& out) {
+    // Even an empty frame fixes the representation for the rest of the run.
+    allow_game_default_ = false;
     return std::visit([&](auto& history) { return track_frame(instances, out, history); }, history_);
 }
 

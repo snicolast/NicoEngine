@@ -40,6 +40,9 @@ struct R3DInstance {
 class R3DWorldTracker {
 public:
     R3DWorldTracker();
+    // A game may choose compact history before the first track() call.
+    // Explicit environment settings take priority.
+    void prefer_compact_history();
     bool compact_history() const { return history_.index() == 1; }
 
     // Finds the viewport showing the game world among the instances drawn
@@ -84,4 +87,5 @@ private:
     float ground_ = -20.0f;   // world height of the ground the camera is on (followed as it goes across)
     float far_ = 0;
     bool tracking_ = false;
+    bool allow_game_default_ = false;
 };

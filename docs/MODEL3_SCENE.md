@@ -183,6 +183,130 @@ same frames with mesh, tracker, copy pairing and upload settings fixed.
 Compare vertex bytes including previous positions and hidden faces.
 Rebuild the module or standalone game with the new headers.
 
+Direct output lends the walker the scene's own vectors
+(`model3_mesh::ViewportPass`, `viewport_pass.h`): `begin` swaps the
+staging vectors with the scene's and `finish` swaps them back, so no copy
+is made. With the switch off, `finish` appends the staged range as before.
+Only the first viewport then starts at zero, so `localize_ranges` moves
+each instance's ranges back to the start of its viewport before world
+tracking and motion read them. `model3::BuilderOption`
+(`builder_option.h`) is the shared rule for these launch switches: it
+reads the variable once, `1` turns it on, any other nonempty value turns
+it off, and `prefer_enabled()` only changes a builder that was left to
+the game.
+
+### Where the games stand (engine 62780da)
+
+- **TLW**: both `LostWorld.exe` and `nico_lw.dll` use direct output and
+  triangle linking by default (TLW #317, update 52, live). TLW's own
+  builder turns both on in its constructor, with the triangle index and
+  fast copy pairing. Its compact world tracker is TLW's own (TLW #313).
+- **LAM**: `nico_lam.dll` asks for both in `game::setup_builder`
+  (LAM #21), after mesh replay, the triangle index, compact world history
+  and fast copy pairing. LAM is still in development.
+- **SWT** pins 90f7aca and keeps its own builder. None of the phase 3B to
+  3D paths reach it.
+- A kit game that asks for nothing keeps every reference path.
+
+Set `NICO_R3D_DIRECT_EMIT=0` or `NICO_R3D_LINK_TRIPLES=0` before starting
+the game or host to turn one off. The other stays on.
+
+### Results
+
+Windowed at 120 Hz with Motion Smooth on, three scenes, the reference
+paths (3C) against both optimizations (3D). Mean CPU scene build time:
+
+| Scene | 3C, ms | 3D, ms | Reduction |
+| --- | ---: | ---: | ---: |
+| LAM, Los Angeles (3D frames 5172 to 6172) | 7.751 | 6.163 | 20.49 % |
+| TLW Stage 1 forest (26441 to 27441) | 4.089 | 3.081 | 24.67 % |
+| TLW Stage 4 boss, polygon RAM (11408 to 12408) | 1.837 | 1.420 | 22.68 % |
+
+![Phase 3D, CPU scene build time against 3C](img/real3d_phase3d.svg)
+
+The p95 also fell in all three scenes. Mean GPU time changed by less than
+0.2 %. These are CPU scene build times, not frame rates: with vsync the
+game already runs at the monitor's rate. Engine tests: 37/37. TLW: 25/25.
+
+The paired headless run in #220 (same inputs for both builders, order
+alternated, 1,001 frames per window) gave 7.79 to 5.34 ms for LAM
+(-31.47 %), 3.68 to 2.72 ms in the forest (-25.97 %) and 1.59 to 1.17 ms
+in Stage 4 (-26.46 %). Current positions, previous positions and back
+faces matched on all 42,299 frames, and the world traces byte for byte.
+A seeded test compared per-vertex, indexed and batched linking on 30,000
+synthetic scenes (2,978,571 corners) without a mismatch.
+
+## Real3D optimization results (phases 1 to 3D)
+
+Where each phase acts in a build, in the builder's order (the
+`NICO_R3D_PROFILE` column of each stage, see phase 2B below):
+
+```
+Real3D memory of a closed frame
+  │
+  ▼
+walk_ns ─────────── scene graph walk, models decoded and placed
+  │                   phase 1   mesh replay (NICO_R3D_MESH)
+  │                   phase 3D  direct output (NICO_R3D_DIRECT_EMIT)
+  ▼
+world_track_ns ──── world viewport, camera, ground, draw distance
+  │                   phase 3B  compact history (NICO_R3D_WORLD_COMPACT)
+  ▼
+viewport_sort, letterbox, hud, texture_pack
+  │
+  ▼
+pair_copies_ns ──── repeated models keep their ids
+  │                   phase 3C  fast pairing (NICO_R3D_PAIR_COPIES)
+  ▼
+rigid_ns ────────── rigid scenery across detail changes
+  ▼
+link_vertices_ns ── previous position of every vertex (Motion Smooth)
+  │                   phase 3A  triangle index (NICO_R3D_MOTION_TRIANGLES)
+  │                   phase 3D  triangle linking (NICO_R3D_LINK_TRIPLES)
+  ▼
+R3DScene ──▶ renderer: one vertex upload per scene serial
+                      phase 2A  upload reuse (NICO_R3D_REUSE_UPLOADS, the host's)
+```
+
+This is the kit's order. TLW's own builder pairs copies and links
+vertices right after world tracking and letterbox removal, then places
+its HUD, sorts and marks texture replacements, because its standalone
+HUD splits viewports.
+
+Phases 1.5 and 2B added the measurements (`NICO_R3D_PROFILE`) and change
+nothing in a build. Phase 2A saves CPU copies in the renderer, not build
+time. In 2B, before 3A, vertex linking was 48 % of LAM's windowed build
+time, 44 % of the forest's and 37 % of Stage 4's, world tracking 14 to
+16 % and copy pairing 7 to 9 %.
+
+Each phase was measured on the same three scenes with its own before and
+after runs. Absolute times from different sessions do not line up
+(other binaries, a live LAM run, and phase 3B mostly at 60 Hz), so the
+cumulative figure multiplies each phase's own ratio and never adds the
+percentages.
+
+| Phase | Measured as | LAM, ms | TLW forest, ms | TLW Stage 4, ms |
+| --- | --- | ---: | ---: | ---: |
+| 1, mesh replay (#207, #208) | headless, 3 runs | 11.374 to 10.035 (-11.8 %) | 6.085 to 5.414 (-11.0 %) | 2.332 to 2.043 (-12.4 %) |
+| 3A, triangle index (#213, #214) | windowed 120 Hz, 3 pairs | 9.453 to 7.689 (-18.7 %) | 5.544 to 4.600 (-17.0 %) | 2.135 to 1.992 (-6.7 %) |
+| 3B, compact world (#216, #217) | windowed, 3 pairs (mostly 60 Hz) | 9.090 to 8.333 (-8.3 %) | 4.711 to 4.567 (-3.1 %) | 2.028 to 2.003 (-1.2 %) |
+| 3C, fast copy pairing (#218, #219) | windowed 120 Hz | -4.62 % | -4.85 % | -3.70 % |
+| 3D, direct output and triangle linking (#220, #221) | windowed 120 Hz | 7.751 to 6.163 (-20.5 %) | 4.089 to 3.081 (-24.7 %) | 1.837 to 1.420 (-22.7 %) |
+| **Since phase 1, chained** | | **×0.499, -50.1 %** | **×0.513, -48.7 %** | **×0.601, -39.9 %** |
+| **Since 3A, windowed only** | | **×0.566, -43.5 %** | **×0.576, -42.4 %** | **×0.686, -31.4 %** |
+
+![Cumulative Real3D CPU scene build time index](img/real3d_cumulative.svg)
+
+A build that took 100 before phase 1 now takes about 50 in LAM, 51 in
+the forest and 60 in Stage 4: about twice as fast in LAM and the forest.
+Summing the percentages would claim 64 %, 61 % and 47 %, which is wrong.
+Phase 1 was measured headless and the rest windowed. Phase 3C's game PRs
+give only the ratios. The isolated pairing step fell by 58 % (forest),
+60 % (Stage 4) and 40 % (LAM) in the headless checks of TLW #314 and
+LAM #18. In phase 3B, windowed `world_track_ns` fell by 23 to 41 %. Every phase
+kept the same current positions, previous positions and back faces as the
+one before it.
+
 ## Local Real3D meshes (phase 1)
 
 The kit builder can now keep a VROM model in local space across frames.

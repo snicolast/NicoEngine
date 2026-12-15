@@ -38,8 +38,8 @@ constexpr struct {
 } FIXED_KEYS[] = {{"key_coin", "Coin, player 1", '5'},   {"key_start", "START, player 1", '1'}, {"key_coin_2", "Coin, player 2", '6'},
                   {"key_start_2", "START, player 2", '2'}, {"key_test", "TEST", KEY_F2},           {"key_service", "SERVICE", KEY_F3}};
 // Each player's keys, as Virtua Cop 2's controls.ini names them
-constexpr const char* ACTION_ID[Controls::ACTIONS] = {"up", "down", "left", "right", "shoot", "reload", "coin", "start"};
-constexpr const char* ACTION_NAME[Controls::ACTIONS] = {"Aim up", "Aim down", "Aim left", "Aim right", "Shoot", "Reload", "Coin", "START"};
+constexpr const char* ACTION_ID[Controls::ACTIONS] = {"up", "down", "left", "right", "shoot", "reload", "coin", "start", "menu"};
+constexpr const char* ACTION_NAME[Controls::ACTIONS] = {"Aim up", "Aim down", "Aim left", "Aim right", "Shoot", "Reload", "Coin", "START", "Menu"};
 constexpr const char* KEY_PAGE[2] = {"Player 1 keys", "Player 2 keys"};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
 constexpr const char* RESPONSE[] = {"Curve", "Linear"};
@@ -74,6 +74,7 @@ void each_setting(C& c, const Controls& first, F&& f) {
                 case Controls::Reload: s.hint = who + " reloads, as with a shot off the screen"; break;
                 case Controls::Coin: s.hint = std::string("A coin in, besides ") + (p ? "6" : "5"); break;
                 case Controls::Start: s.hint = who + "'s START, besides " + (p ? "2" : "1"); break;
+                case Controls::Menu: s.hint = "Opens the game's menu, and closes it: a light gun's side button, for instance"; break;
                 default: s.hint = who + "'s sight moves while it is held, as fast as a pad's stick (Stick speed)"; break;
                 }
                 s.hint += ". A key, a joystick's button (a light gun's in gamepad mode) or a mouse's or light gun's right, middle, 4 or 5 button "
@@ -297,6 +298,22 @@ Shooters::MouseSeen& Shooters::seen_mouse(const nico::Mouse& m, bool& first) {
     first = true;
     mice_seen_.push_back({m.id, m.presses, m.heard});
     return mice_seen_.back();
+}
+
+int Shooters::menu(const std::function<bool(int)>* keys, const nico::Devices* devices, const std::vector<nico::Mouse>* mice) {
+    int pressed = 0;
+    for (int p = 0; p < 2; p++) {
+        bool held = false, any = false;
+        for (const int in : controls.key[p][Controls::Menu]) {
+            any = any || in > 0;
+            if (keys && in > 0 && nico::input_held(in, *keys, devices, mice)) held = true;
+        }
+        if (held && !menu_held_[p]) pressed |= 1 << p;
+        // (behind another window nothing can be read: taken as held, so that
+        // an input held when the window comes back is let go before it counts)
+        menu_held_[p] = keys ? held : any;
+    }
+    return pressed;
 }
 
 void Shooters::seen(const std::vector<nico::Mouse>& mice) {

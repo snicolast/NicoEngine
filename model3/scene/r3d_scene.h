@@ -36,6 +36,8 @@ public:
     void set_mesh_mode(model3_mesh::Mode mode) { mesh_options_ = {mode, mode != model3_mesh::Mode::Off}; }
     void prefer_triangle_index() { motion_.prefer_triangle_index(); }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
+    void prefer_compact_world() { world_.prefer_compact_history(); }
+    bool compact_world() const { return world_.compact_history(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     const model3_mesh::DrawList& draw_list() const { return draws_; }
     void build(const R3DFrameState& state, R3DScene& out);

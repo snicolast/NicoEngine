@@ -242,12 +242,21 @@ static int world_history() {
         return *value ? setenv("NICO_R3D_WORLD_COMPACT", value, 1) : unsetenv("NICO_R3D_WORLD_COMPACT");
 #endif
     };
-    CHECK(mode("0") == 0);
-    R3DWorldTracker reference;
-    CHECK(mode("1") == 0);
-    R3DWorldTracker compact;
-    CHECK(mode("unknown") == 0 && !R3DWorldTracker{}.compact_history());
-    CHECK(mode("") == 0 && !R3DWorldTracker{}.compact_history());
+    auto policy = [](bool expected_plain, bool expected_game) {
+        R3DSceneBuilder plain, game;
+        game.prefer_compact_world();
+        game.prefer_compact_world();
+        return plain.compact_world() == expected_plain && game.compact_world() == expected_game;
+    };
+    CHECK(mode("0") == 0 && policy(false, false));
+    CHECK(mode("1") == 0 && policy(true, true));
+    CHECK(mode("unknown") == 0 && policy(false, false));
+    CHECK(mode("") == 0 && policy(false, true));
+
+    R3DWorldTracker reference, compact;
+    CHECK(mode("0") == 0);  // Changing the environment after construction has no effect.
+    compact.prefer_compact_history();
+    CHECK(mode("") == 0);
     CHECK(!reference.compact_history() && compact.compact_history());
 
     bool tracked = false, faded = false, ground = false, actor = false;
@@ -289,6 +298,9 @@ static int world_history() {
         }
         R3DScene b = a;
         const bool ok = reference.track(lists, a);
+        reference.prefer_compact_history();  // Too late, including after a cut.
+        CHECK(!reference.compact_history());
+        compact.prefer_compact_history();    // Repeated setup must preserve history.
         CHECK(compact.track(lists, b) == ok);
         tracked |= ok;
         for (size_t i = 0; i < a.viewports.size(); ++i) {

@@ -150,6 +150,33 @@ and hidden corner key are preserved. Compare `pair_copies_ns` and
 `build_ns` on matching frames with triangle indexing, world tracking
 and upload reuse held fixed.
 
+## Direct output and triangle linking (phase 3D)
+
+Both optimizations are opt-in. Each builder reads the switches once at
+construction. Only the exact value `1` enables a switch. Clear either
+variable or set it to `0` to keep the reference path for that stage.
+
+* `NICO_R3D_DIRECT_EMIT=1` lets the walker append opaque and kept back
+  vertices and their keys directly to the scene buffers for each viewport.
+  Translucent faces are still staged until the opaque range is complete.
+  Adjust instance ranges back to viewport-local offsets before tracking.
+  The previous frame's counts plus one eighth are a reservation hint for
+  fresh output buffers, never a limit.
+* `NICO_R3D_LINK_TRIPLES=1` processes complete triangles together when
+  both frames have a triangle index and the visible list ends on a
+  triangle boundary. Each corner still has its own scenery classification,
+  travel limit and movement count. Turns, duplicate keys and transitions
+  between visible and hidden faces follow the same rules as before.
+  Position history uses a second reusable array (12 bytes per corner at
+  the retained capacity) so the next frame can be recorded in the same
+  pass. Missing history, irregular frames, split triangles and the original
+  per-vertex index use the existing loop. Polygon linking is unchanged.
+
+For timing, compare `walk_ns`, `link_vertices_ns` and `build_ns` on the
+same frames with mesh, tracker, copy pairing and upload settings fixed.
+Compare vertex bytes including previous positions and hidden faces.
+Rebuild the module or standalone game with the new headers.
+
 ## Local Real3D meshes (phase 1)
 
 The kit builder can now keep a VROM model in local space across frames.

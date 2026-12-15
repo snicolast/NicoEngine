@@ -18,6 +18,7 @@
 #include "r3d_scene_profile.h"
 #include "r3d_draw_list.h"
 #include "r3d_world.h"
+#include "viewport_pass.h"
 #include "copy_pairing.h"
 #include "vertex_motion.h"
 #include "texture_pack.h"
@@ -38,6 +39,7 @@ public:
     void prefer_triangle_index() { motion_.prefer_triangle_index(); }
     void prefer_fast_copy_pairing() { copies_.prefer_fast(); }
     bool fast_copy_pairing() const { return copies_.fast(); }
+    bool direct_emit() const { return direct_emit_; }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }
     bool compact_world() const { return world_.compact_history(); }
@@ -120,4 +122,5 @@ private:
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
     model3_motion::VertexMotion motion_;
+    bool direct_emit_ = model3_mesh::direct_emit_enabled();
 };

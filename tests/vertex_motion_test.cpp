@@ -94,18 +94,18 @@ static int check_scenery() {
     return 0;
 }
 
-static bool triangles(const char* value) {
+static bool setting(const char* value, const char* name = "NICO_R3D_MOTION_TRIANGLES") {
 #ifdef _WIN32
-    return _putenv_s("NICO_R3D_MOTION_TRIANGLES", value) == 0;
+    return _putenv_s(name, value) == 0;
 #else
-    return setenv("NICO_R3D_MOTION_TRIANGLES", value, 1) == 0;
+    return setenv(name, value, 1) == 0;
 #endif
 }
 
 static int check_triangles() {
-    CHECK(triangles("0"));
+    CHECK(setting("0"));
     model3_motion::VertexMotion direct;
-    CHECK(triangles("1"));
+    CHECK(setting("1"));
     model3_motion::VertexMotion compact;
     Instances instances{{straight}};
     uint64_t frame = 0;
@@ -141,14 +141,50 @@ static int check_triangles() {
     CHECK(!compare({9,10,8}, {13,14,15}, false));
     CHECK(!compare({8,9,10}, {11,12,13}, true));
     CHECK(!compare({8,9,10,16,17,18}, {}, true));
+    // Valid triples split across lists must retain their exact corner
+    // matches, including in the first regular frame after the split.
+    CHECK(!compare({8,9}, {10,16,17,18}, true));
+    CHECK(!compare({16,17,18}, {8,9,10}, true));
+    CHECK(!compare({}, {8,9,10,16,17,18}, true));
+    CHECK(!compare({8,9,10}, {}, true));
     CHECK(!compare({}, {}, false));
     CHECK(!compare({}, {8,9,10}, true));
     return 0;
 }
 
+static int check_mixed_triangle() {
+    model3_motion::VertexMotion motion;
+    const Instances instances{{straight}};
+    const float camera[] = {0,0,0}, moved[] = {0,0,-1}, old[] = {0,0,-20}, now[] = {0,0,-19};
+    Scene s;
+    motion.rigid.begin_frame(1, true);
+    motion.rigid.observe(0, 42, old, straight.axes, straight.axes, camera);
+    s.vertices = {{{0,0,-20}}, {{2,0,-20}, {}, false}, {{12,0,-20}, {}, false}};
+    CHECK(motion.link_vertices(s, instances, {0,1,2}, {}, world).total == 0);
+    motion.rigid.begin_frame(2, true);
+    motion.rigid.observe(0, 42, now, straight.axes, straight.axes, moved);
+    s.vertices = {{{1,0,-19}}, {{1,0,-19}, {}, false}, {{1,0,-19}, {}, false}};
+    auto moved_count = motion.link_vertices(s, instances, {0,1,2}, {}, world);
+    CHECK(moved_count.visible == 2 && moved_count.total == 2);
+    CHECK(s.vertices[0].prev[0] == 1 && s.vertices[0].prev[2] == -20); // rigid
+    CHECK(s.vertices[1].prev[0] == 2 && s.vertices[1].prev[2] == -20); // exact key
+    CHECK(s.vertices[2].prev[0] == 1 && s.vertices[2].prev[2] == -19); // too far
+    return 0;
+}
+
 int main() {
-    CHECK(triangles("0"));
-    CHECK(!check_pairs(false) && !check_pairs(true) && !check_scenery());
-    CHECK(triangles("1"));
-    return check_pairs(false) || check_pairs(true) || check_scenery() || check_triangles();
+    const char* key = "NICO_R3D_LINK_TRIPLES";
+    CHECK(setting("unknown", key) && !model3_motion::VertexMotion{}.batch_triangles());
+    CHECK(setting("", key));
+    model3_motion::VertexMotion plain;
+    for (const char* value : {"0", "1"}) {
+        CHECK(setting(value, key));
+        CHECK(!plain.batch_triangles() && model3_motion::VertexMotion{}.batch_triangles() == (*value == '1'));
+        for (const char* index : {"0", "1"}) {
+            CHECK(setting(index));
+            CHECK(!check_pairs(false) && !check_pairs(true) && !check_scenery() && !check_mixed_triangle());
+        }
+        CHECK(!check_triangles());
+    }
+    return 0;
 }

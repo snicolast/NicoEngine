@@ -36,6 +36,10 @@ public:
         const size_t total = drawn + scene.backs.size();
         if (triangle_index_ == TriangleIndex::On) {
             index_.build_triangles(total, key_at);
+            // A validated triple has one instance and three consecutive keys.
+            // Keep the per-corner path for a split face or an irregular frame.
+            if (batch_triangles_ && index_.triangles && indexed_triangles() && drawn % 3 == 0)
+                return link_triangles(scene, instances, keys, backs, scenery);
             return link<Layout::Triangles>(scene, instances, key_at, scenery);
         }
         index_.reset(total);
@@ -55,6 +59,8 @@ public:
         return moving;
     }
 
+    bool batch_triangles() const { return batch_triangles_; }
+
     // Which index the last successful link_vertices call built for the next frame.
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
 
@@ -65,6 +71,10 @@ private:
         return std::strcmp(value, "1") == 0 ? TriangleIndex::On : TriangleIndex::Off;
     }
     TriangleIndex triangle_index_ = triangle_setting();
+    bool batch_triangles_ = [] {
+        const char* value = std::getenv("NICO_R3D_LINK_TRIPLES");
+        return value && std::strcmp(value, "1") == 0;
+    }();
 
     // Open addressing, keeping both tables' storage between builds. A key
     // used more than once always refers to the first vertex that had it.
@@ -153,7 +163,7 @@ private:
     Index index_, previous_;
     bool polygons_ = false;
     std::vector<uint64_t> previous_keys_;
-    std::vector<std::array<float, 3>> positions_;
+    std::vector<std::array<float, 3>> positions_, next_positions_;
     std::unordered_map<uint32_t, std::array<float, 9>> axes_, previous_axes_;
     std::unordered_set<uint32_t> spinning_;
 
@@ -185,6 +195,61 @@ private:
                 if (trace < 1.0f + 2.0f * 0.866f) spinning_.insert(in.key);
             }
         previous_axes_.swap(axes_);
+    }
+
+    template<class Vertex>
+    bool use_previous(Vertex& v, const float* p, bool world) const {
+        const float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
+        const float limit = rigid.travel_limit(v.pos[2], world);
+        if (dx * dx + dy * dy + dz * dz > limit * limit) return false;
+        std::memcpy(v.prev, p, sizeof(v.prev));
+        return dx != 0 || dy != 0 || dz != 0;
+    }
+
+    // Both indices contain complete triangles. Share the history lookup,
+    // but keep the scenery test, distance limit and movement count per corner.
+    template<class Scene, class Instances, class Scenery>
+    Movement link_triangles(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
+                            const std::vector<uint64_t>& backs, Scenery scenery) {
+        check_turns(instances);
+        const size_t drawn = keys.size();
+        next_positions_.resize(drawn + backs.size());
+        auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base) {
+            size_t moved = 0;
+            uint32_t last = 0;
+            bool spin = false;
+            const Transform* transform = nullptr;
+            for (size_t i = 0; i < ids.size(); i += 3) {
+                const auto key = ids[i];
+                const auto instance = uint32_t(key >> 32);
+                if (!i || instance != last) {
+                    last = instance;
+                    spin = spinning_.count(instance) != 0;
+                    transform = rigid.find(instance);
+                }
+                const auto was = spin ? Index::empty : previous_.find(key);
+                for (size_t c = 0; c < 3; ++c) {
+                    auto& v = vertices[i + c];
+                    // Keep next frame's history while the vertex is in cache.
+                    std::memcpy(next_positions_[base + i + c].data(), v.pos, sizeof(v.pos));
+                    std::memcpy(v.prev, v.pos, sizeof(v.pos));
+                    if (spin) continue;
+                    const bool world = scenery(v);
+                    if (transform && world) {
+                        transform->apply(v.pos, v.prev);
+                        moved += std::memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
+                    } else if (was != Index::empty) {
+                        moved += use_previous(v, positions_[was + c].data(), world);
+                    }
+                }
+            }
+            return moved;
+        };
+        const size_t visible = process(scene.vertices, keys, 0);
+        const size_t hidden = process(scene.backs, backs, drawn);
+        std::swap(previous_, index_);
+        positions_.swap(next_positions_);
+        return {visible, visible + hidden};
     }
 
     template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery>
@@ -234,12 +299,7 @@ private:
                 // A quad may now be a triangle, or be followed by another face.
                 if (j >= previous_keys_.size() || previous_keys_[j] != key) continue;
             }
-            const float* p = positions_[j].data();
-            const float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
-            const float limit = rigid.travel_limit(v.pos[2], world);
-            if (dx * dx + dy * dy + dz * dz > limit * limit) continue;
-            std::memcpy(v.prev, p, sizeof(v.prev));
-            if (dx != 0 || dy != 0 || dz != 0) moved();
+            if (use_previous(v, positions_[j].data(), world)) moved();
         }
         std::swap(previous_, index_);
         positions_.resize(total);

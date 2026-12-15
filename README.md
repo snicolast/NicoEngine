@@ -38,9 +38,11 @@ The games do not all use it yet:
   their own and follow later.
 
 The Real3D scene builder of the Model 3 kit has been optimized in phases
-since 13 December 2026 (phases 1 to 3D). Its CPU build time is now about
-half of what it was in L.A. Machineguns and in The Lost World's Stage 1
-forest, and 40 % lower in its Stage 4 boss fight, with the same picture.
+since 13 December 2026 (phases 1 to 3D). By an estimate that chains each
+phase's own measurements, its CPU build time is now about half of what it
+was in L.A. Machineguns (-50.11 %) and in The Lost World's Stage 1 forest
+(-48.71 %), and 39.88 % lower in its Stage 4 boss fight, with the same
+picture.
 The measurements, the switches and where each phase acts are in
 [docs/MODEL3_SCENE.md](docs/MODEL3_SCENE.md#real3d-optimization-results-phases-1-to-3d).
 

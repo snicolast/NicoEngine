@@ -17,16 +17,16 @@
 <text x="178.0" y="104.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#191919" text-anchor="end" font-weight="600">LAM, Los Angeles</text>
 <path d="M190.0,78.0 h402.9 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-402.9 z" fill="#b9bfc9"/>
 <text x="604.9" y="93.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#666666" text-anchor="start" font-weight="400">3C  7.751 ms</text>
-<path d="M190.0,102.0 h319.6 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-319.6 z" fill="#f47230"/>
-<text x="521.6" y="117.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#191919" text-anchor="start" font-weight="600">3D  6.163 ms   −20.49 %</text>
+<path d="M190.0,102.0 h319.5 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-319.5 z" fill="#f47230"/>
+<text x="521.5" y="117.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#191919" text-anchor="start" font-weight="600">3D  6.163 ms   −20.49 %</text>
 <text x="178.0" y="178.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#191919" text-anchor="end" font-weight="600">TLW Stage 1 forest</text>
 <path d="M190.0,152.0 h210.7 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-210.7 z" fill="#b9bfc9"/>
 <text x="412.7" y="167.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#666666" text-anchor="start" font-weight="400">3C  4.089 ms</text>
-<path d="M190.0,176.0 h157.8 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-157.8 z" fill="#00b894"/>
-<text x="359.8" y="191.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#191919" text-anchor="start" font-weight="600">3D  3.081 ms   −24.67 %</text>
+<path d="M190.0,176.0 h157.7 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-157.7 z" fill="#00b894"/>
+<text x="359.7" y="191.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#191919" text-anchor="start" font-weight="600">3D  3.081 ms   −24.67 %</text>
 <text x="178.0" y="252.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#191919" text-anchor="end" font-weight="600">TLW Stage 4 boss</text>
 <path d="M190.0,226.0 h92.4 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-92.4 z" fill="#b9bfc9"/>
 <text x="294.4" y="241.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#666666" text-anchor="start" font-weight="400">3C  1.837 ms</text>
-<path d="M190.0,250.0 h70.5 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-70.5 z" fill="#257de0"/>
+<path d="M190.0,250.0 h70.6 a4,4 0 0 1 4,4 v12.0 a4,4 0 0 1 -4,4 h-70.6 z" fill="#257de0"/>
 <text x="272.6" y="265.0" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#191919" text-anchor="start" font-weight="600">3D  1.420 ms   −22.68 %</text>
 </svg>

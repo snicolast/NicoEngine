@@ -216,16 +216,17 @@ the game or host to turn one off. The other stays on.
 Windowed at 120 Hz with Motion Smooth on, three scenes, the reference
 paths (3C) against both optimizations (3D). Mean CPU scene build time:
 
-| Scene | 3C, ms | 3D, ms | Reduction |
-| --- | ---: | ---: | ---: |
-| LAM, Los Angeles (3D frames 5172 to 6172) | 7.751 | 6.163 | 20.49 % |
-| TLW Stage 1 forest (26441 to 27441) | 4.089 | 3.081 | 24.67 % |
-| TLW Stage 4 boss, polygon RAM (11408 to 12408) | 1.837 | 1.420 | 22.68 % |
+| Scene | Pairs | 3C, ms | 3D, ms | Reduction | p95, ms | GPU per image, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LAM, Los Angeles (3D frames 5172 to 6172) | 1,995 | 7.751 | 6.163 | 20.49 % | 11.711 to 9.313 | 1.214 to 1.212 |
+| TLW Stage 1 forest (26441 to 27441) | 1,001 | 4.089 | 3.081 | 24.67 % | 4.383 to 3.340 | 1.501 to 1.499 |
+| TLW Stage 4 boss, polygon RAM (11408 to 12408) | 1,001 | 1.837 | 1.420 | 22.68 % | 2.931 to 2.236 | 1.427 to 1.427 |
 
 ![Phase 3D, CPU scene build time against 3C](img/real3d_phase3d.svg)
 
-The p95 also fell in all three scenes. Mean GPU time changed by less than
-0.2 %. These are CPU scene build times, not frame rates: with vsync the
+Pairs are scenes built in both modes (LAM ran two rounds in opposite
+orders, TLW one pair per scene). The p95 also fell in all three scenes.
+Mean GPU time per image changed by less than 0.2 %. These are CPU scene build times, not frame rates: with vsync the
 game already runs at the monitor's rate. Engine tests: 37/37. TLW: 25/25.
 
 The paired headless run in #220 (same inputs for both builders, order
@@ -275,35 +276,51 @@ HUD splits viewports.
 
 Phases 1.5 and 2B added the measurements (`NICO_R3D_PROFILE`) and change
 nothing in a build. Phase 2A saves CPU copies in the renderer, not build
-time. In 2B, before 3A, vertex linking was 48 % of LAM's windowed build
-time, 44 % of the forest's and 37 % of Stage 4's, world tracking 14 to
-16 % and copy pairing 7 to 9 %.
+time. In 2B, before 3A, vertex linking was 48.33 % of LAM's windowed build
+time, 44.03 % of the forest's and 36.81 % of Stage 4's, world tracking
+16.24 %, 14.76 % and 14.48 %, and copy pairing 8.66 %, 8.44 % and 6.57 %.
 
 Each phase was measured on the same three scenes with its own before and
 after runs. Absolute times from different sessions do not line up
 (other binaries, a live LAM run, and phase 3B mostly at 60 Hz), so the
-cumulative figure multiplies each phase's own ratio and never adds the
-percentages.
+cumulative figure is an **estimate**: it multiplies each phase's own
+ratio and never adds the percentages. No single run measured the first
+and the last state under the same conditions. Ratios come from the
+original data at full precision (phase 1 from every frame of its runs,
+3A and 3B from the four-decimal means of their reports, 3C and 3D from
+`timings.csv`, rows `group=all`, `sample=matched`, `metric=build`); the
+tables round ms to three decimals and percentages to two.
 
 | Phase | Measured as | LAM, ms | TLW forest, ms | TLW Stage 4, ms |
 | --- | --- | ---: | ---: | ---: |
-| 1, mesh replay (#207, #208) | headless, 3 runs | 11.374 to 10.035 (-11.8 %) | 6.085 to 5.414 (-11.0 %) | 2.332 to 2.043 (-12.4 %) |
-| 3A, triangle index (#213, #214) | windowed 120 Hz, 3 pairs | 9.453 to 7.689 (-18.7 %) | 5.544 to 4.600 (-17.0 %) | 2.135 to 1.992 (-6.7 %) |
-| 3B, compact world (#216, #217) | windowed, 3 pairs (mostly 60 Hz) | 9.090 to 8.333 (-8.3 %) | 4.711 to 4.567 (-3.1 %) | 2.028 to 2.003 (-1.2 %) |
-| 3C, fast copy pairing (#218, #219) | windowed 120 Hz | -4.62 % | -4.85 % | -3.70 % |
-| 3D, direct output and triangle linking (#220, #221) | windowed 120 Hz | 7.751 to 6.163 (-20.5 %) | 4.089 to 3.081 (-24.7 %) | 1.837 to 1.420 (-22.7 %) |
-| **Since phase 1, chained** | | **×0.499, -50.1 %** | **×0.513, -48.7 %** | **×0.601, -39.9 %** |
-| **Since 3A, windowed only** | | **×0.566, -43.5 %** | **×0.576, -42.4 %** | **×0.686, -31.4 %** |
+| 1, mesh replay (#207, #208) | headless, 3 runs | 11.374 to 10.035 (-11.77 %) | 6.085 to 5.414 (-11.03 %) | 2.332 to 2.043 (-12.39 %) |
+| 3A, triangle index (#213, #214) | windowed 120 Hz, 3 pairs | 9.453 to 7.689 (-18.66 %) | 5.544 to 4.600 (-17.03 %) | 2.135 to 1.992 (-6.70 %) |
+| 3B, compact world (#216, #217) | windowed, 3 pairs (mostly 60 Hz) | 9.090 to 8.333 (-8.33 %) | 4.711 to 4.567 (-3.06 %) | 2.028 to 2.003 (-1.23 %) |
+| 3C, fast copy pairing (#218, #219) | windowed 120 Hz, 3 pairs | 7.230 to 6.896 (-4.62 %) | 4.444 to 4.229 (-4.85 %) | 1.915 to 1.845 (-3.70 %) |
+| 3D, direct output and triangle linking (#220, #221) | windowed 120 Hz, 2 pairs (LAM) or 1 | 7.751 to 6.163 (-20.49 %) | 4.089 to 3.081 (-24.67 %) | 1.837 to 1.420 (-22.68 %) |
+| **Estimate since phase 1, chained** | | **×0.4989, -50.11 %** | **×0.5129, -48.71 %** | **×0.6012, -39.88 %** |
+| **Estimate since 3A, windowed only** | | **×0.5654, -43.46 %** | **×0.5765, -42.35 %** | **×0.6863, -31.37 %** |
 
-![Cumulative Real3D CPU scene build time index](img/real3d_cumulative.svg)
+![Estimated cumulative Real3D CPU scene build time index](img/real3d_cumulative.svg)
 
-A build that took 100 before phase 1 now takes about 50 in LAM, 51 in
-the forest and 60 in Stage 4: about twice as fast in LAM and the forest.
-Summing the percentages would claim 64 %, 61 % and 47 %, which is wrong.
-Phase 1 was measured headless and the rest windowed. Phase 3C's game PRs
-give only the ratios. The isolated pairing step fell by 58 % (forest),
-60 % (Stage 4) and 40 % (LAM) in the headless checks of TLW #314 and
-LAM #18. In phase 3B, windowed `world_track_ns` fell by 23 to 41 %. Every phase
+By this estimate, a build that took 100 before phase 1 now takes about
+50 in LAM, 51 in the forest and 60 in Stage 4: about twice as fast in
+LAM and the forest. Summing the percentages would claim 63.88 %,
+60.64 % and 46.69 %, which is wrong.
+
+The p95 of the build time fell in every windowed phase (ms, before to
+after):
+
+| Phase | LAM | TLW forest | TLW Stage 4 |
+| --- | ---: | ---: | ---: |
+| 3A | 12.333 to 9.601 | 6.206 to 4.922 | 3.730 to 3.159 |
+| 3B | 12.858 to 12.034 | 5.587 to 5.421 | 3.168 to 3.095 |
+| 3C | 9.063 to 8.585 | 4.797 to 4.597 | 3.023 to 2.892 |
+| 3D | 11.711 to 9.313 | 4.383 to 3.340 | 2.931 to 2.236 |
+Phase 1 was measured headless and the rest windowed. The isolated pairing step fell by 58.12 %
+(forest), 60.06 % (Stage 4) and 40.47 % (LAM) in the headless checks of TLW #314 and
+LAM #18. In phase 3B, windowed `world_track_ns` fell by 41.20 % (LAM), 22.97 %
+(forest) and 23.49 % (Stage 4). Every phase
 kept the same current positions, previous positions and back faces as the
 one before it.
 

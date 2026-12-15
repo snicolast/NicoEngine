@@ -32,7 +32,8 @@ class CopyPairing {
     std::unordered_map<uint32_t, Old> before_;
     std::unordered_map<uint32_t, uint32_t> rekey_;
     std::vector<Pair> scratch_;
-    bool fast_;
+    enum class Mode { GameDefault, Reference, Fast };
+    Mode mode_;
 
     // The original per-group storage for A/B runs.
     struct Reference {
@@ -92,7 +93,7 @@ class CopyPairing {
     }
 
     void remap(Keys& keys) const {
-        if (!fast_) {
+        if (!fast()) {
             for (uint64_t& k : keys) {
                 auto it = rekey_.find(uint32_t(k >> 32));
                 if (it != rekey_.end()) k = uint64_t(it->second) << 32 | (k & 0xFFFFFFFFull);
@@ -117,14 +118,21 @@ class CopyPairing {
         }
     }
 
-    static bool setting() {
+    static Mode setting() {
         const char* value = std::getenv("NICO_R3D_PAIR_COPIES");
-        return value && std::strcmp(value, "1") == 0;
+        if (!value || !*value) return Mode::GameDefault;
+        return std::strcmp(value, "1") == 0 ? Mode::Fast : Mode::Reference;
     }
 
 public:
-    explicit CopyPairing(bool fast = setting()) : fast_(fast) {}
-    bool fast() const { return fast_; }
+    CopyPairing() : mode_(setting()) {}
+    explicit CopyPairing(bool fast) : mode_(fast ? Mode::Fast : Mode::Reference) {}
+
+    // A game can opt in during setup without overriding a launch setting.
+    void prefer_fast() {
+        if (mode_ == Mode::GameDefault) mode_ = Mode::Fast;
+    }
+    bool fast() const { return mode_ == Mode::Fast; }
 
     // Once per build, including empty frames. Both key lists carry the
     // instance id in the high word, and polygon and corner in the low word.
@@ -147,7 +155,7 @@ public:
             const Old& old = it->second;
             if (copies.size() == 1 && old.size() == 1) continue;
             if (copies.size() > limit || old.size() > limit) continue;
-            if (fast_) {
+            if (fast()) {
                 scratch_.clear();
                 Bounded assigned;
                 match(path, copies, old, scratch_, assigned, mix);

@@ -40,10 +40,9 @@ static int copies(bool alpha, bool backs) {
     };
     CHECK(pairing("0") == 0);
     R3DSceneBuilder direct, check, replay;
-    CHECK(pairing("1") == 0);
-    R3DSceneBuilder fast_replay;
     CHECK(pairing("") == 0);
-    CHECK(!replay.fast_copy_pairing() && fast_replay.fast_copy_pairing());
+    R3DSceneBuilder plain, fast_replay;
+    CHECK(!fast_replay.fast_copy_pairing());
     direct.set_mesh_mode(Mode::Off);
     check.set_mesh_mode(Mode::Check);
     replay.set_mesh_mode(Mode::Replay);
@@ -53,6 +52,9 @@ static int copies(bool alpha, bool backs) {
         b->set_keep_backs(backs);
     }
     for (unsigned f = 1; f <= 4; ++f) {
+        replay.prefer_fast_copy_pairing();  // Explicit 0 wins even after setup repeats.
+        fast_replay.prefer_fast_copy_pairing();
+        CHECK(!plain.fast_copy_pairing() && !replay.fast_copy_pairing() && fast_replay.fast_copy_pairing());
         // Swap the copies. The list must refer to the instances after motion pairing.
         memory.cullf(NODE_A + 5, f % 2 ? 0.f : 6.f);
         memory.cullf(NODE_B + 5, f % 2 ? 6.f : 0.f);

@@ -15,10 +15,16 @@ namespace model3_motion {
 
 class VertexMotion {
     enum class Layout { Vertices, Triangles, Polygons };
+    enum class TriangleIndex { GameDefault, Off, On };
 
 public:
     RigidMotion rigid;
     struct Movement { size_t visible, total; };
+
+    // Per builder. A launch override always wins, even on repeated setup.
+    void prefer_triangle_index() {
+        if (triangle_index_ == TriangleIndex::GameDefault) triangle_index_ = TriangleIndex::On;
+    }
 
     // Keep back faces in the same index so a face can turn into view.
     template<class Scene, class Instances, class Scenery>
@@ -28,7 +34,7 @@ public:
         if (keys.size() != drawn || backs.size() != scene.backs.size()) return unpaired(scene);
         const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
         const size_t total = drawn + scene.backs.size();
-        if (triangle_index_) {
+        if (triangle_index_ == TriangleIndex::On) {
             index_.build_triangles(total, key_at);
             return link<Layout::Triangles>(scene, instances, key_at, scenery);
         }
@@ -53,11 +59,12 @@ public:
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
 
 private:
-    static bool use_triangles() {
+    static TriangleIndex triangle_setting() {
         const char* value = std::getenv("NICO_R3D_MOTION_TRIANGLES");
-        return value && std::strcmp(value, "1") == 0;
+        if (!value || !*value) return TriangleIndex::GameDefault;
+        return std::strcmp(value, "1") == 0 ? TriangleIndex::On : TriangleIndex::Off;
     }
-    bool triangle_index_ = use_triangles();
+    TriangleIndex triangle_index_ = triangle_setting();
 
     // Open addressing, keeping both tables' storage between builds. A key
     // used more than once always refers to the first vertex that had it.

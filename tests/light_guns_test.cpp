@@ -1357,6 +1357,18 @@ void test_menu() {
     CHECK(menu() == 1);
     b.keys.down.clear();
     menu();
+    // A row listening for its input (nothing read meanwhile): the input given to MENU then, still held, is no press
+    CHECK(b.shooters.set("p1_menu_also", 0) && b.shooters.set("p2_menu", 0));
+    Shooters fresh;
+    fresh.menu(nullptr, nullptr, nullptr);
+    CHECK(fresh.set("p1_menu", 'M'));
+    b.keys.down = {'M'};
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 0);
+    b.keys.down.clear();
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 0);
+    b.keys.down = {'M'};
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 1);
+    b.keys.down.clear();
 
     // A gun's right button as MENU: that gun reloads with it no more, the other gun does
     b.add_mouse("g1", 0.3f, 0.3f, true).name = "Sinden P1";

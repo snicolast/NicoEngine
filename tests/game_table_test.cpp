@@ -631,6 +631,51 @@ void test_gun_outputs() {
 
 }   // namespace
 
+// MENU through the host (nico::Live::menu): the gun module's, read whether the
+// game goes or is held (its controls not given), the game told nothing of it;
+// a game played with the lever has none (its module has no MENU yet)
+void test_menu() {
+    g = Made{};
+    GameTable t(&GAME);
+    std::string error;
+    CHECK(t.start("data", "save", "", error));
+    Pads pads;
+    t.devices(&pads);
+    std::set<int> down;
+    const std::function<bool(int)> held = [&](int vk) { return down.count(vk) != 0; };
+    double now = 10;
+    CHECK(find(t.settings(), "p1_menu") && find(t.settings(), "p2_menu_also"));
+    CHECK(t.set("p1_menu", 'M') && t.set("p2_menu", 'N'));
+    CHECK(t.menu(&held) == 0);
+    down = {'M'};
+    const int calls = g.controls_calls;
+    CHECK(t.menu(&held) == 1 && t.menu(&held) == 0);
+    CHECK(g.controls_calls == calls);   // (the game is told nothing)
+    down.clear();
+    t.menu(&held);
+    // While the game is held (controls not given), and player 2's
+    t.hold(true);
+    down = {'N'};
+    CHECK(t.menu(&held) == 2);
+    down.clear();
+    t.menu(&held);
+    t.hold(false);
+    // Nothing read (the window behind another, a row listening): a key held then is no press until let go
+    down = {'M'};
+    CHECK(t.menu(nullptr) == 0 && t.menu(&held) == 0);
+    down.clear();
+    CHECK(t.menu(&held) == 0);
+    down = {'M'};
+    CHECK(t.menu(&held) == 1);
+    // ... nor a shot, a coin or START of player 1's
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(!g.last.gun[0].trigger && !g.last.gun[0].reload && !g.last.cabinet.coin[0] && !g.last.cabinet.start[0]);
+    t.stop();
+
+    GameTable lever(&LEVER_GAME);
+    CHECK(!find(lever.settings(), "p1_menu") && lever.menu(&held) == 0);
+}
+
 int main() {
 #ifdef _WIN32
     WSADATA d;
@@ -644,7 +689,8 @@ int main() {
     test_weather();
     test_gun_test();
     test_gun_outputs();
+    test_menu();
     if (g_failed) return 1;
-    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback: all as expected\n");
+    printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback, MENU: all as expected\n");
     return 0;
 }

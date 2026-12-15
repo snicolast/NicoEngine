@@ -173,9 +173,11 @@ public:
     // then: bit 0 player 1's, bit 1 player 2's (0: none). Asked at every
     // picture, apart from step(): also while the game is held or a menu is
     // over it, when it is what closes that menu. `keys`, `devices`, `mice` as
-    // step() takes them; `keys` nullptr: the window is behind another, and
-    // nothing is held (an input still held when it comes back is no press).
-    // What it does is the game's: a pause menu, the engine's options...
+    // step() takes them; `keys` nullptr: nothing is to be read (the window is
+    // behind another, a row of the menu is listening for an input): an
+    // input held when it can be read again, or one just given to MENU, is no
+    // press until let go. What it does is the game's, or its host's: a pause
+    // menu, the engine's options (F1)...
     int menu(const std::function<bool(int)>* keys, const nico::Devices* devices, const std::vector<nico::Mouse>* mice);
     // Two mice are the two guns
     bool two_mice() const { return !mouse_of_[1].empty(); }

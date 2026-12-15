@@ -49,6 +49,9 @@ public:
     // is held, the light guns' programs that connect are welcomed here
     void mice(const std::vector<Mouse>& all);
     void controls(const std::function<bool(int)>* held, const float* pointer, double now);
+    // As nico::Live's menu(): MENU of each module the game is played with
+    // that has one (the light guns' now; a lever's buttons could be later)
+    int menu(const std::function<bool(int)>* held);
     bool confine_pointer() const { return uses(NICO_MODULE_GUN) && guns_.confines(); }
     // The pages of a menu the host keeps by itself, as nico::Live's: a game
     // played with the light guns has "Gun test", every mouse and light gun

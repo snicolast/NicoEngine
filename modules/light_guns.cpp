@@ -303,15 +303,13 @@ Shooters::MouseSeen& Shooters::seen_mouse(const nico::Mouse& m, bool& first) {
 int Shooters::menu(const std::function<bool(int)>* keys, const nico::Devices* devices, const std::vector<nico::Mouse>* mice) {
     int pressed = 0;
     for (int p = 0; p < 2; p++) {
-        bool held = false, any = false;
-        for (const int in : controls.key[p][Controls::Menu]) {
-            any = any || in > 0;
+        bool held = false;
+        for (const int in : controls.key[p][Controls::Menu])
             if (keys && in > 0 && nico::input_held(in, *keys, devices, mice)) held = true;
-        }
         if (held && !menu_held_[p]) pressed |= 1 << p;
-        // (behind another window nothing can be read: taken as held, so that
-        // an input held when the window comes back is let go before it counts)
-        menu_held_[p] = keys ? held : any;
+        // (nothing read: taken as held, so that an input held when it can be
+        // read again, or given to MENU meanwhile, is let go before it counts)
+        menu_held_[p] = keys ? held : true;
     }
     return pressed;
 }

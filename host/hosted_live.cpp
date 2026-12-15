@@ -47,6 +47,7 @@ public:
         if (started_) table_.controls(held, pointed_ ? pointer_ : nullptr, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
         pointed_ = false;   // (said anew each time, or the mouse is nowhere)
     }
+    int menu(const std::function<bool(int)>* held) override { return stopped_ ? 0 : table_.menu(held); }
 
     void wide(float by) override { frames_.wide(by); }
     void lighting(Lighting lit) override { frames_.lighting(lit); }

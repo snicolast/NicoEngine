@@ -698,6 +698,13 @@ void Viewer::toggle_menu(bool by_pad) {
     session_.under_menu(true);
 }
 
+// A player's MENU row (the light guns' "p1_menu", "p2_menu_also"...)
+static bool is_menu_row(const std::string& id) {
+    for (const char* p : {"p1_menu", "p2_menu"})
+        if (id == p || id == std::string(p) + "_also") return true;
+    return false;
+}
+
 // The keyboard while the menu is open. Listening for a key, the next one is
 // it (Esc: none after all)
 bool Viewer::menu_key(WPARAM vk, bool repeat) {
@@ -711,6 +718,10 @@ bool Viewer::menu_key(WPARAM vk, bool repeat) {
         menu_done();
         return true;
     }
+    // (a key that is a player's MENU closes the menu, read with the game's
+    // controls at the next picture: it is nothing else here, no page turned)
+    for (const nico::Setting& s : menu_.settings())
+        if (s.kind == nico::Setting::Kind::Key && s.value == int(vk) && is_menu_row(s.id)) return true;
     switch (vk) {
     case VK_UP: menu_.key(Key::Up); break;
     case VK_DOWN: menu_.key(Key::Down); break;
@@ -1781,9 +1792,34 @@ int Viewer::run(const Args& args) {
         devices_.poll(in_front);
         note_pad_style();
         give_mice(in_front);
+        // (the mouse's buttons are among the keys, as the hand has them:
+        // GetAsyncKeyState tells them as they are on the mouse)
+        // In the editor a click on a panel or on the bar is the editor's, not a shot
+        const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        const bool buttons = !playing_in_editor() || mouse_on_picture();
+        const std::function<bool(int)> keys = [swapped, buttons](int vk) {
+            const bool button = vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+            if (button && !buttons) return false;
+            if (swapped && (vk == VK_LBUTTON || vk == VK_RBUTTON)) vk = vk == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
+            return (GetAsyncKeyState(vk) & 0x8000) != 0;
+        };
+        // (a control that is a key may be a joystick's button, or one mouse's: settings.h's inputs)
+        const std::function<bool(int)> held = [&](int code) { return nico::input_held(code, keys, &devices_, &mice_now_); };
+        // MENU (a player's input for the game's menu, a light gun's side button):
+        // what F1 does, the game going, held or under the menu: the options
+        // open and the game stands still, again and they close and it goes on
+        // as it was (held: still held). Not read while a row of the menu
+        // listens for an input: what it gives MENU then is no press until let
+        // go (light_guns.h). A press that opens or closes the menu is nothing
+        // else of the menu's (a pad's button that is MENU chooses no row)
+        bool menu_pressed = false;
+        if (nico::Live* live = session_.running()) {   // (a game started: F5)
+            menu_pressed = live->menu(in_front && !menu_.listening() ? &held : nullptr) != 0;
+            if (menu_pressed) toggle_menu();
+        }
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
-        if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open()) {
+        if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open() && !menu_pressed) {
             const int chosen = menu_.chosen(), page = menu_.page(), row = menu_.row(), choice = menu_.choice();
             const bool listening = menu_.listening();
             const std::string note = menu_.note();
@@ -1803,19 +1839,6 @@ int Viewer::run(const Args& args) {
             toggle_menu(true);
         }
         if (session_.playing() && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
-            // (the mouse's buttons are among the keys, as the hand has them:
-            // GetAsyncKeyState tells them as they are on the mouse)
-            // In the editor a click on a panel or on the bar is the editor's, not a shot
-            const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
-            const bool buttons = !playing_in_editor() || mouse_on_picture();
-            const std::function<bool(int)> keys = [swapped, buttons](int vk) {
-                const bool button = vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
-                if (button && !buttons) return false;
-                if (swapped && (vk == VK_LBUTTON || vk == VK_RBUTTON)) vk = vk == VK_LBUTTON ? VK_RBUTTON : VK_LBUTTON;
-                return (GetAsyncKeyState(vk) & 0x8000) != 0;
-            };
-            // (a control that is a key may be a joystick's button, or one mouse's: settings.h's inputs)
-            const std::function<bool(int)> held = [&](int code) { return nico::input_held(code, keys, &devices_, &mice_now_); };
             // Where the mouse points in the game's own screen, for a game that is aimed with it
             POINT at{};
             float pointer[2];

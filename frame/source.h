@@ -227,6 +227,14 @@ public:
     // are taken as they are. nullptr: nothing is held on the keyboard or on
     // a device (the window is behind another, the game is held)
     virtual void controls(const std::function<bool(int)>* held) = 0;
+    // MENU, a player's input for the game's menu (the light guns' own row,
+    // modules/light_guns.h): which players pressed it since the last call,
+    // bit 0 player 1's, bit 1 player 2's. Asked at every picture whether the
+    // game goes, is held or has a menu over it; `held` as controls()' and
+    // nullptr when nothing is to be read (an input held then is no press
+    // until let go). Whoever shows the game decides what it does (the
+    // engine's window: what F1 does). A game with no such input: 0
+    virtual int menu(const std::function<bool(int)>* held) { (void)held; return 0; }
     // Where the mouse points, for the controls() that comes next: across and
     // down the game's own screen, 0..1 each (beyond: in the sides of a wider
     // picture, or outside it). Not said before a controls(): nowhere known.

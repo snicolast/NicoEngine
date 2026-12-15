@@ -263,6 +263,12 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
     held_ = nullptr;
 }
 
+int GameTable::menu(const std::function<bool(int)>* held) {
+    int pressed = 0;
+    if (uses(NICO_MODULE_GUN)) pressed |= guns_.menu(held, held ? devices_ : nullptr, mice_given_ ? &mice_ : nullptr);
+    return pressed;
+}
+
 void GameTable::mice(const std::vector<Mouse>& all) {
     if (!uses(NICO_MODULE_GUN)) return;
     if (holding_) outputs_.held();   // (the game's frames welcome them while it runs)

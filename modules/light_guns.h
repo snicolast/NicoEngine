@@ -104,8 +104,11 @@ struct Seen {
 // SERVICE: the players' own keys work besides them
 struct Controls {
     // Each player's keys, as Virtua Cop 2's controls.ini names them
-    // ("p1_up" ... "p2_start"), two each ("p1_up_also"...)
-    enum Action { AimUp, AimDown, AimLeft, AimRight, Shoot, Reload, Coin, Start, ACTIONS };
+    // ("p1_up" ... "p2_start"), two each ("p1_up_also"...). Menu
+    // ("p1_menu"): the game's menu, from a light gun's side button for
+    // instance; the module only says it was pressed (Shooters::menu), each
+    // game decides what it does. Last, so the others keep their places
+    enum Action { AimUp, AimDown, AimLeft, AimRight, Shoot, Reload, Coin, Start, Menu, ACTIONS };
     static constexpr int KEYS = 2;
     int key[2][ACTIONS][KEYS] = {};
     static constexpr int ALSO = 3;   // each of a pad's two triggers may be on so many of its inputs
@@ -166,6 +169,16 @@ public:
     // nico::input_held names it among `all`, every mouse read by itself).
     // For a page that shows the guns (Gun test)
     bool reloads(const nico::Mouse& m, const std::vector<nico::Mouse>& all) const;
+    // MENU (Controls::Menu): whose was pressed since the last call, not held
+    // then: bit 0 player 1's, bit 1 player 2's (0: none). Asked at every
+    // picture, apart from step(): also while the game is held or a menu is
+    // over it, when it is what closes that menu. `keys`, `devices`, `mice` as
+    // step() takes them; `keys` nullptr: nothing is to be read (the window is
+    // behind another, a row of the menu is listening for an input): an
+    // input held when it can be read again, or one just given to MENU, is no
+    // press until let go. What it does is the game's, or its host's: a pause
+    // menu, the engine's options (F1)...
+    int menu(const std::function<bool(int)>* keys, const nico::Devices* devices, const std::vector<nico::Mouse>* mice);
     // Two mice are the two guns
     bool two_mice() const { return !mouse_of_[1].empty(); }
     // Whether the pointer is to be kept in the window while the game plays
@@ -197,6 +210,7 @@ private:
 
     Guns d_;
     double last_ = -1;
+    bool menu_held_[2] = {false, false};   // (menu(): at the last call)
     float at_[2][2] = {{0.5f, 0.5f}, {0.5f, 0.5f}};   // where each gun was last pointed
     bool aimed_[2] = {false, false};      // something has pointed it since the start
     bool in_hand_[2] = {false, false};    // at the last step: in a game, or a pad of theirs was used

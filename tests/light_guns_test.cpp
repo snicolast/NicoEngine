@@ -754,9 +754,9 @@ void test_settings() {
     const std::vector<nico::Setting> all = s.settings();
     std::vector<std::string> ids = {"key_coin", "key_start", "key_coin_2", "key_start_2", "key_test", "key_service"};
     for (const char* p : {"p1_", "p2_"})
-        for (const char* a : {"up", "down", "left", "right", "shoot", "reload", "coin", "start"})
+        for (const char* a : {"up", "down", "left", "right", "shoot", "reload", "coin", "start", "menu"})
             for (const char* also : {"", "_also"}) ids.push_back(std::string(p) + a + also);
-    const size_t K = ids.size();   // (38: the keys; the rest as before)
+    const size_t K = ids.size();   // (42: the keys; the rest as before)
     for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_stick_dead_zone", "pad_stick_response", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
                            "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_size", "sight_hide",
                            "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"})
@@ -766,7 +766,7 @@ void test_settings() {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
         const size_t j = i < K ? 0 : i - K + 6;   // (as the list was before the players' keys)
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 22 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 25 ? "Crosshair" : "Mouse"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 24 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 25 ? "Crosshair" : "Mouse"));
         CHECK(a.fixed == (i < 6));
         if (i >= 6 && i < K) CHECK(a.kind == nico::Setting::Kind::Key && a.value == 0 && (a.label.find(", also") != std::string::npos) == (i % 2 == 1));
     }
@@ -1299,6 +1299,126 @@ void test_one_pointer_right_button() {
     CHECK(!d.gun[0].reload);
 }
 
+// MENU (issue 309 of The Lost World): each player's two inputs for the
+// game's menu, kept and named as the other rows; the module only says it was
+// pressed, at every picture, also while the game is held; it is no other
+// control (a gun's right button that is MENU reloads no more)
+void test_menu() {
+    using C = nico::gun::Controls;
+    using nico::input_from_name;
+    Bench b;
+    auto menu = [&]() { return b.shooters.menu(&b.keys.held, &b.pads, b.given()); };
+    // Rows of the players' pages, after START, kept in controls.ini as the others
+    const std::vector<nico::Setting> all = b.shooters.settings();
+    int start = -1, row = -1, also = -1;
+    for (int i = 0; i < int(all.size()); i++) {
+        if (all[size_t(i)].id == "p1_start_also") start = i;
+        if (all[size_t(i)].id == "p1_menu") row = i;
+        if (all[size_t(i)].id == "p2_menu_also") also = i;
+    }
+    CHECK(row == start + 1 && also > row);
+    CHECK(row >= 0 && all[size_t(row)].group == "Player 1 keys" && all[size_t(row)].kind == nico::Setting::Kind::Key && nico::in_controls(all[size_t(row)]));
+    CHECK(row >= 0 && all[size_t(row)].value == 0 && all[size_t(row)].initial == 0);   // (none at first: nothing changes for anyone)
+    CHECK(b.shooters.set("p1_menu", 'P') && b.shooters.set("p2_menu_also", nico::joy_input("GUN4IR", 10)));
+    CHECK(b.shooters.controls.key[0][C::Menu][0] == 'P' && b.shooters.controls.key[1][C::Menu][1] == nico::joy_input("GUN4IR", 10));
+
+    // A press once, not while it is held; each player's
+    CHECK(menu() == 0);
+    b.keys.down = {'P'};
+    CHECK(menu() == 1);
+    CHECK(menu() == 0);
+    Guns d = b.step();   // ... and nothing else of player 1's
+    CHECK(!d.gun[0].trigger && !d.gun[0].reload && !d.coin[0] && !d.start[0] && !d.gun[0].aims);
+    b.keys.down.clear();
+    CHECK(menu() == 0);
+    nico::Joystick gun;
+    gun.name = "GUN4IR Pro Micro", gun.vendor = 0x2341, gun.product = 0x8042;
+    gun.down.assign(16, false);
+    b.pads.sticks = {gun};
+    b.pads.sticks[0].down[10] = true;
+    CHECK(menu() == 2);
+    b.pads.sticks[0].down[10] = false;
+    CHECK(menu() == 0);
+
+    // While the game is held (a menu over it): read all the same, which is what closes that menu
+    b.held();
+    b.keys.down = {'P'};
+    CHECK(menu() == 1);
+    b.held();
+    b.keys.down.clear();
+    CHECK(menu() == 0);
+    // Behind another window nothing is read: an input held when it comes back counts once let go
+    b.keys.down = {'P'};
+    CHECK(b.shooters.menu(nullptr, nullptr, nullptr) == 0);
+    CHECK(menu() == 0);
+    b.keys.down.clear();
+    CHECK(menu() == 0);
+    b.keys.down = {'P'};
+    CHECK(menu() == 1);
+    b.keys.down.clear();
+    menu();
+    // A row listening for its input (nothing read meanwhile): the input given to MENU then, still held, is no press
+    CHECK(b.shooters.set("p1_menu_also", 0) && b.shooters.set("p2_menu", 0));
+    Shooters fresh;
+    fresh.menu(nullptr, nullptr, nullptr);
+    CHECK(fresh.set("p1_menu", 'M'));
+    b.keys.down = {'M'};
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 0);
+    b.keys.down.clear();
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 0);
+    b.keys.down = {'M'};
+    CHECK(fresh.menu(&b.keys.held, &b.pads, nullptr) == 1);
+    b.keys.down.clear();
+
+    // A gun's right button as MENU: that gun reloads with it no more, the other gun does
+    b.add_mouse("g1", 0.3f, 0.3f, true).name = "Sinden P1";
+    b.add_mouse("g2", 0.6f, 0.6f, true).name = "Sinden P2";
+    b.shooters.controls.gun[0] = nico::gun::mouse_key("g1");
+    b.shooters.controls.gun[1] = nico::gun::mouse_key("g2");
+    b.seen.playing[0] = b.seen.playing[1] = true;
+    b.step();
+    CHECK(b.shooters.set("p1_menu", input_from_name("MOUSE RIGHT @ Sinden P1")));
+    b.mouse_of("g1").right = true;
+    d = b.step();
+    CHECK(!d.gun[0].reload && !b.shooters.reloads(b.mouse_of("g1"), b.mice) && menu() == 1);
+    b.mouse_of("g1").right = false;
+    menu();
+    b.mouse_of("g2").right = true;
+    d = b.step();
+    CHECK(d.gun[1].reload && menu() == 0);
+    b.mouse_of("g2").right = false;
+    // ... one gun's button 5: that gun's alone
+    CHECK(b.shooters.set("p2_menu", input_from_name("MOUSE 5 @ Sinden P2")));
+    b.mouse_of("g1").x2 = true;
+    CHECK(menu() == 0);
+    b.mouse_of("g1").x2 = false;
+    b.mouse_of("g2").x2 = true;
+    CHECK(menu() == 2);
+    b.mouse_of("g2").x2 = false;
+    menu();
+
+    // In the lines about the controls, and in controls.ini after START; a file
+    // from before MENU (no such lines) is read as it was
+    bool listed = false;
+    for (const std::string& line : b.shooters.lines()) listed = listed || line.find(": Menu") != std::string::npos;
+    CHECK(listed);
+    nico::SettingValues values;
+    for (const nico::Setting& s : b.shooters.settings())
+        if (nico::in_controls(s)) values[s.id] = s.value;
+    const std::string text = nico::write_controls(values, b.shooters.settings());
+    CHECK(text.find("p1_start = \np1_menu = MOUSE RIGHT @ Sinden P1\n") != std::string::npos);
+    CHECK(text.find("p2_menu = MOUSE 5 @ Sinden P2, BUTTON 10 @ GUN4IR\n") != std::string::npos);
+    Shooters old;
+    for (const auto& [id, value] : nico::read_controls("[keyboard]\np1_coin = C\np1_start = S\np2_shoot = J\n")) CHECK(old.set(id, value));
+    CHECK(old.controls.key[0][C::Coin][0] == 'C' && old.controls.key[0][C::Start][0] == 'S' && old.controls.key[1][C::Shoot][0] == 'J');
+    CHECK(old.controls.key[0][C::Menu][0] == 0 && old.controls.key[1][C::Menu][0] == 0);
+    // ... and the file written now, read back the same
+    Shooters again;
+    for (const auto& [id, value] : nico::read_controls(text)) again.set(id, value);
+    CHECK(again.controls.key[0][C::Menu][0] == b.shooters.controls.key[0][C::Menu][0] && again.controls.key[1][C::Menu][0] == b.shooters.controls.key[1][C::Menu][0] &&
+          again.controls.key[1][C::Menu][1] == nico::joy_input("GUN4IR", 10));
+}
+
 int main() {
     test_keyboard();
     test_mouse();
@@ -1319,6 +1439,7 @@ int main() {
     test_player_keys();
     test_gun_right_button();
     test_one_pointer_right_button();
+    test_menu();
     if (g_failed) {
         printf("%d checks failed\n", g_failed);
         return 1;

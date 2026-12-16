@@ -101,6 +101,30 @@ static int compare() {
     return 0;
 }
 
+// A custom builder owns the previous fields and may complete the map
+// before applying it to its single stream of visible and hidden corners.
+static int custom_history(bool fast) {
+    struct Previous {
+        uint32_t key, path, model;
+        float origin[3];
+    };
+    model3_motion::CopyMatcher<Instance, Previous> matcher(fast);
+    std::vector<Previous> old{{0, 7, 100, {1}}, {~0u, 7, 100, {9}}, {4, 8, 200, {3}}};
+    Views v{{{0, 7, {9}}, {~0u, 7, {1}}}, {{6, 9, {3}}}};
+    model3_motion::CopyRemap remap{{13, 14}};
+    matcher.match_paths(v, old, remap, mix);
+    CHECK(remap.size() == 2 && remap.at(0) == ~0u && remap.at(~0u) == 0);
+    CHECK(v[0][0].key == ~0u && v[0][1].key == 0 && v[1][0].key == 6);
+    remap[v[1][0].key] = old[2].key;
+    Keys ids{corner(0, 1), corner(0, 2), corner(~0u, 3), corner(6, 4), corner(0, 5)};
+    model3_motion::remap_copy_runs(ids, remap);
+    CHECK(ids == Keys({corner(~0u, 1), corner(~0u, 2), 3, corner(4, 4), corner(~0u, 5)}));
+    old.clear();
+    matcher.match_paths(v, old, remap, mix);
+    CHECK(remap.empty());
+    return 0;
+}
+
 static bool mode(const char* s, bool plain, bool opted_in) {
 #ifdef _WIN32
     if (_putenv_s("NICO_R3D_PAIR_COPIES", s)) return false;
@@ -123,5 +147,6 @@ int main() {
     CHECK(mode("1", true, true));
     Pairing existing;
     CHECK(mode("invalid", false, false) && existing.fast());
+    if (custom_history(false) || custom_history(true)) return 1;
     return swaps(false) || swaps(true) || limits(false) || limits(true) || compare();
 }

@@ -131,6 +131,17 @@ including empty builds, before rigid tracking and vertex linking. It
 updates the instance ids and both key streams in place. Each instance
 supplies its key, path and three-component origin.
 
+Builders with extra history fields can use
+`model3_motion::CopyMatcher<Instance, Previous>` directly. Keep the matcher
+and a `model3_motion::CopyRemap` per builder. Call
+`match_paths(viewports, previous, remap, mix)` on every build. It reads
+`key`, `path` and `origin` from both types, clears the map and assigns
+new keys to the current instances. Apply any game-specific recovery to
+the instances and map before calling `model3_motion::remap_copy_runs`
+once per vertex key stream when the map is nonempty. Map original keys
+straight to their final values. Save the corrected instances for the
+next frame, clearing history on an empty build.
+
 The scene kit keeps reference storage and per-corner lookup by default.
 Games can call `builder.prefer_fast_copy_pairing()` in `setup_builder`.
 Custom builders can call `copies_.prefer_fast()` on their pairing object.

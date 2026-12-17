@@ -206,7 +206,7 @@ reads the variable once, `1` turns it on, any other nonempty value turns
 it off, and `prefer_enabled()` only changes a builder that was left to
 the game.
 
-### Where the games stand (engine 62780da)
+### Where the games stand (17 December 2026)
 
 - **TLW**: both `LostWorld.exe` and `nico_lw.dll` use direct output and
   triangle linking by default (TLW #317, update 52, live). TLW's own
@@ -215,8 +215,13 @@ the game.
 - **LAM**: `nico_lam.dll` asks for both in `game::setup_builder`
   (LAM #21), after mesh replay, the triangle index, compact world history
   and fast copy pairing. LAM is still in development.
-- **SWT** pins 90f7aca and keeps its own builder. None of the phase 3B to
-  3D paths reach it.
+- **SWT** pins 681041b (#223) and keeps its own scene builder and camera
+  tracking. Since SWT #204 (update 43) both `StarWarsTrilogy.exe` and
+  `nico_swt.dll` turn on all six by default: mesh replay, the triangle
+  index, compact world history (its own tracker on the kit's `FrameTable`),
+  fast copy pairing (followed by its own recovery of Hoth scenery that
+  changes viewport), direct output and triangle linking. Its timings are
+  measured apart (see "Star Wars Trilogy, measured apart" below).
 - A kit game that asks for nothing keeps every reference path.
 
 Set `NICO_R3D_DIRECT_EMIT=0` or `NICO_R3D_LINK_TRIPLES=0` before starting
@@ -334,6 +339,40 @@ LAM #18. In phase 3B, windowed `world_track_ns` fell by 41.20 % (LAM), 22.97 %
 (forest) and 23.49 % (Stage 4). Every phase
 kept the same current positions, previous positions and back faces as the
 one before it.
+
+### Star Wars Trilogy, measured apart
+
+SWT turned the six optimizations on in two steps on 17 December 2026:
+direct output in SWT #203, then the other five in SWT #204 (update 43,
+engine 681041b). Its own builder times itself with `SWT_FRAMELOG`, not the
+kit's `NICO_R3D_PROFILE`, in the Yavin trench, not in the three scenes
+above. These figures are **not** part of the cumulative estimate above
+and must not be chained with it until SWT has equivalent baseline runs.
+SWT's two PRs were measured in different runs, so they are not chained
+with each other either.
+
+| SWT PR | Measured as | Step | Before, ms | After, ms | Change |
+| --- | --- | --- | ---: | ---: | ---: |
+| #203, direct output | 1 A/B, 600 matched trench frames | scene preparation | 7.40 | 6.75 | -8.78 % |
+| #204, the other five | 2 alternating runs per build at 120 Hz, 1,200 matched frames | model preparation | 3.18 | 2.85 | -10.38 % |
+| | | copy pairing | 1.97 | 2.17 | +10.15 % |
+| | | scene preparation | 6.72 | 6.63 | -1.34 % |
+| #204, back faces kept (as the module does) | separate diagnostic test | Yavin builder | 7.33 | 7.73 | +5.46 % |
+
+In #204 decoding gets cheaper and pairing gets dearer, because SWT still
+recovers Hoth scenery across viewports after the shared pairing. With back
+faces kept, as `nico_swt.dll` does, the diagnostic builder was 5.46 %
+slower. These are local CPU times, not frame rates.
+
+Checks in #204: all 26 CTest cases passed in seven configurations (the
+defaults, the reference paths, mixed modes and invalid overrides) with
+MSVC Release; 18,856 frame builds across Yavin, Echo Base, Endor and the
+second space stage, with and without back faces, showed no difference in
+visible or hidden vertices, previous positions, motion counts or world
+data against the PR's earlier head; another 4,376 Echo Base builds with
+`NICO_R3D_MESH=check` found no mismatch; the 25 Hoth replay images
+matched byte for byte; CI passed on Windows, macOS and Linux. Upload
+reuse (`NICO_R3D_REUSE_UPLOADS`) stays the host's option, off by default.
 
 ## Local Real3D meshes (phase 1)
 

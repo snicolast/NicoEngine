@@ -42,7 +42,9 @@ since 13 December 2026 (phases 1 to 3D). By an estimate that chains each
 phase's own measurements, its CPU build time is now about half of what it
 was in L.A. Machineguns (-50.11 %) and in The Lost World's Stage 1 forest
 (-48.71 %), and 39.88 % lower in its Stage 4 boss fight, with the same
-picture.
+picture. Star Wars Trilogy uses the same six optimizations by default
+since its update 43 (17 December 2026), with its own builder; its timings
+are measured apart and are not part of that estimate.
 The measurements, the switches and where each phase acts are in
 [docs/MODEL3_SCENE.md](docs/MODEL3_SCENE.md#real3d-optimization-results-phases-1-to-3d).
 

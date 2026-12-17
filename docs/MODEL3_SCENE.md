@@ -342,7 +342,7 @@ one before it.
 
 ### Star Wars Trilogy, measured apart
 
-SWT turned the six optimizations on in two steps on 17 December 2026:
+SWT left the six optimizations on by default on 17 December 2026:
 direct output in SWT #203, then the other five in SWT #204 (update 43,
 engine 681041b). Its own builder times itself with `SWT_FRAMELOG`, not the
 kit's `NICO_R3D_PROFILE`, in the Yavin trench, not in the three scenes
@@ -354,15 +354,20 @@ with each other either.
 | SWT PR | Measured as | Step | Before, ms | After, ms | Change |
 | --- | --- | --- | ---: | ---: | ---: |
 | #203, direct output | 1 A/B, 600 matched trench frames | scene preparation | 7.40 | 6.75 | -8.78 % |
-| #204, the other five | 2 alternating runs per build at 120 Hz, 1,200 matched frames | model preparation | 3.18 | 2.85 | -10.38 % |
-| | | copy pairing | 1.97 | 2.17 | +10.15 % |
-| | | scene preparation | 6.72 | 6.63 | -1.34 % |
-| #204, back faces kept (as the module does) | separate diagnostic test | Yavin builder | 7.33 | 7.73 | +5.46 % |
+| #204, last benchmark | 2 alternating runs per build at 120 Hz, 1,200 matched frames; the reference already had direct output, compact world and fast copy pairing | model preparation | 3.18 | 2.85 | -10.38 % |
+| | | copy pairing | 1.97 | 2.17 | +10.05 % |
+| | | full preparation | 6.72 | 6.63 | -1.43 % |
+| #204, back faces kept (as the module does) | separate diagnostic test | Yavin builder | 7.33 | 7.73 | +5.37 % |
 
-In #204 decoding gets cheaper and pairing gets dearer, because SWT still
-recovers Hoth scenery across viewports after the shared pairing. With back
-faces kept, as `nico_swt.dll` does, the diagnostic builder was 5.46 %
-slower. These are local CPU times, not frame rates.
+The reference build of #204's last benchmark already had direct output,
+compact world history and fast copy pairing on. The -1.43 % is the
+difference between those two builds, not the combined gain of the five
+optimizations #204 turns on. Model preparation fell and copy pairing rose;
+triangle linking is the main suspect for the rise, but no cause has been
+shown yet. With back faces kept, as `nico_swt.dll` does, the diagnostic
+builder was 5.37 % slower. Times are rounded to two decimals; the
+percentages come from the original unrounded logs. These are local CPU
+times, not frame rates.
 
 Checks in #204: all 26 CTest cases passed in seven configurations (the
 defaults, the reference paths, mixed modes and invalid overrides) with

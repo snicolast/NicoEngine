@@ -188,6 +188,14 @@ Repeating setup leaves launch overrides and motion history intact.
   the retained capacity) so the next frame can be recorded in the same
   pass. Missing history, irregular frames, split triangles and the original
   per-vertex index use the existing loop. Polygon linking is unchanged.
+* `NICO_R3D_FAST_LINKS=1` opts into an experimental variant of triangle
+  linking. It skips the key lookup for fully rigid scenery and writes
+  each previous position once. Mixed triangles still use the exact key
+  for non-scenery corners. All corners still populate the next history.
+  Use this only if the scenery predicate is pure and reads current data
+  independently of `prev`. The option is read at builder construction.
+  Unset it or set it to `0` to restore the default. Without triangle
+  indexing and batch linking it has no effect.
 
 For timing, compare `walk_ns`, `link_vertices_ns` and `build_ns` on the
 same frames with mesh, tracker, copy pairing and upload settings fixed.

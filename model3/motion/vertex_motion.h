@@ -37,7 +37,8 @@ public:
             // A validated triple has one instance and three consecutive keys.
             // Keep the per-corner path for a split face or an irregular frame.
             if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0)
-                return link_triangles(scene, instances, keys, backs, scenery);
+                return fast_links() ? link_triangles<true>(scene, instances, keys, backs, scenery)
+                                    : link_triangles<false>(scene, instances, keys, backs, scenery);
             return link<Layout::Triangles>(scene, instances, key_at, scenery);
         }
         index_.reset(total);
@@ -59,12 +60,17 @@ public:
 
     bool batch_triangles() const { return batch_triangles_.enabled(); }
 
+    // Opt in only when scenery is a pure classification of current vertex
+    // data. The fast path writes prev after classification, once per corner.
+    bool fast_links() const { return fast_links_.enabled(); }
+
     // Which index the last successful link_vertices call built for the next frame.
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
 
 private:
     model3::BuilderOption triangle_index_{"NICO_R3D_MOTION_TRIANGLES"};
     model3::BuilderOption batch_triangles_{"NICO_R3D_LINK_TRIPLES"};
+    model3::BuilderOption fast_links_{"NICO_R3D_FAST_LINKS"};
 
     // Open addressing, keeping both tables' storage between builds. A key
     // used more than once always refers to the first vertex that had it.
@@ -187,18 +193,21 @@ private:
         previous_axes_.swap(axes_);
     }
 
-    template<class Vertex>
+    template<bool write_on_reject = false, class Vertex>
     bool use_previous(Vertex& v, const float* p, bool world) const {
         const float dx = p[0] - v.pos[0], dy = p[1] - v.pos[1], dz = p[2] - v.pos[2];
         const float limit = rigid.travel_limit(v.pos[2], world);
-        if (dx * dx + dy * dy + dz * dz > limit * limit) return false;
+        if (dx * dx + dy * dy + dz * dz > limit * limit) {
+            if constexpr (write_on_reject) std::memcpy(v.prev, v.pos, sizeof(v.pos));
+            return false;
+        }
         std::memcpy(v.prev, p, sizeof(v.prev));
         return dx != 0 || dy != 0 || dz != 0;
     }
 
     // Both indices contain complete triangles. Share the history lookup,
     // but keep the scenery test, distance limit and movement count per corner.
-    template<class Scene, class Instances, class Scenery>
+    template<bool fast, class Scene, class Instances, class Scenery>
     Movement link_triangles(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
                             const std::vector<uint64_t>& backs, Scenery scenery) {
         check_turns(instances);
@@ -217,19 +226,51 @@ private:
                     spin = spinning_.count(instance) != 0;
                     transform = rigid.find(instance);
                 }
+                if constexpr (fast) {
+                    if (!spin && transform) {
+                        // A rigid world corner never reads keyed history. Only
+                        // look up the triangle if an actor needs it as well.
+                        const bool world[] = {
+                            scenery(vertices[i]), scenery(vertices[i + 1]), scenery(vertices[i + 2])
+                        };
+                        const auto was = world[0] && world[1] && world[2] ? Index::empty : previous_.find(key);
+                        for (size_t c = 0; c < 3; ++c) {
+                            auto& v = vertices[i + c];
+                            std::memcpy(next_positions_[base + i + c].data(), v.pos, sizeof(v.pos));
+                            if (world[c]) {
+                                transform->apply(v.pos, v.prev);
+                                moved += std::memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
+                            } else if (was != Index::empty) {
+                                moved += use_previous<true>(v, positions_[was + c].data(), false);
+                            } else {
+                                std::memcpy(v.prev, v.pos, sizeof(v.pos));
+                            }
+                        }
+                        continue;
+                    }
+                }
                 const auto was = spin ? Index::empty : previous_.find(key);
                 for (size_t c = 0; c < 3; ++c) {
                     auto& v = vertices[i + c];
                     // Keep next frame's history while the vertex is in cache.
                     std::memcpy(next_positions_[base + i + c].data(), v.pos, sizeof(v.pos));
-                    std::memcpy(v.prev, v.pos, sizeof(v.pos));
-                    if (spin) continue;
-                    const bool world = scenery(v);
-                    if (transform && world) {
-                        transform->apply(v.pos, v.prev);
-                        moved += std::memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
-                    } else if (was != Index::empty) {
-                        moved += use_previous(v, positions_[was + c].data(), world);
+                    if constexpr (fast) {
+                        // No transform here. A miss or a turn stays in place.
+                        if (was == Index::empty) {
+                            std::memcpy(v.prev, v.pos, sizeof(v.pos));
+                        } else {
+                            moved += use_previous<true>(v, positions_[was + c].data(), scenery(v));
+                        }
+                    } else {
+                        std::memcpy(v.prev, v.pos, sizeof(v.pos));
+                        if (spin) continue;
+                        const bool world = scenery(v);
+                        if (transform && world) {
+                            transform->apply(v.pos, v.prev);
+                            moved += std::memcmp(v.pos, v.prev, sizeof(v.pos)) != 0;
+                        } else if (was != Index::empty) {
+                            moved += use_previous(v, positions_[was + c].data(), world);
+                        }
                     }
                 }
             }

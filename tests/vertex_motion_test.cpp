@@ -172,7 +172,41 @@ static int check_mixed_triangle() {
     return 0;
 }
 
-int main() {
+static int check_rigid_history() {
+    model3_motion::VertexMotion motion;
+    const Instances instances{{straight}};
+    const float camera[] = {0,0,0}, moved[] = {0,0,-1}, old[] = {0,0,-20}, now[] = {0,0,-19};
+    Scene s;
+    motion.rigid.begin_frame(1, true);
+    motion.rigid.observe(0, 42, old, straight.axes, straight.axes, camera);
+    s.vertices = {{{0,0,-20}}, {{1,0,-20}}, {{2,0,-20}}};
+    CHECK(motion.link_vertices(s, instances, {0,1,2}, {}, world).total == 0);
+
+    // A new hidden mesh has a transform but no keyed history.
+    motion.rigid.begin_frame(2, true);
+    motion.rigid.observe(0, 42, now, straight.axes, straight.axes, moved);
+    s.vertices.clear();
+    s.backs = {{{3,0,-19}}, {{4,0,-19}}, {{5,0,-19}}};
+    auto hidden = motion.link_vertices(s, instances, {}, {8,9,10}, world);
+    CHECK(hidden.visible == 0 && hidden.total == 3);
+    for (const auto& v : s.backs) CHECK(v.prev[0] == v.pos[0] && v.prev[2] == -20);
+
+    // With tracking lost, the visible mesh must find the positions just saved.
+    motion.rigid.begin_frame(3, false);
+    s.backs.clear();
+    s.vertices = {{{4,0,-19}}, {{5,0,-19}}, {{20,0,-19}}};
+    auto seen = motion.link_vertices(s, instances, {8,9,10}, {}, world);
+    CHECK(seen.visible == 2 && seen.total == 2);
+    CHECK(s.vertices[0].prev[0] == 3 && s.vertices[1].prev[0] == 4 && s.vertices[2].prev[0] == 20);
+
+    motion.rigid.begin_frame(4, false);
+    s.vertices[0].pos[0] = 5;
+    CHECK(motion.link_vertices(s, Instances{{turned}}, {8,9,10}, {}, world).total == 0);
+    for (const auto& v : s.vertices) CHECK(!std::memcmp(v.pos, v.prev, sizeof(v.pos)));
+    return 0;
+}
+
+static int check_modes() {
     const char* key = "NICO_R3D_LINK_TRIPLES";
     CHECK(setting("unknown", key) && !model3_motion::VertexMotion{}.batch_triangles());
     CHECK(setting("", key));
@@ -183,8 +217,23 @@ int main() {
         for (const char* index : {"0", "1"}) {
             CHECK(setting(index));
             CHECK(!check_pairs(false) && !check_pairs(true) && !check_scenery() && !check_mixed_triangle());
+            CHECK(!check_rigid_history());
         }
         CHECK(!check_triangles());
+    }
+    return 0;
+}
+
+int main() {
+    const char* key = "NICO_R3D_FAST_LINKS";
+    CHECK(setting("", key));
+    model3_motion::VertexMotion plain;
+    CHECK(!plain.fast_links());
+    CHECK(setting("unknown", key) && !model3_motion::VertexMotion{}.fast_links());
+    for (const char* value : {"0", "1"}) {
+        CHECK(setting(value, key));
+        CHECK(!plain.fast_links() && model3_motion::VertexMotion{}.fast_links() == (*value == '1'));
+        CHECK(!check_modes());
     }
     return 0;
 }

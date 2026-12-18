@@ -23,6 +23,7 @@ public:
     // Per builder. A launch override always wins, even on repeated setup.
     void prefer_triangle_index() { triangle_index_.prefer_enabled(); }
     void prefer_batch_triangles() { batch_triangles_.prefer_enabled(); }
+    void prefer_fast_links() { fast_links_.prefer_enabled(); }
 
     // Keep back faces in the same index so a face can turn into view.
     template<class Scene, class Instances, class Scenery>

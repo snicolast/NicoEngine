@@ -229,6 +229,20 @@ int main() {
     CHECK(setting("", key));
     model3_motion::VertexMotion plain;
     CHECK(!plain.fast_links());
+    model3_motion::VertexMotion preferred;
+    // Each builder remembers its own launch setting, even if setup runs twice.
+    CHECK(setting("0", key));
+    preferred.prefer_fast_links();
+    preferred.prefer_fast_links();
+    CHECK(preferred.fast_links() && !preferred.batch_triangles() && !plain.fast_links());
+    for (const char* value : {"unknown", "0", "1"}) {
+        CHECK(setting(value, key));
+        model3_motion::VertexMotion configured;
+        CHECK(setting("", key));
+        configured.prefer_fast_links();
+        configured.prefer_fast_links();
+        CHECK(configured.fast_links() == (*value == '1'));
+    }
     CHECK(setting("unknown", key) && !model3_motion::VertexMotion{}.fast_links());
     for (const char* value : {"0", "1"}) {
         CHECK(setting(value, key));

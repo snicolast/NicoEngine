@@ -39,10 +39,12 @@ public:
     void prefer_triangle_index() { motion_.prefer_triangle_index(); }
     void prefer_direct_emit() { direct_emit_.prefer_enabled(); }
     void prefer_batch_triangles() { motion_.prefer_batch_triangles(); }
+    void prefer_fast_links() { motion_.prefer_fast_links(); }
     void prefer_fast_copy_pairing() { copies_.prefer_fast(); }
     bool fast_copy_pairing() const { return copies_.fast(); }
     bool direct_emit() const { return direct_emit_.enabled(); }
     bool batch_triangles() const { return motion_.batch_triangles(); }
+    bool fast_links() const { return motion_.fast_links(); }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }
     bool compact_world() const { return world_.compact_history(); }

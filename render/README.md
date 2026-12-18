@@ -88,6 +88,21 @@ says how to list them and how a round goes.
   are asked for through `nico::Extras` (`extras.h`), each by itself, at the strengths Sega Rally 2's own
   program gives them. They were made for that game and never tried on the other two.
 
+## Shadow map quality
+
+In the engine's Picture page, Quality > Shadow map offers High (4096 x 4096,
+the default) and Performance (2048 x 2048). Performance saves 48 MiB of D32
+depth data and may soften thin shadows. Both keep the same shadow casters.
+This controls mapped sun shadows. Ray counts and traced shadows are unchanged.
+
+A standalone game using this renderer can call `set_shadow_map_quality` with
+`nico::ShadowMapQuality::High` or `nico::ShadowMapQuality::Performance` after
+initialisation. The next full frame applies the last choice. If the new map
+cannot be allocated, the renderer keeps the previous one. The getter reflects
+that fallback after recording. For startup tests, set `NICO_SHADOW_MAP_SIZE=2048`
+before launching. Any other value selects High. A saved Picture setting takes
+precedence when the engine loads it. Standalone menus belong to their games.
+
 ## Switches
 
 Debugging aids and ways to compare a change with what was there before, read from the environment once. They are
@@ -106,6 +121,7 @@ line in the console that gives the new one.
 | `NICO_RT_ANY_GPU` |  | 1: ray tracing on any graphics card that has it, integrated or weak ones too |
 | `NICO_GPU_TIME` | `SR2_GPUTIME`, `LW_GPUTIME` | set: what each part of the frame takes on the GPU, in the console now and then |
 | `NICO_GPU_LOG` | `SR2_GPULOG` | file: the same, every frame, written to that file |
+| `NICO_SHADOW_MAP_SIZE` | | 2048: Performance at start-up, 4096: High (default) |
 | `NICO_SHADOW_DEPTH` | `SR2_SHADOW_DEPTH` | number: how dark the sun's shadows are (1: as they are) |
 | `NICO_SHADOW_RAYS` | `SR2_SHADOW_RAYS` | number: the rays toward the sun's disc each pixel (24) |
 | `NICO_SHADOW_FOUR` | `SR2_SHADOW_FOUR` | set: every pixel its own four rim rays |

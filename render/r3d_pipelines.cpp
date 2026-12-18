@@ -113,13 +113,13 @@ bool R3DRenderer::create_image(Image& img, uint32_t w, uint32_t h, VkFormat form
                 (unsigned long long)req.size, w, h, int(r));
         return false;
     }
-    vkBindImageMemory(dev_, img.image, img.memory, 0);
+    if (vkBindImageMemory(dev_, img.image, img.memory, 0) != VK_SUCCESS) return false;
     VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vi.image = img.image;
     vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     vi.format = format;
     vi.subresourceRange = {aspect, 0, 1, 0, 1};
-    vkCreateImageView(dev_, &vi, nullptr, &img.view);
+    if (vkCreateImageView(dev_, &vi, nullptr, &img.view) != VK_SUCCESS) return false;
     img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     img.w = w;
     img.h = h;
@@ -139,6 +139,46 @@ void R3DRenderer::transition(VkCommandBuffer cmd, Image& img, VkImageLayout to, 
     if (img.layout == to) return;
     vk_image_barrier(cmd, img.image, img.layout, to, img.barrier_aspect ? img.barrier_aspect : aspect);
     img.layout = to;
+}
+
+bool R3DRenderer::create_shadow_map(Image& image) {
+    const uint32_t size = nico::shadow_map_size(shadow_quality_);
+    if (!create_image(image, size, size, VK_FORMAT_D32_SFLOAT,
+                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT)) {
+        destroy_image(image);
+        return false;
+    }
+    printf("[video] shadow map %ux%u\n", size, size);
+    return true;
+}
+
+void R3DRenderer::bind_shadow_map() {
+    // The depth pass itself always reads a stand-in, never its own attachment.
+    VkDescriptorImageInfo info{nearest_, shadow_map_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &info;
+    for (VkDescriptorSet set : {r3d_aux_set_, r3d_aux_opaque_set_, r3d_aux_probe_set_}) {
+        write.dstSet = set;
+        vkUpdateDescriptorSets(dev_, 1, &write, 0, nullptr);
+    }
+}
+
+void R3DRenderer::apply_shadow_map(VkCommandBuffer cmd) {
+    Image next;
+    if (!create_shadow_map(next)) {
+        shadow_quality_ = shadow_map_.w == nico::shadow_map_size(nico::ShadowMapQuality::High)
+                            ? nico::ShadowMapQuality::High : nico::ShadowMapQuality::Performance;
+        fprintf(stderr, "[video] keeping the %ux%u shadow map\n", shadow_map_.w, shadow_map_.h);
+        return;
+    }
+    // Only on a setting change. Finish any readers before replacing their descriptors.
+    vkDeviceWaitIdle(dev_);
+    std::swap(next, shadow_map_);
+    transition(cmd, shadow_map_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+    bind_shadow_map();
+    destroy_image(next);
 }
 
 bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, bool dlaa, int dlss_mode, int dlss_model) {
@@ -200,10 +240,8 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
                vertices_.device_local ? "the GPU's own" : "system", (unsigned long long)(bar >> 20));
     }
 
-    // Clear the texture RAM and the 2D layers once
-    if (!create_image(shadow_map_, SHADOW_SIZE, SHADOW_SIZE, VK_FORMAT_D32_SFLOAT,
-                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT))
-        return false;
+    shadow_quality_ = nico::shadow_map_default(nico::env("NICO_SHADOW_MAP_SIZE"));
+    if (!create_shadow_map(shadow_map_)) return false;
     if (!create_image(exposure_, 1, 1, VK_FORMAT_R16_SFLOAT,
                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                       VK_IMAGE_ASPECT_COLOR_BIT))
@@ -416,8 +454,9 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
             sw.pImageInfo = &info;
             vkUpdateDescriptorSets(dev_, 1, &sw, 0, nullptr);
         };
+        bind_shadow_map();
+        put(r3d_aux_shadow_set_, 0, nearest_, blank_depth_.view);
         for (VkDescriptorSet s : {r3d_aux_set_, r3d_aux_opaque_set_, r3d_aux_shadow_set_, r3d_aux_probe_set_}) {
-            put(s, 0, nearest_, s == r3d_aux_shadow_set_ ? blank_depth_.view : shadow_map_.view);
             put(s, 1, nearest_, blank_depth_.view);
             put(s, 2, nearest_, s == r3d_aux_probe_set_ ? blank_color_.view : car_probe_.view);
             put(s, 3, linear_, back_.view);   // (haze_appears)

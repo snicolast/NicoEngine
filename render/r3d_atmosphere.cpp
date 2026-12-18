@@ -419,7 +419,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                     }
             // Square, on whole texels, so the shadows do not crawl as the camera turns
             float size = std::max(hi[0] - lo[0], hi[1] - lo[1]);
-            float texel = size / float(SHADOW_SIZE);
+            float texel = size / float(shadow_map_.w);
             float cx = std::floor((lo[0] + hi[0]) * 0.5f / texel) * texel, cy = std::floor((lo[1] + hi[1]) * 0.5f / texel) * texel;
             float zmin = lo[2], zmax = hi[2] + 400.0f, zr = zmax - zmin;
             float* m = shadow_matrix_;   // column-major
@@ -442,7 +442,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             const float depth = depth_tried >= 0 ? depth_tried : shadow_depth_;
             // (fainter under the weather's clouds)
             u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth * (1.0f + (std::min(weather_.sun, 1.0f) - 1.0f) * outdoor_);
-            u.shadow[1] = 1.0f / float(SHADOW_SIZE);
+            u.shadow[1] = 1.0f / float(shadow_map_.w);
             u.shadow[2] = 2.5f * texel;   // normal offset
             u.shadow[3] = 1.5f * texel / zr;   // depth bias
             u.space[0] = w->space ? 600.0f / zr : 0.0f;   // in space, ships shadow only what is close to them

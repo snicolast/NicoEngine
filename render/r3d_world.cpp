@@ -84,7 +84,7 @@ void R3DRenderer::record_shadows(const Frame& f) {
         sd.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         sd.clearValue.depthStencil = {0.0f, 0};
         VkRenderingInfo sr{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        sr.renderArea = {{0, 0}, {SHADOW_SIZE, SHADOW_SIZE}};
+        sr.renderArea = {{0, 0}, {shadow_map_.w, shadow_map_.h}};
         sr.layerCount = 1;
         sr.colorAttachmentCount = 1;
         sr.pColorAttachments = &none;
@@ -94,9 +94,9 @@ void R3DRenderer::record_shadows(const Frame& f) {
         vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
         bind_r3d_sets(cmd, r3d_aux_shadow_set_);   // (the shadow map being drawn: a stand-in for it)
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_);
-        VkViewport sv{0, 0, float(SHADOW_SIZE), float(SHADOW_SIZE), 0, 1};
+        VkViewport sv{0, 0, float(shadow_map_.w), float(shadow_map_.h), 0, 1};
         vkCmdSetViewport(cmd, 0, 1, &sv);
-        VkRect2D ss{{0, 0}, {SHADOW_SIZE, SHADOW_SIZE}};
+        VkRect2D ss{{0, 0}, {shadow_map_.w, shadow_map_.h}};
         vkCmdSetScissor(cmd, 0, 1, &ss);
         // The world. The cars drawn in viewports of their own (CAR: the player's,
         // the rivals near it) do not cast here: without ray tracing their shadow

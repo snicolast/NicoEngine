@@ -414,6 +414,10 @@ std::vector<nico::Setting> Viewer::own_settings() const {
                          "The model DLAA and DLSS use. Auto: K for DLAA, Quality and Balanced, M for Performance, L for Ultra "
                          "Performance (K for all on an RTX 20 or 30)");
     for (const char* m : DLSS_MODELS) model.choices.push_back(m);
+    Setting& shadow = add("shadow_map_quality", "Shadow map", Setting::Kind::Choice,
+                          int(renderer_.shadow_map_quality()), int(nico::ShadowMapQuality::High),
+                          "Sun shadows without ray tracing. Performance uses less GPU memory and can soften thin shadows.");
+    shadow.choices = {"High (4096)", "Performance (2048)"};
     Setting& filtering = add("texture_filtering", "Texture filtering", Setting::Kind::Choice, filtering_, FILTER_FIRST,
                              "Textures seen at a slant kept sharp (anisotropic). Off: no mipmaps, the board's own sharp, shimmering look");
     for (const Step& f : FILTER_STEPS) filtering.choices.push_back(f.name);
@@ -488,7 +492,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "dlss_model" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
+    if (id == "msaa" || id == "dlss_model" || id == "shadow_map_quality" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
         set_quality(id, value);
         return true;
     }
@@ -540,6 +544,8 @@ void Viewer::set_quality(const std::string& id, int value) {
     } else if (id == "dlss_model" && value >= 0 && value < int(std::size(DLSS_MODELS))) {
         dlss_model_ = value;
         if (msaa_ >= AA_DLSS_FIRST) apply_antialiasing();
+    } else if (id == "shadow_map_quality" && (value == 0 || value == 1)) {
+        renderer_.set_shadow_map_quality(nico::ShadowMapQuality(value));
     } else if (id == "texture_filtering" && value >= 0 && value < int(std::size(FILTER_STEPS))) {
         filtering_ = value;
         renderer_.set_filtering(FILTER_STEPS[value].value);
@@ -640,7 +646,7 @@ void Viewer::set_kept(const nico::Setting& s, int value) {
     if (s.id == "hd_textures") pack_.textures = value != 0;
     else if (s.id == "msaa") {
         if (!args_.msaa_given) set_quality(s.id, value);
-    } else if (s.id == "dlss_model" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, value);
+    } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, value);
     else if (s.id == "hd_screen") pack_.screen = value != 0;
     else if (s.id == "play_in_editor") play_in_editor_ = value != 0;
     else if (s.id == "editor_text") editor_.set_text(text_look_ = value);

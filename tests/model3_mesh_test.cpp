@@ -388,25 +388,35 @@ static int world_history() {
 }
 
 static int scene_policy() {
+    const char* links = "NICO_R3D_FAST_LINKS";
+    CHECK(!emit_policy("", links));
     const char* triples = "NICO_R3D_LINK_TRIPLES";
     CHECK(!emit_policy("") && !emit_policy("", triples));
     R3DSceneBuilder plain, game;
     CHECK(!plain.direct_emit() && !plain.batch_triangles());
     CHECK(!emit_policy("0") && !emit_policy("1", triples));
+    CHECK(!emit_policy("0", links));
     R3DSceneBuilder staged;
     CHECK(!staged.direct_emit() && staged.batch_triangles());
     CHECK(!emit_policy("1") && !emit_policy("0", triples));
+    CHECK(!emit_policy("1", links));
     R3DSceneBuilder corners;
     CHECK(corners.direct_emit() && !corners.batch_triangles());
     CHECK(!emit_policy("unknown") && !emit_policy("unknown", triples));
+    CHECK(!emit_policy("unknown", links));
     R3DSceneBuilder invalid;
+    CHECK(!emit_policy("", links));
     CHECK(!emit_policy("") && !emit_policy("", triples));
     for (auto* b : {&game, &staged, &corners, &invalid}) {
         b->prefer_direct_emit();
         b->prefer_batch_triangles();
+        b->prefer_fast_links();
         b->prefer_direct_emit();
         b->prefer_batch_triangles();
+        b->prefer_fast_links();
     }
+    CHECK(game.fast_links() && !plain.fast_links() && !staged.fast_links());
+    CHECK(corners.fast_links() && !invalid.fast_links());
     CHECK(game.direct_emit() && game.batch_triangles());
     CHECK(!plain.direct_emit() && !plain.batch_triangles());
     CHECK(!staged.direct_emit() && staged.batch_triangles());

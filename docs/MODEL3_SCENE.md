@@ -194,8 +194,12 @@ Repeating setup leaves launch overrides and motion history intact.
   for non-scenery corners. All corners still populate the next history.
   Use this only if the scenery predicate is pure and reads current data
   independently of `prev`. The option is read at builder construction.
-  Unset it or set it to `0` to restore the default. Without triangle
-  indexing and batch linking it has no effect.
+  A game can call `b.prefer_fast_links()` in `game::setup_builder` or
+  `VertexMotion::prefer_fast_links()` in a custom builder. The choice
+  applies only to that builder. The engine default remains off. Set
+  `NICO_R3D_FAST_LINKS=0` to force the original linker or clear the
+  variable to follow the game's choice. Fast linking has no effect
+  without triangle indexing and batch linking.
 
 For timing, compare `walk_ns`, `link_vertices_ns` and `build_ns` on the
 same frames with mesh, tracker, copy pairing and upload settings fixed.

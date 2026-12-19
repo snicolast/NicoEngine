@@ -45,7 +45,10 @@ public:
     // A skipped tick doubles the distance a tracked wall can move. Keep
     // the ordinary per-vertex guard for actors, overlays and longer gaps.
     float travel_limit(float z, bool scenery) const {
-        return (scenery && ticks_ == 2 ? 0.5f : 0.25f) * std::max(1.0f, std::fabs(z));
+        // MSVC /fp:strict can call fabs for every matched corner. Keep this
+        // in the loop. The clamp below maps both signs of zero to one.
+        const float depth = z < 0.0f ? -z : z;
+        return (scenery && ticks_ == 2 ? 0.5f : 0.25f) * std::max(1.0f, depth);
     }
 
     // The LOD key identifies the node across mesh changes. The instance

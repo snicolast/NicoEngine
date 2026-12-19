@@ -1,6 +1,7 @@
 // Model 3 motion without a renderer, game, or board.
 #include "rigid_motion.h"
 #include <cstdio>
+#include <limits>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d: %s\n", __LINE__, #x); return 1; } } while (0)
 
@@ -23,6 +24,14 @@ int main() {
     motion.begin_frame(12, true);
     CHECK(motion.travel_limit(-20, true) == 10);
     CHECK(motion.travel_limit(-20, false) == 5);
+    CHECK(motion.travel_limit(20, true) == 10);
+    CHECK(motion.travel_limit(20, false) == 5);
+    for (float z : {-1.0f, -0.5f, -0.0f, 0.0f, 0.5f, 1.0f}) {
+        CHECK(motion.travel_limit(z, true) == 0.5f);
+        CHECK(motion.travel_limit(z, false) == 0.25f);
+    }
+    // As with max(1, fabs(z)), an unordered depth uses the minimum.
+    CHECK(motion.travel_limit(std::numeric_limits<float>::quiet_NaN(), false) == 0.25f);
 
     // A new mesh and a camera turn. Its local (0,5,0) corner was (5,5,-20).
     const float turned[] = {0.96f,0.28f,0, -0.28f,0.96f,0, 0,0,1};

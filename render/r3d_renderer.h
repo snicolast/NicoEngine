@@ -31,6 +31,7 @@
 #include "sky_fields.h"
 #include "sky_motion.h"
 #include "vk_presenter.h"
+#include "mapped_buffer.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -350,13 +351,7 @@ public:
     static constexpr int BOLT_SEGMENTS = 24;   // atmosphere.glsl: segments of a lightning channel
 
 private:
-    struct Buffer {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        void* mapped = nullptr;
-        size_t size = 0;
-        bool device_local = false;   // in the GPU's own memory (written through the BAR)
-    };
+    using Buffer = nico::MappedBuffer;
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -432,7 +427,7 @@ private:
     // push constants of compose.frag (both defined in r3d_renderer_internal.h)
     struct Frame;
     struct ComposePush;
-    void record_uploads(const Frame& f);
+    void record_uploads(Frame& f);
     void record_shadows(const Frame& f);
     void record_world(const Frame& f);
     void record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on);

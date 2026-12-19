@@ -37,50 +37,11 @@ VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
 }  // namespace
 
 bool R3DRenderer::create_buffer(Buffer& b, size_t size, VkBufferUsageFlags usage, bool device_local) {
-    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = size;
-    bi.usage = usage;
-    if (VkResult r = vkCreateBuffer(dev_, &bi, nullptr, &b.buffer); r != VK_SUCCESS) {
-        fprintf(stderr, "[vulkan] vkCreateBuffer of %zu bytes failed (%d)\n", size, int(r));
-        return false;
-    }
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(dev_, b.buffer, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    // The GPU's own memory the host can write (the BAR: 256 MB on most discrete
-    // GPUs, all of it with resizable BAR or on an integrated GPU) saves it a
-    // trip over the bus for every read of what is drawn from this buffer
-    VkResult r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    if (device_local) {
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        if (ai.memoryTypeIndex != UINT32_MAX) r = vkAllocateMemory(dev_, &ai, nullptr, &b.memory);
-        b.device_local = r == VK_SUCCESS;
-    }
-    if (r != VK_SUCCESS) {
-        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host);
-        if (ai.memoryTypeIndex == UINT32_MAX) {
-            fprintf(stderr, "[vulkan] no host-visible memory for a buffer of %zu bytes (types %x)\n", size,
-                    req.memoryTypeBits);
-            return false;
-        }
-        if (r = vkAllocateMemory(dev_, &ai, nullptr, &b.memory); r != VK_SUCCESS) {
-            fprintf(stderr, "[vulkan] vkAllocateMemory of %llu bytes for a buffer failed (%d)\n",
-                    (unsigned long long)req.size, int(r));
-            return false;
-        }
-    }
-    vkBindBufferMemory(dev_, b.buffer, b.memory, 0);
-    vkMapMemory(dev_, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped);
-    b.size = size;
-    return true;
+    return b.create(dev_, vk_->gpu(), size, usage, device_local);
 }
 
 void R3DRenderer::destroy_buffer(Buffer& b) {
-    if (b.buffer) vkDestroyBuffer(dev_, b.buffer, nullptr);
-    if (b.memory) vkFreeMemory(dev_, b.memory, nullptr);
-    b = Buffer{};
+    b.destroy(dev_);
 }
 
 bool R3DRenderer::create_image(Image& img, uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage,

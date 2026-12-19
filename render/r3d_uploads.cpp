@@ -311,7 +311,7 @@ bool R3DRenderer::back_layer_extended() const {
 }
 
 // Texture RAM rows, 2D layers and the scene's vertices changed since the last frame
-void R3DRenderer::record_uploads(const Frame& f) {
+void R3DRenderer::record_uploads(Frame& f) {
     VkCommandBuffer cmd = f.cmd;
     const size_t vcount = f.vcount;
     // Uploads
@@ -353,12 +353,12 @@ void R3DRenderer::record_uploads(const Frame& f) {
         layers_dirty_ = false;
     }
     const size_t nbacks = vcount && shadowmap_backs() ? scene_->backs.size() : 0;
-    size_t total = vcount + nbacks + rain_vertices_.size();
-    if (total * sizeof(R3DVertex) > vertices_.size) {
-        vkDeviceWaitIdle(dev_);
-        vertex_upload_.invalidate();
-        destroy_buffer(vertices_);
-        create_buffer(vertices_, total * sizeof(R3DVertex) * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu());
+    const size_t total = vcount + nbacks + rain_vertices_.size();
+    if (!vertices_.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload_)) {
+        backs_uploaded_ = 0;
+        // Keep the 2D layers, but never draw this scene from a smaller buffer.
+        f.vcount = 0;
+        return;
     }
     static const bool reuse = [] {
         const char* value = nico::env("NICO_R3D_REUSE_UPLOADS");

@@ -49,6 +49,24 @@ static int runs() {
     return 0;
 }
 
+// A standalone renderer can use its own vertex layout without converting
+// the scene. Leave the bytes after the front range alone, even with backs.
+static int standalone_uploads() {
+    struct Vertex { uint32_t color; };
+    struct Scene { std::vector<Vertex> vertices, backs; };
+    Scene scene{{{11}, {22}}, {{33}}};
+    Vertex dst[3] = {};
+    dst[2].color = 99;
+    nico::VertexUpload<Vertex, Scene> upload;
+    CHECK(!upload.write(dst, &scene, 1, 0, true));
+    CHECK(dst[0].color == 11 && dst[1].color == 22 && dst[2].color == 99);
+    CHECK(upload.write(dst, &scene, 1, 0, true));
+    scene.vertices[0].color = 44;
+    CHECK(!upload.write(dst, &scene, 2, 0, true));
+    CHECK(dst[0].color == 44 && dst[2].color == 99);
+    return 0;
+}
+
 static int uploads() {
     R3DVertexUpload upload;
     R3DScene scene;
@@ -149,5 +167,5 @@ static int images() {
 }
 
 int main() {
-    return runs() || uploads() || images();
+    return runs() || standalone_uploads() || uploads() || images();
 }

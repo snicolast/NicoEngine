@@ -48,8 +48,8 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     f.up_w = std::max(1u, uint32_t(f.lay.view_w * f.lay.scale * f.lay.px_aspect * supersample_));
     f.up_h = std::max(1u, uint32_t(SCREEN_H * f.lay.scale * supersample_));
-    f.full_w = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_w) / upscale_ + 0.5f)) : f.up_w;
-    f.full_h = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_h) / upscale_ + 0.5f)) : f.up_h;
+    f.full_w = sampling_.input_size(f.up_w);
+    f.full_h = sampling_.input_size(f.up_h);
     {   // (once per size: the 3D's own resolution, RENDER SCALE / --scale)
         static uint32_t logged_w = 0, logged_h = 0;
         if (f.full_w != logged_w || f.full_h != logged_h) {
@@ -106,36 +106,11 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
-    // Motion vectors point to where each surface was in the previously
-    // displayed image: the same game frame part way back, or the previous
-    // game frame (extrapolated backwards when it was itself interpolated)
-    float before = scene_serial_ != drawn_serial_ ? drawn_interp_ - 1.0f : drawn_interp_;
-    drawn_serial_ = scene_serial_;
-    drawn_interp_ = interp_;
-    // DLAA: the image is shifted by a different sub-pixel amount each frame
-    // (Halton 2,3 over 8 phases; when DLSS upscales 8 for each pixel it makes:
-    // jitter_phases_) so it can gather detail between pixels
-    float jitter_x = 0, jitter_y = 0, alpha_seed = 0;
-    if (dlaa_.ready()) {
-        auto halton = [](uint32_t i, uint32_t base) {
-            float digit = 1, r = 0;
-            for (; i; i /= base) {
-                digit /= float(base);
-                r += digit * float(i % base);
-            }
-            return r;
-        };
-        uint32_t phase = uint32_t(jitter_index_++ % jitter_phases_) + 1;
-        jitter_x = halton(phase, 2) - 0.5f;
-        jitter_y = halton(phase, 3) - 0.5f;
-        // Alpha-tested edges (foliage): noise threshold that changes every frame
-        float golden = float(jitter_index_) * 0.618034f;
-        alpha_seed = 0.01f + 0.98f * (golden - std::floor(golden));
-    }
-    f.before = before;
-    f.jitter_x = jitter_x;
-    f.jitter_y = jitter_y;
-    f.alpha_seed = alpha_seed;
+    const auto sample = sampling_.advance(scene_serial_, interp_, dlaa_.ready());
+    f.before = sample.before;
+    f.jitter_x = sample.jitter_x;
+    f.jitter_y = sample.jitter_y;
+    f.alpha_seed = sample.alpha_seed;
 
     record_sky_fields(f);   // (its time counts with the uploads')
     if (gpu_times_) gpu_time_mark(cmd, GPU_UPLOADS);

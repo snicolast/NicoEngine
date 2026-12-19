@@ -465,8 +465,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                 static const bool disc_shared = !nico::env("NICO_SHADOW_DISC_ALONE");   // debugging aid
                 u.rt[2] = sun_rays + (probe_alone ? 0.5f : dlaa_.ready() && disc_shared ? 0.0f : 0.25f);
                 // With DLAA the spread of the rays turns every image, and DLAA averages them
-                float golden = float(jitter_index_) * 0.618034f;
-                u.rt[3] = dlaa_.ready() ? golden - std::floor(golden) : 0.0f;
+                u.rt[3] = dlaa_.ready() ? sampling_.rotation() : 0.0f;
             }
         }
         // (2: what lies on the surface behind it, as the tyre tracks on the
@@ -762,6 +761,5 @@ R3DRenderer::GiTune R3DRenderer::gi_tune() const {
 // NICO_GI_TURN: debugging aid, turned all the same
 float R3DRenderer::gi_turn() const {
     static const bool turning = nico::env("NICO_GI_TURN") != nullptr;
-    float turn = float(jitter_index_) * 0.618034f;
-    return dlaa_.ready() && turning ? turn - std::floor(turn) : 0.0f;
+    return dlaa_.ready() && turning ? sampling_.rotation() : 0.0f;
 }

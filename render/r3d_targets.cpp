@@ -17,8 +17,7 @@ VkSampleCountFlagBits R3DRenderer::msaa_level(int samples) const {
 bool R3DRenderer::start_dlaa(int dlss_mode, int dlss_model) {
     if (!dlaa_.init(vk_->instance(), vk_->gpu(), dev_)) return false;
     const int mode = std::clamp(dlss_mode, 0, dlss::MODE_COUNT - 1);
-    upscale_ = dlss::MODE_SCALE[mode];   // QUALITY two thirds of the size each way ... ULTRA PERFORMANCE a third
-    jitter_phases_ = uint32_t(8.0f * upscale_ * upscale_ + 0.5f);
+    sampling_.set_upscale(dlss::MODE_SCALE[mode]);
     VkPhysicalDeviceProperties gpu;
     vkGetPhysicalDeviceProperties(vk_->gpu(), &gpu);
     const bool fp8 = dlss::has_fp8(gpu.deviceName);
@@ -28,8 +27,8 @@ bool R3DRenderer::start_dlaa(int dlss_mode, int dlss_model) {
     dlaa_.configure(mode, dlss_preset_);
     dlss_mode_ = mode, dlss_model_ = dlss_model;
     printf("[dlaa] mode %d (3D %.0f%% of the size), preset %c (%s, FP8 %s), %u jitter phases\n", mode,
-           100.0f / upscale_, char('A' + dlss_preset_ - 1), dlss_model ? "chosen" : "auto", fp8 ? "yes" : "no",
-           jitter_phases_);
+           100.0f / sampling_.upscale(), char('A' + dlss_preset_ - 1), dlss_model ? "chosen" : "auto", fp8 ? "yes" : "no",
+           sampling_.phases());
     return true;
 }
 
@@ -53,13 +52,14 @@ void R3DRenderer::apply_pending() {
         // for one size and one model, so it is started again
         vkDeviceWaitIdle(dev_);
         dlaa_.shutdown();
-        upscale_ = 1.0f, jitter_phases_ = 8, dlss_preset_ = 0, dlss_mode_ = -1;
+        sampling_.set_upscale(1.0f);
+        dlss_preset_ = 0, dlss_mode_ = -1;
         fxaa_fallback_ = want.dlss >= 0 && !start_dlaa(want.dlss, want.model) && fxaa_without_dlss_;
         if (want.dlss >= 0 && !dlaa_.ready())
             printf("[video] DLAA/DLSS not available on %s: %s\n", vk_->device_name().c_str(),
                    fxaa_fallback_ ? "FXAA" : "MSAA");
         msaa_wanted_ = want.msaa;
-        jitter_index_ = 0;
+        sampling_.reset_jitter();
     }
     vkDeviceWaitIdle(dev_);
     samples_ = dlaa_.ready() || fxaa_fallback_ ? VK_SAMPLE_COUNT_1_BIT : msaa_level(msaa_wanted_);

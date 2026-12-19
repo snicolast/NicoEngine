@@ -16,6 +16,7 @@
 
 #include "dlss.h"
 #include "dynamic_resolution.h"
+#include "temporal_sampling.h"
 #include "r3d_raytrace.h"
 #include "r3d_profile.h"
 #include "r3d_rain.h"
@@ -79,7 +80,7 @@ public:
     // Internal 3D resolution: this factor times the window's (the targets are made again)
     void set_supersample(float factor) { supersample_ = factor < 0.5f ? 0.5f : (factor > 4.0f ? 4.0f : factor); }
     bool dlaa_active() const { return dlaa_.ready(); }
-    bool dlss_upscaling() const { return dlaa_.ready() && upscale_ > 1.0f; }
+    bool dlss_upscaling() const { return dlaa_.ready() && sampling_.upscale() > 1.0f; }
 
     // How much light the scene is given: a multiplier on the sun and on the ambient.
     void set_light_gain(float gain) {
@@ -633,15 +634,13 @@ private:
     Image exposure_;   // 1x1 R16F: average log brightness of the 3D image, eased from frame to frame
     VkPipeline compose_measure_ = VK_NULL_HANDLE;   // the composition in measure mode, blended into exposure_
     dlss::Dlaa dlaa_;
-    float upscale_ = 1.0f;
-    uint32_t jitter_phases_ = 8;   // 8 per output pixel: 8 x upscale_^2 (8 DLAA, 18 QUALITY ... 72 ULTRA PERFORMANCE)
-    int dlss_preset_ = 0;      // DLSS: the 3D is drawn this many times smaller than it is shown (1: DLAA, or no DLSS)
+    nico::TemporalSampling sampling_;
+    int dlss_preset_ = 0;
     float light_gain_ = 1.0f;   // the --light-gain multiplier
     bool motion_pass_ = false;   // pipelines and targets carry motion vectors (DLAA started)
     VkImageView composed_view_ = VK_NULL_HANDLE;   // 3D image the composition samples
     VkImageView composed_alpha_ = VK_NULL_HANDLE;  // ... and its alpha
-    uint64_t scene_serial_ = 0, drawn_serial_ = 0, jitter_index_ = 0;
-    float drawn_interp_ = 1.0f;   // interpolation of the previously displayed image
+    uint64_t scene_serial_ = 0;
     Buffer texture_staging_, layer_staging_, vertices_;
     R3DVertexUpload vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame

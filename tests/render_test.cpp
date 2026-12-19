@@ -43,6 +43,7 @@ static Frame test_frame() {
     Material glass;
     glass.flags = Material::Textured | Material::SeeThrough | Material::Cutout | Material::MirrorV | Material::SmoothU | Material::Negative |
                   Material::Bright | Material::Bodywork | Material::NoShadow;
+    glass.flags |= Material::with(Material::Surface::UnclippedCaster);
     glass.texture = 0x0ABCDEF0;
     Material lamp;
     lamp.flags = Material::SelfLit | Material::OwnShade | Material::CastsNoShadow | Material::Rain;
@@ -124,6 +125,7 @@ static void test_scene() {
     CHECK(rock.tex == 0x12345678 && rock.replace == (9 | 4u << 16) && rock.fog == 0.5f && rock.spec == 0.25f);
     CHECK(glass.flags == (R3D_TEXTURED | R3D_TEX_ALPHA | R3D_ALPHA_TEST | R3D_MIRROR_V | R3D_SMOOTH_U | R3D_INVERT_RGB | R3D_TRANSLATOR |
                           R3D_CAR | R3D_NO_SHADOW));
+    CHECK(glass.surface == R3D_SURFACE_UNCLIPPED_CASTER);
     CHECK(glass.tex == 0x0ABCDEF0 && glass.replace == 0 && glass.fog == 0 && glass.spec == 0);
     CHECK(lamp.flags == (R3D_LUMINOUS | R3D_FIXED_SHADE | R3D_CASTS_NO_SHADOW | R3D_GAME_RAIN));
     // A tool's mark: self-lit whatever shading it asks for, and still in the world

@@ -814,7 +814,8 @@ void main() {
 
     // Sun shadow pass (fog_color.w < 0): only what stands near the ground casts
     // shadows; canopies and roofs high above would put whole scenes in the dark
-    if (vp.fog_color.w < 0.0 && dot(view_pos, vp.sun.xyz) + vp.fog_color.x > vp.fog_color.y) discard;
+    if (vp.fog_color.w < 0.0 && surface != SURFACE_UNCLIPPED_CASTER &&
+        dot(view_pos, vp.sun.xyz) + vp.fog_color.x > vp.fog_color.y) discard;
     if (vp.fog_color.w < 0.0 && glow_sprite(flags)) discard;   // (a camera flash casts no shadow)
     if (vp.fog_color.w < 0.0 && (flags & CASTS_NO_SHADOW) != 0u) discard;   // (nor what gives off light: Material::CastsNoShadow)
 

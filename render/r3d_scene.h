@@ -40,6 +40,7 @@ enum : uint32_t { R3D_PARTICLE_FIRE = 3 };
 enum : uint32_t {
     R3D_SURFACE_GLOSSY_BLACK = 2,        // black that shines: a highlight and the room reflected on its dark texels
     R3D_SURFACE_GLOSSY_BLACK_HARD = 3,   // ... shinier and sharper (a helmet)
+    R3D_SURFACE_UNCLIPPED_CASTER = 5,   // ignore only the height limit for sun shadows
     R3D_SURFACE_SAND = 4,                // a desert's sand: wind ripples, grain, the dunes' colour
 };   // an explosion's parts: r3d.frag's explosion()
 

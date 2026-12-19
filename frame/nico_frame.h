@@ -112,6 +112,9 @@ struct Material {
         // A desert's sand: wind ripples and fine grain, the dunes' slow change
         // of colour, less of a self-lit polygon's glare
         Sand = 4,
+        // A local structure that casts a complete sun shadow even when
+        // the ground under the camera is lower than the ground under it.
+        UnclippedCaster = 5,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     // What kind of particle a Particle is, in the same bits (0: dust, as

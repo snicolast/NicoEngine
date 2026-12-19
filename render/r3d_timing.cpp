@@ -22,7 +22,7 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
     if (last) return;
     auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
     double total = ms(GPU_START, GPU_COMPOSE);
-    update_dynamic_scale(total);
+    if (!nico::env("NICO_DYNRES_SCALE") && dynamic_resolution()) resolution_.observe(total);
     if (total > gpu_worst_ms_ && total < 1000.0) {
         char text[320];
         snprintf(text, sizeof(text),
@@ -72,45 +72,9 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
     gpu_frames_ = 0;
 }
 
-// Dynamic resolution: with DLAA / DLSS and a time between images to keep
-// to. NICO_NO_DYNRES: debugging aid, always the full size
 bool R3DRenderer::dynamic_resolution() const {
     static const bool off = nico::env("NICO_NO_DYNRES") != nullptr;
-    return !off && gpu_budget_ms_ > 0.0f && dlaa_.dynamic_resolution() && motion_pass_;
-}
-
-// The share of the 3D drawn next, from the time the graphics card took for
-// the last image (The Lost World's own, as it is). Near the end of the time
-// there is (90% of it) down towards what should take 80%, at most 8% a step
-// (a single slow image, the graphics card busy with something else for a
-// moment, would otherwise send it straight to the smallest size for a dozen
-// images); back up a step at a time once there is room, never to where the
-// estimate is over 85%. The estimate: what does not change with the size
-// (DLAA's own share, the traced structure, the composition: some 2 ms at
-// 1440p, more as the picture shown grows: dyn_fixed_ms_) plus the rest as
-// the pixels drawn. Never below 70% each way (half the pixels), nor below
-// what DLSS takes (dyn_min_, record)
-void R3DRenderer::update_dynamic_scale(double gpu_ms) {
-    if (nico::env("NICO_DYNRES_SCALE")) return;   // (fixed: record)
-    if (!dynamic_resolution() || gpu_ms <= 0.0 || gpu_ms > 200.0) return;
-    const double budget = gpu_budget_ms_, fixed = dyn_fixed_ms_;
-    const float MIN_SCALE = dyn_min_;
-    double per_pixel = std::max(gpu_ms - fixed, 0.5) / (double(dyn_scale_) * dyn_scale_);   // at the full size
-    auto estimate = [&](float s) { return fixed + per_pixel * s * s; };
-    if (gpu_ms > 0.9 * budget) {
-        float s = float(std::sqrt(std::max(0.8 * budget - fixed, 0.1) / per_pixel));
-        dyn_scale_ = std::clamp(std::clamp(s, dyn_scale_ - 0.08f, dyn_scale_ - 0.02f), MIN_SCALE, 1.0f);
-        dyn_calm_ = 0;
-        return;
-    }
-    if (gpu_ms > 0.8 * budget) {
-        dyn_calm_ = 0;
-        return;
-    }
-    if (dyn_scale_ < 1.0f && ++dyn_calm_ >= 15) {
-        float s = std::min(dyn_scale_ + 0.01f, 1.0f);
-        if (estimate(s) < 0.85 * budget) dyn_scale_ = s;
-    }
+    return !off && dlaa_.dynamic_resolution() && motion_pass_;
 }
 
 std::string R3DRenderer::recent_gpu() {

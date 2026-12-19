@@ -9,7 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "vk_presenter.h"
+// The host supplies the window and loads Vulkan. Only the core types cross this interface.
+#include <vulkan/vulkan_core.h>
 
 struct NVSDK_NGX_Parameter;
 struct NVSDK_NGX_Handle;

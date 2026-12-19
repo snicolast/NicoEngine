@@ -8,9 +8,10 @@
 // loads it at run time (dlss_loader.cpp) and reaches DLAA and DLSS through the table
 // below. Plain C types only: the two sides do not share a C++ runtime.
 #pragma once
-#include "vk_presenter.h"
+// The host supplies the window and loads Vulkan. Only the core types cross this interface.
+#include <vulkan/vulkan_core.h>
 
-// Bumped with any change to this file. A DLL of another version is refused.
+// Bumped when the binary interface changes. A DLL of another version is refused.
 #define DLSS_BRIDGE_ABI 4
 #define DLSS_BRIDGE_FILE L"dlss_bridge.dll"
 

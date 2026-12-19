@@ -79,28 +79,12 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     // (the image before: its time decides the size of this one)
     gpu_time_report(drawn_w_ ? drawn_w_ : f.full_w, drawn_h_ ? drawn_h_ : f.full_h);
-    // Dynamic resolution: this image drawn in the top left part of the
-    // targets. (The height from the width's share: the same shape, for the
-    // passes that take one share for both.) Never below what DLSS takes:
-    // half of its output each way (NGX's dynamic minimum, the same for DLAA
-    // made as QUALITY; a smaller part is refused, 0xBAD00005, and DLSS stops
-    // for good), nor below 70% of the full size. DLSS PERFORMANCE and ULTRA
-    // PERFORMANCE are there already: always the full size
-    {
-        const uint32_t min_w = std::min(f.full_w, (f.up_w + 1) / 2), min_h = std::min(f.full_h, (f.up_h + 1) / 2);
-        dyn_min_ = std::max(float(min_w) / float(f.full_w), 0.7f);
-        dyn_fixed_ms_ = std::max(1.0, 2.0 * double(f.up_w) * double(f.up_h) / (2560.0 * 1440.0));
-        // (NICO_DYNRES_SCALE=F: debugging aid, always that share, to look at a smaller image)
-        static const float forced = nico::env("NICO_DYNRES_SCALE") ? float(atof(nico::env("NICO_DYNRES_SCALE"))) : 0.0f;
-        static const bool off = nico::env("NICO_NO_DYNRES") != nullptr;
-        if (forced > 0.0f && !off && dlaa_.dynamic_resolution() && motion_pass_)
-            dyn_scale_ = std::clamp(forced, float(min_w) / float(f.full_w), 1.0f);   // (down to DLSS's own minimum)
-        else if (!dynamic_resolution()) dyn_scale_ = 1.0f;
-        else dyn_scale_ = std::clamp(dyn_scale_, dyn_min_, 1.0f);
-        f.out_w = std::clamp(uint32_t(float(f.full_w) * dyn_scale_ + 0.5f), min_w, f.full_w);
-        f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
-        drawn_w_ = f.out_w, drawn_h_ = f.out_h;
-    }
+    // A fixed share also works for captures without a frame budget.
+    static const float forced = nico::env("NICO_DYNRES_SCALE") ? float(atof(nico::env("NICO_DYNRES_SCALE"))) : 0.0f;
+    const auto draw = resolution_.extent({f.full_w, f.full_h}, {f.up_w, f.up_h}, dynamic_resolution(), forced);
+    f.out_w = draw.width;
+    f.out_h = draw.height;
+    drawn_w_ = f.out_w, drawn_h_ = f.out_h;
     f.profile = profile_.begin(scene_ ? scene_->frame : 0, scene_serial_, f.out_w, f.out_h);
     gpu_ao_marked_ = false;
     if (gpu_times_) {

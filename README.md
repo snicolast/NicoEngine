@@ -45,6 +45,11 @@ was in L.A. Machineguns (-50.11 %) and in The Lost World's Stage 1 forest
 picture. Star Wars Trilogy uses the same six optimizations by default
 since its update 43 (17 December 2026), with its own builder; its timings
 are measured apart and are not part of that estimate.
+The Motion Smooth optimization block closed on 19 December 2026: SWT, TLW
+and LAM pin 81b7d37 (#229) and also use fast triangle linking by default
+(phase 4, measured apart too). The next block, still future work, is the
+renderer itself: general optimization, CPU/GPU transfers and modern
+hardware.
 The measurements, the switches and where each phase acts are in
 [docs/MODEL3_SCENE.md](docs/MODEL3_SCENE.md#real3d-optimization-results-phases-1-to-3d).
 

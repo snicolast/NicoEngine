@@ -188,15 +188,16 @@ Repeating setup leaves launch overrides and motion history intact.
   the retained capacity) so the next frame can be recorded in the same
   pass. Missing history, irregular frames, split triangles and the original
   per-vertex index use the existing loop. Polygon linking is unchanged.
-* `NICO_R3D_FAST_LINKS=1` opts into an experimental variant of triangle
-  linking. It skips the key lookup for fully rigid scenery and writes
+* `NICO_R3D_FAST_LINKS=1` turns on fast triangle linking (phase 4D,
+  #225 and #226). It skips the key lookup for fully rigid scenery and writes
   each previous position once. Mixed triangles still use the exact key
   for non-scenery corners. All corners still populate the next history.
   Use this only if the scenery predicate is pure and reads current data
   independently of `prev`. The option is read at builder construction.
   A game can call `b.prefer_fast_links()` in `game::setup_builder` or
   `VertexMotion::prefer_fast_links()` in a custom builder. The choice
-  applies only to that builder. The engine default remains off. Set
+  applies only to that builder. The engine default remains off; SWT, TLW
+  and LAM all ask for it (see "Where the games stand"). Set
   `NICO_R3D_FAST_LINKS=0` to force the original linker or clear the
   variable to follow the game's choice. Fast linking has no effect
   without triangle indexing and batch linking.
@@ -218,22 +219,26 @@ reads the variable once, `1` turns it on, any other nonempty value turns
 it off, and `prefer_enabled()` only changes a builder that was left to
 the game.
 
-### Where the games stand (17 December 2026)
+### Where the games stand (19 December 2026)
 
-- **TLW**: both `LostWorld.exe` and `nico_lw.dll` use direct output and
-  triangle linking by default (TLW #317, update 52, live). TLW's own
-  builder turns both on in its constructor, with the triangle index and
-  fast copy pairing. Its compact world tracker is TLW's own (TLW #313).
-- **LAM**: `nico_lam.dll` asks for both in `game::setup_builder`
-  (LAM #21), after mesh replay, the triangle index, compact world history
-  and fast copy pairing. LAM is still in development.
-- **SWT** pins 681041b (#223) and keeps its own scene builder and camera
-  tracking. Since SWT #204 (update 43) both `StarWarsTrilogy.exe` and
-  `nico_swt.dll` turn on all six by default: mesh replay, the triangle
-  index, compact world history (its own tracker on the kit's `FrameTable`),
-  fast copy pairing (followed by its own recovery of Hoth scenery that
-  changes viewport), direct output and triangle linking. Its timings are
-  measured apart (see "Star Wars Trilogy, measured apart" below).
+SWT, TLW and LAM all pin 81b7d37 (#229) and use every phase by default,
+fast triangle linking included. Each one can be turned off on its own with
+its `NICO_R3D_*` switch.
+
+- **TLW**: both `LostWorld.exe` and `nico_lw.dll` (TLW #324, update 53).
+  TLW's own builder turns the triangle index, fast copy pairing, direct
+  output, triangle linking and fast links (TLW #323) on in its constructor.
+  Its compact world tracker is TLW's own (TLW #313).
+- **LAM**: `nico_lam.dll` asks for all of them in `game::setup_builder`
+  (LAM #21 and #23), after mesh replay. LAM is still in development, and how
+  its scenes reach the viewer still has to improve.
+- **SWT**: both `StarWarsTrilogy.exe` and `nico_swt.dll` (SWT #213,
+  update 45). SWT keeps its own scene builder and camera tracking: mesh
+  replay, the triangle index, compact world history (its own tracker on the
+  kit's `FrameTable`), fast copy pairing (followed by its own recovery of
+  Hoth scenery that changes viewport), direct output, triangle linking and
+  fast links (SWT #209). Its timings are measured apart (see "Star Wars
+  Trilogy, measured apart" and "Phase 4" below).
 - A kit game that asks for nothing keeps every reference path.
 
 Set `NICO_R3D_DIRECT_EMIT=0` or `NICO_R3D_LINK_TRIPLES=0` before starting
@@ -390,6 +395,65 @@ data against the PR's earlier head; another 4,376 Echo Base builds with
 `NICO_R3D_MESH=check` found no mismatch; the 25 Hoth replay images
 matched byte for byte; CI passed on Windows, macOS and Linux. Upload
 reuse (`NICO_R3D_REUSE_UPLOADS`) stays the host's option, off by default.
+
+### Phase 4 and the end of the Motion Smooth block (17 to 19 December 2026)
+
+The Motion Smooth optimization block closed on 19 December 2026. Phase 4
+added measurements (4B: SWT's scene profile and per-image GPU and
+presentation timings, SWT #206 and #207), fast triangle linking (4D: #225,
+#226) and a cheaper travel limit per vertex (#229:
+`RigidMotion::travel_limit` takes the depth's magnitude with a sign check,
+which lets MSVC drop two calls from the matched-corner loop). SWT also
+trimmed its own widescreen fills (4F, SWT #210).
+
+These figures come from CPU replays of recorded states, a different method
+from phases 1 to 3D, so they are **not** chained into the estimate above.
+Three things are kept apart:
+
+**1. Scene builder** (CPU per scene; percentages as each PR computed them
+from unrounded data):
+
+| Change | What is timed | Scene | Before, ms | After, ms | Change |
+| --- | --- | --- | ---: | ---: | ---: |
+| #225, fast links | `link_vertices` only, median of 4 alternating passes | SWT Yavin / Hoth / Endor | | | -11.7 / -5.7 / -4.8 % |
+| | | TLW forest / boss | | | -4.5 / -3.5 % |
+| | | LAM Los Angeles | | | -2.3 % |
+| TLW #323, fast links by default | full builder, mean of 4 medians | TLW forest | 2.350 | 2.314 | -1.53 % |
+| | | TLW boss | 0.990 | 0.974 | -1.64 % |
+| #229 through each game's pin | full builder, mean of 4 medians | SWT Yavin (SWT #213) | 5.909 | 5.787 | -2.06 % |
+| | | SWT Hoth | 0.962 | 0.921 | -4.20 % |
+| | | SWT Endor | 0.944 | 0.904 | -4.23 % |
+| | | TLW forest (TLW #324) | 2.832 | 2.611 | -7.83 % |
+| | | TLW boss | 1.150 | 1.077 | -6.35 % |
+| | | LAM Los Angeles (LAM #23, with fast links) | 4.565 | 4.291 | -6.00 % |
+
+SWT's 4F saved 20.7 % to 60.7 % of `r3d_widen_screen_fills` alone,
+depending on stage and aspect, with byte-identical buffers on 4,701 states.
+
+**2. Overall performance.** No frame rate gain is claimed for this block.
+TLW #321 releases surplus prepared frames after a queue spike: after a
+fast-forward to the boss, median resident memory went from 767.1 to
+636.4 MiB (18 to 6 pool entries), presents per second stayed at about 118,
+and preparation p95 rose from 6.7 to 7.9 ms (one run each). The renderer's
+optional Performance shadow map (#227, 2048 x 2048; High stays the
+default) lowered median GPU time per image from 3.00 to 2.47 ms in one TLW
+boss run with ray tracing off. That is the renderer, not the builder.
+
+**3. Full renderer integration.** TLW (`.exe` and module) and the SWT and
+LAM modules draw with `render/`; `StarWarsTrilogy.exe` and SR2's `.exe`
+still have their own renderer. TLW marks the Stage 1 gatehouse panels as
+`Material::Surface::UnclippedCaster` (#228, TLW #322) so their sun shadow no
+longer pops as the jeep climbs.
+
+Validation: the six reference runs at 120 Hz (SWT Yavin, Hoth and Endor;
+TLW forest and boss; LAM Los Angeles) kept geometry, previous positions and
+movement counts; visual parity in 294 RGB comparisons (60 SWT, 234 TLW,
+74 of them at the gatehouse with shadows); every scene state reached the
+renderer (1,567 in SWT, 2,002 in TLW). SWT 29/29 and TLW 26/26 tests.
+
+**Next block (future work):** general renderer optimization, CPU/GPU
+transfers and use of modern hardware, starting from a homogeneous benchmark
+battery for SWT, TLW and LAM.
 
 ## Local Real3D meshes (phase 1)
 

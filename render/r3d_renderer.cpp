@@ -31,6 +31,7 @@ ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px
 // A frame, pass by pass (each one in its own function above)
 void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D extent) {
     apply_pending();
+    if (shadow_map_.w != nico::shadow_map_size(shadow_quality_)) apply_shadow_map(cmd);
     // Placement in the window (widescreen or 4:3) and internal 3D resolution
     Frame f{};
     f.cmd = cmd;

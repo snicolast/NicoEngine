@@ -20,6 +20,7 @@
 #include "real3d_textures.h"
 #include "rt_gate.h"
 #include "switches.h"
+#include "shadow_map.h"
 
 using namespace nico;
 
@@ -1237,6 +1238,15 @@ static void test_switches() {
     CHECK(names.count("NICO_GPU_TIME") && olds.count("SR2_GPUTIME") && olds.count("LW_GPUTIME"));
     set_env("NICO_RT_SEAL", nullptr);
     set_env("SR2_RT_SEAL", nullptr);
+    CHECK(names.count("NICO_SHADOW_MAP_SIZE") == 1);
+    CHECK(shadow_map_size(ShadowMapQuality::High) == 4096);
+    CHECK(shadow_map_size(ShadowMapQuality::Performance) == 2048);
+    CHECK(shadow_map_default(nullptr) == ShadowMapQuality::High);
+    for (const char* value : {"", "4096", "0", "-1", "2048x", "20480", "1024", " 2048", "21474836480"})
+        CHECK(shadow_map_default(value) == ShadowMapQuality::High);
+    set_env("NICO_SHADOW_MAP_SIZE", "2048");
+    CHECK(shadow_map_default(env("NICO_SHADOW_MAP_SIZE")) == ShadowMapQuality::Performance);
+    set_env("NICO_SHADOW_MAP_SIZE", nullptr);
     CHECK(env("NICO_RT_SEAL") == nullptr);
     set_env("SR2_RT_SEAL", "0.5");
     CHECK(env("NICO_RT_SEAL") && strcmp(env("NICO_RT_SEAL"), "0.5") == 0);   // (the old name, still read)

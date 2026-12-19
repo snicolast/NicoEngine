@@ -25,6 +25,7 @@
 #include "image_io.h"
 #include "lamp_turns.h"
 #include "screen_2d.h"
+#include "shadow_map.h"
 #include "sky_fields.h"
 #include "sky_motion.h"
 #include "vk_presenter.h"
@@ -283,6 +284,9 @@ public:
     // over one sample instead of the MSAA asked for (an owner without an FXAA
     // switch of its own)
     void set_fxaa_without_dlss(bool on) { fxaa_without_dlss_ = on; }
+    // The next full picture applies the last choice. A failed allocation keeps the old map.
+    void set_shadow_map_quality(nico::ShadowMapQuality quality) { shadow_quality_ = quality; }
+    nico::ShadowMapQuality shadow_map_quality() const { return shadow_quality_; }
     // Sun shadows (not in the original): the game world casts shadows along
     // the game's own light direction; 0 = off, 1 = default strength
     void set_shadows(float strength) { shadow_strength_ = strength; }
@@ -518,6 +522,10 @@ private:
     float sharpen_ = 0;
     bool fxaa_ = false;
     bool fxaa_without_dlss_ = false, fxaa_fallback_ = false;   // set_fxaa_without_dlss, and it happened
+    nico::ShadowMapQuality shadow_quality_ = nico::ShadowMapQuality::High;
+    bool create_shadow_map(Image& image);
+    void bind_shadow_map();
+    void apply_shadow_map(VkCommandBuffer cmd);
     Image shadow_map_;                 // depth seen from the sun
     float shadow_strength_ = 0;
     float shadow_matrix_[16] = {};     // view space -> shadow map, this frame

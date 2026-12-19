@@ -111,10 +111,6 @@ struct AtmosphereUniform {
     float fixed_things[4];
 };
 
-// The cars, stands and poles are a few units big, so the map covers little
-// ground at a fine texel (at 220 units and 2048 texels the shadows without
-// ray tracing were blotchy and thin ones vanished)
-constexpr uint32_t SHADOW_SIZE = 4096;   // shadow map, square
 // The 3D pass's depth, with a stencil for the cars' patch (blob_)
 constexpr VkFormat DEPTH_STENCIL = VK_FORMAT_D32_SFLOAT_S8_UINT;
 

@@ -25,6 +25,7 @@ const std::vector<Switch>& switches() {
         {"NICO_GPU_TIME", "SR2_GPUTIME,LW_GPUTIME", "set: what each part of the frame takes on the GPU, in the console now and then"},
         {"NICO_GPU_LOG", "SR2_GPULOG", "file: the same, every frame, written to that file"},
         // Shadows and rays
+        {"NICO_SHADOW_MAP_SIZE", "", "2048: Performance at start-up, 4096: High (default)"},
         {"NICO_SHADOW_DEPTH", "SR2_SHADOW_DEPTH", "number: how dark the sun's shadows are (1: as they are)"},
         {"NICO_SHADOW_RAYS", "SR2_SHADOW_RAYS", "number: the rays toward the sun's disc each pixel (24)"},
         {"NICO_SHADOW_FOUR", "SR2_SHADOW_FOUR", "set: every pixel its own four rim rays"},

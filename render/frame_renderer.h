@@ -79,6 +79,8 @@ public:
     }
 
     // The picture's quality, changed while it is drawn (from the next picture on):
+    void set_shadow_map_quality(ShadowMapQuality quality) { r3d_.set_shadow_map_quality(quality); }
+    ShadowMapQuality shadow_map_quality() const { return r3d_.shadow_map_quality(); }
     // MSAA's samples per pixel (1 off, 2, 4, 8: the most the card has, not above it),
     void set_msaa(int samples) { r3d_.set_msaa(samples); }
     // or NVIDIA's DLAA / DLSS instead (R3DRenderer::set_antialiasing: dlss -1

@@ -6,6 +6,11 @@
 // Without that DLL the renderer keeps MSAA, as on a GPU without DLSS.
 #include <cstdio>
 
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "volk.h"
+
 #include "dlss.h"
 #include "dlss_bridge.h"
 

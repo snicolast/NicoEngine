@@ -1,4 +1,9 @@
 // DLAA and DLSS through NVIDIA's NGX (dlss.h). It came from The Lost World Native's own renderer, as it was
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include "volk.h"
+
 #include "dlss.h"
 
 #include <cstdio>

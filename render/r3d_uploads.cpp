@@ -154,37 +154,11 @@ constexpr size_t UPLOAD_BATCH = 64 << 20;
 
 void R3DRenderer::upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                               const std::vector<uint8_t>& rgba, bool replace, std::unordered_map<uint32_t, Image>* held) {
+    if (w <= 0 || h <= 0) return;
     uint32_t mips = 1;
     while ((std::max(w, h) >> mips) > 0) mips++;
     Image img;
-    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
-    ii.extent = {uint32_t(w), uint32_t(h), 1};
-    ii.mipLevels = mips;
-    ii.arrayLayers = 1;
-    ii.samples = VK_SAMPLE_COUNT_1_BIT;
-    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    if (vkCreateImage(dev_, &ii, nullptr, &img.image) != VK_SUCCESS) return;
-    VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(dev_, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (vkAllocateMemory(dev_, &ai, nullptr, &img.memory) != VK_SUCCESS) {
-        vkDestroyImage(dev_, img.image, nullptr);
-        return;
-    }
-    vkBindImageMemory(dev_, img.image, img.memory, 0);
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img.image;
-    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = ii.format;
-    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
-    vkCreateImageView(dev_, &vi, nullptr, &img.view);
-    img.w = uint32_t(w);
-    img.h = uint32_t(h);
+    if (!img.create_texture(dev_, vk_->gpu(), uint32_t(w), uint32_t(h), mips)) return;
 
     Upload u{.img = img, .staging = {}, .mips = mips, .set = set, .binding = binding, .slot = slot, .sampler = sampler,
              .replace = replace, .held = held};

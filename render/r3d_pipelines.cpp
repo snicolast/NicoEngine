@@ -46,54 +46,11 @@ void R3DRenderer::destroy_buffer(Buffer& b) {
 
 bool R3DRenderer::create_image(Image& img, uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage,
                                VkImageAspectFlags aspect, VkSampleCountFlagBits samples) {
-    VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ii.imageType = VK_IMAGE_TYPE_2D;
-    ii.format = format;
-    ii.extent = {w, h, 1};
-    ii.mipLevels = ii.arrayLayers = 1;
-    ii.samples = samples;
-    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ii.usage = usage;
-    if (VkResult r = vkCreateImage(dev_, &ii, nullptr, &img.image); r != VK_SUCCESS) {
-        fprintf(stderr, "[vulkan] vkCreateImage %ux%u format %d usage %x failed (%d)\n", w, h, int(format), usage,
-                int(r));
-        return false;
-    }
-    VkMemoryRequirements req;
-    vkGetImageMemoryRequirements(dev_, img.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (ai.memoryTypeIndex == UINT32_MAX) {
-        fprintf(stderr, "[vulkan] no device-local memory for a %ux%u image format %d (types %x)\n", w, h,
-                int(format), req.memoryTypeBits);
-        return false;
-    }
-    if (VkResult r = vkAllocateMemory(dev_, &ai, nullptr, &img.memory); r != VK_SUCCESS) {
-        fprintf(stderr, "[vulkan] vkAllocateMemory of %llu bytes for a %ux%u image failed (%d)\n",
-                (unsigned long long)req.size, w, h, int(r));
-        return false;
-    }
-    if (vkBindImageMemory(dev_, img.image, img.memory, 0) != VK_SUCCESS) return false;
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img.image;
-    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = format;
-    vi.subresourceRange = {aspect, 0, 1, 0, 1};
-    if (vkCreateImageView(dev_, &vi, nullptr, &img.view) != VK_SUCCESS) return false;
-    img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    img.w = w;
-    img.h = h;
-    return true;
+    return img.create(dev_, vk_->gpu(), w, h, format, usage, aspect, samples);
 }
 
 void R3DRenderer::destroy_image(Image& img) {
-    if (img.view) vkDestroyImageView(dev_, img.view, nullptr);
-    if (img.alpha_view) vkDestroyImageView(dev_, img.alpha_view, nullptr);
-    if (img.attach_view) vkDestroyImageView(dev_, img.attach_view, nullptr);
-    if (img.image) vkDestroyImage(dev_, img.image, nullptr);
-    if (img.memory) vkFreeMemory(dev_, img.memory, nullptr);
-    img = Image{};
+    img.destroy(dev_);
 }
 
 void R3DRenderer::transition(VkCommandBuffer cmd, Image& img, VkImageLayout to, VkImageAspectFlags aspect) {

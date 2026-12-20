@@ -33,6 +33,7 @@
 #include "vk_presenter.h"
 #include "mapped_buffer.h"
 #include "real3d_targets.h"
+#include "texture_uploads.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -394,26 +395,6 @@ private:
     void update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h);
     bool back_layer_extended() const;
     bool ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
-    void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
-                     const std::vector<uint8_t>& rgba,
-                     bool replace = false,   // replace: the slot's previous picture is freed
-                     std::unordered_map<uint32_t, Image>* held = nullptr);   // (kept there by slot; none: overlay_images_)
-    // The pictures upload_slot has waiting: their copies go at the start of
-    // the next picture's commands, and their slots are filled then
-    struct Upload {
-        Image img;
-        Buffer staging;
-        uint32_t mips;
-        VkDescriptorSet set;
-        uint32_t binding, slot;
-        VkSampler sampler;
-        bool replace;
-        std::unordered_map<uint32_t, Image>* held;
-    };
-    void record_pending_uploads(VkCommandBuffer cmd);
-    void bind_pending_uploads(bool idle);   // idle: the GPU has nothing in flight
-    void flush_uploads(VkCommandBuffer cmd);
-    void free_spent();
 
     // record(), pass by pass. Frame: what they all need; ComposePush: the
     // push constants of compose.frag (both defined in r3d_renderer_internal.h)
@@ -642,15 +623,11 @@ private:
     bool layers_dirty_ = false;
     int tex_y0_ = 0, tex_y1_ = 0;
 
-    std::vector<Image> replacements_;
+    nico::TextureUploads uploads_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // 2D replacement and backdrop pictures by slot
     std::unordered_map<uint32_t, Image> sight_images_;     // the players' own sight pictures
     bool sight_visible_[2] = {}, sight_picture_[2] = {};
     float sight_x_[2] = {}, sight_y_[2] = {};
-    std::vector<Upload> uploads_;
-    size_t upload_bytes_ = 0;             // staging bytes in uploads_
-    std::vector<Image> spent_images_;     // replaced pictures the picture in flight may still read
-    std::vector<Buffer> spent_staging_;   // staging of the uploads in the picture in flight
     VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE, replace_sampler_ = VK_NULL_HANDLE,
               overlay_sampler_ = VK_NULL_HANDLE;
     float overlay_brightness_ = 0;

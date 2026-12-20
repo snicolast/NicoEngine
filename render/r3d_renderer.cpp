@@ -57,7 +57,10 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
             printf("[video] 3D drawn at %ux%u (scale %.2f)\n", f.full_w, f.full_h, supersample_);
         }
     }
-    ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h);
+    if (!ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h)) {
+        clear_output(cmd, target, extent);
+        return;
+    }
     // Always timed: out/slow.log notes the slowest image of a slow second
     // (worst_gpu_frame); NICO_GPU_TIME also prints the averages
     if (!gpu_times_) {
@@ -179,8 +182,9 @@ void R3DRenderer::shutdown() {
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
-    for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &color_, &color_ms_, &depth_, &motion_, &dlaa_out_, &alpha_out_, &alpha_history_,
-                        &glow_, &glow_ms_, &bloom_a_, &bloom_b_, &bloom_c_, &depth_resolved_, &ao_, &ao_hist_[0], &ao_hist_[1], &ao_meta_[0], &ao_meta_[1], &shadow_map_, &exposure_, &diff_a_, &diff_b_, &rays_a_, &rays_b_, &blank_color_, &blank_depth_, &car_probe_})
+    destroy_targets(dev_);
+    for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &shadow_map_,
+                       &exposure_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);

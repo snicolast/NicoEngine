@@ -32,6 +32,7 @@
 #include "sky_motion.h"
 #include "vk_presenter.h"
 #include "mapped_buffer.h"
+#include "real3d_targets.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
 // original 4:3 screen (widescreen); the 2D layers and the gun area stay 4:3
@@ -49,7 +50,7 @@ struct ScreenLayout {
 // max_aspect <= 4/3 keeps the original 4:3 picture
 ScreenLayout compute_layout(float win_w, float win_h, float max_aspect, float px_aspect = 1.0f);
 
-class R3DRenderer {
+class R3DRenderer : private nico::RenderTargets {
 public:
     // msaa: samples per pixel (1 = off); aniso: max anisotropic taps (0 = no mipmaps);
     // dlaa: NVIDIA DLAA instead of MSAA (the presenter must have its extensions);
@@ -352,16 +353,7 @@ public:
 
 private:
     using Buffer = nico::MappedBuffer;
-    struct Image {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        VkImageView view = VK_NULL_HANDLE;
-        VkImageView alpha_view = VK_NULL_HANDLE;   // optional: alpha read as grey (rgb = a, a = 1)
-        VkImageView attach_view = VK_NULL_HANDLE;  // depth + stencil: both aspects, to draw into
-        VkImageAspectFlags barrier_aspect = 0;     // depth + stencil: both aspects in each layout change
-        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
-        uint32_t w = 0, h = 0;
-    };
+    using Image = nico::RenderImage;
 
     // Host-visible, mapped. device_local: in memory the GPU reads at full speed
     // when it has some the host can write (never read back: write-combined)
@@ -401,7 +393,7 @@ private:
     void bind_scene_image(VkImageView view, VkImageView alpha);
     void update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h);
     bool back_layer_extended() const;
-    void ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
+    bool ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
     void upload_slot(VkDescriptorSet set, uint32_t binding, VkSampler sampler, uint32_t slot, int w, int h,
                      const std::vector<uint8_t>& rgba,
                      bool replace = false,   // replace: the slot's previous picture is freed
@@ -477,26 +469,13 @@ private:
     bool fixed_clouds_ = false;
     bool sky_drawn_ = false;            // some back layer pixel shows a drawn sky (set_sky_coords)
     void record_sky_fields(const Frame& f);
-    Image texture_ram_, back_, front_, color_, depth_, color_ms_;   // color_ms_: MSAA target, resolved into color_
-    Image motion_, dlaa_out_;   // DLAA / DLSS: motion vectors (pixels, RG16F) and the anti-aliased (and upscaled) image
-    // The 3D image's alpha with DLAA, smoothed over time (alpha_taa.frag):
-    // written to alpha_out_, which the composition uses, then kept in alpha_history_
-    Image alpha_out_, alpha_history_;
+    Image texture_ram_, back_, front_;
     bool alpha_history_valid_ = false;
-    // ... or DLAA's own second run over it (set_alpha_through_dlaa), grey in RGBA
-    Image dlaa_alpha_;
     bool alpha_dlaa_ = false;
     bool lamp_turns_on_ = false;
     LampTurns lamp_turns_;   // (set_lamp_turns) the players' lamps, fed each game frame by update_atmosphere
-    Image glow_, glow_ms_;      // bloom source written by the 3D pass (glow_ms_: MSAA, resolved into glow_)
-    Image bloom_a_, bloom_b_, bloom_c_;   // bloom at a quarter of the size: reduced and blurred (wide in bloom_a_, tight in bloom_c_)
     float bloom_strength_ = 0;
     float saturation_ = 1, gamma_ = 1;
-    Image depth_resolved_;   // MSAA: sample 0 of the world's depth, for the ambient occlusion
-    Image ao_;               // raw ambient occlusion (R8)
-    // The traced occlusion gathered over time (ao_history.frag), with the
-    // motion vectors: each image writes one of the two and reads the other
-    Image ao_hist_[2], ao_meta_[2];   // as ao_; images gathered and distance (RG16F)
     bool ao_hist_valid_ = false;      // the one to read holds the last image's
     int ao_hist_k_ = 0;               // the last written
     uint32_t ao_image_ = 0;           // the images' count (which rays of the spread each pixel traces, ao.frag)
@@ -586,7 +565,6 @@ private:
     bool dynamic_resolution() const;
     nico::DynamicResolution resolution_;
     uint32_t drawn_w_ = 0, drawn_h_ = 0;   // the size the last image was drawn at (its time is read one image later)
-    Image diff_a_, diff_b_;            // diffusion (BLOOM): the picture behind the HUD, blurred, quarter size
     VkDescriptorSet diff_sets_[2] = {};   // sources: diff_a_, diff_b_
     bool soft_particles_ = false;
     bool hdr_ = false;
@@ -607,7 +585,6 @@ private:
     // Light shafts: the visible sky around the sun (the composition in mask
     // mode, into rays_a_), then smeared towards the sun (rays.frag, into
     // rays_b_). Quarter size
-    Image rays_a_, rays_b_;
     VkDescriptorSet rays_set_ = VK_NULL_HANDLE;   // source: rays_a_
     VkPipeline rays_ = VK_NULL_HANDLE;
     float rays_strength_ = 0;

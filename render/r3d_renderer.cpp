@@ -104,7 +104,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                 rain_.build(v, time, 2.0f / (std::fabs(v.proj[5]) * float(f.out_h)), rain_vertices_);
             }
     const auto upload_start = f.profile ? nico::profile::now() : 0;
-    flush_uploads(cmd);
+    uploads_.flush(dev_, cmd);
     record_uploads(f);
     if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
     update_atmosphere(f.lay, f.out_w, f.out_h);
@@ -161,7 +161,7 @@ void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExten
     // Everything the composition reads is as the last record() left it,
     // with the pictures uploaded since
     const auto start = repeat_frame_->profile ? nico::profile::now() : 0;
-    flush_uploads(cmd);
+    uploads_.flush(dev_, cmd);
     Frame f = *repeat_frame_;
     f.repeat = true;
     f.cmd = cmd;
@@ -176,9 +176,7 @@ void R3DRenderer::shutdown() {
     vkDeviceWaitIdle(dev_);
     if (profile_.enabled()) gpu_time_report(drawn_w_, drawn_h_, true);
     destroy_pipelines();
-    for (Upload& u : uploads_) destroy_image(u.img), destroy_buffer(u.staging);
-    uploads_.clear();
-    free_spent();
+    uploads_.destroy(dev_);
     dlaa_.shutdown();
     rt_.shutdown();
     if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
@@ -186,7 +184,6 @@ void R3DRenderer::shutdown() {
     for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &shadow_map_,
                        &exposure_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
-    for (Image& img : replacements_) destroy_image(img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
     for (auto& [slot, img] : sight_images_) destroy_image(img);
     for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &atmosphere_uniform_}) destroy_buffer(*b);

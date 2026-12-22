@@ -617,6 +617,8 @@ nico_model3_live(sr2 "${SR2_DIR}"
         runtime/drive_board.cpp
         runtime/inputs.cpp
         runtime/wheel.cpp
+        runtime/ffb_model.cpp
+        runtime/link_board.cpp
         runtime/scsi53c810.cpp
         runtime/game_hooks.cpp
         runtime/pad_rumble.cpp

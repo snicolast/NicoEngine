@@ -2,4 +2,4 @@
 # (.github/workflows/clang-windows.yml): one game a line, its repository's
 # name under snicolast/ and the commit. Moving a game on is a pull request
 # that changes its line here. The weekly build takes each game's head instead.
-SegaRally2Native 8589032bdd1445010d227f917ecdeb063319ba2b
+SegaRally2Native 70fe3062ae0f547287e7651f0da0c91d6720d869

@@ -57,6 +57,28 @@ as what the renderer is told.
 | `r3d_timing.cpp` | the graphics card's times and dynamic resolution |
 | `r3d_renderer_internal.h` | what only these share: the push constants' and uniform's layouts, sizes, a pass's `Frame` |
 
+## Pieces a renderer of a game's own can share
+
+Code that needs neither `R3DRenderer` nor this renderer's window, so a game that still has its own renderer can
+use it a piece at a time. `R3DRenderer` uses the same code. Star Wars Trilogy's program has taken them all since
+phase 5 (`docs/SHARED_RENDERER.md`):
+
+| File | What is in it |
+| --- | --- |
+| `vertex_upload.h` | whether a scene's vertices are already in the buffer, so the images between frames do not copy them again |
+| `pipeline_build.h` | the start-up pipelines, made in up to four threads (`NICO_PIPELINE_THREADS=1`: one after another) |
+| `dlss.h`, `dlss.cpp`, `dlss_loader.cpp`, `dlss_stub.cpp`, `dlss_bridge.h` | DLSS and DLAA: with NVIDIA's SDK, through `dlss_bridge.dll`, or left out |
+| `dynamic_resolution.h` | how much of the DLSS input to draw, from the graphics card's time |
+| `temporal_sampling.h` | the jitter's sequence for each DLSS mode, and the point between frames of the last image |
+| `mapped_buffer.h` | buffers the CPU writes, and a vertex buffer that grows without losing the old one when memory runs out |
+| `real3d_targets.h` | images and render targets, made as a whole set or given back and tried again |
+| `texture_uploads.h` | pictures and their mip levels, sent in batches (64 MiB of staging at most) |
+| `texture_rows.h` | the board's texture memory: only the rows that changed |
+
+`compose.vert`, `bloom.frag`, `rays.frag` and `ui.frag` in `shaders/` can be shared too. The other shaders depend
+on this renderer's own uniforms and vertex flags. A game that draws with `render/` whole (next section) needs none
+of this list: it comes with it.
+
 ## A game's program that draws with it
 
 `render.cmake` names the renderer's files and builds its shaders, for the engine and for a game's own exe, which
@@ -79,14 +101,15 @@ says how to list them and how a round goes.
 
 - It is a Model 3 renderer. The shaders read the board's texture memory by the Real3D texture word
   (`shaders/r3d_texture.glsl`), and the screen is the Model 3's 496 x 384.
-- It still has Sega Rally 2's own touches (the race HUD's corners, the cars' clear coat, the dust), all behind
-  settings the engine leaves off or marks only that game's adapter gives.
-- Star Wars Trilogy's own touches are not in it: its renderer had grown apart from this one (brighter lasers
-  and engines, the Death Star's lit and dark sides, the gloss on Vader, the desert's ripples, the lightsabres'
-  glow, the trench fading into the dark). Its frames are drawn as the arcade board's rules say, without them.
+- It still has touches made for one game: Sega Rally 2's (the race HUD's corners, the cars' clear coat, the dust)
+  and, since 10 December 2026, Star Wars Trilogy's (the Death Star's night side, space, the explosions, the light
+  of what glows, Vader's black, Tatooine's sand, the trench fading into the dark). All of them are behind settings
+  the engine leaves off or marks only that game's adapter gives.
+- Star Wars Trilogy's program does not draw with it yet. Its picture and this renderer's, which its module already
+  uses, are still to be compared.
 - The effects that are not in the original picture (sun shadows, ray tracing, haze, bloom, ambient occlusion)
-  are asked for through `nico::Extras` (`extras.h`), each by itself, at the strengths Sega Rally 2's own
-  program gives them. They were made for that game and never tried on the other two.
+  are asked for through `nico::Extras` (`extras.h`), each by itself. Their strengths were Sega Rally 2's; a game
+  gives its own in its `look.h`, as The Lost World and Star Wars Trilogy do.
 
 ## Shadow map quality
 

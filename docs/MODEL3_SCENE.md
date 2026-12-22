@@ -219,10 +219,11 @@ reads the variable once, `1` turns it on, any other nonempty value turns
 it off, and `prefer_enabled()` only changes a builder that was left to
 the game.
 
-### Where the games stand (19 December 2026)
+### Where the games stand (22 December 2026)
 
-SWT, TLW and LAM all pin 81b7d37 (#229) and use every phase by default,
-fast triangle linking included. Each one can be turned off on its own with
+SWT pins 2064332 (#238); TLW and LAM pin 81b7d37 (#229). Nothing in the
+scene builder changed between the two. All three use every phase by
+default, fast triangle linking included. Each one can be turned off on its own with
 its `NICO_R3D_*` switch.
 
 - **TLW**: both `LostWorld.exe` and `nico_lw.dll` (TLW #324, update 53).
@@ -233,7 +234,7 @@ its `NICO_R3D_*` switch.
   (LAM #21 and #23), after mesh replay. LAM is still in development, and how
   its scenes reach the viewer still has to improve.
 - **SWT**: both `StarWarsTrilogy.exe` and `nico_swt.dll` (SWT #213,
-  update 45). SWT keeps its own scene builder and camera tracking: mesh
+  update 45; engine #238 since SWT #228, update 46). SWT keeps its own scene builder and camera tracking: mesh
   replay, the triangle index, compact world history (its own tracker on the
   kit's `FrameTable`), fast copy pairing (followed by its own recovery of
   Hoth scenery that changes viewport), direct output, triangle linking and
@@ -299,7 +300,7 @@ link_vertices_ns ── previous position of every vertex (Motion Smooth)
   │                   phase 3D  triangle linking (NICO_R3D_LINK_TRIPLES)
   ▼
 R3DScene ──▶ renderer: one vertex upload per scene serial
-                      phase 2A  upload reuse (NICO_R3D_REUSE_UPLOADS, the host's)
+                      phase 2A  upload reuse (NICO_R3D_REUSE_UPLOADS; 5A in SWT's .exe)
 ```
 
 This is the kit's order. TLW's own builder pairs copies and links
@@ -394,7 +395,8 @@ visible or hidden vertices, previous positions, motion counts or world
 data against the PR's earlier head; another 4,376 Echo Base builds with
 `NICO_R3D_MESH=check` found no mismatch; the 25 Hoth replay images
 matched byte for byte; CI passed on Windows, macOS and Linux. Upload
-reuse (`NICO_R3D_REUSE_UPLOADS`) stays the host's option, off by default.
+reuse (`NICO_R3D_REUSE_UPLOADS`) stayed off then; SWT's `.exe` turns it on
+by default since phase 5A (SWT #216).
 
 ### Phase 4 and the end of the Motion Smooth block (17 to 19 December 2026)
 
@@ -451,9 +453,12 @@ movement counts; visual parity in 294 RGB comparisons (60 SWT, 234 TLW,
 74 of them at the gatehouse with shadows); every scene state reached the
 renderer (1,567 in SWT, 2,002 in TLW). SWT 29/29 and TLW 26/26 tests.
 
-**Next block (future work):** general renderer optimization, CPU/GPU
-transfers and use of modern hardware, starting from a homogeneous benchmark
-battery for SWT, TLW and LAM.
+**What came next.** Phase 5 started on 19 December: SWT's `.exe` shares the
+renderer's infrastructure piece by piece, and the modules upload only the
+texture rows that change. It is renderer work, outside the builder figures
+above: see [SHARED_RENDERER.md](SHARED_RENDERER.md#star-wars-trilogy-piece-by-piece-phase-5).
+Still to do: the homogeneous benchmark battery for SWT, TLW and LAM, general
+renderer optimization and the use of modern hardware.
 
 ## Local Real3D meshes (phase 1)
 
@@ -674,7 +679,7 @@ positions. Compare mean and p95 for vertex copy, upload, recording and GPU
 time. Include rain transitions, shadow backs, ray tracing and Motion Smooth
 off. The scene CSV alone cannot detect stale data in the mapped buffer.
 
-### Where the games stand (engine 6a291b6)
+### Which program turns it on (22 December 2026)
 
 The switch belongs to the program that owns the renderer. A module never
 sets it.
@@ -686,8 +691,11 @@ sets it.
   vertex and back-face bytes and halved `vertex_copy_ns`, with Motion
   Smooth on or off. GPU times stayed within noise. CPU copies only, no
   frame rate target.
-- **SWT**: `StarWarsTrilogy.exe` keeps its own renderer, so the switch
-  does not reach it. `nico_swt.dll` follows its host (SWT #196).
+- **SWT**: `StarWarsTrilogy.exe` keeps its own renderer, which uses the
+  same rule (`render/vertex_upload.h`) and has it on by default since
+  phase 5A (SWT #216). `NICO_R3D_REUSE_UPLOADS=0` restores the copies.
+  About 52% of the vertex bytes are skipped in Yavin, Hoth and Endor.
+  `nico_swt.dll` follows its host (SWT #196).
 - **LAM**: `nico_lam.dll` follows its host and keeps silent mesh replay
   (LAM #13). Leave the switch unset for baseline measurements. The
   LAM mission range skipped about 54% of those bytes when it was forced

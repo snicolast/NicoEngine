@@ -1,9 +1,18 @@
 # One renderer for the engine and the games
 
-Each Model 3 game draws with its own copy of the same Vulkan renderer (`src/video`), and the engine with
-another (`render/`, Sega Rally 2's of commit `1c39d9a`). They have grown apart. The aim: one renderer, the
+Each Model 3 game was born with its own copy of the same Vulkan renderer (`src/video`), and the engine with
+another (`render/`, Sega Rally 2's of commit `1c39d9a`). They grew apart. The aim: one renderer, the
 engine's, that every game builds and draws with, and that names no game (docs/GAME_API.md, rule 1). The Lost
-World goes first, as it went first with the game API.
+World went first, as it went first with the game API.
+
+Where each game's own program stands (22 December 2026; inside the engine every game is drawn by `render/`):
+
+| Game | Its program draws with |
+|---|---|
+| The Lost World | `render/` alone, since 3 December 2026 (parts 1 to 3 below) |
+| Star Wars Trilogy | its own renderer, with ten steps of shared code ([phase 5](#star-wars-trilogy-piece-by-piece-phase-5)) |
+| Sega Rally 2 | its own renderer |
+| L.A. Machineguns | no program of its own yet: a module drawn by `render/` from its first day |
 
 ## Where they differ (The Lost World and `render/`, 2026-11-29)
 
@@ -156,6 +165,7 @@ smallest change. What does not match yet:
 | The window while the program starts and compiles its pipelines | Nothing to call. `init` opens the window dark and shows the engine's mark (`wait_picture.*`, `logo.png` kept inside the program as `logo_png.cpp`); `R3DRenderer::init` adds "Compiling shaders" and a bar when the pipelines' file is not for this run's shaders (`VkPresenter::pipelines_kept`: their number is kept beside the file, `<file>.for`). It stays until the owner's first `frame`. Anything else of the owner's that takes long can say so with `show_wait(line, done)`. A game's build adds `wait_picture.cpp` and `logo_png.cpp` |
 | A window that keeps its size (decided 2026-12-03: a game's picture has no use for a window stretched to any shape) | Nothing to call. `VkPresenter` opens it with no borders to drag and no maximise; its size is the game's RESOLUTION (`set_mode`), or full screen. `set_resizable(true)` is for a tool that wants room: the engine's editor, while its panels show. Back to fixed, a maximised window goes back to the size it had |
 | A white border for light guns with a camera (asked by a Sinden player, 2026-12-05: its own border program cannot draw over a full-screen game, and the window no longer stretches to make room for it) | `set_gun_border(of_height)`, each picture: four bands of white copied onto the finished image, over everything the owner drew, menus too, in a window, borderless or full screen. The engine's light gun module keeps the players' choice (`gun_border`, Off to 5% of the height); the engine draws it while a game fills its window |
+
 ## A scene of a game's own about the camera (2026-12-10)
 
 A game whose own program draws a scene the arcade never had (a cockpit about the camera, with images of its
@@ -167,3 +177,47 @@ own) gives `render/` its builder's scene as The Lost World does, and finds there
 | Things fixed about the camera that shade one another (the canopy's frame over the dashboard) | `R3DScene::casters`: their shadow casters, triangles placed in the world viewport's view space by `casters_m` (and `casters_was`, the frame before), in a structure of the ray tracer's own built once (`R3DRayTracer::set_fixed`, `RT_FIXED`). Their polygons are `R3D_NO_SHADOW` without `R3D_WORLD`: with the traced sun shadows, the sun through those casters (`r3d.frag`, `fixed_shadow`); with the traced occlusion, the dark between their panels (`fixed_open`) |
 | How bright it is meant to look | `R3DScene::exposure_average`: the HDR exposure takes it in place of the picture's own (0: the picture's own) |
 | Its explosions | the particles of fire the explosions drawn anew are (`R3D_PARTICLE_FIRE`, game API version 10), laid out by the game's builder |
+
+## Star Wars Trilogy, piece by piece (phase 5)
+
+The Lost World changed renderer in one go, once both pictures had been compared. Star Wars Trilogy's program
+(`StarWarsTrilogy.exe`) started from the other end: since 19 December 2026 it keeps its renderer and replaces
+its infrastructure with the engine's, one piece in each step.
+
+| Step | What is shared | Engine | SWT | Measured or checked |
+|---|---|---|---|---|
+| 5A | `vertex_upload.h`: a scene's vertices kept for every image drawn from it | #231 | #216 | about 52 % fewer bytes copied; CPU per image 0.437 to 0.207 ms (Yavin), 0.063 to 0.030 (Hoth), 0.068 to 0.031 (Endor) |
+| 5B | `pipeline_build.h`: 12 start-up pipelines in up to four threads | there already | #217 | 7.4 to 4.2 ms with the game's cache; 105.1 to 43.1 without it (49.8 in one thread, so the threads are only part of it) |
+| 5C | `compose.vert`, `bloom.frag`, `rays.frag`, `ui.frag` | there already | #218 | the same SPIR-V |
+| 5D | DLSS and DLAA | #232 | #219 | no timing |
+| 5E | `dynamic_resolution.h` | #233 | #220 | 250,000 controller steps equal |
+| 5F | `temporal_sampling.h` | #234 | #221 | 600,000 steps equal |
+| 5G | `mapped_buffer.h` | #235 | #225 | growth that survives a failed allocation |
+| 5H | `real3d_targets.h` | #236 | #226 | recovers from 264 simulated failures |
+| 5I | `texture_uploads.h` | #237 | #227 | eight start-up pictures 5.13 to 2.98 ms, four of 512 x 512 3.75 to 3.04, the two large ones a tie (21.95) |
+| 5J | `texture_rows.h` | #238 | #228 | see below |
+
+Each step drew the same picture as the one before, pixel by pixel, in Yavin, Hoth and Endor (60 to 160 RGB pairs
+a step, with MSAA, and from 5D on DLAA, DLSS and the fallback without its library). Each timing covers its own
+piece on an RTX 5070 Ti. None is a frame rate, and they are not to be added up or chained with the scene
+builder's figures (`docs/MODEL3_SCENE.md`).
+
+5J serves the modules most. They hand the engine whole snapshots of the board's 8 MiB of texture memory, and it
+used to upload each one entire. Over 75 seconds of recorded updates for each module:
+
+| Module | Copied before, MiB | Copied after, MiB | Less |
+|---|---:|---:|---:|
+| L.A. Machineguns | 7,520 | 313.91 | 95.8 % |
+| Star Wars Trilogy | 3,488 | 291.69 | 91.6 % |
+| The Lost World | 1,384 | 83.25 | 94.0 % |
+
+The median upload went from 0.77 to about 0.37 ms. The modules get it from the engine that opens them, whatever
+engine they pin. A game's own program already knew which rows had been written, so no gain is claimed there.
+
+**What is still Star Wars Trilogy's own.** What decides the picture: the world's, the ambient occlusion's and the
+composition's shaders, the ray tracing, the atmosphere, the 2D layers, and the window with its Vulkan device. Of
+the 7,981 lines its program would drop to be where The Lost World is, 888 are gone (11 %).
+
+**What is left.** `render/` has had what that renderer drew its own way since 10 December (#178 to #182, #185,
+#187, #188), and `nico_swt.dll` is drawn with it. So what is left is to compare the program's picture with the
+engine's, close what differs, and have the program build `render/` as The Lost World's does (part 3 above).

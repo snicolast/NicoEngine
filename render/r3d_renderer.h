@@ -33,6 +33,7 @@
 #include "vk_presenter.h"
 #include "mapped_buffer.h"
 #include "real3d_targets.h"
+#include "texture_rows.h"
 #include "texture_uploads.h"
 
 // Placement of the picture in the window. The 3D view can be wider than the
@@ -108,6 +109,7 @@ public:
     void set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba);
     void set_text_cells(const uint32_t* cells);
     void upload_texture_rows(const std::vector<uint16_t>& rows, int y0, int y1);
+    void upload_texture_snapshot(const std::vector<uint16_t>& now, const std::vector<uint16_t>* previous);
     // Texture pack images, uploaded with a full mip chain into their slots
     void add_replacements(const std::vector<RgbaImage>& images);
     // 2D replacement pictures (those on screen are listed in the text cells,
@@ -621,7 +623,7 @@ public:
 private:
     bool hud_to_corners() const;   // the race HUD is on screen and goes to the corners
     bool layers_dirty_ = false;
-    int tex_y0_ = 0, tex_y1_ = 0;
+    nico::TextureRows texture_rows_;
 
     nico::TextureUploads uploads_;
     std::unordered_map<uint32_t, Image> overlay_images_;   // 2D replacement and backdrop pictures by slot

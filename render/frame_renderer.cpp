@@ -130,7 +130,10 @@ void Renderer::add_images(std::vector<Image>&& images) {
     if (!textures.empty()) r3d_.add_replacements(textures);
 }
 
-void Renderer::shutdown() { r3d_.shutdown(); }
+void Renderer::shutdown() {
+    texels_.reset();
+    r3d_.shutdown();
+}
 
 void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
@@ -150,10 +153,16 @@ void Renderer::show(const Frame& frame) {
     behind_moves_ = frame.behind_scroll ? frame.behind_moves : 0.0f;
     r3d_.set_back_turn(frame.behind_turn);
     if (frame.texels != texels_) {
-        texels_ = frame.texels;
-        if (texels_ && texels_->w == TEXTURE_SIDE && texels_->h == TEXTURE_SIDE &&
-            texels_->data.size() == size_t(TEXTURE_SIDE) * TEXTURE_SIDE)
-            r3d_.upload_texture_rows(texels_->data, 0, int(TEXTURE_SIDE));
+        // Compare with the last snapshot staged here. The producer can
+        // advance by several frames while this renderer is busy.
+        const auto& next = frame.texels;
+        if (next && next->w == TEXTURE_SIDE && next->h == TEXTURE_SIDE &&
+            next->data.size() == size_t(TEXTURE_SIDE) * TEXTURE_SIDE) {
+            r3d_.upload_texture_snapshot(next->data, texels_ ? &texels_->data : nullptr);
+            texels_ = next;
+        } else {
+            texels_.reset();
+        }
     }
     // The pictures the frame places: the ones the card has not, sent to a slot
     placed_.clear();

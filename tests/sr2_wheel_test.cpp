@@ -230,6 +230,12 @@ int run() {
         }
         CHECK(text.find("view = 0") != std::string::npos && text.find("start = -1") != std::string::npos);
     }
+    // The game's force feedback mode is a row as any other: its strengths count once it is ENHANCED
+    CHECK(row("FFB MODE").group == "FORCE FEEDBACK" && row("FFB MODE").value == "ARCADE" && row("SELF ALIGNING").fill < 0);
+    ask(Ask::What::Change, "FFB MODE", 1);
+    CHECK(row("FFB MODE").value == "ENHANCED" && row("SELF ALIGNING").value == "70%" && std::fabs(row("SELF ALIGNING").fill - 0.7f) < 0.001f);
+    ask(Ask::What::Change, "FFB MODE", -1);
+    CHECK(row("FFB MODE").value == "ARCADE" && row("SELF ALIGNING").fill < 0);
     // A row that is not there: nothing
     game::wheel_page_ask({Ask::What::Change, 0, 99, 1});
     game::wheel_page_ask({Ask::What::Clear, 0, -1, 0});
@@ -304,14 +310,17 @@ int run() {
         CHECK(m.row() == gain && m.rows()[size_t(gain)].value == "75%");
         m.key(Key::Left);
         CHECK(turn() && m.rows()[size_t(gain)].value == "70%");
-        // The wheel's own hat and buttons drive it: up a row from GAIN is START, and its accept button makes it listen
+        // The wheel's own hat and buttons drive it: up from the row after START is START, and its accept button makes it listen
+        const int start = row_of(m.rows(), "START");
+        CHECK(start >= 0 && start < gain);
+        for (int i = gain; i > start + 1; i--) m.key(Key::Up);
         SDL_SetJoystickVirtualHat(joy, 0, SDL_HAT_UP);
         for (const Key k : menu_read()) m.key(k);
         SDL_SetJoystickVirtualHat(joy, 0, SDL_HAT_CENTERED);
         button(0, true);
         for (const Key k : menu_read()) m.key(k);
         button(0, false);
-        CHECK(m.row() == gain - 1 && m.rows()[size_t(m.row())].label == "START");
+        CHECK(m.row() == start && m.rows()[size_t(m.row())].label == "START");
         CHECK(turn() && m.prompt().on && m.prompt().title == "START");
         menu_wait(500);
         button(9, true);

@@ -133,14 +133,11 @@ void R3DRenderer::set_sight_picture(int player, int w, int h, const std::vector<
 }
 
 void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0, int y1) {
-    memcpy(static_cast<uint8_t*>(texture_staging_.mapped) + size_t(y0) * 2048 * 2, rows.data(), rows.size() * 2);
-    if (tex_y0_ >= tex_y1_) {
-        tex_y0_ = y0;
-        tex_y1_ = y1;
-    } else {
-        tex_y0_ = std::min(tex_y0_, y0);
-        tex_y1_ = std::max(tex_y1_, y1);
-    }
+    texture_rows_.stage(texture_staging_, rows, y0, y1);
+}
+
+void R3DRenderer::upload_texture_snapshot(const std::vector<uint16_t>& now, const std::vector<uint16_t>* previous) {
+    texture_rows_.snapshot(texture_staging_, now, previous);
 }
 
 void R3DRenderer::add_replacements(const std::vector<RgbaImage>& images) {
@@ -173,16 +170,10 @@ void R3DRenderer::record_uploads(Frame& f) {
     VkCommandBuffer cmd = f.cmd;
     const size_t vcount = f.vcount;
     // Uploads
-    if (tex_y0_ < tex_y1_) {
+    if (texture_rows_.pending()) {
         transition(cmd, texture_ram_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkBufferImageCopy c{};
-        c.bufferOffset = VkDeviceSize(tex_y0_) * 2048 * 2;
-        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        c.imageOffset = {0, tex_y0_, 0};
-        c.imageExtent = {2048, uint32_t(tex_y1_ - tex_y0_), 1};
-        vkCmdCopyBufferToImage(cmd, texture_staging_.buffer, texture_ram_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        texture_rows_.record(cmd, texture_staging_.buffer, texture_ram_.image);
         transition(cmd, texture_ram_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        tex_y0_ = tex_y1_ = 0;
     }
     update_sky_motion();
     if (layers_dirty_) {

@@ -176,6 +176,7 @@ void R3DRenderer::shutdown() {
     vkDeviceWaitIdle(dev_);
     if (profile_.enabled()) gpu_time_report(drawn_w_, drawn_h_, true);
     destroy_pipelines();
+    texture_rows_ = {};
     uploads_.destroy(dev_);
     dlaa_.shutdown();
     rt_.shutdown();

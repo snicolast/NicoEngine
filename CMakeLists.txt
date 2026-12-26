@@ -246,7 +246,7 @@ function(nico_model3_game id dir)
     # and its builder no longer marks a texture's replacement
     # (model3/game_packs.h tells the engine's code which games have them)
     set(packs)
-    foreach(f texture_pack.cpp text_hd.cpp pack2d.cpp)
+    foreach(f texture_pack.cpp text_hd.cpp pack2d.cpp picture_reader.cpp)
         if(EXISTS ${video}/${f})
             list(APPEND packs ${video}/${f})
         endif()
@@ -910,6 +910,11 @@ if(NICO_TESTS)
     set(musashi_gen ${CMAKE_CURRENT_BINARY_DIR}/musashi)
     add_executable(nico_m68kmake ${musashi}/m68kmake.c)
     target_compile_definitions(nico_m68kmake PRIVATE _CRT_SECURE_NO_WARNINGS)
+    if(MSVC)
+        # As for the games, MSVC /O2 generates invalid opcode masks. Only the
+        # build-time generator needs /Od. Keep the 68000 and the test optimised.
+        target_compile_options(nico_m68kmake PRIVATE /Od)
+    endif()
     add_custom_command(OUTPUT ${musashi_gen}/m68kops.c ${musashi_gen}/m68kops.h
         COMMAND ${CMAKE_COMMAND} -E make_directory ${musashi_gen}
         COMMAND $<TARGET_FILE:nico_m68kmake> ${musashi_gen} ${musashi}/m68k_in.c

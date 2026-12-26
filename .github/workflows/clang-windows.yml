@@ -1,6 +1,5 @@
-# Builds NicoEngine.exe and runs the tests (Nico Frame's, the renderer's,
-# the gamepads' and each game's adapter's) with a free toolchain (llvm-mingw: clang, lld,
-# libc++) on Windows, without Visual Studio. What reads a game's snapshot is
+# Build NicoEngine.exe and run the full suite on Windows with both
+# llvm-mingw (clang, lld, libc++) and MSVC. Each game's adapter is
 # compiled from that game's sources, so the games' repositories are checked
 # out inside this one. No ROM is involved: where a game's recompiled program
 # goes (a game the viewer can run) there is an empty stand-in
@@ -17,12 +16,13 @@
 # The minutes are counted (a private repository's, and Windows' count
 # double): a pull request's checks are what main gets when it is merged, so
 # main is not built again on its own, and the games' head only weekly.
-name: clang on Windows
+name: Windows tests
 
 on:
   pull_request:
     paths:
       - CMakeLists.txt
+      - cmake/**
       - api/**
       - frame/**
       - render/**
@@ -53,27 +53,50 @@ env:
   LLVM_MINGW_SHA256: 171b298f46fa4b5653dc7b01cc5e709caca645991be8e1b0724466c4a282a1ac
 
 jobs:
-  build:
-    runs-on: windows-latest
+  games:
+    runs-on: ubuntu-latest
+    outputs:
+      sr2: ${{ steps.games.outputs.SegaRally2Native }}
     steps:
       - uses: actions/checkout@v4
+      # Resolve head once so the compilers always test the same revision.
       - name: Which commit of each game
         id: games
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $head = "${{ github.event_name }}" -eq "schedule" -or "${{ inputs.games }}" -eq "head"
           foreach ($line in Get-Content .github/games.lock) {
             if ($line -match '^\s*(#|$)') { continue }
             $name, $commit = -split $line
-            if ($commit -notmatch '^[0-9a-f]{40}$') { throw "games.lock: $name has no whole commit" }
-            $ref = if ($head) { "" } else { $commit }
-            "$name=$ref" >> $env:GITHUB_OUTPUT
+            if ($head) {
+              $commit = gh api "repos/snicolast/$name/commits/HEAD" --jq .sha
+              if ($LASTEXITCODE) { throw "Cannot resolve $name" }
+            }
+            if ($commit -notmatch '^[0-9a-f]{40}$') { throw "$name has no whole commit" }
+            "$name=$commit" >> $env:GITHUB_OUTPUT
           }
-          if ($head) { "The games' head" } else { "The games at .github/games.lock" }
+          if (!(Select-String -Quiet -Path $env:GITHUB_OUTPUT -Pattern '^SegaRally2Native=')) { throw "Missing SR2" }
+
+  build:
+    needs: games
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: clang
+            check: build
+          - compiler: msvc
+            check: MSVC
+    name: ${{ matrix.check }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: snicolast/SegaRally2Native
-          ref: ${{ steps.games.outputs.SegaRally2Native }}
+          ref: ${{ needs.games.outputs.sr2 }}
           path: SegaRally2Native
       - name: The games' commits
         shell: pwsh
@@ -82,6 +105,7 @@ jobs:
             "$game $(git -C $game rev-parse HEAD)"
           }
       - name: llvm-mingw
+        if: matrix.compiler == 'clang'
         shell: pwsh
         run: |
           $zip = "$env:RUNNER_TEMP\llvm-mingw.zip"
@@ -91,18 +115,52 @@ jobs:
           tar -xf $zip -C $env:RUNNER_TEMP
           if ($LASTEXITCODE -ne 0) { throw "llvm-mingw could not be extracted" }
           "$env:RUNNER_TEMP\$env:LLVM_MINGW\bin" >> $env:GITHUB_PATH
-      - name: Configure
+      - name: Configure and build
         shell: pwsh
         run: |
+          if ("${{ matrix.compiler }}" -eq "msvc") {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (!$vs) { throw "MSVC not found" }
+            & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+            $cc = $cxx = "cl"
+          } else {
+            $cc = "x86_64-w64-mingw32-clang"
+            $cxx = "x86_64-w64-mingw32-clang++"
+          }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native `
-            -DNICO_LIVE_STANDIN=ON -DCMAKE_C_COMPILER=x86_64-w64-mingw32-clang -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-clang++
-      - name: Build
-        run: cmake --build build
+            -DNICO_LIVE_STANDIN=ON -DNICO_TESTS=ON -DCMAKE_C_COMPILER=$cc -DCMAKE_CXX_COMPILER=$cxx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build
       - name: Every game was built
         shell: pwsh
         run: |
-          foreach ($exe in "NicoEngine.exe", "adapter_test_sr2.exe", "live_test_sr2.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "settings_test.exe", "commands_test.exe", "mod_editing_test.exe", "camera_control_test.exe", "game_table_test.exe", "sr2_drive_test.exe", "sr2_wheel_test.exe", "lever_test.exe", "light_guns_test.exe", "sr2_hud_test.exe") {
+          foreach ($exe in "NicoEngine.exe", "adapter_test_sr2.exe", "live_test_sr2.exe", "model3_sound_test.exe", "frame_test.exe", "render_test.exe", "input_test.exe", "settings_test.exe", "commands_test.exe", "mod_editing_test.exe", "camera_control_test.exe", "game_table_test.exe", "sr2_drive_test.exe", "sr2_wheel_test.exe", "lever_test.exe", "light_guns_test.exe", "sr2_hud_test.exe") {
             if (-not (Test-Path "build\$exe")) { throw "$exe was not built" }
           }
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --no-tests=error --output-on-failure
+
+  weekly-failure:
+    needs: [games, build]
+    if: github.event_name == 'schedule' && failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Report a failed weekly build
+        shell: pwsh
+        run: |
+          $title = "Weekly Windows tests failed with the latest games"
+          $link = "$env:GITHUB_SERVER_URL/$env:GH_REPO/actions/runs/$env:GITHUB_RUN_ID"
+          $body = "The weekly tests failed at $env:GITHUB_SHA. [View the run]($link)."
+          $query = '.[] | select(.user.login == "github-actions[bot]" and .title == "' + $title + '") | .number'
+          $issues = @(gh api --paginate "repos/$env:GH_REPO/issues?state=open&per_page=100" --jq $query)
+          if ($LASTEXITCODE) { throw "Cannot check for an existing issue" }
+          if ($issues.Count) {
+            gh issue comment $issues[0] --body $body
+          } else {
+            gh issue create --title $title --body $body
+          }

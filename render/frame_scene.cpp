@@ -1,7 +1,9 @@
 #include "frame_scene.h"
+#include "switches.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace nico {
@@ -30,6 +32,22 @@ uint32_t r3d_flags(const Material& m) {
     // nor by how bright it draws its own self-lit polygons (R3D_MARK)
     if (m.flags & Material::Mark) r = (r | R3D_LUMINOUS | R3D_MARK) & ~uint32_t(R3D_FIXED_SHADE);
     return r;
+}
+
+// Whether a view drawn with the world's camera is part of the world, and
+// casts the sun's shadows as the world does. Its game says so by the material
+// of the first solid thing it draws (Material::InWorld, as Frame::vehicle
+// reads Bodywork): Star Wars Trilogy draws its walkers, people
+// and ships so, and they cast none in the engine, where its own program had
+// their shadows. A view with none of the world's materials is left as it is,
+// and so is a car's, which the shadow map and the rays know by itself.
+// NICO_WITH_WORLD_SHADOWS=0: none of them casts, as before
+bool cast_beside_world(const Frame& frame, const View& view) {
+    static const bool on = !(nico::env("NICO_WITH_WORLD_SHADOWS") && atoi(nico::env("NICO_WITH_WORLD_SHADOWS")) == 0);
+    if (!on || view.role != View::Role::WithWorld || frame.vehicle(view)) return false;
+    if (!view.opaque.count || view.opaque.first >= frame.vertices.size()) return false;
+    const uint32_t m = frame.vertices[view.opaque.first].material;
+    return m < frame.materials.size() && frame.materials[m].is(Material::InWorld);
 }
 
 }   // namespace
@@ -103,6 +121,13 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         to.radius = g.radius, to.strength = g.strength;
     }
 
+    // A game whose people and ships cast their own shadows, beside the world:
+    // the patches it draws for them go only where the sun's shadows are in the
+    // picture, which the renderer knows (indoors it has none, and the patch
+    // is all there is)
+    bool beside = false;
+    for (const View& view : frame.views) beside = beside || cast_beside_world(frame, view);
+
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);
     static const Material none;
@@ -114,7 +139,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         memcpy(x.uv, v.uv, sizeof(x.uv));
         x.color = v.color;
         // (a patch that is not wanted: there, and nothing of it to see)
-        if (!drawn_shadows && m.is(Material::DrawnShadow)) x.color &= 0x00FFFFFFu;
+        const bool patch = known && m.is(Material::DrawnShadow);
+        if (!drawn_shadows && patch && !beside) x.color &= 0x00FFFFFFu;
         x.tex = m.texture;
         x.flags = known ? flags[v.material] : 0;
         x.shade = v.shade;
@@ -122,7 +148,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         x.spec = m.specular;
         x.replace = m.replacement;
         for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
-        x.surface = uint32_t(m.surface());   // (a particle's kind, in the same bits)
+        x.surface = patch && beside ? uint32_t(R3D_SURFACE_DRAWN_SHADOW) : uint32_t(m.surface());   // (a particle's kind, in the same bits)
     };
     out.vertices.resize(frame.vertices.size());
     for (size_t i = 0; i < frame.vertices.size(); i++) {
@@ -175,11 +201,14 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         };
         range(view.opaque, v.opaque_first, v.opaque_count);
         range(view.translucent, v.trans_first, v.trans_count);
+        v.world = view.role == View::Role::World;
+        v.with_world = view.role == View::Role::WithWorld;
+        v.casts = v.world || cast_beside_world(frame, view);
         // The far side of a body drawn in a view of its own, which the
         // renderer's rays want whole (r3d_raytrace.cpp: the sun came out
         // through the sides the game left out, into the body's own shadow),
-        // and of the world, for its shadows (the rays' and the shadow map's)
-        if (frame.vehicle(view) || view.role == View::Role::World) {
+        // and of what casts the world's shadows (the rays' and the shadow map's)
+        if (frame.vehicle(view) || v.casts) {
             uint32_t first, count;
             range(view.culled, first, count);
             v.back_first = uint32_t(out.backs.size());
@@ -187,8 +216,6 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
             out.backs.resize(out.backs.size() + v.back_count);
             for (uint32_t k = 0; k < v.back_count; k++) put(frame.vertices[first + k], out.backs[v.back_first + k]);
         }
-        v.world = view.role == View::Role::World;
-        v.with_world = view.role == View::Role::WithWorld;
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));
         memcpy(v.camera, view.eye, sizeof(v.camera));
         v.ground = view.ground;

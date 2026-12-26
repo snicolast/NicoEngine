@@ -711,6 +711,9 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     (void)fill_read;
     u.gi[0] = car_fill[0];
     u.mirror[0] = car_fill[1];
+    // (a game of cars, set_actors_solid: its other cars, among the world's
+    // models that move, take the fill as well)
+    u.mirror[1] = actors_solid_ ? 1.0f : 0.0f;
     if (rt_gi_ && gi_tune().strength > 0) {   // the player's car's and the dust's share of the global illumination (r3d.frag, r3d.vert)
         u.gi[1] = gi_tune().strength;
         u.gi[2] = 2.0f * gi_tune().rays;   // the car's rays: four

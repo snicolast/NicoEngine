@@ -339,13 +339,15 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         l.cut_src.clear();
     }
     const float seal = rt_seal();
-    // The world and the viewports drawn with its camera (Star Wars Trilogy's ships beside its planets)
+    // The world and what is drawn beside it in viewports of its own, with its
+    // camera (R3DViewport::casts: Star Wars Trilogy's ships beside its planets)
     for (const R3DViewport& vp : scene.viewports) {
         // and Sega Rally 2's own car, drawn in a viewport of its own (R3D_CAR):
         // it casts its shadow on the road and shows in the others' paint
         bool car = vp.opaque_count > 0 && vp.opaque_first < scene.vertices.size() &&
                    (scene.vertices[vp.opaque_first].flags & R3D_CAR);
-        if (&vp != &world && !car) continue;
+        const bool casts = &vp == &world || vp.casts;
+        if (!casts && !car) continue;
         auto add = [&](size_t index, bool backs, bool moves) {
             const R3DVertex* v = backs ? &scene.backs[index] : &scene.vertices[index];
             Source src{uint32_t(index), uint8_t((backs ? BACKS : 0) | (moves ? MOVES : 0))};
@@ -439,7 +441,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         // the camera moved (R3DSceneBuilder::link_previous).
         // NICO_RT_BACKS=0: left out, as before
         static const bool world_backs = !(nico::env("NICO_RT_BACKS") && atoi(nico::env("NICO_RT_BACKS")) == 0);
-        if (&vp == &world && world_backs) {
+        if (casts && world_backs) {
             size_t end = std::min<size_t>(size_t(vp.back_first) + vp.back_count, scene.backs.size());
             for (size_t i = vp.back_first; i + 2 < end; i += 3) add(i, true, true);
         }

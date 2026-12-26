@@ -42,6 +42,9 @@ enum : uint32_t {
     R3D_SURFACE_GLOSSY_BLACK_HARD = 3,   // ... shinier and sharper (a helmet)
     R3D_SURFACE_UNCLIPPED_CASTER = 5,   // ignore only the height limit for sun shadows
     R3D_SURFACE_SAND = 4,                // a desert's sand: wind ripples, grain, the dunes' colour
+    // The dark patch a game draws in the place of a shadow (Material::DrawnShadow)
+    // of something that casts its own here: not drawn where the sun's shadows are
+    R3D_SURFACE_DRAWN_SHADOW = 6,
 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {
@@ -117,6 +120,11 @@ struct R3DViewport {
     // Drawn with the world's camera beside the world's own viewport (a
     // game's actors in a viewport of their own: nico::View::Role::WithWorld)
     bool with_world = false;
+    // Its solid polygons cast the sun's shadows: the world's own viewport,
+    // and one drawn with its camera whose things are part of the world (Star
+    // Wars Trilogy's walkers and ships). Not a car (R3D_CAR): the shadow map
+    // and the rays have rules of their own for it
+    bool casts = false;
     float world_axes[9] = {};   // world x, y (up), z axes in view space
     float camera[3] = {};       // camera position in the tracked world frame
     float ground = 0;           // world height of the ground around the camera

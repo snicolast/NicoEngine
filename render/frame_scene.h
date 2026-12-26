@@ -24,7 +24,10 @@ namespace nico {
 // world view's, for the world's shadows (the far side of a hill casts one).
 // drawn_shadows false: the patches a game draws in the place of a shadow
 // (Material::DrawnShadow) are in the scene with nothing of them to see, for a
-// renderer that casts those shadows itself.
+// renderer that casts those shadows itself. In a frame whose people and ships
+// cast beside the world (R3DViewport::casts) they are marked instead
+// (R3D_SURFACE_DRAWN_SHADOW), and the renderer leaves them out where it has
+// the sun's shadows, traced or not.
 // A still picture: nothing is in between two frames
 void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true);
 

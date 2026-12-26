@@ -810,6 +810,8 @@ void main() {
         out_motion.w = atm.dust_mv.x > 0.0 ? smoothstep(atm.dust_mv.y, atm.dust_mv.z, c.a) : 0.0;
         return;
     }
+    // The patch a game draws for the shadow of something that casts its own
+    if (surface == SURFACE_DRAWN_SHADOW && atm.shadow.x > 0.0) discard;
     if ((flags & TRANSLATOR) != 0u) col.rgb *= 16.0;
 
     // Sun shadow pass (fog_color.w < 0): only what stands near the ground casts
@@ -1047,8 +1049,10 @@ void main() {
         // fill (0.2 of the sun; 0.1 with the bounce) in the colour of the sunlit dirt road, stronger on the faces
         // turned to the ground, stands in for the light the ground throws back
         // (and the other cars, ACTOR with specular paint, as in the replays
-        // and the attract: not the people, who are self-lit cards)
-        bool car_body = (flags & CAR) != 0u || (flags & (ACTOR | SPECULAR)) == (ACTOR | SPECULAR);
+        // and the attract: not the people, who are self-lit cards. In a game
+        // of cars alone, mirror.y: elsewhere what moves and shines is a ship,
+        // a planet turning in space or an animal, and came out too bright)
+        bool car_body = (flags & CAR) != 0u || (atm.mirror.y > 0.5 && (flags & (ACTOR | SPECULAR)) == (ACTOR | SPECULAR));
         // (with the traced bounce, a smaller share: the cars in the world are
         // also darkened by the occlusion pass, and the bounce alone left them
         // darker than without ray tracing)

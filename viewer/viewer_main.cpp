@@ -35,12 +35,28 @@
 // selected model is hidden or moved with the keyboard, the change is kept in
 // a file of the engine's own (mods/<game>.txt beside the program) and the
 // game goes on with it.
+//
+// A game's own program is this one too, without the editor (program.h,
+// cmake/nico_player.cmake): the game of the folder it is in, from the start
+// to the end, with the options and a pause menu.
 #include "viewer.h"
 #include "smooth_check.h"
 
 #include <shobjidl.h>
 
+// How long a game's own program shows the card of its controls, from the game's first picture
+static constexpr float CARD_SECONDS = 10;
+
 std::string usage() {
+    if (viewer::PROGRAM.player)
+        return std::string(viewer::PROGRAM.id) + " [--msaa N] [--aspect A:B] [--size WxH] [--set ID=VALUE]...\n"
+               "\n"
+               "  Opens full screen. F11 or Alt+Enter switches to a window. Esc: the pause menu. F1: the options.\n"
+               "\n"
+               "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default: the options' Antialiasing)\n"
+               "  --aspect A:B    how wide the picture may get in a wide window: 16:9, 21:9, 32:9 or 4:3\n"
+               "  --size WxH      in a window, with that many pixels inside\n"
+               "  --set ID=VALUE  a setting for this run only, as the settings' file writes it\n";
     std::string games;
     for (const nico::Game* g : nico_games())
         games += std::string(games.empty() ? "" : ", ") + g->name + (nico_can_run(g) ? " (can run: F5)" : "");
@@ -286,7 +302,7 @@ static bool g_no_boxes = false;   // --shot: an error is said in the console alo
 void report(const std::string& message, bool error) {
     fprintf(error ? stderr : stdout, "%s\n", message.c_str());
     fflush(error ? stderr : stdout);
-    if (error && !g_no_boxes) MessageBoxA(nullptr, message.c_str(), APP_NAME, MB_OK | MB_ICONERROR);
+    if (error && !g_no_boxes) MessageBoxA(nullptr, message.c_str(), viewer::PROGRAM.name, MB_OK | MB_ICONERROR);
 }
 
 std::string strf(const char* fmt, ...) {
@@ -377,8 +393,9 @@ void Viewer::toggle_pack() {
     set_own("hd_screen", on);   // (and the frame in hand made again, once)
 }
 
-// The page of the options with what is the editor's own
-constexpr const char* EDITOR_PAGE = "Editor";
+// The page of the options with what is the editor's own (in a game's own
+// program, of the letters and the buttons of its menus)
+const char* const EDITOR_PAGE = viewer::PROGRAM.player ? "Menus" : "Editor";
 
 // What the program itself lets a player set
 std::vector<nico::Setting> Viewer::own_settings() const {
@@ -434,14 +451,18 @@ std::vector<nico::Setting> Viewer::own_settings() const {
 
     // The editor's own, a page of theirs (the last of the settings' pages: all_settings)
     page = EDITOR_PAGE, section = "";
-    add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
-        "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
-    Setting& font = add("editor_font", "Font", Setting::Kind::Choice, editor_font_, Editor::Inter,
-                        "The editor's own letters. Inter: the program's own typeface. Windows: Segoe UI, as Windows' own programs");
-    font.choices = {"Inter", "Windows"};
-    Setting& size = add("editor_size", "Text size", Setting::Kind::Level, text_size_, TEXT_SIZE, "How tall the editor's letters are");
+    const bool player = viewer::PROGRAM.player;
+    if (!player) {
+        add("play_in_editor", "Play in the editor", Setting::Kind::Switch, play_in_editor_, 0,
+            "A game that plays stays in the editor's picture, its panels around it; off: it has the whole window");
+        Setting& font = add("editor_font", "Font", Setting::Kind::Choice, editor_font_, Editor::Inter,
+                            "The editor's own letters. Inter: the program's own typeface. Windows: Segoe UI, as Windows' own programs");
+        font.choices = {"Inter", "Windows"};
+    }
+    Setting& size = add("editor_size", "Text size", Setting::Kind::Level, text_size_, TEXT_SIZE,
+                        player ? "How tall the menus' letters are" : "How tall the editor's letters are");
     size.least = TEXT_SIZE_LEAST, size.most = TEXT_SIZE_MOST, size.step = 1, size.unit = " px";
-    if (Editor::text_looks()) {
+    if (Editor::text_looks() && !player) {
         Setting& text = add("editor_text", "Text", Setting::Kind::Choice, text_look_, Editor::Soft,
                             "How the letters are fitted to the screen's pixels. Soft: not fitted, the font's own shapes. Natural: in height, "
                             "the space between them as the font has it. Sharp: their stems on whole pixels too, which sets them a little wider");
@@ -594,8 +615,8 @@ void Viewer::load_settings() {
     nico::SettingValues controls;
     const bool keys = nico::load_controls(CONTROLS_FILE, controls);
     if (!settings && !keys) return;
-    if (settings) printf("Settings: %s\n", SETTINGS_FILE);
-    if (keys) printf("Controls: %s\n", CONTROLS_FILE);
+    if (settings) printf("Settings: %s\n", SETTINGS_FILE.c_str());
+    if (keys) printf("Controls: %s\n", CONTROLS_FILE.c_str());
     for (const auto& [id, value] : controls) saved_[id] = value;
     const std::vector<nico::Setting> all = all_settings();
     // (a key that is always the same now, which the players had changed before: their own key's row has it)
@@ -667,15 +688,15 @@ void Viewer::keep(const std::string& id, int value) {
     saved_[id] = value;
     if (!game_) return;   // (no project: no game's folder to keep it in)
     CreateDirectoryA("save", nullptr);
-    CreateDirectoryA("save/nico_engine", nullptr);
+    CreateDirectoryA(viewer::PROGRAM.save, nullptr);
     // (the controls that are keys in controls.ini, by name; the rest in the settings' file)
     const std::vector<nico::Setting> all = all_settings();
     nico::SettingValues rest = saved_;
     for (const nico::Setting& s : all)
         if (nico::in_controls(s)) rest.erase(s.id);
-    if (!nico::save_settings(SETTINGS_FILE, rest, all)) printf("The settings could not be written to %s\n", SETTINGS_FILE);
+    if (!nico::save_settings(SETTINGS_FILE, rest, all)) printf("The settings could not be written to %s\n", SETTINGS_FILE.c_str());
     if (std::any_of(all.begin(), all.end(), [](const nico::Setting& s) { return nico::in_controls(s); }) && !nico::save_controls(CONTROLS_FILE, saved_, all))
-        printf("The controls could not be written to %s\n", CONTROLS_FILE);
+        printf("The controls could not be written to %s\n", CONTROLS_FILE.c_str());
 }
 
 // F1: the menu, over the game (which stands still under it) or over a frame
@@ -694,7 +715,7 @@ void Viewer::toggle_menu(bool by_pad) {
     // (no control may have a key the viewer keeps while the game plays)
     std::vector<std::pair<int, std::string>> taken;
     for (const viewer::Command& c : viewer::commands())
-        if (c.flags & viewer::Game)
+        if ((c.flags & viewer::Game) && (!viewer::PROGRAM.player || (c.flags & viewer::Player)))
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
     note_pad_style();   // (the pads' buttons named as they will be shown)
@@ -702,6 +723,36 @@ void Viewer::toggle_menu(bool by_pad) {
     menu_.driven(by_pad);
     options_focused_ = options_take_focus_ = true;
     session_.under_menu(true);
+}
+
+// Esc in a game's own program (and a player's MENU button, or a pad's two
+// sticks): the pause menu, or back to the game from it or from the options
+void Viewer::toggle_pause() {
+    if (menu_.is_open()) return toggle_menu();
+    if (pause_.is_open()) return pause_does(pause_.key(viewer::PauseMenu::Key::Back));
+    if (!editor_.ok() || !session_.playing()) return;
+    note_pad_style();
+    pause_.open();
+    session_.under_menu(true);
+}
+
+void Viewer::pause_does(int row) {
+    if (row < 0) return;
+    if (row == viewer::PauseMenu::Options) return toggle_menu();   // (the game stays still under it)
+    session_.under_menu(false);
+    if (row == viewer::PauseMenu::Exit) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
+}
+
+bool Viewer::pause_key(WPARAM vk, bool repeat) {
+    using Key = viewer::PauseMenu::Key;
+    if (vk == VK_F11) return false;
+    if (vk == VK_UP) pause_.key(Key::Up);
+    else if (vk == VK_DOWN) pause_.key(Key::Down);
+    else if (repeat) return true;
+    else if (vk == VK_RETURN || vk == VK_SPACE) pause_does(pause_.key(Key::Accept));
+    else if (vk == VK_ESCAPE) pause_does(pause_.key(Key::Back));
+    else if (vk == VK_F1) pause_does(pause_.take(viewer::PauseMenu::Options));
+    return true;
 }
 
 // A player's MENU row (the light guns' "p1_menu", "p2_menu_also"...)
@@ -878,7 +929,7 @@ bool Viewer::use_game(const std::string& folder) {
 // The project in hand goes first in the list of the ones opened last (not
 // for --shot, which keeps nothing)
 void Viewer::remember_project() {
-    if (!args_.shot.empty() || !game_) return;
+    if (!args_.shot.empty() || !game_ || viewer::PROGRAM.player) return;
     recent_ = viewer::recent_after(recent_projects(), {game_dir_, game_->name});
     const std::string text = viewer::write_recent(recent_);
     if (FILE* f = fopen(recent_file().c_str(), "wb")) {
@@ -969,6 +1020,7 @@ void Viewer::hold_game() {
 // kept out of the game's folder). No file yet: an empty Mod, written at the
 // first edit
 void Viewer::load_mod() {
+    if (viewer::PROGRAM.player) return;   // (a game's own program: the game as it is)
     const std::string path = args_.mod.empty() ? exe_folder() + "mods\\" + game_->id + ".txt" : args_.mod;
     std::string error;
     const nico::ModFile file = edits_.load(path, game_->id, error);
@@ -1022,9 +1074,9 @@ void Viewer::move_selected(float dt, float right, float rise, float ahead, float
 
 // The window's title: the game, and the snapshot or what the game is doing
 void Viewer::set_title() {
-    if (!game_) return (void)SetWindowTextA(presenter_.hwnd(), APP_NAME);
+    if (!game_ || viewer::PROGRAM.player) return (void)SetWindowTextA(presenter_.hwnd(), viewer::PROGRAM.name);
     std::string what = session_.on_frame() ? (session_.playing() ? "running" : "held") : capture_path_.empty() ? "no snapshot" : base_name(capture_path_);
-    SetWindowTextA(presenter_.hwnd(), (std::string(APP_NAME) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
+    SetWindowTextA(presenter_.hwnd(), (std::string(viewer::PROGRAM.name) + " - " + game_->name + (what.empty() ? "" : " - " + what)).c_str());
 }
 
 // --log-models: where the models of the game's frame in hand are, added to
@@ -1082,7 +1134,7 @@ void Viewer::play() {
         CreateDirectoryA("save", nullptr);
         std::string error;
         switch (session_.start(game_dir_, textures_dir_, renderer_.image_slots(), full_path(args_.data_dir.empty() ? "data" : args_.data_dir),
-                               full_path("save/nico_engine"), wide_, &devices_, error)) {
+                               full_path(viewer::PROGRAM.save), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;
         case viewer::GameSession::Start::NoProgram:
             say(strf(module_ ? "%s's module gives no game to run: its snapshots alone" : "This build cannot run %s: it has no program of that game", game_->name), true);
@@ -1094,7 +1146,7 @@ void Viewer::play() {
             say(strf("%s ran in this run of the engine: it runs again once the engine is started again (its snapshots open as ever)", game_->name), true);
             return;
         }
-        printf("%s is running (its own memory in save\\nico_engine)\n", game_->name);
+        printf("%s is running (its own memory in %s)\n", game_->name, viewer::PROGRAM.save);
         // (nothing of the snapshot stays on screen while the game gets to its first picture)
         const float w = base_.screen_w, h = base_.screen_h;
         base_.clear();
@@ -1224,7 +1276,7 @@ void Viewer::give_mice(bool in_front) {
     }
     live->mice(all);
     mice_now_ = std::move(all);
-    mice_.confine(in_front && session_.playing() && !menu_.is_open() && !playing_in_editor() && live->confine_pointer());
+    mice_.confine(in_front && session_.playing() && !in_menus() && !playing_in_editor() && live->confine_pointer());
 }
 
 void Viewer::listen_inputs(bool for_menu) {
@@ -1294,7 +1346,9 @@ void Viewer::export_textures() {
 // full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
     if (menu_has_keys()) return menu_key(vk, repeat);
-    const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing());
+    if (pause_.is_open()) return pause_key(vk, repeat);
+    const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing(),
+                                                viewer::PROGRAM.player);
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
     // which hold the game, the card, the shot, F7's width, M, T and P, which are
@@ -1422,8 +1476,11 @@ bool Viewer::run(viewer::Cmd cmd) {
     if (session_.playing()) {
         switch (cmd) {
         case Cmd::Options: toggle_menu(); break;
-        case Cmd::Play: case Cmd::Hold: play(); break;
-        case Cmd::Panel: show_card_ = !show_card_; break;
+        case Cmd::Play: case Cmd::Hold:
+            if (viewer::PROGRAM.player) toggle_pause();
+            else play();
+            break;
+        case Cmd::Panel: show_card_ = !show_card_, card_left_ = 0; break;
         case Cmd::Width: next_width(); break;
         case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = true; break;
         case Cmd::Pack: toggle_pack(); break;
@@ -1636,13 +1693,15 @@ void Viewer::poll(float dt) {
 
 int Viewer::run(const Args& args) {
     args_ = args;
-    recent_ = recent_projects();
+    const bool player = viewer::PROGRAM.player;
+    if (!player) recent_ = recent_projects();
     // The first snapshot: the one given, or the newest of the project given,
     // or of the ones opened last and the games that are found (of the one
     // given with --game alone). None: the project given with no frame, or
     // the start screen
     const std::string given = !args.project.empty() ? args.project : args.game_dir;
-    std::vector<std::string> folders = given.empty() ? known_folders() : std::vector<std::string>{given};
+    std::vector<std::string> folders;
+    if (!player) folders = given.empty() ? known_folders() : std::vector<std::string>{given};
     std::vector<std::string> snaps;
     for (const std::string& dir : folders) snaps.push_back(dir + "\\out\\snap");
     std::string path = args.capture;
@@ -1675,11 +1734,12 @@ int Viewer::run(const Args& args) {
     // (--size: that many pixels inside, whatever the screen's scale)
     const int width = args.width > 0 ? args.width : int(1280 * std::max(scale, 0.5f)), height = args.height > 0 ? args.height : int(720 * std::max(scale, 0.5f));
     // (the pipelines the GPU's driver compiles, kept beside the exe for the next run)
-    presenter_.set_pipeline_cache_file(exe_folder() + "NicoEngine-pipelines.bin");
+    presenter_.set_pipeline_cache_file(exe_folder() + viewer::PROGRAM.pipelines);
+    presenter_.set_window_class(viewer::PROGRAM.id);
     // Show the logo and the first snapshot at the same size. Scripted
     // screenshots and explicit window sizes keep their original dimensions.
     const bool fullscreen = args.shot.empty() && args.width == 0 && args.height == 0;
-    if (!presenter_.init(APP_NAME, width, height, true, fullscreen)) {
+    if (!presenter_.init(viewer::PROGRAM.name, width, height, true, fullscreen)) {
         report("Could not start Vulkan. Update the graphics driver: the engine needs Vulkan 1.3, or 1.2 with VK_KHR_dynamic_rendering.", true);
         return 1;
     }
@@ -1698,18 +1758,25 @@ int Viewer::run(const Args& args) {
     if (mice_.init(presenter_.hwnd())) presenter_.raw_input = [this](HRAWINPUT input) { mice_.on_input(input); };
     // (the places the panels are left in are kept beside the program)
     // (the program was NicoViewer.exe before: the places it kept are taken on, once)
-    const std::string places = exe_folder() + "NicoEngine-editor.ini", old_places = exe_folder() + "NicoViewer-editor.ini";
-    if (!file_exists(places) && file_exists(old_places)) CopyFileA(old_places.c_str(), places.c_str(), TRUE);
+    const std::string places = player ? "" : exe_folder() + "NicoEngine-editor.ini", old_places = exe_folder() + "NicoViewer-editor.ini";
+    if (!player && !file_exists(places) && file_exists(old_places)) CopyFileA(old_places.c_str(), places.c_str(), TRUE);
     if (editor_.init(presenter_, places)) g_editor = &editor_;
     else printf("The editor's panels could not be started: the picture alone, and what they would say in the console\n");
     presenter_.save_pipeline_cache();   // what start-up compiled, kept even if the run ends without shutdown()
     presenter_.set_cursor_visible(true);
 
-    const bool opened = !path.empty() ? open(path) : !project_dir.empty() && open_project(project_dir);
+    // (a game's own program: the game of its own folder, at once. What is wrong was said)
+    if (player) {
+        if (!use_game(exe_folder() + ".") || !data_ok_ || set_failed_) return 1;
+        play();
+        if (!session_.started()) return 1;
+        card_left_ = CARD_SECONDS;
+    }
+    const bool opened = player || (!path.empty() ? open(path) : !project_dir.empty() && open_project(project_dir));
     // (what was given and cannot be opened ends the run, as a script expects; what was found by itself leaves the start screen)
     if (!opened && (!args.capture.empty() || !args.project.empty() || !args.shot.empty())) return 1;
     set_title();
-    if (game_ && args.play) play();
+    if (game_ && args.play && !player) play();
     if (!game_) say(recent_.empty() ? "No project open: File > Open a project (a game's folder)" : "No project open: one of the recent ones, or File > Open a project");
     // --shot: the picture alone, and no setting that is not one
     if (!args.shot.empty()) {
@@ -1821,11 +1888,19 @@ int Viewer::run(const Args& args) {
         bool menu_pressed = false;
         if (nico::Live* live = session_.running()) {   // (a game started: F5)
             menu_pressed = live->menu(in_front && !menu_.listening() ? &held : nullptr) != 0;
-            if (menu_pressed) toggle_menu();
+            if (menu_pressed) player ? toggle_pause() : toggle_menu();
         }
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
-        if (const nico::Pad pad = nico::any_pad(devices_); menu_.is_open() && !menu_pressed) {
+        const nico::Pad pad = nico::any_pad(devices_);
+        const bool paused = pause_.is_open();
+        const int row_taken = pause_.pad(pad);   // (read closed too: a stick already held moves nothing)
+        if (menu_pressed) {
+            listen_inputs(false);
+        } else if (paused) {
+            listen_inputs(false);
+            pause_does(row_taken);
+        } else if (menu_.is_open()) {
             const int chosen = menu_.chosen(), page = menu_.page(), row = menu_.row(), choice = menu_.choice();
             const bool listening = menu_.listening();
             const std::string note = menu_.note();
@@ -1842,9 +1917,9 @@ int Viewer::run(const Args& args) {
             else menu_game();
         } else if (listen_inputs(false); pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&
                    (pad.pressed[nico::Pad::LeftStick] || pad.pressed[nico::Pad::RightStick])) {
-            toggle_menu(true);
+            player ? toggle_pause() : toggle_menu(true);
         }
-        if (session_.playing() && !menu_.is_open()) {   // (under the menu the game's devices were read for it)
+        if (session_.playing() && !in_menus()) {   // (under the menu the game's devices were read for it)
             // Where the mouse points in the game's own screen, for a game that is aimed with it
             POINT at{};
             float pointer[2];
@@ -1884,9 +1959,12 @@ int Viewer::run(const Args& args) {
         if (editor_on()) draw_editor();
         if (editor_.ok()) draw_end_ask();
         if (menu_.is_open() && editor_.ok()) draw_options();
+        if (pause_.is_open()) draw_pause();
         place_picture();   // the overlays and this frame share the new area
-        if (session_.playing() && !menu_.is_open() && show_card_ && editor_.ok()) draw_card();
-        const bool sights = session_.playing() && !menu_.is_open() && editor_.ok() && draw_sights();
+        if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
+        // (a game's own program: the card goes by itself once the game has been seen for a while)
+        if (card_left_ > 0 && session_.seen() && !in_menus() && (card_left_ -= dt) <= 0) show_card_ = false, card_left_ = 0;
+        const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
         if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!(sights && (!playing_in_editor() || mouse_on_picture())));
         mark(parts[3]);
@@ -1944,7 +2022,7 @@ int Viewer::run(const Args& args) {
         if (aa_check_ && !renderer_.antialiasing_pending()) {
             aa_check_ = false;
             if (msaa_ >= AA_DLSS_FIRST && !renderer_.dlss_active()) {
-                say("DLAA and DLSS need an NVIDIA RTX card, and nvngx_dlss.dll next to NicoEngine.exe: MSAA 4x instead", true);
+                say("DLAA and DLSS need an NVIDIA RTX card, and nvngx_dlss.dll next to the program: MSAA 4x instead", true);
                 msaa_ = MSAA_FIRST;
                 apply_antialiasing();
                 keep("msaa", msaa_);
@@ -2066,11 +2144,29 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
     return true;
 }
 
+// A game's own program is a windowed one: started from a terminal, what it
+// says goes to that terminal; redirected to a file or a pipe, there
+static void attach_parent_console() {
+    auto valid = [](DWORD which) {
+        HANDLE h = GetStdHandle(which);
+        return h != nullptr && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_UNKNOWN;
+    };
+    const bool out = valid(STD_OUTPUT_HANDLE), err = valid(STD_ERROR_HANDLE);
+    if ((out && err) || !AttachConsole(ATTACH_PARENT_PROCESS)) return;   // (a double click: no terminal at all)
+    if (!out && !freopen("CONOUT$", "w", stdout)) return;
+    if (!err && !freopen("CONOUT$", "w", stderr)) return;
+}
+
 int main(int argc, char** argv) {
+    if (viewer::PROGRAM.player) attach_parent_console();
     Args args;
     std::string error;
     if (!parse_args(argc, argv, args, error)) {
         fprintf(stderr, "%s\n\n%s", error.c_str(), usage().c_str());
+        return 2;
+    }
+    if (viewer::PROGRAM.player && !(args.capture + args.project + args.game_dir + args.mod + args.shot).empty()) {
+        fprintf(stderr, "%s runs its own game alone\n\n%s", viewer::PROGRAM.id, usage().c_str());
         return 2;
     }
     if (args.help) {

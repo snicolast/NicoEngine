@@ -391,11 +391,35 @@ Its recompiled program can be the same objects as its own program's, so
 that it is compiled once. Nothing in the module is put in a namespace or
 renamed: one game is in it.
 
+### The game's own program
+
+A game with no window of its own can have a program too: the engine without
+its editor. Its `CMakeLists.txt` includes
+[`cmake/nico_player.cmake`](../cmake/nico_player.cmake), from the same pinned
+engine, and calls
+
+```cmake
+nico_player(<target> NAME "<its name>" RC <its resources>)
+```
+
+which makes `<target>.exe` in the game's folder. It opens the game of the
+folder it is in, by its `nicoengine.toml`, full screen and at once, and ends
+with it. It has the options (F1) and a pause menu (Esc, a player's MENU
+button, or a pad's two sticks), and none of the editor: no panels, projects,
+snapshots or Mod, and none of their keys. What it keeps is in the game's
+`save/`: `settings.ini`, `controls.ini`, the cabinet's memory and
+`pipeline_cache.bin`. The same game opened in NicoEngine.exe keeps its own in
+`save/nico_engine/`, so neither changes the other's.
+
+Both programs are the same files (`cmake/nico_viewer.cmake` lists them);
+`viewer/program.h` holds what differs. No game's sources are needed to make
+a game's program, Sega Rally 2's included.
+
 ## What version 5 adds: how a pad's buttons are named
 
 The engine names and draws a pad's buttons as on an Xbox pad (A, B, LB, RT)
 or as on a PlayStation pad (cross, circle, L1, R2): as the players chose on
-the Editor page (Button prompts), or, left on Auto, as the pad in their hands
+the Editor page (Button prompts; Menus in a game's own program), or, left on Auto, as the pad in their hands
 has them (SDL tells a DualShock's or a DualSense's by the cross on its bottom
 button). Its menus' help shows the pad's buttons, drawn (`res/pad`), once a
 pad drives them, and every setting or line that names one follows the style.

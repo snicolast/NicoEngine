@@ -100,6 +100,25 @@ static void test_find() {
         CHECK(((c.flags & viewer::Repeats) != 0) == (c.cmd == Cmd::Wider || c.cmd == Cmd::Narrower));
 }
 
+// A game's own program: what a player has there, and nothing of the editor's
+static void test_player() {
+    auto in_player = [](unsigned vk, bool ctrl = false) {
+        const viewer::Command* c = viewer::find(vk, ctrl, false, true, true);
+        return c ? c->cmd : Cmd::None;
+    };
+    CHECK(in_player(VK_ESCAPE) == Cmd::Hold);
+    CHECK(in_player(VK_F1) == Cmd::Options);
+    CHECK(in_player(VK_TAB) == Cmd::Panel);
+    CHECK(in_player(VK_F7) == Cmd::Width);
+    CHECK(in_player('T') == Cmd::Pack);
+    CHECK(in_player(VK_F11) == Cmd::FullScreen);
+    CHECK(in_player(VK_F12) == Cmd::Shot);
+    for (const unsigned vk : {unsigned(VK_F5), unsigned(VK_F6), unsigned(VK_F9), unsigned('M'), unsigned('P'), unsigned('O')}) CHECK(in_player(vk) == Cmd::None);
+    CHECK(in_player('O', true) == Cmd::None);
+    for (const viewer::Command& c : viewer::commands())
+        if (c.flags & viewer::Player) CHECK(c.flags & viewer::Game);
+}
+
 static void test_keys() {
     CHECK(std::strcmp(viewer::keys(Cmd::Undo), "Ctrl+Z") == 0);
     CHECK(std::strcmp(viewer::keys(Cmd::Whole), "L") == 0);
@@ -109,6 +128,7 @@ static void test_keys() {
 int main() {
     test_table();
     test_find();
+    test_player();
     test_keys();
     if (g_failed) {
         std::printf("%d checks failed\n", g_failed);

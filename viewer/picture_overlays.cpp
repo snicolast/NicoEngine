@@ -59,28 +59,72 @@ void Viewer::draw_card() {
         ImGui::TextColored(accent, "%s", game_->name);
         ImGui::PopFont();
         ImGui::SameLine();
-        ImGui::TextColored(dim, "running in the engine");
+        const bool player = viewer::PROGRAM.player;   // (the game's own program: no word of the engine)
+        ImGui::TextColored(dim, player ? "Tab: this card" : "running in the engine");
         if (!session_.seen()) ImGui::TextColored(good, "Starting: its power-on tests go by unseen...");
         heading("THE CABINET'S CONTROLS");
         for (const std::string& keys : session_.running()->keys()) ImGui::TextUnformatted(keys.c_str());
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (const nico::Pad& pad = devices_.pad(i); pad.connected) ImGui::TextColored(good, "Pad %d: %s", i + 1, pad.name.c_str());
-        heading("THE ENGINE'S KEYS");
+        heading(player ? "THE PROGRAM'S KEYS" : "THE ENGINE'S KEYS");
         if (!edits_.mod().empty())
             ImGui::TextColored(edits_.on() ? good : warn, "%s",
                                edits_.on() ? strf("M: Mod on, %zu edits", edits_.mod().edits().size()).c_str() : "M: Mod off, the game as it is");
-        ImGui::TextUnformatted("F5, Esc: hold the game (then the editor has its frame)");
-        ImGui::TextUnformatted("F1: options (pad: both sticks pressed)");
+        ImGui::TextUnformatted(player ? "Esc: pause, and the way out (pad: both sticks pressed)" : "F5, Esc: hold the game (then the editor has its frame)");
+        ImGui::TextUnformatted(player ? "F1: options" : "F1: options (pad: both sticks pressed)");
         ImGui::TextUnformatted(width_line().c_str());
         if (has_pack_)
             ImGui::TextUnformatted(pack_ == nico::PackUse::all() ? "T: pack on, its textures, sharp letters and HUD"
                                    : pack_ == nico::PackUse{}    ? "T: pack off, the picture as the arcade's"
                                    : pack_.textures              ? "T: pack, its textures only (F1 has both)"
                                                                  : "T: pack, its letters and HUD only (F1 has both)");
-        ImGui::TextColored(dim, "Tab: this card   F11: full screen   F12: shot");
+        ImGui::TextColored(dim, player ? "F11: full screen   F12: shot" : "Tab: this card   F11: full screen   F12: shot");
     }
     ImGui::End();
     ImGui::PopStyleVar();
+}
+
+// The pause menu (pause_menu.h) in the middle of the window, the picture
+// darkened behind it: three rows, the chosen one lit. A click takes one
+void Viewer::draw_pause() {
+    using viewer::PauseMenu;
+    const Editor::Colors& c = Editor::colors();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, IM_COL32(0, 0, 0, 120));
+    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ui::em(1.4f), ui::em(1.2f)});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0x1A, 0x1C, 0x20, 246));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize;
+    int taken = -1;
+    if (ImGui::Begin("##pause", nullptr, flags)) {
+        ImGui::PushFont(editor_.bold(), ui::em(1.35f));
+        ImGui::TextUnformatted(viewer::PROGRAM.name);
+        ImGui::PopFont();
+        ImGui::TextDisabled("Paused");
+        ImGui::Dummy({0, ui::em(0.3f)});
+        static constexpr const char* NAMES[PauseMenu::ROWS] = {"Continue", "Options", "Exit the game"};
+        const ImVec2 mouse = ImGui::GetIO().MouseDelta;
+        for (int i = 0; i < PauseMenu::ROWS; i++) {
+            ImGui::PushID(i);
+            const float w = ui::em(16), h = ui::em(2.3f);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("row", {w, h})) taken = i;
+            // (the pointer chooses as it moves: still, the row the keys chose stays)
+            if (ImGui::IsItemHovered() && (mouse.x != 0 || mouse.y != 0)) pause_.point(i);
+            const bool is = i == pause_.row();
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(at, {at.x + w, at.y + h}, is ? c.accent : c.raised, 8);
+            const ImVec2 size = ImGui::CalcTextSize(NAMES[i]);
+            draw->AddText({at.x + (w - size.x) / 2, at.y + (h - size.y) / 2}, is ? c.accent_ink : c.text, NAMES[i]);
+            ImGui::PopID();
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+    if (taken >= 0) pause_does(pause_.take(taken));
 }
 
 // J: the game's own objects over the picture, where its world numbers put
@@ -95,7 +139,7 @@ void Viewer::draw_card() {
 // is not, over the window)
 // The players' own sight pictures, as The Lost World has them:
 // crosshair.png (player 1, and player 2 without one of their own) and
-// crosshair_p2.png, in the game's folder or else beside NicoEngine.exe.
+// crosshair_p2.png, in the game's folder or else beside the program.
 // Looked for again about once a second: one dropped there is taken at once
 void Viewer::load_sight_pictures() {
     if (--sight_check_ > 0) return;

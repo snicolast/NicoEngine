@@ -23,7 +23,8 @@ struct ImTextureData;
 
 class Editor {
 public:
-    // `settings`: the file where the panels' places and sizes are kept
+    // `settings`: the file where the panels' places and sizes are kept. "": a
+    // game's own program, with no panels: nothing is kept and nothing leaves the window
     bool init(VkPresenter& presenter, const std::string& settings);
     void shutdown();
     bool ok() const { return ok_; }

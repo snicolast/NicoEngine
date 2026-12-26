@@ -87,12 +87,13 @@ void Viewer::draw_options() {
     }
     {   // (where it is all kept, at the bottom)
         ImGui::PushFont(nullptr, ui::em(0.8f));
-        const char* kept = "Kept by itself in\nsave\\nico_engine\\settings.ini";
-        const float h = ImGui::CalcTextSize(kept).y;
+        std::string kept = "Kept by itself in\n" + SETTINGS_FILE;
+        std::replace(kept.begin(), kept.end(), '/', '\\');
+        const float h = ImGui::CalcTextSize(kept.c_str()).y;
         const float bottom = ImGui::GetWindowHeight() - h - 16;
         if (ImGui::GetCursorPosY() < bottom) ImGui::SetCursorPosY(bottom);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
-        ImGui::TextDisabled("%s", kept);
+        ImGui::TextDisabled("%s", kept.c_str());
         ImGui::PopFont();
     }
     ImGui::EndChild();

@@ -32,6 +32,7 @@ enum Flag : uint8_t {
     Game = 1u << 1,      // while the game plays: the viewer keeps that key from it
     Repeats = 1u << 2,   // again and again while the key is held
     Window = 1u << 3,    // the window's own (full screen): the viewer leaves the key to it
+    Player = 1u << 4,    // while the game plays in its own program (program.h) too: the others are the editor's
 };
 
 // A key with what must be held with it
@@ -58,8 +59,9 @@ std::span<const Command> commands();
 // The command a key runs, with Ctrl and Shift as they are held, on a held
 // frame or while the game plays (`playing`); nullptr: none. A key that needs
 // Ctrl or Shift wins over the same key alone (Ctrl+Backspace over Backspace);
-// a key alone runs whatever else is held (Shift, Ctrl fly slower or faster)
-const Command* find(unsigned vk, bool ctrl, bool shift, bool playing);
+// a key alone runs whatever else is held (Shift, Ctrl fly slower or faster).
+// `player`: in a game's own program, only the commands marked Player
+const Command* find(unsigned vk, bool ctrl, bool shift, bool playing, bool player = false);
 
 // A command's keys as shown ("" when it has none)
 const char* keys(Cmd cmd);

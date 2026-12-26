@@ -48,6 +48,8 @@
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
+#include "pause_menu.h"
+#include "program.h"
 #include "projects.h"
 #include "real3d_textures.h"
 #include "raw_mice.h"
@@ -59,14 +61,13 @@
 #include "widgets.h"
 
 
-inline constexpr const char* APP_NAME = "Nico Engine";
 inline constexpr const char* EXPORT_DIR = "out/viewer_textures";
 // What the menu's settings are kept in, in the game's folder: beside what the
-// game run by the engine keeps, apart from the game's own program's
-inline constexpr const char* SETTINGS_FILE = "save/nico_engine/settings.ini";
+// game run by this program keeps (program.h: the engine's apart from the game's own)
+inline const std::string SETTINGS_FILE = std::string(viewer::PROGRAM.save) + "/settings.ini";
 // ... and the inputs of the controls that are keys, by name, as Virtua Cop
 // 2's controls.ini (settings.h: read_controls)
-inline constexpr const char* CONTROLS_FILE = "save/nico_engine/controls.ini";
+inline const std::string CONTROLS_FILE = std::string(viewer::PROGRAM.save) + "/controls.ini";
 // How wide the picture may get in a wide window: F7 goes round them (--aspect: any)
 struct Width {
     float aspect;
@@ -288,6 +289,13 @@ private:
     void poll(float dt);
     // The editor (F2): menus, panels docked around the picture, a status line
     void draw_card();
+    // A game's own program (program.h): its pause menu, over the game that stands still
+    void toggle_pause();
+    void pause_does(int row);   // a row of it taken (PauseMenu::Row; -1: none)
+    bool pause_key(WPARAM vk, bool repeat);
+    void draw_pause();
+    // The options or the pause menu are up: the game has no controls and stands still
+    bool in_menus() const { return menu_.is_open() || pause_.is_open(); }
     // The editor is drawn: over a frame that is held or a snapshot's, and
     // around a game that plays where the player chose that (Play in the
     // editor); else a game that plays has the whole window
@@ -345,7 +353,7 @@ private:
     VkPresenter presenter_;
     nico::Renderer renderer_;
     Editor editor_;
-    bool show_editor_ = true;
+    bool show_editor_ = !viewer::PROGRAM.player;
     bool show_scene_ = true, show_frame_ = true, show_objects_ = true, show_inspector_ = true, show_console_ = true, show_help_ = false, show_look_ = false;
     // What the running game has placed in its world by itself (nico::Live::objects), read when a frame of it held comes
     std::vector<nico::WorldObject> objects_;
@@ -542,6 +550,8 @@ private:
     // runs until the program ends): going, with the keyboard the cabinet's, or held
     viewer::GameSession session_;
     nico::Menu menu_;
+    viewer::PauseMenu pause_;
+    float card_left_ = 0;   // a game's own program: seconds until the card of its controls goes by itself (0: it stays)
     // The options (F1) beside the editor, not over it: with the game held the
     // picture, its camera and the panels go on working while it is open. The
     // keys are the menu's while its window is in front (clicked), and the

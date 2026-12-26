@@ -36,7 +36,8 @@ endif()
 #   modules/  the control modules a game is played with (NICO_MODULE_*): the
 #             light guns and the lever. Compiled with no game
 #   api/      the game API (docs/GAME_API.md): what a game gives the engine
-#   viewer/   NicoEngine.exe, the editor and viewer: one program for every game
+#   viewer/   NicoEngine.exe, the editor and viewer: one program for every game,
+#             and what a game's own program is made with (cmake/nico_player.cmake)
 #
 # The adapter does not read a game's frames by itself yet: it is compiled with
 # each game's own scene builder, tile generator and texture pack, read from a
@@ -334,54 +335,10 @@ if(NOT NICO_GAMES)
                         "SegaRally2Native (-DSR2_DIR=...), or put it next to this one.")
 endif()
 
-# SDL3, for the gamepads and the wheels only (no window, sound or drawing of
-# its own), linked statically: the version the games use, as this
-# repository's third_party/deps.txt names it (file, URL, SHA256). Downloaded
-# once at configure time, or taken from third_party/downloads when it was
-# saved there by hand
-include(FetchContent)
-set(NICO_THIRD_PARTY ${CMAKE_SOURCE_DIR}/third_party)
-file(STRINGS ${NICO_THIRD_PARTY}/deps.txt sdl REGEX "^SDL3 ")
-string(STRIP "${sdl}" sdl)
-string(REGEX REPLACE "[ \t]+" ";" sdl "${sdl}")
-list(LENGTH sdl sdl_words)
-if(NOT sdl_words EQUAL 4)
-    message(FATAL_ERROR "No SDL3 line (name, file, URL, SHA256) in ${NICO_THIRD_PARTY}/deps.txt")
-endif()
-list(GET sdl 1 sdl_file)
-list(GET sdl 2 sdl_url)
-list(GET sdl 3 sdl_hash)
-if(EXISTS ${NICO_THIRD_PARTY}/downloads/${sdl_file})
-    set(sdl_url ${NICO_THIRD_PARTY}/downloads/${sdl_file})
-endif()
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-set(SDL_TESTS OFF CACHE BOOL "" FORCE)
-set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-foreach(sub AUDIO VIDEO GPU RENDER CAMERA POWER DIALOG TRAY)
-    set(SDL_${sub} OFF CACHE BOOL "" FORCE)
-endforeach()
-# SDL looks for DirectInput only with its audio or video on (both off above).
-# MSVC gets it anyway; clang or GCC for Windows do not, and without it the
-# wheels that only speak DirectInput are not seen and no wheel has force
-# feedback (as the games' own CMakeLists.txt say)
-if(WIN32 AND NOT MSVC)
-    set(HAVE_DINPUT_H 1 CACHE INTERNAL "Have include dinput.h")
-endif()
-FetchContent_Declare(SDL3
-    URL ${sdl_url}
-    URL_HASH SHA256=${sdl_hash}
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    EXCLUDE_FROM_ALL)
-FetchContent_MakeAvailable(SDL3)
-
-# Dear ImGui (its docking branch, v1.92.4-docking): the editor's panels
-# (viewer/editor.*), drawn over the frame with its Win32 and Vulkan back ends.
-# Its few files are kept in this repository (third_party/imgui): nothing to
-# download. It has no CMakeLists.txt of its own: the library is made below
-set(imgui_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
+# SDL3, Dear ImGui, FreeType, DLSS, the renderer's shaders and what makes the
+# program itself: shared with a game's own program (cmake/nico_player.cmake)
+add_subdirectory(third_party/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
+include(cmake/nico_viewer.cmake)
 
 # nico_model3_live(<id> <folder> SOURCES <the game's own files, from its src>...
 #                  [ENGINE_SOURCES <the engine's own for that game, besides its live_host.cpp>...]
@@ -659,224 +616,15 @@ endforeach()
 string(APPEND text "    (void)game;\n    return false;\n}\n")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/nico_games.h CONTENT "${text}" @ONLY)
 
-# The renderer's files and shaders (SPIR-V in headers), as a game's own
-# program takes them too: render/render.cmake
-add_subdirectory(${NICO_THIRD_PARTY}/glslang ${CMAKE_BINARY_DIR}/glslang EXCLUDE_FROM_ALL)
-include(render/render.cmake)
-nico_render_shaders(shaders)
-
-add_library(imgui STATIC
-    ${imgui_SOURCE_DIR}/imgui.cpp
-    ${imgui_SOURCE_DIR}/imgui_draw.cpp
-    ${imgui_SOURCE_DIR}/imgui_tables.cpp
-    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
-target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends
-                                        ${NICO_THIRD_PARTY}/vulkan-headers/include ${NICO_THIRD_PARTY}/volk)
-# (Vulkan through volk, as the renderer: the functions it loaded)
-target_compile_definitions(imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR
-                                        IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-target_link_libraries(imgui PUBLIC imm32 dwmapi)
-
-# FreeType draws the editor's letters, through Dear ImGui's own loader for it
-# (misc/freetype): fitted to the pixels (hinted), which ImGui's built-in
-# rasteriser does not do, and its letters come out soft. Downloaded once at
-# configure time and checked against its SHA-256, linked statically, with
-# none of the libraries it can use of others (it has no need of them for
-# TrueType). Off: the built-in rasteriser, as before
-option(NICO_FREETYPE "Draw the editor's letters with FreeType (downloaded at configure time)" ON)
-if(NICO_FREETYPE)
-    foreach(lib ZLIB BZIP2 PNG HARFBUZZ BROTLI)
-        set(FT_DISABLE_${lib} ON CACHE BOOL "" FORCE)
-    endforeach()
-    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(freetype
-        URL https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz
-            https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
-        URL_HASH SHA256=0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        EXCLUDE_FROM_ALL)
-    FetchContent_MakeAvailable(freetype)
-    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/misc/freetype/imgui_freetype.cpp)
-    target_compile_definitions(imgui PUBLIC IMGUI_ENABLE_FREETYPE)
-    target_link_libraries(imgui PUBLIC freetype)
-endif()
-
-# NVIDIA DLSS: the Antialiasing choices DLAA and DLSS (render/dlss.h). With
-# MSVC, NVIDIA's NGX library is linked in: its files are downloaded from
-# NVIDIA's own repository into the build folder, each checked against its
-# SHA-256 (they are not kept here: the SDK's license does not allow
-# redistributing it), with the nvngx_dlss.dll the engine loads next to
-# NicoEngine.exe. NGX links with MSVC only: built with another compiler the
-# engine looks for dlss_bridge.dll next to it instead (Sega Rally 2 Native's
-# tools/dlss_bridge makes it). Without either, or on a graphics card without
-# DLSS, those choices fall back to MSAA
-option(NICO_DLSS "DLAA and DLSS (NVIDIA): download NVIDIA's DLSS SDK into the build folder" ON)
-set(NICO_DLSS_SOURCE render/dlss_stub.cpp)
-set(NICO_DLSS_LIB "")
-set(NICO_DLSS_INCLUDE "")
-set(NICO_NGX_DLL "")
-if(WIN32 AND NICO_DLSS AND NOT MSVC)
-    set(NICO_DLSS_SOURCE render/dlss_loader.cpp)
-elseif(WIN32 AND NICO_DLSS)
-    set(NGX_TAG v310.9.16)
-    set(NGX_URL https://raw.githubusercontent.com/NVIDIA/DLSS/${NGX_TAG})
-    set(NGX_DIR ${CMAKE_BINARY_DIR}/ngx-${NGX_TAG})
-    set(NGX_OK TRUE)
-    # (the library for the C runtime in a DLL, /MD, as the engine is built: _d)
-    foreach(entry
-            "include/nvsdk_ngx.h|include/nvsdk_ngx.h|dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848"
-            "include/nvsdk_ngx_defs.h|include/nvsdk_ngx_defs.h|ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e"
-            "include/nvsdk_ngx_defs_vk.h|include/nvsdk_ngx_defs_vk.h|0a24d0861ace7d6b9362a67b7f08bea1b33ea123c5ce730b19133de8a891d031"
-            "include/nvsdk_ngx_helpers.h|include/nvsdk_ngx_helpers.h|5bcbadfe7478b802cf6d3aca4dc5ddd7d0889b99726e69c63f9e9bd555f44471"
-            "include/nvsdk_ngx_helpers_vk.h|include/nvsdk_ngx_helpers_vk.h|c192bff72138f12f770db48e12c1d8f712dfc81ea0e8e055ebb27d8dd1b31623"
-            "include/nvsdk_ngx_loader.h|include/nvsdk_ngx_loader.h|abdf5f66a692620538357d29fdf78e3e2a677ee8140b7a638962ecb766585e75"
-            "include/nvsdk_ngx_params.h|include/nvsdk_ngx_params.h|943bc8cc5cdae03b6303016fbad3183636f2335ae27a2d18776798c3b4efabbc"
-            "include/nvsdk_ngx_vk.h|include/nvsdk_ngx_vk.h|2d364ce7132881eb669e9498fd570d74cba563b1fbebc82c235f8e1ad2dd8b6d"
-            "lib/nvsdk_ngx_d.lib|lib/Windows_x86_64/x64/nvsdk_ngx_d.lib|bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c"
-            "bin/nvngx_dlss.dll|lib/Windows_x86_64/rel/nvngx_dlss.dll|d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"
-            "LICENSE.txt|LICENSE.txt|d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0")
-        string(REPLACE "|" ";" entry "${entry}")
-        list(GET entry 0 path)
-        list(GET entry 1 url)
-        list(GET entry 2 sha256)
-        if(NGX_OK AND NOT EXISTS ${NGX_DIR}/${path})
-            if(path MATCHES "dll$")
-                message(STATUS "Downloading NVIDIA's nvngx_dlss.dll (about 60 MB, once)")
-            endif()
-            # (a .part first: an interrupted download never leaves a cut file behind)
-            file(DOWNLOAD ${NGX_URL}/${url} ${NGX_DIR}/${path}.part EXPECTED_HASH SHA256=${sha256} STATUS status)
-            list(GET status 0 code)
-            if(code EQUAL 0)
-                file(RENAME ${NGX_DIR}/${path}.part ${NGX_DIR}/${path})
-            else()
-                file(REMOVE ${NGX_DIR}/${path}.part)
-                message(WARNING "Could not download ${NGX_URL}/${url} (${status}): NicoEngine is built without DLAA and DLSS")
-                set(NGX_OK FALSE)
-            endif()
-        endif()
-    endforeach()
-    if(NGX_OK)
-        set(NICO_DLSS_SOURCE render/dlss.cpp)
-        set(NICO_DLSS_LIB ${NGX_DIR}/lib/nvsdk_ngx_d.lib)
-        set(NICO_DLSS_INCLUDE ${NGX_DIR}/include)
-        set(NICO_NGX_DLL ${NGX_DIR}/bin/nvngx_dlss.dll)
-    endif()
-endif()
-
-# The editor's own letters, Inter (third_party/inter), kept inside the exe:
-# each file as an array of bytes in a source made at build time
-set(NICO_FONT_SOURCES)
-foreach(font Regular SemiBold)
-    string(TOLOWER ${font} name)
-    set(out ${CMAKE_BINARY_DIR}/fonts/inter_${name}.cpp)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fonts
-        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/third_party/inter/Inter-${font}.otf -DOUT=${out}
-                -DNAME=nico_inter_${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-        DEPENDS third_party/inter/Inter-${font}.otf cmake/embed.cmake
-        COMMENT "Font Inter ${font}")
-    list(APPEND NICO_FONT_SOURCES ${out})
-endforeach()
-
-# The pads' buttons as the menus' help draws them (res/pad: an Xbox pad's, and
-# a PlayStation pad's in ps/; input/pad_icons.h), kept inside the exe the same way
-set(NICO_PAD_ICON_SOURCES)
-foreach(icon a b x y lb rb lt rt ls rs menu view
-             ps/cross ps/circle ps/square ps/triangle ps/l1 ps/r1 ps/l2 ps/r2 ps/l3 ps/r3 ps/options ps/share)
-    string(REPLACE "/" "_" name ${icon})
-    set(out ${CMAKE_BINARY_DIR}/pad/pad_${name}.cpp)
-    add_custom_command(OUTPUT ${out}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/pad
-        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/res/pad/${icon}.png -DOUT=${out}
-                -DNAME=nico_pad_${name}_png -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-        DEPENDS res/pad/${icon}.png cmake/embed.cmake
-        COMMENT "Pad icon ${icon}")
-    list(APPEND NICO_PAD_ICON_SOURCES ${out})
-endforeach()
-
 # NicoEngine.exe: the editor, the viewer and the host of a running game, with every game that was found. A console
-# program: what it loads and what is selected is also printed
-add_executable(NicoEngine
-    ${NICO_FONT_SOURCES}
-    ${NICO_PAD_ICON_SOURCES}
-    viewer/viewer_main.cpp
-    viewer/editor_window.cpp
-    viewer/panel_scene.cpp
-    viewer/panel_inspector.cpp
-    viewer/picture_overlays.cpp
-    viewer/options_window.cpp
-    viewer/camera_control.cpp
-    viewer/commands.cpp
-    viewer/game_session.cpp
-    viewer/projects.cpp
-    viewer/mod_editing.cpp
-    viewer/editor.cpp
-    viewer/widgets.cpp
-    frame/entities.cpp
-    frame/gizmo.cpp
-    frame/free_view.cpp
-    frame/mod.cpp
-    frame/model_log.cpp
-    frame/settings.cpp
-    modules/light_guns.cpp
-    modules/light_gun_outputs.cpp
-    modules/lever.cpp
-    host/game_table.cpp
-    host/hosted_live.cpp
-    host/game_module.cpp
-    render/extras.cpp
-    render/frame_renderer.cpp
-    render/frame_scene.cpp
-    render/real3d_textures.cpp
-    ${NICO_DLSS_SOURCE}
-    ${NICO_RENDER_SOURCES}
-    res/nicoengine.rc
-    input/raw_mice.cpp
-    input/sdl_devices.cpp
-    input/pad_icons.cpp
-    ${NICO_THIRD_PARTY}/volk/volk.c
-)
-add_dependencies(NicoEngine shaders)
-target_include_directories(NicoEngine PRIVATE
-    ${NICO_RENDER_SHADER_OUT}
-    ${CMAKE_BINARY_DIR}/generated
-    viewer
-    frame
-    render
-    input
-    modules
-    api
-    host
-    ${NICO_THIRD_PARTY}/vulkan-headers/include
-    ${NICO_THIRD_PARTY}/volk
-    ${NICO_DLSS_INCLUDE}
-)
-target_link_libraries(NicoEngine PRIVATE nico_frames)
+# program: what it loads and what is selected is also printed. Its files: cmake/nico_viewer.cmake
+nico_viewer_program(NicoEngine PROGRAM viewer/program.cpp GENERATED ${CMAKE_BINARY_DIR}/generated RC res/nicoengine.rc)
 foreach(id ${NICO_GAMES})
     target_link_libraries(NicoEngine PRIVATE model3_${id})
 endforeach()
 foreach(id ${NICO_LIVE_GAMES})
     target_link_libraries(NicoEngine PRIVATE live_${id} live_game_${id})
 endforeach()
-# volk loads vulkan-1.dll at runtime: the SDK is not needed
-target_compile_definitions(NicoEngine PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
-# (ws2_32: the light guns' force feedback speaks to its programs over TCP, modules/light_gun_outputs.cpp)
-target_link_libraries(NicoEngine PRIVATE imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi shell32 comdlg32 hid ws2_32)
-if(NICO_DLSS_LIB)
-    target_link_libraries(NicoEngine PRIVATE ${NICO_DLSS_LIB})
-    # (NGX loads NVIDIA's DLL from the program's own folder)
-    add_custom_command(TARGET NicoEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${NICO_NGX_DLL} $<TARGET_FILE_DIR:NicoEngine>)
-endif()
-if(MSVC)
-    target_compile_options(NicoEngine PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /wd4146 /fp:strict /utf-8>)
-    target_compile_definitions(NicoEngine PRIVATE _CRT_SECURE_NO_WARNINGS)
-elseif(WIN32)
-    # (the renderer's code as the game it comes from builds it)
-    target_compile_options(NicoEngine PRIVATE -ffp-contract=off -fno-strict-aliasing -fwrapv)
-endif()
 
 if(NICO_TESTS)
     # The Model 3 tools (tools/model3/: ROM tool, analyser, recompiler) on a
@@ -978,6 +726,10 @@ if(NICO_TESTS)
     add_executable(commands_test tests/commands_test.cpp viewer/commands.cpp)
     target_include_directories(commands_test PRIVATE viewer)
     add_test(NAME commands COMMAND commands_test)
+    # The pause menu of a game's own program (viewer/pause_menu.h): its keys and a pad's. No window, no game
+    add_executable(pause_menu_test tests/pause_menu_test.cpp)
+    target_include_directories(pause_menu_test PRIVATE viewer frame)
+    add_test(NAME pause_menu COMMAND pause_menu_test)
     # Editing a Mod from the viewer (viewer/mod_editing.h): a made-up frame, no window, no game
     add_executable(mod_editing_test tests/mod_editing_test.cpp viewer/mod_editing.cpp frame/mod.cpp frame/free_view.cpp frame/entities.cpp)
     target_include_directories(mod_editing_test PRIVATE viewer frame api)
@@ -1019,6 +771,10 @@ if(NICO_TESTS)
         TEST_NEW_PATH="$<TARGET_FILE:nico_test_new>" TEST_NO_ENTRY_PATH="$<TARGET_FILE:nico_test_none>")
     add_dependencies(game_module_test ${test_modules})
     add_test(NAME game_module COMMAND game_module_test)
+    # A game's own program (cmake/nico_player.cmake), with no game: it is compiled and linked, and says its usage
+    include(cmake/nico_player.cmake)
+    nico_player(player_test NAME "Player test" RC res/nicoengine.rc OUTPUT ${CMAKE_BINARY_DIR}/player)
+    add_test(NAME player COMMAND player_test --help)
     # The projects as text (viewer/projects.h): the module a game's folder names, the recent ones. No file, no game
     add_executable(projects_test tests/projects_test.cpp viewer/projects.cpp)
     target_include_directories(projects_test PRIVATE viewer)
@@ -1142,6 +898,7 @@ if(NICO_TESTS)
         target_compile_options(sr2_drive_test PRIVATE /W4 /utf-8)
         target_compile_options(settings_test PRIVATE /W4 /utf-8)
         target_compile_options(commands_test PRIVATE /W4 /utf-8)
+        target_compile_options(pause_menu_test PRIVATE /W4 /utf-8)
         target_compile_options(mod_editing_test PRIVATE /W4 /utf-8)
         target_compile_options(camera_control_test PRIVATE /W4 /utf-8)
         target_compile_options(pace_test PRIVATE /W4 /utf-8)

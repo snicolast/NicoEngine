@@ -399,14 +399,32 @@ its editor. Its `CMakeLists.txt` includes
 engine, and calls
 
 ```cmake
-nico_player(<target> NAME "<its name>" RC <its resources>)
+nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" CREDIT "<a line about its makers>")
 ```
 
 which makes `<target>.exe` in the game's folder. It opens the game of the
 folder it is in, by its `nicoengine.toml`, full screen and at once, and ends
-with it. It has the options (F1) and a pause menu (Esc, a player's MENU
-button, or a pad's two sticks), and none of the editor: no panels, projects,
-snapshots or Mod, and none of their keys. What it keeps is in the game's
+with it. Around the game it has a frontend, the same for every game: a
+splash, a main menu (PLAY, OPTIONS, QUIT) with the game starting unseen behind
+it, the options over the whole window, and a pause menu (Esc, a player's MENU
+button, or a pad's two sticks). It has none of the editor: no panels,
+projects, snapshots or Mod, and none of their keys. Built with
+`-DNICO_PLAYER_DEBUG=ON` it also has the engine's own options (F1), the card
+of the keys (Tab), T and F7: for who develops the game, never for its players.
+
+The game gives the frontend its title, its credit line and what it has of
+these files in its `res/menu/`, all optional:
+
+| File | What it is |
+|---|---|
+| `background.png` or `.jpg` | the picture behind the menus |
+| `logo.png` | the game's logo (without one, its title in letters) |
+| `splash.mp4`, `splash.png` | the splash, and its picture where Windows cannot play the video |
+| `maker.png` | who made the program, at the foot of the main menu |
+| `music.mp3` | the main menu's music, played round and round |
+
+A game is started once in a run of the program, so MAIN MENU in the pause menu
+ends the program and starts it again at its main menu. What it keeps is in the game's
 `save/`: `settings.ini`, `controls.ini`, the cabinet's memory and
 `pipeline_cache.bin`. The same game opened in NicoEngine.exe keeps its own in
 `save/nico_engine/`, so neither changes the other's.

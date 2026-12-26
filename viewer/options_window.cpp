@@ -433,42 +433,25 @@ bool Viewer::draw_setting_rows() {
 // A page the game keeps by itself: its rows under their headings, each with
 // its value (arrows to change it) and what its control reads now; the
 // chosen one's line under it
-void Viewer::pad_button(int input, float h) {
+const Viewer::PadPicture& Viewer::pad_picture(int input, float h) {
     const int style = int(nico::pad_style()), tall = std::max(8, int(h + 0.5f));
     auto it = std::find_if(pad_pictures_.begin(), pad_pictures_.end(),
                            [&](const PadPicture& p) { return p.input == input && p.style == style && p.h == tall; });
-    if (it == pad_pictures_.end()) {
-        PadPicture made;
-        made.input = input, made.style = style, made.h = tall;
-        const nico::PadIcon icon = nico::pad_icon(input, nico::PadStyle(style));
-        int w = 0, ih = 0;
-        std::vector<uint32_t> px;
-        if (icon.png && image_decode_bgra(icon.png, icon.size, w, ih, px) && w > 0 && ih > 0) {
-            // Made as small as it is drawn, each pixel the average of the
-            // ones it covers (the editor's pictures have no smaller copies)
-            const int wide = std::max(1, (w * tall + ih / 2) / ih);
-            std::vector<uint8_t> rgba(size_t(wide) * size_t(tall) * 4);
-            for (int y = 0; y < tall; y++)
-                for (int x = 0; x < wide; x++) {
-                    const int x0 = x * w / wide, x1 = std::max(x0 + 1, (x + 1) * w / wide);
-                    const int y0 = y * ih / tall, y1 = std::max(y0 + 1, (y + 1) * ih / tall);
-                    double sum[4] = {};   // (red, green and blue by their alpha: no dark fringes)
-                    for (int yy = y0; yy < y1; yy++)
-                        for (int xx = x0; xx < x1; xx++) {
-                            const uint32_t c = px[size_t(yy) * size_t(w) + size_t(xx)];
-                            const double a = double(c >> 24);
-                            sum[0] += double((c >> 16) & 255) * a, sum[1] += double((c >> 8) & 255) * a, sum[2] += double(c & 255) * a, sum[3] += a;
-                        }
-                    uint8_t* out = &rgba[(size_t(y) * size_t(wide) + size_t(x)) * 4];
-                    for (int k = 0; k < 3; k++) out[k] = uint8_t(sum[3] > 0 ? sum[k] / sum[3] + 0.5 : 0);
-                    out[3] = uint8_t(sum[3] / double((x1 - x0) * (y1 - y0)) + 0.5);
-                }
-            made.w = wide;
-            made.picture = editor_.kept_picture(rgba.data(), wide, tall);
-        }
-        pad_pictures_.push_back(made);
-        it = pad_pictures_.end() - 1;
+    if (it != pad_pictures_.end()) return *it;
+    PadPicture made;
+    made.input = input, made.style = style, made.h = tall;
+    const nico::PadIcon icon = nico::pad_icon(input, nico::PadStyle(style));
+    int w = 0, ih = 0;
+    std::vector<uint32_t> px;
+    if (icon.png && image_decode_bgra(icon.png, icon.size, w, ih, px) && w > 0 && ih > 0) {
+        made.w = std::max(1, (w * tall + ih / 2) / ih);   // (made as small as it is drawn)
+        made.picture = editor_.kept_picture(averaged(px, w, ih, made.w, tall).data(), made.w, tall);
     }
+    return pad_pictures_.emplace_back(made);
+}
+
+void Viewer::pad_button(int input, float h) {
+    const PadPicture* it = &pad_picture(input, h);
     if (it->picture._TexData) {
         ImVec2 at = ImGui::GetCursorScreenPos();
         at.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset - 3;   // (on the line of the text beside it, as a keycap)

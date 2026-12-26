@@ -38,24 +38,24 @@
 //
 // A game's own program is this one too, without the editor (program.h,
 // cmake/nico_player.cmake): the game of the folder it is in, from the start
-// to the end, with the options and a pause menu.
+// to the end, with a frontend of its own (frontend.h): a splash, a main menu,
+// the options and a pause menu.
 #include "viewer.h"
 #include "smooth_check.h"
 
 #include <shobjidl.h>
 
-// How long a game's own program shows the card of its controls, from the game's first picture
-static constexpr float CARD_SECONDS = 10;
-
 std::string usage() {
     if (viewer::PROGRAM.player)
         return std::string(viewer::PROGRAM.id) + " [--msaa N] [--aspect A:B] [--size WxH] [--set ID=VALUE]...\n"
                "\n"
-               "  Opens full screen. F11 or Alt+Enter switches to a window. Esc: the pause menu. F1: the options.\n"
+               "  Opens full screen, at its main menu. F11 or Alt+Enter switches to a window. Esc: the pause menu.\n" +
+               (viewer::PROGRAM.debug ? "  F1: the engine's own options. Tab: the card of the controls.\n" : "") +
                "\n"
                "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default: the options' Antialiasing)\n"
                "  --aspect A:B    how wide the picture may get in a wide window: 16:9, 21:9, 32:9 or 4:3\n"
                "  --size WxH      in a window, with that many pixels inside\n"
+               "  --menu          at the main menu at once, without the splash\n"
                "  --set ID=VALUE  a setting for this run only, as the settings' file writes it\n";
     std::string games;
     for (const nico::Game* g : nico_games())
@@ -715,44 +715,75 @@ void Viewer::toggle_menu(bool by_pad) {
     // (no control may have a key the viewer keeps while the game plays)
     std::vector<std::pair<int, std::string>> taken;
     for (const viewer::Command& c : viewer::commands())
-        if ((c.flags & viewer::Game) && (!viewer::PROGRAM.player || (c.flags & viewer::Player)))
+        if ((c.flags & viewer::Game) && (!viewer::PROGRAM.player || viewer::kept_by_player(c, viewer::PROGRAM.debug)))
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
     note_pad_style();   // (the pads' buttons named as they will be shown)
-    menu_.open(all_settings(), std::move(taken), live ? live->pages() : std::vector<std::string>{});
+    std::vector<nico::Setting> settings = all_settings();
+    // (over the frontend, whose letters are as tall as the window makes them)
+    if (front_.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "editor_size"; });
+    art_.page_of = -1, art_.opened = true;
+    menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
     menu_.driven(by_pad);
     options_focused_ = options_take_focus_ = true;
     session_.under_menu(true);
 }
 
-// Esc in a game's own program (and a player's MENU button, or a pad's two
-// sticks): the pause menu, or back to the game from it or from the options
-void Viewer::toggle_pause() {
-    if (menu_.is_open()) return toggle_menu();
-    if (pause_.is_open()) return pause_does(pause_.key(viewer::PauseMenu::Key::Back));
-    if (!editor_.ok() || !session_.playing()) return;
+// The frontend over the game, which stands still under it (its power-on
+// tests go on, unseen)
+void Viewer::open_front(viewer::Frontend::Screen screen) {
     note_pad_style();
-    pause_.open();
+    front_.open(screen);
     session_.under_menu(true);
 }
 
-void Viewer::pause_does(int row) {
-    if (row < 0) return;
-    if (row == viewer::PauseMenu::Options) return toggle_menu();   // (the game stays still under it)
-    session_.under_menu(false);
-    if (row == viewer::PauseMenu::Exit) PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0);
+// Esc in a game's own program (and a player's MENU button, or a pad's two
+// sticks): the pause menu, or back to the game from it; from the options,
+// back to the menu they were opened from
+void Viewer::toggle_pause() {
+    if (menu_.is_open()) return toggle_menu();
+    if (front_.is_open()) return front_does(front_.key(viewer::Frontend::Key::Back));
+    if (editor_.ok() && session_.playing()) open_front(viewer::Frontend::Screen::Pause);
 }
 
-bool Viewer::pause_key(WPARAM vk, bool repeat) {
-    using Key = viewer::PauseMenu::Key;
+void Viewer::front_does(viewer::Frontend::Does does) {
+    using Does = viewer::Frontend::Does;
+    switch (does) {
+    case Does::Nothing: case Does::Play: break;   // (PLAY: LOADING until the game has a picture, the main loop)
+    case Does::Hurry:
+        if (art_.splash_hurry < 0) art_.splash_hurry = art_.splash_t;
+        break;
+    case Does::Resume: session_.under_menu(false), front_let_go_ = true; break;
+    case Does::Options: toggle_menu(front_by_pad_); break;
+    case Does::MainMenu: start_again(); break;
+    case Does::Quit: PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0); break;
+    }
+}
+
+bool Viewer::front_key(WPARAM vk, bool repeat) {
+    using Key = viewer::Frontend::Key;
     if (vk == VK_F11) return false;
-    if (vk == VK_UP) pause_.key(Key::Up);
-    else if (vk == VK_DOWN) pause_.key(Key::Down);
+    if (vk == VK_F12) {
+        if (!repeat) shot();
+        return true;
+    }
+    front_by_pad_ = false;
+    if (vk == VK_UP) front_does(front_.key(Key::Up));
+    else if (vk == VK_DOWN) front_does(front_.key(Key::Down));
     else if (repeat) return true;
-    else if (vk == VK_RETURN || vk == VK_SPACE) pause_does(pause_.key(Key::Accept));
-    else if (vk == VK_ESCAPE) pause_does(pause_.key(Key::Back));
-    else if (vk == VK_F1) pause_does(pause_.take(viewer::PauseMenu::Options));
+    else if (vk == VK_RETURN || vk == VK_SPACE) front_does(front_.key(Key::Accept));
+    else if (vk == VK_ESCAPE) front_does(front_.key(Key::Back));
     return true;
+}
+
+// The main menu from a game that goes: a game is started once in a run of
+// the program (game_session.h), so the program ends, what the game keeps
+// written, and starts again at its main menu, in a window if it was in one
+void Viewer::start_again() {
+    again_ = true;
+    args_.again.push_back("--menu");
+    if (!presenter_.fullscreen()) args_.again.insert(args_.again.end(), {"--size", strf("%dx%d", client_w_, client_h_)});
+    presenter_.close();
 }
 
 // A player's MENU row (the light guns' "p1_menu", "p2_menu_also"...)
@@ -809,7 +840,7 @@ void Viewer::menu_done() {
                 build_scene();   // (what the game sets may be of the picture: the snapshot's sky)
             keep(id, s.value);
         }
-    if (!menu_.is_open()) session_.under_menu(false);
+    if (!in_menus()) session_.under_menu(false), front_let_go_ = true;
 }
 
 // The game's own pages of the menu: what the menu asked goes to the game, and
@@ -1346,9 +1377,9 @@ void Viewer::export_textures() {
 // full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
     if (menu_has_keys()) return menu_key(vk, repeat);
-    if (pause_.is_open()) return pause_key(vk, repeat);
+    if (front_.is_open()) return front_key(vk, repeat);
     const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing(),
-                                                viewer::PROGRAM.player);
+                                                viewer::PROGRAM.player, viewer::PROGRAM.debug);
     // The game going: the keyboard is the cabinet's (the main loop reads it).
     // The viewer keeps the keys of the commands marked Game (F1, F5 and Esc,
     // which hold the game, the card, the shot, F7's width, M, T and P, which are
@@ -1480,7 +1511,7 @@ bool Viewer::run(viewer::Cmd cmd) {
             if (viewer::PROGRAM.player) toggle_pause();
             else play();
             break;
-        case Cmd::Panel: show_card_ = !show_card_, card_left_ = 0; break;
+        case Cmd::Panel: show_card_ = !show_card_; break;
         case Cmd::Width: next_width(); break;
         case Cmd::ModOn: edits_.toggle_on(), scene_dirty_ = true; break;
         case Cmd::Pack: toggle_pack(); break;
@@ -1691,6 +1722,27 @@ void Viewer::poll(float dt) {
     move_keys_ = keys;
 }
 
+// Where the program was started, for the paths it was given
+static std::string g_started_in;
+
+// The program itself, started once more with these arguments
+static void start_program(const std::vector<std::string>& given) {
+    char exe[MAX_PATH];
+    if (GetModuleFileNameA(nullptr, exe, MAX_PATH) == 0) return;
+    std::string line = std::string("\"") + exe + "\"";
+    for (const std::string& a : given) line += " \"" + a + "\"";
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, g_started_in.c_str(), &si, &pi)) {
+        report("The game could not start again (error " + std::to_string(GetLastError()) + ")", true);
+        return;
+    }
+    AllowSetForegroundWindow(pi.dwProcessId);   // (its window in front, as this one was)
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
 int Viewer::run(const Args& args) {
     args_ = args;
     const bool player = viewer::PROGRAM.player;
@@ -1770,7 +1822,12 @@ int Viewer::run(const Args& args) {
         if (!use_game(exe_folder() + ".") || !data_ok_ || set_failed_) return 1;
         play();
         if (!session_.started()) return 1;
-        card_left_ = CARD_SECONDS;
+        // (its power-on tests go by behind the frontend, and it waits on its first picture)
+        show_card_ = false;
+        if (editor_.ok()) {
+            load_front();
+            open_front(!args.menu && begin_splash() ? viewer::Frontend::Screen::Splash : viewer::Frontend::Screen::Main);
+        }
     }
     const bool opened = player || (!path.empty() ? open(path) : !project_dir.empty() && open_project(project_dir));
     // (what was given and cannot be opened ends the run, as a script expects; what was found by itself leaves the start screen)
@@ -1893,13 +1950,20 @@ int Viewer::run(const Args& args) {
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
         const nico::Pad pad = nico::any_pad(devices_);
-        const bool paused = pause_.is_open();
-        const int row_taken = pause_.pad(pad);   // (read closed too: a stick already held moves nothing)
+        const bool in_front_end = front_.is_open() && !menu_.is_open();
+        // (read closed too: a stick already held moves nothing)
+        viewer::Frontend::Does front_asks = viewer::Frontend::Does::Nothing;
+        if (!menu_.is_open()) {
+            const int row = front_.row();
+            front_asks = front_.pad(pad);
+            if (front_asks != viewer::Frontend::Does::Nothing || row != front_.row()) front_by_pad_ = true;
+        }
+        if (front_.loaded(session_.seen())) session_.under_menu(false), front_let_go_ = true;
         if (menu_pressed) {
             listen_inputs(false);
-        } else if (paused) {
+        } else if (in_front_end) {
             listen_inputs(false);
-            pause_does(row_taken);
+            front_does(front_asks);
         } else if (menu_.is_open()) {
             const int chosen = menu_.chosen(), page = menu_.page(), row = menu_.row(), choice = menu_.choice();
             const bool listening = menu_.listening();
@@ -1925,7 +1989,12 @@ int Viewer::run(const Args& args) {
             float pointer[2];
             if (in_front && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at) && to_game_screen(at, pointer))
                 session_.running()->pointer(pointer[0], pointer[1]);
-            session_.running()->controls(in_front ? &held : nullptr);
+            // (the click, the key or the button that closed a menu fires nothing: let go of first)
+            if (front_let_go_) {
+                front_let_go_ = std::any_of(std::begin(pad.down), std::end(pad.down), [](bool d) { return d; });
+                for (const int vk : {VK_LBUTTON, VK_RETURN, VK_SPACE, VK_ESCAPE}) front_let_go_ |= keys(vk);
+            }
+            session_.running()->controls(in_front && !front_let_go_ ? &held : nullptr);
         }
         // (where this picture's time in the viewer goes, for F9's report: PaceLog)
         float parts[5] = {};
@@ -1958,15 +2027,14 @@ int Viewer::run(const Args& args) {
         presenter_.set_gun_border(session_.running() && !editor_on() ? session_.running()->gun_border() : 0.0f);
         if (editor_on()) draw_editor();
         if (editor_.ok()) draw_end_ask();
-        if (menu_.is_open() && editor_.ok()) draw_options();
-        if (pause_.is_open()) draw_pause();
+        if (front_.is_open()) draw_front(dt);
+        else if (menu_.is_open() && editor_.ok()) draw_options();
+        step_menu_music(dt);
         place_picture();   // the overlays and this frame share the new area
         if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
-        // (a game's own program: the card goes by itself once the game has been seen for a while)
-        if (card_left_ > 0 && session_.seen() && !in_menus() && (card_left_ -= dt) <= 0) show_card_ = false, card_left_ = 0;
         const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
-        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(!(sights && (!playing_in_editor() || mouse_on_picture())));
+        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(front_.screen() != viewer::Frontend::Screen::Splash && !(sights && (!playing_in_editor() || mouse_on_picture())));
         mark(parts[3]);
         editor_.end();
         mark(parts[4]);
@@ -2036,11 +2104,13 @@ int Viewer::run(const Args& args) {
     drop_spare();
     if (ran) session_.stop();
     devices_.shutdown();
+    art_.splash.close(), art_.music.close();
     g_editor = nullptr;
     if (editor_.ok()) vkDeviceWaitIdle(presenter_.device());
     editor_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();
+    if (again_) start_program(args_.again);
     if (ran) {   // (its thread cannot be ended, only left behind: no way out through main's own)
         fflush(stdout);
         ExitProcess(0);
@@ -2061,6 +2131,8 @@ static bool parse_args(int argc, char** argv, Args& args, std::string& error) {
         };
         if (a == "--help" || a == "-h" || a == "/?") {
             args.help = true;
+        } else if (a == "--menu" && viewer::PROGRAM.player) {
+            args.menu = true;
         } else if (a == "--play") {
             args.play = true;
         } else if (a == "--game") {
@@ -2173,6 +2245,13 @@ int main(int argc, char** argv) {
         printf("%s", usage().c_str());
         return 0;
     }
+    // (what start_again gives the program again: all but the menu and the window's size, which are its own to say)
+    for (int i = 1; i < argc; i++) {
+        const std::string a = argv[i];
+        if (a == "--size") i++;
+        else if (a != "--menu") args.again.push_back(a);
+    }
+    g_started_in = full_path(".");
     // (as they are from here: the viewer goes to work in the game's folder)
     args.capture = full_path(args.capture);
     args.project = full_path(args.project);

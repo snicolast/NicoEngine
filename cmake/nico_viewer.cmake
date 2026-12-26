@@ -195,6 +195,22 @@ foreach(font Regular SemiBold)
     list(APPEND NICO_FONT_SOURCES ${out})
 endforeach()
 
+# The letters of a game's own program's frontend (viewer/frontend_draw.cpp;
+# third_party/fonts): its titles, its rows, its small headings and its prose
+foreach(pair title=SairaExtraCondensed-Bold row=BarlowCondensed-SemiBold medium=BarlowCondensed-Medium prose=Barlow-Regular)
+    string(REPLACE "=" ";" pair ${pair})
+    list(GET pair 0 name)
+    list(GET pair 1 font)
+    set(out ${CMAKE_BINARY_DIR}/fonts/front_${name}.cpp)
+    add_custom_command(OUTPUT ${out}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/fonts
+        COMMAND ${CMAKE_COMMAND} -DIN=${NICO_VIEWER_ENGINE}/third_party/fonts/${font}.ttf -DOUT=${out}
+                -DNAME=nico_front_${name} -P ${NICO_VIEWER_ENGINE}/cmake/embed.cmake
+        DEPENDS ${NICO_THIRD_PARTY}/fonts/${font}.ttf ${NICO_VIEWER_ENGINE}/cmake/embed.cmake
+        COMMENT "Font ${font}")
+    list(APPEND NICO_FONT_SOURCES ${out})
+endforeach()
+
 # The pads' buttons as the menus' help draws them (res/pad: an Xbox pad's, and
 # a PlayStation pad's in ps/; input/pad_icons.h), kept inside the exe the same way
 set(NICO_PAD_ICON_SOURCES)
@@ -234,6 +250,8 @@ function(nico_viewer_program target)
         viewer/panel_inspector.cpp
         viewer/picture_overlays.cpp
         viewer/options_window.cpp
+        viewer/frontend_draw.cpp
+        viewer/media_player.cpp
         viewer/camera_control.cpp
         viewer/commands.cpp
         viewer/game_session.cpp
@@ -270,9 +288,10 @@ function(nico_viewer_program target)
         ${NICO_THIRD_PARTY}/vulkan-headers/include ${NICO_THIRD_PARTY}/volk ${NICO_DLSS_INCLUDE})
     # volk loads vulkan-1.dll at runtime: the SDK is not needed
     target_compile_definitions(${target} PRIVATE VK_NO_PROTOTYPES VK_USE_PLATFORM_WIN32_KHR)
+    # (mfplat: the frontend's splash and music, viewer/media_player.cpp)
     # (ws2_32: the light guns' force feedback speaks to its programs over TCP, modules/light_gun_outputs.cpp)
     target_link_libraries(${target} PRIVATE nico_frames imgui SDL3::SDL3-static winmm ole32 oleaut32 windowscodecs gdi32 dwmapi
-        shell32 comdlg32 hid ws2_32)
+        shell32 comdlg32 hid ws2_32 mfplat mfuuid)
     if(NICO_DLSS_LIB)
         target_link_libraries(${target} PRIVATE ${NICO_DLSS_LIB})
         # (NGX loads NVIDIA's DLL from the program's own folder)

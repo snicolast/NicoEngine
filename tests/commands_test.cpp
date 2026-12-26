@@ -107,10 +107,13 @@ static void test_player() {
         return c ? c->cmd : Cmd::None;
     };
     CHECK(in_player(VK_ESCAPE) == Cmd::Hold);
-    CHECK(in_player(VK_F1) == Cmd::Options);
-    CHECK(in_player(VK_TAB) == Cmd::Panel);
-    CHECK(in_player(VK_F7) == Cmd::Width);
-    CHECK(in_player('T') == Cmd::Pack);
+    // (the engine's own options and keys: only in a program built for who develops it)
+    for (const auto& [vk, cmd] : {std::pair(unsigned(VK_F1), Cmd::Options), std::pair(unsigned(VK_TAB), Cmd::Panel),
+                                  std::pair(unsigned(VK_F7), Cmd::Width), std::pair(unsigned('T'), Cmd::Pack)}) {
+        CHECK(in_player(vk) == Cmd::None);
+        const viewer::Command* c = viewer::find(vk, false, false, true, true, true);
+        CHECK(c && c->cmd == cmd);
+    }
     CHECK(in_player(VK_F11) == Cmd::FullScreen);
     CHECK(in_player(VK_F12) == Cmd::Shot);
     for (const unsigned vk : {unsigned(VK_F5), unsigned(VK_F6), unsigned(VK_F9), unsigned('M'), unsigned('P'), unsigned('O')}) CHECK(in_player(vk) == Cmd::None);

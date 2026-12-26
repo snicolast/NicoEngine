@@ -325,6 +325,18 @@ void Editor::drop_picture(ImTextureRef picture) {
     kept_.erase(it);
 }
 
+void Editor::change_picture(ImTextureRef picture, const uint8_t* rgba) {
+    ImTextureData* t = picture._TexData;
+    if (!t || !rgba || !t->Pixels) return;
+    memcpy(t->GetPixels(), rgba, size_t(t->GetSizeInBytes()));
+    if (t->Status != ImTextureStatus_OK) return;   // (not on the card yet: it goes with these)
+    const ImTextureRect all{0, 0, static_cast<unsigned short>(t->Width), static_cast<unsigned short>(t->Height)};
+    t->UpdateRect = all;
+    t->Updates.resize(0);
+    t->Updates.push_back(all);
+    t->SetStatus(ImTextureStatus_WantUpdates);
+}
+
 bool Editor::message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (!ok_) return false;
     ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp);

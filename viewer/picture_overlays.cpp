@@ -84,49 +84,6 @@ void Viewer::draw_card() {
     ImGui::PopStyleVar();
 }
 
-// The pause menu (pause_menu.h) in the middle of the window, the picture
-// darkened behind it: three rows, the chosen one lit. A click takes one
-void Viewer::draw_pause() {
-    using viewer::PauseMenu;
-    const Editor::Colors& c = Editor::colors();
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y}, IM_COL32(0, 0, 0, 120));
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ui::em(1.4f), ui::em(1.2f)});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0x1A, 0x1C, 0x20, 246));
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize;
-    int taken = -1;
-    if (ImGui::Begin("##pause", nullptr, flags)) {
-        ImGui::PushFont(editor_.bold(), ui::em(1.35f));
-        ImGui::TextUnformatted(viewer::PROGRAM.name);
-        ImGui::PopFont();
-        ImGui::TextDisabled("Paused");
-        ImGui::Dummy({0, ui::em(0.3f)});
-        static constexpr const char* NAMES[PauseMenu::ROWS] = {"Continue", "Options", "Exit the game"};
-        const ImVec2 mouse = ImGui::GetIO().MouseDelta;
-        for (int i = 0; i < PauseMenu::ROWS; i++) {
-            ImGui::PushID(i);
-            const float w = ui::em(16), h = ui::em(2.3f);
-            const ImVec2 at = ImGui::GetCursorScreenPos();
-            if (ImGui::InvisibleButton("row", {w, h})) taken = i;
-            // (the pointer chooses as it moves: still, the row the keys chose stays)
-            if (ImGui::IsItemHovered() && (mouse.x != 0 || mouse.y != 0)) pause_.point(i);
-            const bool is = i == pause_.row();
-            ImDrawList* draw = ImGui::GetWindowDrawList();
-            draw->AddRectFilled(at, {at.x + w, at.y + h}, is ? c.accent : c.raised, 8);
-            const ImVec2 size = ImGui::CalcTextSize(NAMES[i]);
-            draw->AddText({at.x + (w - size.x) / 2, at.y + (h - size.y) / 2}, is ? c.accent_ink : c.text, NAMES[i]);
-            ImGui::PopID();
-        }
-    }
-    ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
-    if (taken >= 0) pause_does(pause_.take(taken));
-}
-
 // J: the game's own objects over the picture, where its world numbers put
 // them (View::game_space): a dot each, bright for those in the scene now,
 // dim for those away, ringed and named for the one picked in the Objects

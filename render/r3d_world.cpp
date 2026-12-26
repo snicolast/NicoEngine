@@ -98,15 +98,16 @@ void R3DRenderer::record_shadows(const Frame& f) {
         vkCmdSetViewport(cmd, 0, 1, &sv);
         VkRect2D ss{{0, 0}, {shadow_map_.w, shadow_map_.h}};
         vkCmdSetScissor(cmd, 0, 1, &ss);
-        // The world. The cars drawn in viewports of their own (CAR: the player's,
+        // The world, with what is drawn beside it in views of its own
+        // (R3DViewport::casts). The cars drawn in viewports of their own (CAR: the player's,
         // the rivals near it) do not cast here: without ray tracing their shadow
         // is the game's own dark patch under each car, as in the arcade
         // (NICO_CAR_SHADOWMAP=1 casts them as well, to compare)
         static const bool cars = nico::env("NICO_CAR_SHADOWMAP") && atoi(nico::env("NICO_CAR_SHADOWMAP")) == 1;
         for (const R3DViewport& v : scene_->viewports) {
             if (!v.opaque_count || size_t(v.opaque_first) >= scene_->vertices.size()) continue;
-            bool car = !v.world && cars && (scene_->vertices[v.opaque_first].flags & R3D_CAR);
-            if (!v.world && !car) continue;
+            bool car = !v.casts && cars && (scene_->vertices[v.opaque_first].flags & R3D_CAR);
+            if (!v.casts && !car) continue;
             ViewportPush pc{};
             memcpy(pc.proj, shadow_matrix_, 64);
             pc.params[3] = before;
@@ -121,8 +122,8 @@ void R3DRenderer::record_shadows(const Frame& f) {
             vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(pc), &pc);
             f.draw(nico::profile::Pass::Shadow, v.opaque_count, v.opaque_first);
-            // (the world's back faces too: shadowmap_backs, r3d_uploads.cpp)
-            if (v.world && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
+            // (their back faces too: shadowmap_backs, r3d_uploads.cpp)
+            if (v.casts && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
                 f.draw(nico::profile::Pass::Shadow, v.back_count, uint32_t(vcount + v.back_first));
         }
         vkCmdEndRendering(cmd);

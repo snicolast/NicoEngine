@@ -262,11 +262,35 @@ static void test_shadows() {
     two.views[2].culled = {4000, 3};
     frame_to_scene(two, s);
     CHECK(s.viewports[2].back_count == 0 && s.backs.size() == 9);
-    // A view that does not begin with a car's bodywork is not a car's
+    // The world casts; the car does not as the world does (the shadow map and
+    // the rays know it by R3D_CAR)
+    frame_to_scene(f, s);
+    CHECK(s.viewports[0].casts && !s.viewports[1].casts);
+    // A view drawn with the world's camera that begins with something of the
+    // world casts as the world does, its far side too (Star Wars Trilogy's
+    // walkers and ships)
     Frame other = f;
     other.views[1].opaque = {0, 3};
     frame_to_scene(other, s);
-    CHECK(s.backs.size() == 3 && s.viewports[1].back_count == 0);   // (the world's alone)
+    CHECK(s.viewports[1].with_world && !s.viewports[1].world && s.viewports[1].casts);
+    CHECK(s.viewports[1].back_first == 3 && s.viewports[1].back_count == 6 && s.backs.size() == 9);
+    // Not one that is behind the world or over it, nor one of nothing solid
+    for (View::Role role : {View::Role::Backdrop, View::Role::Overlay}) {
+        other.views[1].role = role;
+        frame_to_scene(other, s);
+        CHECK(!s.viewports[1].casts && s.viewports[1].back_count == 0 && s.backs.size() == 3);   // (the world's alone)
+    }
+    other.views[1].role = View::Role::WithWorld;
+    other.views[1].opaque = {};
+    frame_to_scene(other, s);
+    CHECK(!s.viewports[1].casts && s.backs.size() == 3);
+    // Nor one whose game does not say it is part of the world
+    other.views[1].opaque = {0, 3};
+    other.materials.push_back(other.materials[0]);
+    other.materials.back().flags &= ~uint32_t(Material::InWorld);
+    for (int k = 0; k < 3; k++) other.vertices[size_t(k)].material = uint32_t(other.materials.size() - 1);
+    frame_to_scene(other, s);
+    CHECK(s.viewports[1].with_world && !s.viewports[1].casts && s.backs.size() == 3);
 }
 
 // The extras as values, as a menu's settings and as what the renderer is told

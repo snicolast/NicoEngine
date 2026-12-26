@@ -312,7 +312,7 @@ function(nico_model3_game id dir)
             INCLUDE ${include} ${CMAKE_SOURCE_DIR}/render
             SOURCES tests/adapter_test.cpp
             MAIN adapter_test_main)
-        add_executable(${test} ${test_source} frame/free_view.cpp render/frame_scene.cpp render/real3d_textures.cpp ${engine_image_io})
+        add_executable(${test} ${test_source} frame/free_view.cpp render/frame_scene.cpp render/switches.cpp render/real3d_textures.cpp ${engine_image_io})
         target_include_directories(${test} PRIVATE ${include} render)
         target_link_libraries(${test} PRIVATE model3_${id} ole32 windowscodecs)
         if(MSVC)

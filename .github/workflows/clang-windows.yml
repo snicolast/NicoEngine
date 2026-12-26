@@ -128,7 +128,7 @@ jobs:
             $cxx = "x86_64-w64-mingw32-clang++"
           }
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSR2_DIR=SegaRally2Native `
-            -DNICO_LIVE_STANDIN=ON -DNICO_TESTS=ON -DCMAKE_C_COMPILER=$cc -DCMAKE_CXX_COMPILER=$cxx
+            -DNICO_LIVE_STANDIN=ON -DNICO_TESTS=ON "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build
       - name: Every game was built

@@ -93,6 +93,8 @@ struct Look {
     // the clear texels of their cut-out textures and their glass stop them,
     // and they cast from any height (a game of cars: their decals are cut-outs
     // over the bodywork, holes in a car's shadow, and so were their windows).
+    // With or without ray tracing, the renderer then takes those that shine
+    // for cars, and fills their shaded sides as it does the player's.
     // false: they cast as the scenery does, cut-outs by their texture, nothing
     // see-through, nothing high above the ground (a game whose doors, fences
     // and barriers are such models as much as its creatures)

@@ -253,7 +253,9 @@ public:
         ao_look_actors_ = actors;
     }
     // Ray tracing as the game is calibrated: whether the models that move
-    // stop the sun's rays whole (R3DRayTracer::prepare's actors_solid)
+    // stop the sun's rays whole (R3DRayTracer::prepare's actors_solid), as a
+    // game of cars has it: those of them that shine take the cars' fill light
+    // too (NICO_CAR_FILL)
     void set_actors_solid(bool on) { actors_solid_ = on; }
     // Ray tracing as the game is calibrated: how many rays each pixel of the
     // traced ambient occlusion sends (ao.frag: 9 or more, about half of them

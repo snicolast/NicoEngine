@@ -42,6 +42,9 @@ enum : uint32_t {
     R3D_SURFACE_GLOSSY_BLACK_HARD = 3,   // ... shinier and sharper (a helmet)
     R3D_SURFACE_UNCLIPPED_CASTER = 5,   // ignore only the height limit for sun shadows
     R3D_SURFACE_SAND = 4,                // a desert's sand: wind ripples, grain, the dunes' colour
+    // The dark patch a game draws in the place of a shadow (Material::DrawnShadow)
+    // of something that casts its own here: not drawn where the sun's shadows are
+    R3D_SURFACE_DRAWN_SHADOW = 6,
 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {

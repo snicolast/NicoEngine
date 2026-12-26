@@ -274,6 +274,17 @@ static void test_shadows() {
     frame_to_scene(other, s);
     CHECK(s.viewports[1].with_world && !s.viewports[1].world && s.viewports[1].casts);
     CHECK(s.viewports[1].back_first == 3 && s.viewports[1].back_count == 6 && s.backs.size() == 9);
+    // ... and the game's patch is marked, for the renderer to leave out where
+    // the sun's shadows are, instead of being left out here
+    for (bool drawn : {true, false}) {
+        frame_to_scene(other, s, drawn);
+        for (size_t i = 0; i < s.vertices.size() && i < other.vertices.size(); i++) {
+            CHECK(s.vertices[i].color == other.vertices[i].color);
+            CHECK(s.vertices[i].surface == (i >= 3 && i < 6 ? uint32_t(R3D_SURFACE_DRAWN_SHADOW) : 0u));
+        }
+    }
+    frame_to_scene(f, s);
+    CHECK(s.vertices[3].surface == 0);   // (a car's: left out or not, never marked)
     // Not one that is behind the world or over it, nor one of nothing solid
     for (View::Role role : {View::Role::Backdrop, View::Role::Overlay}) {
         other.views[1].role = role;

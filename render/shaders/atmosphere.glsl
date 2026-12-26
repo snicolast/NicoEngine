@@ -30,7 +30,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 spot_fog;   // its colour on the fog (spot-on-fog colour * fog attenuation * fog colour); w: extent
     vec4 gi;         // global illumination on the player's car (r3d.frag) and on the dust (r3d.vert): y strength (0 = off),
                      // z how many rays for each of the car's pixels, w their reach (view units)
-    vec4 mirror;     // w: 1 = ray traced reflections on the cars (r3d.frag)
+    vec4 mirror;     // w: 1 = ray traced reflections on the cars (r3d.frag); x: the cars' fill with the traced bounce,
+                     // y: 1 = the models that move and shine are cars too (R3DRenderer::set_actors_solid)
     vec4 rt;         // ray traced sun shadows: x 1 = on (2: left half only), y size of the sun (tangent of its radius),
                      // z rays per point, w noise seed (changes every image with DLAA)
     vec4 dust_mv;    // DLAA/DLSS: x 1 = the dust writes its own motion vectors where it is dense (r3d.frag),

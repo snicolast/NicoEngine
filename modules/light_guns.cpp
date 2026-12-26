@@ -121,7 +121,7 @@ void each_setting(C& c, const Controls& first, F&& f) {
     Setting sight = setting("sight", "Crosshair", "Crosshair", Setting::Kind::Choice, c.sight, first.sight);
     sight.choices.assign(std::begin(LOOKS), std::end(LOOKS));
     sight.hint = "The sight drawn where each gun points: player 1's yellow, player 2's cyan. Own picture: "
-                 "crosshair.png (player 2: crosshair_p2.png) in the game's folder or beside NicoEngine.exe";
+                 "crosshair.png (player 2: crosshair_p2.png) in the game's folder or beside the program";
     f(std::move(sight), &c.sight);
     Setting size = setting("sight_size", "Crosshair", "Size", Setting::Kind::Level, c.sight_size, first.sight_size);
     size.least = 1, size.most = 10, size.step = 1;

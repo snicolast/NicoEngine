@@ -198,14 +198,15 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     ImGuiIO& io = ImGui::GetIO();
     // Panels can be put together (docked) and the places they are left in are
     // kept beside the program, not in the game's folder the viewer works in
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    const bool panels = !settings.empty();
+    if (panels) io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     // (the viewer shows and hides the pointer itself: hidden while the camera is dragged)
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     // Panels and the options can be dragged out of the window, onto another
     // monitor: each a window of its own there (ImGui's multi-viewport), kept
     // above the main one and off the taskbar. Then ImGui's coordinates are
     // the desktop's, the main window's at GetMainViewport()->Pos
-    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+    if (panels) io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
     io.ConfigViewportsNoTaskBarIcon = true;
     // (owned by the main window, as Windows has it: they come to the front
     // with the program when it is clicked or chosen again, and go with it
@@ -213,7 +214,7 @@ bool Editor::init(VkPresenter& presenter, const std::string& settings) {
     // whatever else had been put over them)
     io.ConfigViewportsNoDefaultParent = false;
     settings_ = settings;
-    io.IniFilename = settings_.c_str();
+    io.IniFilename = panels ? settings_.c_str() : nullptr;
     theme();
 
     // The letters: Inter and its semibold, kept in the program, and Windows'

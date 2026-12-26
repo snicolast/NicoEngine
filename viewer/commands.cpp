@@ -6,7 +6,7 @@ namespace viewer {
 
 namespace {
 
-constexpr uint8_t F = Frame, G = Game;
+constexpr uint8_t F = Frame, G = Game, P = Player;
 
 // In the help's order: its tables are the groups as they come
 const Command COMMANDS[] = {
@@ -44,23 +44,23 @@ const Command COMMANDS[] = {
     {Cmd::Culled, "B", {{'B'}}, F, "View", "the faces the game leaves out, in red", nullptr},
     {Cmd::Hud, "H", {{'H'}}, F, "View", "the HUD", nullptr},
     {Cmd::Backdrop, "K", {{'K'}}, F, "View", "the 2D backdrop", nullptr},
-    {Cmd::Pack, "T", {{'T'}}, F | G, "View", "the texture pack", "turns the pack on and off"},
+    {Cmd::Pack, "T", {{'T'}}, F | G | P, "View", "the texture pack", "turns the pack on and off"},
     {Cmd::Viewport, "V", {{'V'}}, F, "View", "viewports: all, then each alone", nullptr},
     {Cmd::Whole, "L", {{'L'}}, F, "View", "the whole course, then with what is turned off", nullptr},
     {Cmd::Objects, "J", {{'J'}}, F, "View", "where the game's own objects are (the Objects panel's)", nullptr},
-    {Cmd::Width, "F7", {{VK_F7}}, F | G, "View", "how wide the picture may get", "sets the picture's width"},
-    {Cmd::FullScreen, "F11", {{VK_F11}}, F | G | Window, "View", "full screen", "is full screen"},
-    {Cmd::Shot, "F12", {{VK_F12}}, F | G, "View", "a picture of the window", "takes a shot"},
+    {Cmd::Width, "F7", {{VK_F7}}, F | G | P, "View", "how wide the picture may get", "sets the picture's width"},
+    {Cmd::FullScreen, "F11", {{VK_F11}}, F | G | P | Window, "View", "full screen", "is full screen"},
+    {Cmd::Shot, "F12", {{VK_F12}}, F | G | P, "View", "a picture of the window", "takes a shot"},
     {Cmd::SmoothCheck, "F9", {{VK_F9}}, G, "View", "Motion Smooth's check: the game held, pictures between its last two frames and a report",
      "holds the game and checks Motion Smooth"},
 
     {Cmd::Play, "F5", {{VK_F5}}, F | G, "Program", "run the game, hold it, go on", "holds the game"},
-    {Cmd::Hold, "Esc", {{VK_ESCAPE}}, G, "Program", "while the game plays: hold it", "holds the game"},
-    {Cmd::Options, "F1", {{VK_F1}}, F | G, "Program", "options", "opens this menu"},
+    {Cmd::Hold, "Esc", {{VK_ESCAPE}}, G | P, "Program", "while the game plays: hold it", "holds the game"},
+    {Cmd::Options, "F1", {{VK_F1}}, F | G | P, "Program", "options", "opens this menu"},
     {Cmd::Editor, "F2", {{VK_F2}}, F, "Program", "the editor, or the picture alone", nullptr},
     {Cmd::PlayPlace, "P", {{'P'}}, G, "Program", "while the game plays: in the editor's picture, or alone in full screen",
      "moves the game between the editor and full screen"},
-    {Cmd::Panel, "Tab", {{VK_TAB}}, G, "Program", "the card of the game's controls, while it plays", "hides the card"},
+    {Cmd::Panel, "Tab", {{VK_TAB}}, G | P, "Program", "the card of the game's controls, while it plays", "hides the card"},
     {Cmd::Open, "O", {{'O'}}, F, "Program", "open a snapshot", nullptr},
     {Cmd::OpenProject, "Ctrl+O", {{'O', Ctrl}}, F, "Program", "open a project: a game's folder", nullptr},
 };
@@ -71,13 +71,13 @@ int count(uint8_t mods) { return ((mods & Ctrl) ? 1 : 0) + ((mods & Shift) ? 1 :
 
 std::span<const Command> commands() { return COMMANDS; }
 
-const Command* find(unsigned vk, bool ctrl, bool shift, bool playing) {
+const Command* find(unsigned vk, bool ctrl, bool shift, bool playing, bool player) {
     const uint8_t held = uint8_t((ctrl ? Ctrl : 0) | (shift ? Shift : 0));
     const uint8_t when = playing ? Game : Frame;
     const Command* best = nullptr;
     int best_mods = -1;
     for (const Command& c : COMMANDS) {
-        if (!(c.flags & when)) continue;
+        if (!(c.flags & when) || (player && !(c.flags & Player))) continue;
         for (const Binding& b : c.binding) {
             if (b.vk == 0 || b.vk != vk || (b.mods & held) != b.mods) continue;
             if (count(b.mods) > best_mods) best = &c, best_mods = count(b.mods);

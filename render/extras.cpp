@@ -149,6 +149,11 @@ bool traces_shadows(const Extras& extras, bool ray_queries) { return extras.shad
 ExtraLevels levels_of(const Extras& e, const Look& look) {
     ExtraLevels l;
     l.haze = e.haze ? 1.0f : 0.0f;
+    l.haze_most = std::clamp(look.haze_most, 0.0f, 1.0f);
+    l.haze_start = std::clamp(look.haze_start, 0.0f, 1.0f);
+    l.haze_reach = std::clamp(look.haze_reach, 0.05f, 4.0f);
+    l.haze_sky = std::clamp(look.haze_sky, 0.0f, 1.0f);
+    l.haze_backdrop = std::clamp(look.haze_backdrop, 0.0f, 1.0f);
     l.bloom = BLOOM[std::clamp(e.bloom, 0, int(std::size(BLOOM)) - 1)];
     l.occlusion = e.occlusion ? 1.0f : 0.0f;
     l.shadows = e.shadows ? 1.0f : 0.0f;
@@ -249,12 +254,21 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float RELIEF_REACH = %.1ff;\n\n"
                "// SATURATION: the colour saturation a player starts with (1: as the game drew it)\n"
                "constexpr float SATURATION = %.2ff;\n\n"
+               "// HAZE_MOST, HAZE_START, HAZE_REACH: distance haze: how much of its colour the farthest scenery takes; where it starts and\n"
+               "// how far past that it is most of the way there, in shares of the farthest scenery (less: nearer)\n"
+               "constexpr float HAZE_MOST = %.2ff;\n"
+               "constexpr float HAZE_START = %.2ff;\n"
+               "constexpr float HAZE_REACH = %.2ff;\n\n"
+               "// HAZE_SKY, HAZE_BACKDROP: distance haze: how much of its colour is the picture's behind the world, and how much of it that picture takes\n"
+               "constexpr float HAZE_SKY = %.2ff;\n"
+               "constexpr float HAZE_BACKDROP = %.2ff;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
             look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false",
             look.ao_rays, look.shadow_rays, look.ao_share, look.ao_most, look.ao_traced_cap ? "true" : "false",
-            look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation);
+            look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation,
+            look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop);
     return fclose(f) == 0;
 }
 

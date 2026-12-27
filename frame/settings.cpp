@@ -55,6 +55,7 @@ bool Setting::takes(int v) const {
     case Kind::Key: return (v >= 0 && v <= 255) || !input_device(v).empty();
     case Kind::PadInput: return v >= -1 && v < Pad::INPUTS;
     case Kind::Kept: return true;
+    case Kind::Page: return false;
     }
     return false;
 }
@@ -67,6 +68,7 @@ std::string Setting::text() const {
     case Kind::Key: return value == none() ? "none" : input_label(value);
     case Kind::PadInput: return value == none() ? "none" : pad_input_name(value);
     case Kind::Kept: return std::to_string(value);
+    case Kind::Page: return unit;
     }
     return {};
 }
@@ -511,10 +513,19 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
     settings_ = std::move(settings);
     taken_ = std::move(taken);
     pages_.clear();
+    std::erase_if(settings_, [&](const Setting& s) {
+        return s.kind == Setting::Kind::Page && std::find(own.begin(), own.end(), s.opens) == own.end() &&
+               std::none_of(settings_.begin(), settings_.end(), [&](const Setting& o) { return o.group == s.opens && o.kind != Setting::Kind::Kept && o.kind != Setting::Kind::Page; });
+    });
     for (const Setting& s : settings_)
         if (s.kind != Setting::Kind::Kept && std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
     own_ = int(own.size());
     for (std::string& name : own) pages_.push_back(std::move(name));
+    // Which page each is under: the one with the row that opens it
+    parents_.assign(pages_.size(), -1);
+    for (const Setting& s : settings_)
+        if (s.kind == Setting::Kind::Page)
+            parents_[size_t(std::find(pages_.begin(), pages_.end(), s.opens) - pages_.begin())] = int(std::find(pages_.begin(), pages_.end(), s.group) - pages_.begin());
     rows_.clear();
     prompt_ = Prompt{};
     row_ = -1, choice_ = 0;
@@ -526,9 +537,7 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
     // (what is held as it opens is not a press)
     for (bool& b : trigger_was_) b = true;
     for (bool& b : stick_was_) b = true;
-    page_ = 0;
-    chosen_ = -1;
-    turn(0);
+    show(int(std::find(parents_.begin(), parents_.end(), -1) - parents_.begin()));
 }
 
 void Menu::close() {
@@ -577,13 +586,22 @@ void Menu::change(int i, int value) {
     if (std::find(changed_.begin(), changed_.end(), s.id) == changed_.end()) changed_.push_back(s.id);
 }
 
-// A page further (0: the one in hand again), its first setting that can be changed chosen
+// The page further that way among those under the same one
 void Menu::turn(int dir) {
+    const int n = int(pages_.size());
+    for (int i = 1, to = page_; i <= n; i++) {
+        to = ((to + dir) % n + n) % n;
+        if (parents_[size_t(to)] == parents_[size_t(page_)]) return show(to);
+    }
+}
+
+// A page, its first setting that can be changed chosen
+void Menu::show(int page) {
     listening_ = false;
     chosen_ = -1;
-    if (pages_.empty()) return;
-    const int n = int(pages_.size());
-    page_ = ((page_ + dir) % n + n) % n;
+    page_ = 0;
+    if (page < 0 || page >= int(pages_.size())) return;
+    page_ = page;
     rows_.clear();   // (the game's own page: its rows come the next time the game is read)
     row_ = -1;
     for (int i : listed())
@@ -593,15 +611,31 @@ void Menu::turn(int dir) {
         }
 }
 
-// The next of the page's settings that can be changed, round and round
+// The page's settings that can be changed, a row at a time
+std::vector<std::vector<int>> Menu::grid() const {
+    std::vector<std::vector<int>> rows;
+    for (int i : listed()) {
+        const Setting& s = settings_[size_t(i)];
+        if (s.fixed) continue;
+        if (rows.empty() || !s.beside) rows.emplace_back();
+        rows.back().push_back(i);
+    }
+    return rows;
+}
+
+// The next row of them, round and round, as far along it as this one is along its own
 void Menu::move(int dir) {
-    std::vector<int> can;
-    for (int i : listed())
-        if (!settings_[size_t(i)].fixed) can.push_back(i);
-    if (can.empty()) return;
-    const int n = int(can.size());
-    const int at = int(std::find(can.begin(), can.end(), chosen_) - can.begin());
-    chosen_ = can[size_t(((at >= n ? 0 : at + dir) % n + n) % n)];
+    const std::vector<std::vector<int>> rows = grid();
+    if (rows.empty()) return;
+    const int n = int(rows.size());
+    for (int r = 0; r < n; r++)
+        for (size_t c = 0; c < rows[size_t(r)].size(); c++)
+            if (rows[size_t(r)][c] == chosen_) {
+                const std::vector<int>& to = rows[size_t((r + dir + n) % n)];
+                chosen_ = to[std::min(c, to.size() - 1)];
+                return;
+            }
+    chosen_ = rows[0][0];
 }
 
 void Menu::step(int dir) {
@@ -611,7 +645,29 @@ void Menu::step(int dir) {
     case Setting::Kind::Switch: change(chosen_, dir > 0 ? 1 : 0); break;
     case Setting::Kind::Choice: change(chosen_, std::clamp(s.value + dir, 0, std::max(0, int(s.choices.size()) - 1))); break;
     case Setting::Kind::Level: change(chosen_, std::clamp(s.value + dir * s.step, s.least, s.most)); break;
+    case Setting::Kind::Key: case Setting::Kind::PadInput:   // (the row's other one)
+        for (const std::vector<int>& row : grid())
+            if (const auto at = std::find(row.begin(), row.end(), chosen_); at != row.end()) {
+                const int n = int(row.size());
+                chosen_ = row[size_t((int(at - row.begin()) + dir + n) % n)];
+                break;
+            }
+        break;
     default: break;
+    }
+}
+
+// The chosen one as it first is
+void Menu::reset() {
+    if (chosen_ < 0) return;
+    const Setting& s = settings_[size_t(chosen_)];
+    if (s.kind == Setting::Kind::Page) return;
+    if (s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) {
+        listening_ = true;
+        heard(s.initial);
+        listening_ = false;
+    } else {
+        change(chosen_, s.initial);
     }
 }
 
@@ -632,7 +688,7 @@ void Menu::key(Key k) {
         return;
     }
     if (const int page = own(); page >= 0 && k != Key::PrevPage && k != Key::NextPage && k != Key::Back) {
-        if (row_ < 0) return;
+        if (row_ < 0 || k == Key::ResetPage) return;
         const int n = int(rows_.size());
         if (k == Key::Up) row_ = (row_ + n - 1) % n;
         if (k == Key::Down) row_ = (row_ + 1) % n;
@@ -648,25 +704,36 @@ void Menu::key(Key k) {
     case Key::Right: step(1); break;
     case Key::PrevPage: turn(-1); break;
     case Key::NextPage: turn(1); break;
-    case Key::Back: close(); break;
+    case Key::Back: {
+        const int up = parent(page_);
+        if (up < 0) {
+            close();
+            break;
+        }
+        const std::string from = pages_[size_t(page_)];
+        show(up);
+        for (int i : listed())
+            if (settings_[size_t(i)].kind == Setting::Kind::Page && settings_[size_t(i)].opens == from) chosen_ = i;
+        break;
+    }
     case Key::Accept: {
         if (chosen_ < 0) break;
         const Setting& s = settings_[size_t(chosen_)];
         if (s.kind == Setting::Kind::Switch) change(chosen_, s.value ? 0 : 1);
         else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, (s.value + 1) % int(s.choices.size()));
         else if (s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) listening_ = true, listened_ = 0;
+        else if (s.kind == Setting::Kind::Page) show(int(std::find(pages_.begin(), pages_.end(), s.opens) - pages_.begin()));
         break;
     }
-    case Key::Reset:
-        if (chosen_ < 0) break;
-        if (const Setting& s = settings_[size_t(chosen_)]; s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) {
-            listening_ = true;
-            heard(s.initial);
-            listening_ = false;
-        } else {
-            change(chosen_, s.initial);
-        }
+    case Key::Reset: reset(); break;
+    case Key::ResetPage: {
+        const int was = chosen_;
+        for (int i : listed())
+            if (!settings_[size_t(i)].fixed) chosen_ = i, reset();
+        chosen_ = was;
+        note_.clear();
         break;
+    }
     }
 }
 
@@ -674,7 +741,7 @@ void Menu::go_to(int page) {
     if (!open_ || prompt_.on || page < 0 || page >= int(pages_.size())) return;
     by_pad_ = false;
     note_.clear();
-    turn(page - page_);
+    show(page);
 }
 
 void Menu::choose(int setting) {
@@ -776,6 +843,7 @@ void Menu::pad(const Pad& p) {
                    {Pad::RightShoulder, -1, Key::NextPage},
                    {Pad::West, -1, Key::Reset}};
     from_pad_ = true;
+    if (pad_resets_pages_ && p.pressed[Pad::North]) key(Key::ResetPage);
     for (const auto& k : KEYS_OF)
         if (p.pressed[k.button] || (k.stick >= 0 && went[k.stick])) key(k.key);
     // A accepts and B goes back, where the pad prints them: on a Nintendo pad

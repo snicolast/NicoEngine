@@ -83,6 +83,11 @@ unsigned GameTable::version() const { return game_ && game_->info ? game_->info-
 
 bool GameTable::uses(uint32_t module) const { return game_ && (game_->modules & module) != 0; }
 
+// (a member a game's table has from version 17 on)
+void GameTable::experience(int which) const {
+    if (version() >= 17 && game_->experience) game_->experience(which);
+}
+
 // (members a game's table has from version 3 on: a table of version 2 ends before them)
 int GameTable::weather() const {
     if (!game_ || version() < 3 || !game_->weather) return NICO_WEATHER_OWN;

@@ -1,8 +1,9 @@
 // The pages of the options in a game's own program (program.h), as its
-// players know them from the Nico games: Display, Graphics, Audio, Controls,
-// Guns, with headings inside. The engine's own options, and the settings'
-// file, keep the pages the settings come with (nico::Setting::group). No
-// window, no game.
+// players know them from the Nico games: Experience, Display, Graphics,
+// Audio, Controls, Guns, with headings inside, each setting by the name it
+// has there, and the players' keys and the guns' test opened from Guns. The
+// engine's own options, and the settings' file, keep the pages and the names
+// the settings come with (nico::Setting::group, label). No window, no game.
 #pragma once
 #include <algorithm>
 #include <cstring>
@@ -24,21 +25,42 @@ inline bool left_out(const char* without, const std::string& id) {
 }
 
 inline void player_pages(std::vector<nico::Setting>& settings) {
-    // A setting by its id, in the order shown...
-    struct Place { const char* what; const char* page; const char* section; };
+    using Kind = nico::Setting::Kind;
+    // The rows that open a page, wherever that page is one of the menu's
+    // (nico::Menu leaves out the others)
+    static constexpr struct { const char *id, *label, *opens, *text, *hint; } OPENS[] = {
+        {"open_gun_test", "Gun test", "Gun test", "Open...",
+         "Every mouse and light gun Windows sees, what each one is doing and which player it is. Fire each gun to make it player 1's or player 2's for good"},
+        {"open_keys_1", "Player 1 keys", "Player 1 keys", "Change...",
+         "Player 1's own keys to aim, shoot, reload, put a coin in and start: keys of the keyboard, a joystick's buttons (a light gun's in gamepad mode) "
+         "or a light gun's right, middle, 4 or 5 button. 5 and 1 always work too"},
+        {"open_keys_2", "Player 2 keys", "Player 2 keys", "Change...",
+         "Player 2's own keys to aim, shoot, reload, put a coin in and start: keys of the keyboard, a joystick's buttons (a light gun's in gamepad mode) "
+         "or a light gun's right, middle, 4 or 5 button. 6 and 2 always work too"},
+        {"open_keyboard", "Keyboard", "Keyboard", "Open...", "The cabinet's own keys: the coins, START, TEST and SERVICE"},
+    };
+    const bool guns = std::any_of(settings.begin(), settings.end(), [](const nico::Setting& s) { return s.group == "Player 1 keys"; });
+    for (const auto& o : OPENS) {
+        if (!guns && std::strcmp(o.id, "open_keyboard")) continue;   // (a game of no guns: its keys alone, under Controls)
+        nico::Setting& s = settings.emplace_back();
+        s.id = o.id, s.label = o.label, s.kind = Kind::Page, s.opens = o.opens, s.unit = o.text, s.hint = o.hint;
+        if (!guns) s.group = "Pad", s.hint = "The game's keys";
+    }
+    // A setting by its id, in the order shown (label: its name there, where it is another)...
+    struct Place { const char* what; const char* page; const char* section; const char* label = nullptr; };
     static constexpr Place BY_ID[] = {
-        {"experience", "Experience", ""},
-        {"widest_picture", "Display", "Screen"},
+        {"experience", "Experience", "Edition"},
+        {"widest_picture", "Display", "Screen", "Widescreen"},
         {"render_scale", "Display", "Screen"},
-        {"motion_smooth", "Display", "Frame rate"},
+        {"motion_smooth", "Display", "Screen", "Motion"},
         {"max_fps", "Display", "Frame rate"},
-        {"msaa", "Display", "Smoothing"},
+        {"msaa", "Display", "Smoothing", "Anti-aliasing"},
         {"dlss_model", "Display", "Smoothing"},
         {"fx_fxaa", "Display", "Smoothing"},
-        {"texture_filtering", "Display", "Smoothing"},
-        {"hd_textures", "Display", "Picture"},
-        {"hd_screen", "Display", "Picture"},
-        {"fx_saturation", "Display", "Picture"},
+        {"texture_filtering", "Display", "Smoothing", "Anisotropic filter"},
+        {"hd_textures", "Display", "Smoothing"},
+        {"hd_screen", "Display", "Smoothing", "HD text"},
+        {"fx_saturation", "Display", "Picture", "Color saturation"},
         {"fx_gamma", "Display", "Picture"},
         {"fx_sharpen", "Display", "Picture"},
         {"fx_sun", "Graphics", "Lighting"},
@@ -50,23 +72,42 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         {"fx_occlusion", "Graphics", "Lighting"},
         {"fx_bloom", "Graphics", "Lighting"},
         {"fx_rim", "Graphics", "Lighting"},
-        {"fx_torch", "Graphics", "Lighting"},
+        {"fx_torch", "Graphics", "Lighting", "Flashlight"},
         {"fx_ray_tracing", "Graphics", "Ray tracing"},
         {"fx_reflections", "Graphics", "Ray tracing"},
         {"fx_bounced_light", "Graphics", "Ray tracing"},
-        {"fx_night_sky", "Graphics", "Sky and air"},
-        {"fx_shafts", "Graphics", "Sky and air"},
-        {"fx_haze", "Graphics", "Sky and air"},
-        {"fx_soft_particles", "Graphics", "Sky and air"},
-        {"fx_weather", "Graphics", "Sky and air"},
-        {"fx_rain", "Graphics", "Sky and air"},
-        {"fx_lightning", "Graphics", "Sky and air"},
+        {"fx_night_sky", "Graphics", "Sky and weather"},
+        {"fx_weather", "Graphics", "Sky and weather"},
+        {"fx_shafts", "Graphics", "Sky and weather"},
+        {"fx_haze", "Graphics", "Sky and weather"},
+        {"fx_lightning", "Graphics", "Sky and weather"},
+        {"fx_rain", "Graphics", "Sky and weather"},
+        {"fx_soft_particles", "Graphics", "Sky and weather"},
+        {"volume", "Audio", "Volume", "Volume"},
+        {"pad_stick_speed", "Controls", "Gamepad"},
+        {"pad_stick_dead_zone", "Controls", "Gamepad"},
+        {"pad_stick_response", "Controls", "Gamepad"},
+        {"pad_gyro", "Controls", "Gamepad"},
+        {"pad_gyro_speed", "Controls", "Gamepad"},
+        {"pad_vibration", "Controls", "Gamepad"},
+        {"pad_trigger_vibration", "Controls", "Gamepad", "Trigger rumble"},
+        {"pad_aim_assist", "Controls", "Gamepad"},
+        {"button_prompts", "Controls", "Gamepad"},
+        {"second_mouse", "Guns", "Mice and guns"},
+        {"open_gun_test", "Guns", "Mice and guns"},
+        {"mouse_aim", "Guns", "Mice and guns"},
+        {"edge_reload", "Guns", "Mice and guns", "Reload off the picture"},
+        {"mouse_confine", "Guns", "Mice and guns", "Pointer kept in the window"},
+        {"open_keys_1", "Guns", "Keys and buttons"},
+        {"open_keys_2", "Guns", "Keys and buttons"},
+        {"open_keyboard", "Guns", "Keys and buttons"},
+        {"gun_border", "Guns", "Border"},
     };
     // ...and the rest by the page they come with, after those (a section of
     // their own stays; a page that is not here stays as it is, at the end)
     static constexpr Place BY_PAGE[] = {
-        {"Picture", "Display", "Picture"},  {"Effects", "Graphics", "Other"}, {"Sound", "Audio", ""},
-        {"Pad", "Controls", "Gamepad"},     {"Crosshair", "Controls", "Sight"},
+        {"Picture", "Display", "Picture"},  {"Effects", "Graphics", "Other"}, {"Sound", "Audio", "Sound"},
+        {"Pad", "Controls", "Gamepad"},     {"Crosshair", "Controls", "Sight"}, {"Buttons", "Controls", "Gamepad buttons"},
         {"Mouse", "Guns", "Mice and guns"}, {"Player 1 keys", "Player 1 keys", ""},
         {"Player 2 keys", "Player 2 keys", ""}, {"Keyboard", "Keyboard", ""},
     };
@@ -77,19 +118,46 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         size_t order = std::size(BY_ID) + std::size(BY_PAGE);
         bool found = false;
         for (size_t i = 0; i < std::size(BY_ID) && !found; i++)
-            if (s.id == BY_ID[i].what) s.group = BY_ID[i].page, s.section = BY_ID[i].section, order = i, found = true;
-        // (the buttons' names are the pad's)
-        const std::string page = s.id == "button_prompts" ? "Pad" : s.group;
+            if (s.id == BY_ID[i].what && (guns || s.kind != Kind::Page)) {
+                s.group = BY_ID[i].page, s.section = BY_ID[i].section, order = i, found = true;
+                if (BY_ID[i].label) s.label = BY_ID[i].label;
+            }
+        const std::string page = s.kind == Kind::PadInput ? "Buttons" : s.group;
         for (size_t i = 0; i < std::size(BY_PAGE) && !found; i++)
             if (page == BY_PAGE[i].what) {
                 s.group = BY_PAGE[i].page, order = std::size(BY_ID) + i, found = true;
                 if (s.section.empty()) s.section = BY_PAGE[i].section;
             }
+        // (what a switch turns between, by its names)
+        auto between = [&](const char* off, const char* on) { s.kind = Kind::Choice, s.choices = {off, on}; };
+        if (s.id == "motion_smooth") between("Original", "Smooth");
+        if (s.id == "second_mouse") between("Off", "Player 2");
+        if (s.id == "fx_torch") between("Original", "Modern");
+        if (s.id == "sight_hide") s.label = "Hide idle crosshair";
+        if (s.id == "sight_size") s.label = "Crosshair size";
         all.push_back({order, std::move(s)});
     }
-    std::stable_sort(all.begin(), all.end(), [](const At& a, const At& b) { return a.order < b.order; });
+    // (a page's settings together, the pages in this order, others after them)
+    auto place = [](const std::string& page) {
+        static constexpr const char* ORDER[] = {"Experience", "Display", "Graphics", "Audio", "Controls", "Guns", "Player 1 keys", "Player 2 keys", "Keyboard"};
+        return std::find(std::begin(ORDER), std::end(ORDER), page) - std::begin(ORDER);
+    };
+    std::stable_sort(all.begin(), all.end(), [&](const At& a, const At& b) {
+        const auto pa = place(a.s.group), pb = place(b.s.group);
+        return pa != pb ? pa < pb : a.order < b.order;
+    });
     settings.clear();
     for (At& a : all) settings.push_back(std::move(a.s));
+    // A control's other keys or buttons on its own row ("p1_shoot_also", "pad_fire_2")
+    auto control = [](const nico::Setting& s) {
+        for (const char* end : {"_also", "_2", "_3"})
+            if (const size_t n = std::strlen(end); s.id.size() > n && s.id.compare(s.id.size() - n, n, end) == 0) return s.id.substr(0, s.id.size() - n);
+        return s.id;
+    };
+    for (size_t i = 1; i < settings.size(); i++) {
+        nico::Setting &s = settings[i], &before = settings[i - 1];
+        s.beside = (s.kind == Kind::Key || s.kind == Kind::PadInput) && before.kind == s.kind && before.group == s.group && control(s) != s.id && control(before) == control(s);
+    }
 }
 
 }   // namespace viewer

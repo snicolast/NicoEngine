@@ -613,6 +613,19 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("With DLAA or DLSS: exact outlines where fog makes scenery the colour of the backdrop, for a second run of it");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
+    auto share = [&](const char* label, float& value, float least, float most) {
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+        if (ImGui::SliderFloat(label, &value, least, most, "%.2f")) scene_dirty_ = true;
+    };
+    share("Haze at most", look_.haze_most, 0.0f, 1.0f);
+    share("Haze from", look_.haze_start, 0.0f, 1.0f);
+    share("Haze reach", look_.haze_reach, 0.05f, 2.0f);
+    ImGui::TextDisabled("How much the farthest scenery takes; where it starts and how far past that it is nearly all there (1: the farthest scenery)");
+    share("Haze of the backdrop's colour", look_.haze_sky, 0.0f, 1.0f);
+    share("Haze over the backdrop", look_.haze_backdrop, 0.0f, 1.0f);
+    ImGui::TextDisabled("How much of its colour comes from the picture behind the world, and how much of it that picture takes, by the horizon");
+    if (!extras_.haze) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Distance haze is off in the Options (Effects): turn it on to see it");
+    ImGui::Separator();
     float relief_reach = look_.relief_reach;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Surface relief reach", &relief_reach, 10.0f, 1000.0f, "%.0f")) look_.relief_reach = relief_reach, scene_dirty_ = true;

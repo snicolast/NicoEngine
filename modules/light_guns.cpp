@@ -78,7 +78,7 @@ void each_setting(C& c, const Controls& first, F&& f) {
                 default: s.hint = who + "'s sight moves while it is held, as fast as a pad's stick (Stick speed)"; break;
                 }
                 s.hint += ". A key, a joystick's button (a light gun's in gamepad mode) or a mouse's or light gun's right, middle, 4 or 5 button "
-                          "(a right or middle one then reloads that gun no more): choose the row and press it. Kept in controls.ini, as Virtua Cop 2 keeps them";
+                          "(a right or middle one then reloads that gun no more): choose the row and press it. Kept in controls.ini";
                 f(std::move(s), &c.key[p][a][k]);
             }
     Setting mouse = setting("mouse_aim", "Mouse", "Mouse gun", Setting::Kind::Switch, c.mouse, first.mouse);

@@ -413,6 +413,10 @@ static void test_extras() {
         soft.ao_rays = 6, soft.shadow_rays = 4;
         soft.ao_share = 0.04f, soft.ao_most = 12.0f, soft.ao_traced_cap = true, soft.ao_with_world = false;
         soft.relief_reach = 300.0f, soft.saturation = 0.8f;
+        soft.haze_most = 0.5f, soft.haze_start = 0.04f, soft.haze_reach = 0.0f, soft.haze_sky = 0.6f, soft.haze_backdrop = 0.35f;
+        CHECK(levels_of(none).haze_most == 0.4f && levels_of(none).haze_start == 0.1f && levels_of(none).haze_reach == 0.5f && levels_of(none).haze_sky == 0.3f &&
+              levels_of(none).haze_backdrop == 0);   // (as it was before a game could say)
+        CHECK(levels_of(none, soft).haze_most == 0.5f && levels_of(none, soft).haze_reach == 0.05f && levels_of(none, soft).haze_backdrop == 0.35f && levels_of(none, soft).haze == 0);
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
@@ -468,6 +472,8 @@ static void test_extras() {
         CHECK(text.find("constexpr float AO_SHARE = 0.040f;") != std::string::npos && text.find("constexpr float AO_MOST = 12.0f;") != std::string::npos &&
               text.find("constexpr bool AO_TRACED_CAP = true;") != std::string::npos && text.find("constexpr bool AO_WITH_WORLD = false;") != std::string::npos);
         CHECK(text.find("constexpr float RELIEF_REACH = 300.0f;") != std::string::npos && text.find("constexpr float SATURATION = 0.80f;") != std::string::npos);
+        CHECK(text.find("constexpr float HAZE_MOST = 0.50f;") != std::string::npos && text.find("constexpr float HAZE_START = 0.04f;") != std::string::npos &&
+              text.find("constexpr float HAZE_SKY = 0.60f;") != std::string::npos && text.find("constexpr float HAZE_BACKDROP = 0.35f;") != std::string::npos);
         CHECK(text.find("constexpr int AO_RAYS = 6;") != std::string::npos && text.find("constexpr int SHADOW_RAYS = 4;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))

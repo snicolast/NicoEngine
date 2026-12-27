@@ -57,6 +57,7 @@ public:
     std::vector<WorldObject> objects() const override { return started_ && !stopped_ ? frames_.objects() : std::vector<WorldObject>{}; }
     std::vector<Sight> sights() const override { return started_ && !stopped_ ? table_.sights() : std::vector<Sight>{}; }
     float gun_border() const override { return started_ && !stopped_ ? table_.gun_border() : 0.0f; }
+    void experience(int which) override { table_.experience(which); }
     int weather() const override { return started_ && !stopped_ ? table_.weather() : -1; }
     void weather_heard(float rain, int strikes, int last_strike) override {
         if (started_ && !stopped_) table_.weather_heard(rain, strikes, last_strike);

@@ -887,7 +887,93 @@ void test_inputs() {
     CHECK(m.note().find("late") == std::string::npos);
 }
 
+// Pages opened from a row of another, a control's keys side by side, a page as at first
+void test_pages_under() {
+    using Key = Menu::Key;
+    using Kind = Setting::Kind;
+    auto opens = [](const char* group, const char* page) {
+        Setting s;
+        s.id = std::string("open_") + page, s.group = group, s.label = s.opens = page, s.kind = Kind::Page, s.unit = "Change...";
+        return s;
+    };
+    std::vector<Setting> all = {make("bright", "Picture", "Bright", Kind::Switch, 1), make("mouse", "Guns", "Mouse", Kind::Switch, 1),
+                                opens("Guns", "Test"), opens("Guns", "Keys 1"), opens("Guns", "Keys 2"), opens("Guns", "Nowhere")};
+    for (const char* page : {"Keys 1", "Keys 2"})
+        for (const char* id : {"up", "up_also", "down", "down_also", "menu"}) {
+            Setting s = make((std::string(page) + id).c_str(), page, id, Kind::Key, 0);
+            s.beside = std::string(id).find("_also") != std::string::npos;
+            all.push_back(s);
+        }
+    CHECK(!all[2].takes(0) && all[2].text() == "Change...");
+    Menu m;
+    m.open(all, {}, {"Test"});
+    CHECK(m.pages().size() == 5 && m.page() == 0 && m.parent(0) == -1 && m.parent(1) == -1 && m.parent(2) == 1 && m.parent(3) == 1 && m.parent(4) == 1 && m.parent(9) == -1);
+    CHECK(m.settings().size() == all.size() - 1);   // (a row for a page no one has is not there)
+    // The pages turned: only those under the same one
+    m.key(Key::NextPage);
+    CHECK(m.page() == 1);
+    m.key(Key::NextPage);
+    CHECK(m.page() == 0);
+    m.key(Key::PrevPage);
+    CHECK(m.page() == 1);
+    // A row that opens one, and back to it
+    m.key(Key::Down), m.key(Key::Down);
+    CHECK(m.settings()[size_t(m.chosen())].opens == "Keys 1");
+    m.key(Key::Left), m.key(Key::Right), m.key(Key::Reset);
+    CHECK(m.page() == 1 && m.take_changed().empty());
+    m.key(Key::Accept);
+    CHECK(m.page() == 2 && m.settings()[size_t(m.chosen())].id == "Keys 1up");
+    m.key(Key::NextPage);
+    CHECK(m.page() == 3);
+    m.key(Key::Back);
+    CHECK(m.is_open() && m.page() == 1 && m.settings()[size_t(m.chosen())].opens == "Keys 2");
+    // The game's own page the same
+    m.key(Key::Up), m.key(Key::Up), m.key(Key::Accept);
+    CHECK(m.own() == 0);
+    m.key(Key::ResetPage);
+    CHECK(m.take_asks().empty());
+    m.key(Key::Back);
+    CHECK(m.page() == 1 && m.settings()[size_t(m.chosen())].opens == "Test");
+    m.go_to(2);   // (the pointer)
+    CHECK(m.page() == 2);
+    // Side by side: along the row and round it; down keeps the column where there is one
+    auto at = [&](const char* id) { return m.settings()[size_t(m.chosen())].id == std::string("Keys 1") + id; };
+    m.key(Key::Right);
+    CHECK(at("up_also"));
+    m.key(Key::Down);
+    CHECK(at("down_also"));
+    m.key(Key::Down);
+    CHECK(at("menu"));
+    m.key(Key::Right);
+    CHECK(at("menu"));
+    m.key(Key::Down);
+    CHECK(at("up"));
+    m.key(Key::Left);
+    CHECK(at("up_also"));
+    // The whole page as at first, the chosen one still chosen
+    m.key(Key::Accept), m.heard('A');
+    m.key(Key::Down), m.key(Key::Accept), m.heard('B');
+    CHECK(of(m, "Keys 1up_also").value == 'A' && of(m, "Keys 1down_also").value == 'B');
+    m.take_changed();
+    Pad pad;
+    pad.connected = true, pad.pressed[Pad::North] = true;
+    m.pad(pad);   // (a pad's: only where whoever shows the menu says so)
+    CHECK(m.take_changed().empty());
+    m.pad_resets_pages(true);
+    m.pad(pad);
+    CHECK(m.take_changed().size() == 2 && of(m, "Keys 1up_also").value == 0 && of(m, "Keys 1down_also").value == 0 && at("down_also") && m.note().empty());
+    m.key(Key::Back), m.key(Key::Back);
+    CHECK(!m.is_open());
+    // A line about each choice
+    Setting s = make("which", "Picture", "Which", Kind::Choice, 1);
+    s.choices = {"One", "Two"}, s.hint = "both";
+    CHECK(s.about() == "both");
+    s.hints = {"first", "second"};
+    CHECK(s.about() == "second");
+}
+
 int main() {
+    test_pages_under();
     test_inputs();
     test_kept();
     test_values();

@@ -115,6 +115,10 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // (R3DScene::casters: a cockpit): x 1 = their sun shadows traced through
     // them (RT_FIXED), y how much their traced occlusion darkens them
     vec4 fixed_things;
+    // The distance haze as the game has it (R3DRenderer::set_haze_look): x the
+    // most of it the scenery takes, y how fast it gets there with the distance
+    // (in farthest sceneries), z how much of it the 2D layer behind takes
+    vec4 haze_look;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 
@@ -247,7 +251,7 @@ vec3 distance_haze(vec3 c, vec3 view_point, float game_fog) {
     float d = length(view_point);
     float far = atm.range.y;
     // Tint and desaturation grow steadily with distance, past the near scenery
-    float k = atm.haze.a * 0.4 * (1.0 - exp(-2.0 * max(d - atm.range.x, 0.0) / far));
+    float k = atm.haze.a * atm.haze_look.x * (1.0 - exp(-atm.haze_look.y * max(d - atm.range.x, 0.0) / far));
     // Where the game's fog already hides the scenery the haze adds nothing:
     // a fully fogged surface keeps the fog colour, like the fogged sky behind
     // it, so far scenery the game moves around (the T-Rex chase loops the
@@ -269,6 +273,18 @@ vec3 distance_haze(vec3 c, vec3 view_point, float game_fog) {
     return c;
 }
 
+// The same air before the 2D layer behind the world, seen that way (view
+// space): the far scenery painted on it by the horizon and below, and none of
+// the sky above. A game whose own is calibrated so (haze_look.z)
+vec3 backdrop_haze(vec3 c, vec3 dir_view) {
+    float k = atm.haze.a * atm.haze_look.z;
+    if (k <= 0.0) return c;
+    float up = dot(normalize(dir_view), normalize(atm.axes[1].xyz));
+    k *= 1.0 - smoothstep(0.02, 0.35, up);
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), atm.range.z * k);
+    return mix(c, atm.haze.rgb, k);
+}
+
 #ifdef ATMOSPHERE_BACKDROP
 // Scenery that has just appeared in the distance (R3D_APPEARS; appear: 1
 // when it does, falling to 0) fades in from what the game drew behind it,
@@ -284,7 +300,7 @@ vec3 haze_appears(vec3 c, vec3 view_point, float appear) {
     // The back layer is drawn 440 pixels wider on each side (screen_2d.h, BACK_MARGIN)
     vec2 q = vec2((x * 496.0 + 440.0) / 1376.0, p.y);
     vec4 b = inside && q.x > 0.0 && q.x < 1.0 ? texture(layer2d_back, q) : vec4(0.0);
-    vec3 behind = b.a > 0.5 ? scroll_fog(b.rgb / b.a, p, mist_light(view_point) + lightning_glow(view_point)) : atm.haze.rgb;
+    vec3 behind = b.a > 0.5 ? scroll_fog(backdrop_haze(b.rgb / b.a, view_point), p, mist_light(view_point) + lightning_glow(view_point)) : atm.haze.rgb;
     return mix(c, behind, fade);
 }
 #endif

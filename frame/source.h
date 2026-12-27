@@ -129,6 +129,18 @@ struct Look {
     // The colour saturation a player starts with (Colour saturation: 1 as
     // the game drew it)
     float saturation = 1.0f;
+    // Distance haze: how much of the haze's colour the farthest scenery takes
+    // (0 to 1), where it starts, and how far past that it is most of the way
+    // there (both in shares of the farthest scenery: less, nearer)
+    float haze_most = 0.4f;
+    float haze_start = 0.1f;
+    float haze_reach = 0.5f;
+    // ... how much of its colour is that of the picture behind the world by
+    // the horizon (the rest a pale haze), and how much of the haze that
+    // picture takes itself, most at the horizon and none high in the sky (a
+    // game whose far scenery stands before a painted one, which stayed clear)
+    float haze_sky = 0.3f;
+    float haze_backdrop = 0.0f;
     bool operator==(const Look&) const = default;
 };
 
@@ -216,6 +228,10 @@ public:
     // cabinet's settings and records) goes to `save_dir`, made if missing.
     // false with the reason in `error`: nothing was started
     virtual bool start(const std::string& data_dir, const std::string& save_dir, std::string& error) = 0;
+    // Which way the game is played (NICO_EXPERIENCE_*): the PC edition or the
+    // arcade game as it was. Before it starts, and whenever it changes; never
+    // said: the game decides
+    virtual void experience(int which) { (void)which; }
     // The game stands still, its sound too, until it is let go
     virtual void hold(bool on) = 0;
     // The gamepads and the other devices the game is played with besides the

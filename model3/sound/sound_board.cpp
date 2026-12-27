@@ -160,7 +160,10 @@ uint8_t SoundBoard::read8(uint32_t a) {
     case 0x3: return scsp_[1].read8(a & 0xFFFF);
     case 0x6: return program_[a & (program_.size() - 1)];
     default:
-        if (a >= 0x800000 && !samples_.empty()) return samples_[(a & 0x7FFFFF) % samples_.size()];
+        if (a >= 0x800000 && !samples_.empty()) {   // (8 MB at a time: the control register says which)
+            const uint32_t bank = ctrl_ & 0x10 ? 0x800000 : 0;
+            return samples_[(bank | (a & 0x7FFFFF)) % samples_.size()];
+        }
         return 0;
     }
 }
@@ -187,7 +190,7 @@ void SoundBoard::write8(uint32_t a, uint8_t v) {
     case 0x2: ram_[1][a & 0xFFFFF] = v; break;
     case 0x3: scsp_[1].write8(a & 0xFFFF, v); break;
     case 0x4:
-        if (a == 0x400001) ctrl_ = v;   // sample ROM bank (no effect with 8 MB of samples)
+        if (a == 0x400001) ctrl_ = v;   // bit 4: the sample ROM's bank (no effect with 8 MB of samples)
         break;
     default: break;
     }

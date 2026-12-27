@@ -10,7 +10,8 @@
 //   logo.png                   its logo; without one, its title in letters
 //   splash.mp4, splash.png     the splash (the picture where Windows cannot play the video)
 //   maker.png                  who made the program, small under the main menu
-//   music.mp3                  the main menu's music, played round and round
+//   music.mp3                  the main menu's music, played round and round; without one, a
+//                              tune out of the ROM (cmake/nico_menu_song.cmake), if it has it
 //   theme.ini                  the menus' colours and ribbon (docs/GAME_API.md)
 #include "viewer.h"
 
@@ -301,7 +302,8 @@ void Viewer::load_front() {
         }
         a.blurred = editor_.kept_picture(soft.data(), w, h);
     }
-    if (a.music.open(std::string(MENU_FOLDER) + "music.mp3", true)) a.music.set_volume(0);
+    const std::string of_rom = (args_.data_dir.empty() ? "data" : args_.data_dir) + "/menu_music.wav";
+    if (a.music.open(std::string(MENU_FOLDER) + "music.mp3", true) || a.music.open(of_rom, true)) a.music.set_volume(0);
 }
 
 // The splash begins. false: the game has none
@@ -672,7 +674,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         if (w * float(a.logo.h) / float(a.logo.w) > p.U(150)) w = p.U(150) * float(a.logo.w) / float(a.logo.h);
         // (beside the main menu's, of another size)
         const ImTextureRef logo = front_picture(a.small_logo.px.empty() ? (a.small_logo = a.logo, a.small_logo.made = {}, a.small_logo.made_w = 0, a.small_logo) : a.small_logo, w, h);
-        p.draw->AddImage(logo, p.at(p.w - mx - w, p.U(18)), p.at(p.w - mx, p.U(18) + h));
+        const float y = std::max(p.U(18), p.U(102) - std::round(h / 2));   // (level with the title and the line under it)
+        p.draw->AddImage(logo, p.at(p.w - mx - w, y), p.at(p.w - mx, y + h));
     }
 
     // The pages, the open one on a ribbon that glides there; BACK under them

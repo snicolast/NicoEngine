@@ -35,6 +35,11 @@ constexpr bool AO_TRACED_CAP = nico::Look{}.ao_traced_cap;
 constexpr bool AO_WITH_WORLD = nico::Look{}.ao_with_world;
 constexpr float RELIEF_REACH = nico::Look{}.relief_reach;
 constexpr float SATURATION = nico::Look{}.saturation;
+constexpr float HAZE_MOST = nico::Look{}.haze_most;
+constexpr float HAZE_START = nico::Look{}.haze_start;
+constexpr float HAZE_REACH = nico::Look{}.haze_reach;
+constexpr float HAZE_SKY = nico::Look{}.haze_sky;
+constexpr float HAZE_BACKDROP = nico::Look{}.haze_backdrop;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -62,6 +67,11 @@ constexpr bool ao_traced_cap = AO_TRACED_CAP;
 constexpr bool ao_with_world = AO_WITH_WORLD;
 constexpr float relief_reach = RELIEF_REACH;
 constexpr float saturation = SATURATION;
+constexpr float haze_most = HAZE_MOST;
+constexpr float haze_start = HAZE_START;
+constexpr float haze_reach = HAZE_REACH;
+constexpr float haze_sky = HAZE_SKY;
+constexpr float haze_backdrop = HAZE_BACKDROP;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -90,6 +100,11 @@ inline nico::Look game_look() {
     l.ao_with_world = look::as_read::ao_with_world;
     l.relief_reach = look::as_read::relief_reach;
     l.saturation = look::as_read::saturation;
+    l.haze_most = look::as_read::haze_most;
+    l.haze_start = look::as_read::haze_start;
+    l.haze_reach = look::as_read::haze_reach;
+    l.haze_sky = look::as_read::haze_sky;
+    l.haze_backdrop = look::as_read::haze_backdrop;
     return l;
 }
 #else

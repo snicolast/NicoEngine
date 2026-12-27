@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 15: what a game gives, which game gives it today, and how each piece
+version 17: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,21 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 17 adds: how it is played, and the distance haze's calibration
+
+- **Which of its experiences a game is played as** (`NicoGame::experience`,
+  `NICO_EXPERIENCE_PC`, `NICO_EXPERIENCE_ARCADE`): the game's own program
+  tells it before `start`, and again when the player changes it. A game may
+  go past what only a cabinet shows (its maker's logo) in the PC edition. The
+  engine's editor never tells: a game takes the arcade's until told.
+- **The distance haze as calibrated for the game** (`NicoLook`: `haze_most`,
+  `haze_start`, `haze_reach`, `haze_sky`, `haze_backdrop`; `src/video/look.h`):
+  how much of it the farthest scenery takes, from where and how soon, how
+  much of its colour is the picture's behind the world, and how much of it
+  that picture takes by the horizon. A game that gives none has it as before.
+
+`experience` ends `NicoGame`: a game of an older version is told nothing.
 
 ## What version 16 adds: scenery that comes into the distance
 
@@ -428,12 +443,14 @@ projects, snapshots or Mod, and none of their keys. Built with
 `-DNICO_PLAYER_DEBUG=ON` it also has the engine's own options (F1), the card
 of the keys (Tab), T and F7: for who develops the game, never for its players.
 
-The options are on the pages the Nico games' players know (Display, Graphics,
-Audio, Controls, Guns: `viewer/player_pages.h`). `WITHOUT`, optional, names the
+The options are on the pages the Nico games' players know (Experience, Display,
+Graphics, Audio, Controls, Guns: `viewer/player_pages.h`), in the order and by
+the names of The Lost World's. Each player's keys, the cabinet's own and Gun
+test are pages opened from rows of Guns. `WITHOUT`, optional, names the
 settings that do nothing in this game (`fx_car_probes`, where no car is marked
 as bodywork): they are not listed.
 
-Their first page, Experience, is how the game is played (`viewer/experience.h`):
+The first page, Experience, is how the game is played (`viewer/experience.h`):
 the PC edition, as above, or the arcade original, with no splash and no main
 menu (the game from its attract; Esc still pauses), in 4:3 and with nothing
 added to the picture. It changes at once, the game going on. Each keeps its own

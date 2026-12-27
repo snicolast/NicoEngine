@@ -109,6 +109,9 @@ struct AtmosphereUniform {
     // casters: a cockpit): x 1 = their sun shadows traced through them, y
     // how much their traced occlusion darkens them (0: none)
     float fixed_things[4];
+    // The distance haze as calibrated (set_haze_look): x the most of it the
+    // scenery takes, y how fast it gets there, z how much the 2D layer behind takes
+    float haze_look[4];
 };
 
 // The 3D pass's depth, with a stencil for the cars' patch (blob_)

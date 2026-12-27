@@ -794,6 +794,8 @@ void main() {
         // The original's scroll fog veils the 2D layers behind the 3D image
         vec2 ndc_view = p * 2.0 - 1.0;
         vec3 dir_view = vec3((ndc_view.x + atm.view.z) / atm.view.x, (ndc_view.y + atm.view.w) / atm.view.y, -1.0);
+        // (the distance haze over it first, for a game that asks for it)
+        if (atm.view.x != 0.0 && atm.view.y != 0.0 && back.a > 0.0) back.rgb = backdrop_haze(back.rgb / back.a, dir_view) * back.a;
         back.rgb = scroll_fog(back.rgb, p, atm.view.x != 0.0 && atm.view.y != 0.0 ? mist_light(dir_view) + lightning_glow(dir_view)
                                                                                : vec3(1.0));
         // The sky behind a game world gets the same exposure as the 3D image

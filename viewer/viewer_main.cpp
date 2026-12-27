@@ -411,10 +411,11 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     };
     if (viewer::PROGRAM.player) {
         Setting& which = add("experience", "Experience", Setting::Kind::Choice, int(experience_), 0,
-                             "PC edition: the main menu, and the picture with what is added to it. Arcade original: the game as it was, with no menu, straight "
-                             "to its attract (START plays, Esc pauses), in 4:3 and with nothing added. Each keeps its own picture; the sound, the controls "
-                             "and the guns are the same for both");
+                             "The game with a main menu and the new graphics, or as it was in the arcade");
         which.choices = {"PC edition", "Arcade original"};
+        const std::string kept = " Each experience keeps its own picture; the sound, the controls and the guns are the same for both";
+        which.hints = {"The PC version: the main menu, and the picture with the new graphics." + kept,
+                       "The arcade game as it was: no menu, straight to the attract, START (1 or a gamepad) to play, the original 4:3 look. Esc pauses." + kept};
     }
     page = "Picture", section = "Display";
     int width = 0;
@@ -580,6 +581,7 @@ void Viewer::set_experience(viewer::Experience e) {
     if (e == experience_) return;
     experience_ = e;
     front_.arcade = e == viewer::Experience::Arcade;
+    if (session_.running()) session_.running()->experience(front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
     for (const nico::Setting& s : own_settings()) {
         if (s.fixed || !viewer::of_the_look(s.id)) continue;
         if ((s.id == "msaa" && args_.msaa_given) || (s.id == "widest_picture" && args_.aspect_given)) continue;   // (--msaa, --aspect: for the whole run)
@@ -768,6 +770,7 @@ void Viewer::fill_menu() {
     if (front_.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "editor_size"; });
     if (viewer::PROGRAM.player) viewer::player_pages(settings);
     nico::Live* live = session_.live();
+    menu_.pad_resets_pages(front_.is_open());
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
 }
 
@@ -865,6 +868,7 @@ bool Viewer::menu_key(WPARAM vk, bool repeat) {
         else if (vk == VK_BACK || vk == VK_DELETE) menu_.key(Key::Reset);
         else if (vk == VK_PRIOR || vk == 'Q') menu_.key(Key::PrevPage);
         else if (vk == VK_NEXT || vk == 'E' || vk == VK_TAB) menu_.key(Key::NextPage);
+        else if (vk == 'R' && front_.is_open()) menu_.key(Key::ResetPage);
         else return true;
     }
     menu_done();
@@ -1212,6 +1216,7 @@ void Viewer::play() {
         // game's save folder: the game's own program keeps its settings and records
         CreateDirectoryA("save", nullptr);
         std::string error;
+        if (nico::Live* live = session_.live(); live && viewer::PROGRAM.player) live->experience(front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
         switch (session_.start(game_dir_, textures_dir_, renderer_.image_slots(), full_path(args_.data_dir.empty() ? "data" : args_.data_dir),
                                full_path(viewer::PROGRAM.save), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;

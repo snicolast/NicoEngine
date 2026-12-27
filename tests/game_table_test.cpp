@@ -163,6 +163,17 @@ const NicoGame STARTS_FOURTEEN = {&FOURTEEN_INFO, made_start, made_hold,        
                                   made_keys,      made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
                                   made_weather,   made_weather_heard, nullptr, 0, nullptr, nullptr, 0, nullptr, 0, STARTS, 5};
 
+// ... and one told how it is played (version 17), and the same of version 16
+int experience_told = -1;
+void made_experience(int which) { experience_told = which; }
+const NicoGame PLAYED_GAME = {&INFO,         made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                              made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                              made_weather,  made_weather_heard, nullptr, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, made_experience};
+const NicoGameInfo SIXTEEN_INFO = {16, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+const NicoGame PLAYED_SIXTEEN = {&SIXTEEN_INFO, made_start, made_hold,          made_shown,   made_stop,       NICO_MODULE_GUN, made_controls, made_needs,
+                                 made_keys,     made_setting_count, made_setting, made_set, made_switch_count, made_get_switch, made_set_switch, nullptr,
+                                 made_weather,  made_weather_heard, nullptr, 0, nullptr, nullptr, 0, nullptr, 0, nullptr, 0, made_experience};
+
 // ---- The devices: pads made up by hand, and what shook ---------------------
 class Pads final : public nico::Devices {
 public:
@@ -676,6 +687,14 @@ void test_menu() {
     CHECK(!find(lever.settings(), "p1_menu") && lever.menu(&held) == 0);
 }
 
+void test_experience() {
+    GameTable(&PLAYED_GAME).experience(NICO_EXPERIENCE_ARCADE);
+    CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
+    GameTable(&PLAYED_SIXTEEN).experience(NICO_EXPERIENCE_PC);   // (its table ends before it)
+    GameTable(&GAME).experience(NICO_EXPERIENCE_PC);             // (it makes no difference to this one)
+    CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
+}
+
 int main() {
 #ifdef _WIN32
     WSADATA d;
@@ -690,6 +709,7 @@ int main() {
     test_gun_test();
     test_gun_outputs();
     test_menu();
+    test_experience();
     if (g_failed) return 1;
     printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback, MENU: all as expected\n");
     return 0;

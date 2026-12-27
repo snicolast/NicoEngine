@@ -353,7 +353,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
                 for (int i = 0; i < 3; i++) {
                     float sky = sum[i] / n;
                     sky += (u.scroll_fog[i] - sky) * u.scroll_fog[3];
-                    target[i] = 0.3f * sky + 0.7f * haze[i];
+                    target[i] = haze_sky_ * sky + (1.0f - haze_sky_) * haze[i];
                 }
         }
         for (int i = 0; i < 3; i++) target[i] += (weather_.sky[i] - target[i]) * overcast;   // a grey sky
@@ -361,7 +361,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         for (int i = 0; i < 3; i++) u.haze[i] = haze_color_[i];
         u.haze[3] = haze_strength_;
         u.range[1] = std::max(w->scenery_far, 50.0f);
-        u.range[0] = 0.1f * u.range[1];   // the tint starts past the near scenery
+        u.range[0] = haze_start_ * u.range[1];   // the tint starts past the near scenery
+        u.haze_look[0] = haze_most_, u.haze_look[1] = 1.0f / haze_reach_, u.haze_look[2] = haze_backdrop_;
         u.range[2] = 0.6f;          // desaturation
         u.range[3] = back_layer_extended() ? 1.0f : 0.0f;   // (haze_appears: where the 2D layer behind is)
         u.backdrop[2] = lay.game_x0 / lay.view_w;

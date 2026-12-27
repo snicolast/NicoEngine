@@ -27,6 +27,8 @@ struct Setting {
         PadInput,   // a pad's button or trigger (Pad::Input); -1: none
         Kept,       // a number the menu never lists, kept in the file for whoever sets it
                     // (a page of the game's own sets it: the guns picked on "Gun test")
+        Page,       // no value: a row that opens another page of the menu (`opens`), which is then under this
+                    // one's and not among the others (a player's keys, under Guns). Its text is `unit` ("Change...")
     };
     std::string id;      // its name in the file and to whoever it is set through: small letters, digits and '_'
     std::string group;   // the page of the menu it is on
@@ -38,8 +40,11 @@ struct Setting {
     int least = 0, most = 1, step = 1;   // (Level)
     std::string unit;                    // (Level) what follows the number: "%"
     std::vector<std::string> choices;    // (Choice)
+    std::string opens;                   // (Page) the page it opens: a group's, or one the game keeps by itself
+    bool beside = false;                 // listed on the row of the one before it: a control's second key beside its first
     bool fixed = false;   // listed and never changed: a key that is always that key, and so nothing else's
     std::string hint;     // a line about it, shown while it is the chosen one
+    std::vector<std::string> hints;   // (Choice) a line about each choice, in the place of `hint` (none: `hint`)
 
     // The value that means nothing is given to it (Key, PadInput)
     int none() const { return kind == Kind::PadInput ? -1 : 0; }
@@ -47,6 +52,8 @@ struct Setting {
     bool takes(int v) const;
     // Its value as a menu writes it: "on", "Medium", "70%", "Space", "RT"
     std::string text() const;
+    // The line about it as it is set now
+    const std::string& about() const { return value >= 0 && size_t(value) < hints.size() ? hints[size_t(value)] : hint; }
 };
 
 // A key's name by its code ("Space", "A", "Left", "F2"; one with no name: "key 255")
@@ -226,11 +233,12 @@ struct Ask {
 // the next one pressed
 class Menu {
 public:
-    enum class Key { Up, Down, Left, Right, Accept, Back, Reset, PrevPage, NextPage };
+    enum class Key { Up, Down, Left, Right, Accept, Back, Reset, PrevPage, NextPage, ResetPage };
 
     // Opens on the first page. `taken`: keys that no setting may have, each
     // with whose it is ("holds the game"). `own`: the names of the pages the
-    // game keeps by itself, which come after the settings'
+    // game keeps by itself, which come after the settings'. A setting that
+    // opens a page (Kind::Page) no one has is not listed
     void open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken = {}, std::vector<std::string> own = {});
     void close();
     bool is_open() const { return open_; }
@@ -238,6 +246,8 @@ public:
     const std::vector<Setting>& settings() const { return settings_; }
     const std::vector<std::string>& pages() const { return pages_; }
     int page() const { return page_; }
+    // The page one is under (it has the row that opens it: Setting::Kind::Page), -1: under none
+    int parent(int page) const { return page >= 0 && page < int(parents_.size()) ? parents_[size_t(page)] : -1; }
     // The settings of the page in hand (never a Kept one) and the chosen
     // one of them (-1: the page has none that can be changed), as places in
     // settings()
@@ -258,10 +268,13 @@ public:
     // What was asked of the game since the last call, in order
     std::vector<Ask> take_asks();
 
-    // Up and Down choose; Left and Right change a switch, a choice or a
-    // level; Accept changes a switch or a choice too, and makes a key or a
-    // pad's input listen; Reset gives the chosen one its first value; Back
-    // stops the listening, or closes the menu.
+    // Up and Down choose a row; Left and Right change a switch, a choice or a
+    // level, and go along a row of several (Setting::beside); Accept changes
+    // a switch or a choice too, makes a key or a pad's input listen, and
+    // opens a page; Reset gives the chosen one its first value, ResetPage
+    // every one of the page; PrevPage and NextPage go round the pages under
+    // the same one; Back stops the listening, goes to the page this one is
+    // under, or closes the menu.
     // On a page of the game's own: Up and Down choose a row, Left, Right and
     // Accept ask the game to change it, Reset to clear it. With the game's
     // window up: Left and Right choose among its choices, Accept answers,
@@ -292,10 +305,12 @@ public:
     void refuse(const std::string& why);
     // A pad as it is now, each time the devices are read: its cross and left
     // stick choose and change, South accepts, East goes back (the other way
-    // round on a Nintendo pad), West resets, the shoulders turn the pages;
+    // round on a Nintendo pad), West resets (North the whole page, where
+    // whoever shows the menu says so), the shoulders turn the pages;
     // listening for a pad's input, the first
     // button or trigger that goes down is it
     void pad(const Pad& p);
+    void pad_resets_pages(bool on) { pad_resets_pages_ = on; }
     // Who drives the menu: a pad, once it did something in it (then its
     // buttons are what the menu's help shows, in pad_style()), until a key
     // or the pointer does. `driven` says so as the menu opens (by a pad's
@@ -318,11 +333,15 @@ private:
     void step(int dir);
     void move(int dir);
     void turn(int dir);
+    void show(int page);
+    void reset();
+    std::vector<std::vector<int>> grid() const;
 
     bool open_ = false, listening_ = false;
     std::vector<Setting> settings_;
     std::vector<std::pair<int, std::string>> taken_;
     std::vector<std::string> pages_;
+    std::vector<int> parents_;   // of each page (parent())
     int own_ = 0;   // how many of the last pages are the game's own
     std::vector<Row> rows_;
     Prompt prompt_;
@@ -333,7 +352,7 @@ private:
     std::vector<std::string> changed_;
     std::string note_;
     bool trigger_was_[2] = {true, true}, stick_was_[4] = {true, true, true, true};
-    bool by_pad_ = false, from_pad_ = false;
+    bool by_pad_ = false, from_pad_ = false, pad_resets_pages_ = false;
 };
 
 }   // namespace nico

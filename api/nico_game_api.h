@@ -35,7 +35,9 @@
  * renderer's extras a game starts with (NicoGame::extras, NICO_EXTRAS_*).
  * Version 14 adds surface relief (NICO_TOUCH_RELIEF) and more of a game's
  * calibration (NicoLook: the occlusion by the size of its worlds, the
- * saturation a player starts with). A game says the version it
+ * saturation a player starts with). Version 17 adds which of its experiences
+ * a game is played as (NicoGame::experience) and the calibration of the
+ * distance haze (NicoLook). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -49,7 +51,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 16
+#define NICO_GAME_API_VERSION 17
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -600,6 +602,8 @@ typedef struct NicoLook {
     /* From version 14 (an older game's are the engine's own) */
     float ao_share, ao_most, relief_reach, saturation;
     int32_t ao_traced_cap, ao_with_world;
+    /* From version 17 (likewise) */
+    float haze_most, haze_start, haze_reach, haze_sky, haze_backdrop;
 } NicoLook;
 
 /* A thing the game places in its world by itself, from a table of its own
@@ -776,7 +780,18 @@ typedef struct NicoGame {
      * starts with the engine's crosshair Off) */
     const NicoSettingStart* setting_starts;
     size_t setting_start_count;
+    /* Which way it is played, from version 17 on (read only of a game whose
+     * NicoGameInfo::api_version is 17 or more; NULL: it makes no difference
+     * to the game): NICO_EXPERIENCE_*. Told by the game's own program before
+     * start, and again when the player changes it as the game runs; the
+     * engine's editor never does, and a game takes the arcade's until told */
+    void (*experience)(int which);
 } NicoGame;
+
+/* NicoGame::experience: the PC edition (a main menu; what a cabinet shows
+ * between games may be gone past), and the arcade game as it was */
+#define NICO_EXPERIENCE_PC 0
+#define NICO_EXPERIENCE_ARCADE 1
 
 /* The one name a game's module exports */
 typedef const NicoGame* (*NicoGameEntry)(void);

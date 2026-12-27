@@ -58,11 +58,12 @@ struct PageAbout {
     const char *page, *about;
 };
 constexpr PageAbout PAGES[] = {
-    {"Display", "The screen, the frame rate and how sharp the picture is"},
-    {"Graphics", "Light, shadows, ray tracing and the sky"},
-    {"Audio", "How loud the game is"},
-    {"Controls", "The gamepad, and the sight on the screen"},
-    {"Guns", "The mouse and the light guns"},
+    {"Experience", "PC edition or the arcade as it was"},
+    {"Display", "Screen, frame rate, picture"},
+    {"Graphics", "Lighting, ray tracing, weather"},
+    {"Audio", "Volume, sound"},
+    {"Controls", "Gamepad, sight"},
+    {"Guns", "Light guns, players' keys"},
     {"Player 1 keys", "Player 1's keys and buttons"},
     {"Player 2 keys", "Player 2's keys and buttons"},
     {"Keyboard", "The cabinet's keys, always the same"},
@@ -576,9 +577,16 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     // The title, where this is, and the logo
     const std::vector<std::string>& pages = menu_.pages();
     const std::string page = pages.empty() ? "" : pages[size_t(menu_.page())];
+    std::vector<int> tops;   // those in the column: the others are opened from one of their rows
+    for (int i = 0; i < int(pages.size()); i++)
+        if (menu_.parent(i) < 0) tops.push_back(i);
+    int top_page = menu_.page();
+    std::string where = page;
+    while (menu_.parent(top_page) >= 0) top_page = menu_.parent(top_page), where = pages[size_t(top_page)] + "  \u203A  " + where;
+    const int top_at = int(std::find(tops.begin(), tops.end(), top_page) - tops.begin());
     p.text(a.title, 80, over_game ? "SETTINGS" : "OPTIONS", mx, p.U(96), 0, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
     p.fill(mx + p.U(2), p.U(138), mx + p.U(74), p.U(143), ACCENT);
-    p.text(a.medium, 24, std::string(over_game ? "Pause  \u203A  Settings" : "Main menu  \u203A  Options") + "  \u203A  " + page, mx + p.U(92), p.U(140), 0, {PAGE_DIM, PAGE_DIM});
+    p.text(a.medium, 24, std::string(over_game ? "Pause  \u203A  Settings" : "Main menu  \u203A  Options") + "  \u203A  " + where, mx + p.U(92), p.U(140), 0, {PAGE_DIM, PAGE_DIM});
     if (!a.logo.px.empty()) {
         float w = p.U(wide ? 250 : 200), h = 0;
         if (w * float(a.logo.h) / float(a.logo.w) > p.U(150)) w = p.U(150) * float(a.logo.w) / float(a.logo.h);
@@ -588,18 +596,19 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     }
 
     // The pages, the open one on a ribbon that glides there; BACK under them
-    const float back_h = p.U(86), sec_h = std::min(p.U(92), (bottom - top - back_h) / float(std::max<size_t>(1, pages.size())));
+    const float back_h = p.U(86), sec_h = std::min(p.U(92), (bottom - top - back_h) / float(std::max<size_t>(1, tops.size())));
     const bool lines = sec_h >= p.U(80);   // (room for a line about each)
     const float name_px = lines ? 44.0f : std::min(40.0f, sec_h / p.u * 0.66f);
     auto glide = [&](float& at, float to, bool straight) { at = straight ? to : at + (to - at) * (1 - std::exp(-dt * 20)); return at; };
     {
-        const float h = sec_h - p.U(lines ? 8 : 4), y = glide(a.page_y, top + float(menu_.page()) * sec_h, a.opened);
+        const float h = sec_h - p.U(lines ? 8 : 4), y = glide(a.page_y, top + float(top_at) * sec_h, a.opened);
         const float slant = h * 0.3f;
         p.ribbon(mx - p.U(20) - slant / 2, y - p.U(lines ? 8 : 0), mx + rail_w, y - p.U(lines ? 8 : 0) + h, slant, 0.85f, 0.0f, p.U(10), p.U(8));
     }
-    for (int i = 0; i < int(pages.size()); i++) {
-        const float y = top + float(i) * sec_h - p.U(lines ? 8 : 0), h = sec_h - p.U(lines ? 8 : 4);
-        const bool is = i == menu_.page(), over = !asks && p.on(mx - p.U(20), y, mx + rail_w, y + h);
+    for (int k = 0; k < int(tops.size()); k++) {
+        const int i = tops[size_t(k)];
+        const float y = top + float(k) * sec_h - p.U(lines ? 8 : 0), h = sec_h - p.U(lines ? 8 : 4);
+        const bool is = i == top_page, over = !asks && p.on(mx - p.U(20), y, mx + rail_w, y + h);
         const float mid = lines ? y + p.U(32) : y + h / 2;
         if (over && !is) p.across(mx - p.U(20), y, mx + rail_w, y + h, 0xFFFFFF, 0.08f, 0.0f);
         if (is) p.arrow(mx + p.U(8), mid, p.U(16), Pen::To::Right, POINTER, 0.95f);
@@ -608,10 +617,10 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         while (px > 20 && p.width(a.title, px, name) > rail_w - p.U(34)) px -= 1;
         p.text(a.title, px, name, mx + p.U(26), mid, 0, is ? Style{WHITE_TOP, WHITE_BOTTOM, INK, 2, 3} : Style{PAGE_DIM, PAGE_DIM, INK, 2});
         if (lines) p.text(a.prose, 17, about_page(pages[size_t(i)]), mx + p.U(28), y + p.U(65), 0, {is ? 0xDCD2BE : PAGE_FAINT, is ? 0xDCD2BE : PAGE_FAINT});
-        if (over && click && !is) menu_.go_to(i), changed = true;
+        if (over && click && i != menu_.page()) menu_.go_to(i), changed = true;
     }
     {
-        const float y = top + float(pages.size()) * sec_h + p.U(20), h = p.U(60);
+        const float y = top + float(tops.size()) * sec_h + p.U(20), h = p.U(60);
         const bool over = !asks && p.on(mx - p.U(20), y, mx + rail_w, y + h);
         if (over) p.ribbon(mx - p.U(20) - h * 0.15f, y, mx + rail_w, y + h, h * 0.3f, 0.85f, 0.0f, p.U(10), p.U(8));
         p.arrow(mx + p.U(20), y + h / 2, p.U(16), Pen::To::Left, over ? GOLD_BOTTOM : PAGE_DIM);
@@ -620,10 +629,16 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     }
 
     // The open page's rows, the settings' and those of a page of the game's own alike
+    struct Cell {   // one of a control's keys or buttons
+        int index;   // in the menu's settings
+        std::string value;
+        bool live = true;
+    };
     struct Line {
         int index;   // in the menu's settings, or in the page's rows
         std::string group, label, value, about;
-        bool live = true, arrows = false, binds = false;
+        bool live = true, arrows = false, binds = false, opens = false;
+        std::vector<Cell> cells;
         float bar = -1;   // 0..1: its value along a bar too (-1: none)
         const nico::Row* row = nullptr;
     };
@@ -634,7 +649,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         int marks = 0;
         for (size_t i = 0; i < menu_.rows().size(); i++) {
             const nico::Row& r = menu_.rows()[i];
-            Line l{int(i), r.group, r.label, r.value, r.hint};
+            Line l{int(i), r.group, capitals(r.label), capitals(r.value), r.hint};
             if (r.points) draw_mark(r, ++marks);   // (its label begins with its number)
             l.arrows = true, l.row = &r;
             if (int(i) == menu_.row()) chosen = int(list.size());
@@ -643,14 +658,18 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     } else {
         for (const int i : menu_.listed()) {
             const nico::Setting& s = menu_.settings()[size_t(i)];
-            Line l{i, s.section, s.label, s.text(), s.hint};
-            l.live = !s.fixed, l.binds = s.kind == Kind::Key || s.kind == Kind::PadInput, l.arrows = !s.fixed && !l.binds;
-            if (s.kind == Kind::Switch) l.value = s.value ? "On" : "Off";
-            if (s.kind == Kind::Level && s.most > s.least) l.bar = float(s.value - s.least) / float(s.most - s.least);
-            if (i == menu_.chosen()) {
-                chosen = int(list.size());
-                if (menu_.listening()) l.value = s.kind == Kind::Key ? "press a key or button" : "press a button";
+            const bool binds = s.kind == Kind::Key || s.kind == Kind::PadInput, is = i == menu_.chosen();
+            const std::string value = is && menu_.listening() ? "PRESS IT..." : capitals(s.text());
+            if (is) chosen = int(list.size()) - (binds && s.beside && !list.empty() ? 1 : 0);
+            if (binds && s.beside && !list.empty()) {   // (on its control's row)
+                list.back().cells.push_back({i, value, !s.fixed});
+                if (is) list.back().value = value, list.back().about = s.about();
+                continue;
             }
+            Line l{i, s.section, capitals(s.label), value, s.about()};
+            l.live = !s.fixed, l.binds = binds, l.opens = s.kind == Kind::Page, l.arrows = !s.fixed && !binds && !l.opens;
+            if (binds) l.cells.push_back({i, value, !s.fixed});
+            if (s.kind == Kind::Level && s.most > s.least) l.bar = float(s.value - s.least) / float(s.most - s.least);
             list.push_back(std::move(l));
         }
     }
@@ -693,6 +712,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     } else {
         a.row_y = -1;
     }
+    size_t across = 0;   // the most keys a control has here: a column each
+    for (const Line& l : list) across = std::max(across, l.cells.size());
     const Style gold{GOLD_TOP, GOLD_BOTTOM, EDGE, 2};
     const bool dragging = a.dragged >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     if (!dragging) a.dragged = -1;
@@ -703,7 +724,25 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         if (over && !is && l.live) p.across(rows_x0 - p.U(18), ry, rows_x1, ry + row_h, 0xFFFFFF, 0.06f, 0.02f);
         const uint32_t tone = l.live ? PAGE_TEXT : PAGE_FAINT;
         p.text(a.row, 30, l.label, rows_x0, mid, 0, is ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{tone, tone, 0, 0, l.live ? 2.0f : 0.0f});
-        float value_px = 30, value_right = right;
+        if (!l.cells.empty()) {   // (its keys, each in a box; the chosen one's lit)
+            const float cw = std::min(p.U(across > 2 ? 150 : 210), (right - rows_x0 - p.U(190)) / float(across));
+            for (size_t c = 0; c < l.cells.size(); c++) {
+                const Cell& cell = l.cells[c];
+                const float x0 = right - cw * float(across - c) + p.U(10), x1 = x0 + cw - p.U(10), y0 = ry + p.U(5), y1 = ry + row_h - p.U(5);
+                const bool at = cell.index == menu_.chosen(), listens = at && menu_.listening(), under = cell.live && !asks && p.on(x0, ry, x1, ry + row_h);
+                p.fill(x0, y0, x1, y1, 0, at ? 0.65f : 0.4f);
+                p.frame(x0, y0, x1, y1, std::max(1.0f, p.U(at ? 2 : 1)), listens ? HEARD : at || under ? GOLD_BOTTOM : PAGE_LINE);
+                const bool none = cell.value == "NONE";
+                const uint32_t ink_of = listens ? HEARD : !cell.live || none ? PAGE_FAINT : VALUE;
+                float px = 26;
+                while (px > 14 && p.width(a.row, px, cell.value) > x1 - x0 - p.U(12)) px -= 1;
+                p.text(a.row, px, cell.value, (x0 + x1) / 2, mid, 1, at && !listens ? gold : Style{ink_of, ink_of});
+                if (under && click) menu_.choose(cell.index), menu_.key(Key::Accept), a.seen = i, changed = true;
+            }
+            if (over && click && l.live && !changed) menu_.choose(l.index), a.seen = i, changed = true;
+            continue;
+        }
+        float value_px = 30, value_right = l.opens ? right - p.U(26) : right;
         if (l.row && (l.row->meter != nico::Row::Meter::None || l.row->fill >= 0)) {   // (what its control reads now, at the end)
             const nico::Row& r = *l.row;
             const float w = p.U(120), x0 = right - w, t = p.U(5);
@@ -716,9 +755,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         }
         const float most = value_right - rows_x0 - p.width(a.row, 30, l.label) - p.U(70);
         while (value_px > 18 && p.width(a.row, value_px, l.value) > most) value_px -= 1;
-        const bool listens = is && !own && menu_.listening();
-        const uint32_t vc = listens ? HEARD : l.live ? VALUE : PAGE_FAINT;
-        const Style vs = is && !listens ? gold : Style{vc, vc, 0, 0, l.live ? 2.0f : 0.0f};
+        const uint32_t vc = l.live ? VALUE : PAGE_FAINT;
+        const Style vs = is ? gold : Style{vc, vc, 0, 0, l.live ? 2.0f : 0.0f};
         const float value_w = p.text(a.row, value_px, l.value, value_right, mid, 2, vs);
         float value_x0 = value_right - value_w;
         if (l.bar >= 0) {
@@ -740,6 +778,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
                 continue;
             }
         }
+        if (l.opens) p.arrow(right - p.U(6), mid, p.U(14), Pen::To::Right, is ? GOLD_BOTTOM : VALUE);
         if (is && l.arrows) {
             p.arrow(value_x0 - p.U(20), mid, p.U(14), Pen::To::Left, GOLD_BOTTOM);
             p.arrow(value_right + p.U(13), mid, p.U(14), Pen::To::Right, GOLD_BOTTOM);
@@ -750,7 +789,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
             if (own) menu_.choose_row(l.index);
             else menu_.choose(l.index);
             a.seen = i, changed = true;
-            if (on_value && l.binds) menu_.key(Key::Accept);
+            if (l.opens) menu_.key(Key::Accept);
             else if (on_value && l.bar < 0) menu_.key(p.on(value_x0 - p.U(40), ry, value_x0 - p.U(4), ry + row_h) ? Key::Left : own ? Key::Accept : Key::Right);
         }
     }
@@ -768,7 +807,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         const Line* l = chosen >= 0 ? &list[size_t(chosen)] : nullptr;
         float py = top + p.U(36);
         p.text(a.medium, 20, capitals(l && !l->group.empty() && l->group.size() < 40 ? l->group : page), x, py, 0, {GROUP, GROUP});
-        const std::string name = l ? l->label : page;
+        const std::string name = l ? l->label : capitals(page);
         float px = 60;
         while (px > 30 && p.width(a.title, px, name) > inner) px -= 2;
         py += p.U(24 + px * 0.6f);
@@ -795,22 +834,31 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     p.fill(0, p.h - p.U(76), p.w, p.h, 0, 0.5f);
     p.fill(0, p.h - p.U(76), p.w, p.h - p.U(76) + std::max(1.0f, p.U(1)), PAGE_LINE);
     const float foot = p.h - p.U(38);
-    const bool binds = chosen >= 0 && list[size_t(chosen)].binds, pad = menu_.by_pad();
+    const bool binds = chosen >= 0 && list[size_t(chosen)].binds, opens = chosen >= 0 && list[size_t(chosen)].opens, pad = menu_.by_pad();
+    const bool several = binds && list[size_t(chosen)].cells.size() > 1;
     if (!menu_.note().empty()) {
         p.text(a.medium, 24, menu_.note(), mx, foot, 0, {WARN, WARN});
     } else if (menu_.listening()) {
         p.text(a.medium, 24, pad ? "Press the button it is to have" : "Press the key or the button it is to have.   Esc: it keeps what it had", mx, foot, 0, {HEARD, HEARD});
     } else {
         using nico::Pad;
-        float x = front_prompt(p, mx, foot, {Pad::Up}, "UP / DOWN", pad && !binds ? "SELECT / CHANGE" : "SELECT", pad);
-        if (binds) x = front_prompt(p, x, foot, {Pad::South}, "ENTER", "GIVE IT ANOTHER", pad);
-        else if (!pad) x = front_prompt(p, x, foot, {}, "LEFT / RIGHT", "CHANGE", pad);
+        float x = front_prompt(p, mx, foot, {Pad::Up}, "UP / DOWN", pad && !binds && !opens ? "SELECT / CHANGE" : "SELECT", pad);
+        if (several && !pad) x = front_prompt(p, x, foot, {}, "LEFT / RIGHT", "ITS OTHER KEY", pad);
+        if (binds) x = front_prompt(p, x, foot, {Pad::South}, "ENTER", "CHANGE", pad);
+        else if (opens) x = front_prompt(p, x, foot, {Pad::South}, "ENTER", "OPEN", pad);
+        else if (!pad && chosen >= 0) x = front_prompt(p, x, foot, {}, "LEFT / RIGHT", "CHANGE", pad);
         x = front_prompt(p, x, foot, {Pad::LeftShoulder, Pad::RightShoulder}, "Q / E", "SECTION", pad);
-        x = front_prompt(p, x, foot, {Pad::West}, "BACKSPACE", own ? "NONE" : "AS AT FIRST", pad);
+        const bool keys = binds && menu_.settings()[size_t(menu_.chosen())].kind == Kind::Key;
+        if (own || binds) x = front_prompt(p, x, foot, {Pad::West}, "DEL", own || keys ? "NONE" : "AS AT FIRST", pad);
+        if (!own && chosen >= 0) x = front_prompt(p, x, foot, {Pad::North}, "R", keys ? "NONE AT ALL" : "RESET TO DEFAULTS", pad);
         front_prompt(p, x, foot, {Pad::East}, "ESC", "BACK", pad);
     }
     if (asks) changed |= draw_front_prompt(p);
-    if (close) menu_.close(), changed = true;
+    if (close) {   // (as Esc: a page opened from another goes back to it)
+        if (menu_.listening()) menu_.key(Key::Back);
+        menu_.key(Key::Back);
+        changed = true;
+    }
     if (changed) menu_done();
 }
 

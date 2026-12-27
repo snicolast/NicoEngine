@@ -635,7 +635,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         for (size_t i = 0; i < menu_.rows().size(); i++) {
             const nico::Row& r = menu_.rows()[i];
             Line l{int(i), r.group, r.label, r.value, r.hint};
-            if (r.points) draw_mark(r, ++marks), l.label = std::to_string(marks) + "   " + l.label;
+            if (r.points) draw_mark(r, ++marks);   // (its label begins with its number)
             l.arrows = true, l.row = &r;
             if (int(i) == menu_.row()) chosen = int(list.size());
             list.push_back(std::move(l));

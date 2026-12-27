@@ -92,6 +92,20 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
 
+## What version 16 adds: scenery that comes into the distance
+
+- **Scenery that has just appeared** (`NICO_MAT_APPEARS_MASK` in a material's
+  flags; `nico::Material::appears`): how much of it is still dissolved into
+  what is behind it, 15 (wholly) falling to 0. With Distance haze on
+  (`fx_haze`) the renderer draws it so, out of the picture behind the world,
+  instead of letting it pop up as the game does. With it off nothing changes.
+  The board's adapter reads it from a game made with the Model 3 scene kit,
+  which knows what has come into the distance (`docs/MODEL3_SCENE.md`); a
+  game with a builder of its own declares `fade_in_of(const R3DVertex&)`, 0
+  to 1, beside its vertices.
+
+The bits are ones no material of an older version sets.
+
 ## What version 15 adds: the engine's settings as a game starts them
 
 - **A start of its own for the engine's settings** (`NicoGame::setting_starts`,

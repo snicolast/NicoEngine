@@ -52,6 +52,9 @@ enum : uint32_t {
                                // dissolved into the backdrop (255 = fully; distance haze)
 };
 
+// (asked by the adapter: how much of it is still dissolved, 0 to 1)
+inline float fade_in_of(const R3DVertex& x) { return float(x.flags >> R3D_FADE_IN_SHIFT) / 255.0f; }
+
 struct R3DViewport {
     int priority = 0;
     float x = 0, y = 0, w = 496, h = 384;   // native pixels, origin top-left

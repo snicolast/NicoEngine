@@ -70,7 +70,7 @@ enum : uint32_t {
     // the picture behind it: how much in the top 6 bits (63: wholly), which
     // it shares with R3D_LOD_FADE (one or the other). Drawn so while the
     // distance haze is on (atmosphere.glsl, haze_appears); a game's own
-    // builder says it (The Lost World's), no frame does yet
+    // builder says it (The Lost World's), or a frame (Material::appears)
     R3D_APPEARS = 1 << 19,
     R3D_APPEARS_SHIFT = 26,
     R3D_NO_SHADOW = 1 << 20,   // receives no sun shadows (the dust's particles)

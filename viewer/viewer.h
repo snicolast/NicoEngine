@@ -627,6 +627,8 @@ private:
     nico::RawMice mice_;         // every mouse read by itself (a second one as player 2's gun)
     // A place in the window (its client pixels) across and down the game's
     // own screen, as the pointer is given to a game; false: no picture yet
+    // (before the game's first frame, as a main menu may be: the screen the layout is made for)
+    float screen_tall() const { return base_.screen_h > 0 ? base_.screen_h : float(SCREEN_H); }
     bool to_game_screen(POINT at, float out[2]) const;
     void give_mice(bool in_front);
     std::vector<nico::Mouse> mice_now_;   // as give_mice last gave them (a player's key may be one mouse's button)

@@ -348,6 +348,7 @@ private:
         // The options: the page drawn last, its first row in sight, the chosen one, and a level being dragged
         int page_of = -1, scroll = 0, seen = -1, dragged = -1;
         int list_top = 0;   // the first value in sight of the open list
+        float list_t = 0;   // how far it is unfolded (1: whole)
         bool opened = true;
         float page_y = 0, row_y = -1;
     };
@@ -366,7 +367,7 @@ private:
     void draw_front_menu(const Pen& p, float dt);
     void draw_front_options(const Pen& p, float dt);
     bool draw_front_prompt(const Pen& p);
-    bool draw_front_list(const Pen& p, float x0, float y0, float x1, float bottom);
+    bool draw_front_list(const Pen& p, float dt);
     // The options or the frontend are up: the game has no controls and stands still
     bool in_menus() const { return menu_.is_open() || front_.is_open(); }
     // The editor is drawn: over a frame that is held or a snapshot's, and

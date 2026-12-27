@@ -18,6 +18,7 @@ struct Program {
     const char* title = "";    // the game's title, as its main menu writes it without a logo
     const char* credit = "";   // a line about the game's makers, at the foot of the main menu
     bool debug = false;        // with the engine's own options (F1), card (Tab) and keys, for who develops it
+    const char* without = "";  // the settings its game has no use for, not among its options: their ids, a space between each
 };
 
 extern const Program PROGRAM;

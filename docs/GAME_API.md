@@ -399,7 +399,8 @@ its editor. Its `CMakeLists.txt` includes
 engine, and calls
 
 ```cmake
-nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" CREDIT "<a line about its makers>")
+nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" CREDIT "<a line about its makers>"
+            WITHOUT <settings>)
 ```
 
 which makes `<target>.exe` in the game's folder. It opens the game of the
@@ -411,6 +412,11 @@ button, or a pad's two sticks). It has none of the editor: no panels,
 projects, snapshots or Mod, and none of their keys. Built with
 `-DNICO_PLAYER_DEBUG=ON` it also has the engine's own options (F1), the card
 of the keys (Tab), T and F7: for who develops the game, never for its players.
+
+The options are on the pages the Nico games' players know (Display, Graphics,
+Audio, Controls, Guns: `viewer/player_pages.h`). `WITHOUT`, optional, names the
+settings that do nothing in this game (`fx_car_probes`, where no car is marked
+as bodywork): they are not listed.
 
 The game gives the frontend its title, its credit line and what it has of
 these files in its `res/menu/`, all optional:

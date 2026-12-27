@@ -1,8 +1,10 @@
 // The frontend of a game's own program (viewer/frontend.h): its screens, its
-// keys, a pad's buttons and stick, and what each asks for. No window, no game.
+// keys, a pad's buttons and stick, and what each asks for; and the pages of
+// its options (viewer/player_pages.h). No window, no game.
 #include <cstdio>
 
 #include "frontend.h"
+#include "player_pages.h"
 
 static int g_failed = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
@@ -101,10 +103,45 @@ static void test_pad() {
     CHECK(f.row() == 1);
 }
 
+static void test_pages() {
+    std::vector<nico::Setting> all;
+    auto add = [&](const char* id, const char* page, const char* section) {
+        nico::Setting& s = all.emplace_back();
+        s.id = id, s.group = page, s.section = section;
+    };
+    add("widest_picture", "Picture", "Display");
+    add("shadow_map_quality", "Picture", "Quality");
+    add("button_prompts", "Menus", "");
+    add("fx_bloom", "Effects", "");
+    add("fx_sun", "Effects", "");
+    add("fx_gamma", "Effects", "");
+    add("fx_new", "Effects", "For this game");
+    add("telemetry", "Game", "");
+    add("volume", "Sound", "");
+    add("gun_border", "Mouse", "");
+    add("pad_coin", "Pad", "");
+    add("sight", "Crosshair", "");
+    viewer::player_pages(all);
+    const char* const expected[][3] = {
+        {"widest_picture", "Display", "Screen"}, {"fx_gamma", "Display", "Picture"},        {"fx_sun", "Graphics", "Lighting"},
+        {"shadow_map_quality", "Graphics", "Lighting"}, {"fx_bloom", "Graphics", "Lighting"}, {"fx_new", "Graphics", "For this game"},
+        {"volume", "Audio", ""}, {"button_prompts", "Controls", "Gamepad"}, {"pad_coin", "Controls", "Gamepad"},
+        {"sight", "Controls", "Sight"}, {"gun_border", "Guns", "Mice and guns"}, {"telemetry", "Game", ""}};
+    CHECK(all.size() == std::size(expected));
+    for (size_t i = 0; i < all.size() && i < std::size(expected); i++)
+        CHECK(all[i].id == expected[i][0] && all[i].group == expected[i][1] && all[i].section == expected[i][2]);
+
+    // What a game has no use for: whole ids only
+    CHECK(viewer::left_out("fx_rain fx_torch", "fx_rain") && viewer::left_out("fx_rain fx_torch", "fx_torch"));
+    CHECK(!viewer::left_out("fx_rainy my_fx_rain", "fx_rain") && !viewer::left_out("", "fx_rain") && !viewer::left_out("fx_rain", ""));
+    CHECK(viewer::left_out("fx_rainy fx_rain", "fx_rain"));
+}
+
 int main() {
     test_splash_and_play();
     test_pause();
     test_pad();
+    test_pages();
     if (g_failed) return printf("%d checks failed\n", g_failed), 1;
     printf("frontend: all checks passed\n");
     return 0;

@@ -31,12 +31,12 @@ struct Switch {
 };
 constexpr Switch SWITCHES[] = {
     {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
-    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under the cars and on the ground around things", false},
+    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under things and on the ground around them", false},
     {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight and deeper shade, as calibrated for the game", false},
-    {"fx_shadows", &Extras::shadows, "Sun shadows", "Cars, trees and scenery cast shadows away from the sun", false},
+    {"fx_shadows", &Extras::shadows, "Sun shadows", "The scenery and what moves in it cast shadows away from the sun", false},
     {"fx_car_probes", &Extras::car_probes, "Car light probes", "The cars darken in the shade of trees and stands and under roofs (with Sun shadows on)", false},
     {"fx_car_shadows", &Extras::car_shadows, "Car shadows", "The shadows of trees and scenery fall on the cars themselves (with Sun shadows on)", false},
-    {"fx_soft_particles", &Extras::soft, "Soft particles", "Dust, smoke and spray blend softly where they touch the ground and the cars", false},
+    {"fx_soft_particles", &Extras::soft, "Soft particles", "Dust, smoke and spray blend softly where they touch the ground and other things", false},
     {"fx_rim", &Extras::rim, "Rim light", "A soft edge of light on creatures, people and vehicles lifts them off the background", false},
     {"fx_torch", &Extras::torch, "Modern torch", "The night's spotlight as a modern torch: shaded, soft, its beam glowing in the air", false},
     {"fx_night_sky", &Extras::night_sky, "Night sky", "Faint moonlit clouds on a deep blue behind dark scenes the game leaves black", false},

@@ -50,6 +50,7 @@
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
+#include "player_pages.h"
 #include "program.h"
 #include "projects.h"
 #include "real3d_textures.h"
@@ -331,7 +332,7 @@ private:
         float music_level = 0;
         bool music_on = false;
         viewer::Frontend::Screen menu_of = viewer::Frontend::Screen::None;   // the menu drawn last
-        float about_open[8] = {}, band_y = 0, band_h = 0, loading_t = 0;
+        float about_open[8] = {}, band_y = 0, band_h = 0, loading_t = 0, menu_t = 0;
         // The options: the page drawn last, its first row in sight, the chosen one, and a level being dragged
         int page_of = -1, scroll = 0, seen = -1, dragged = -1;
         bool opened = true;
@@ -346,6 +347,7 @@ private:
     void draw_front(float dt);
     void draw_splash(const Pen& p, float dt);
     void draw_backdrop(const Pen& p, bool behind_page);
+    void shade_menu(const Pen& p);
     ImTextureRef front_picture(FrontArt::Source& s, float w, float& h);
     float front_prompt(const Pen& p, float x, float mid, std::initializer_list<int> pad, const char* key, const char* what, bool by_pad);
     void draw_front_menu(const Pen& p, float dt);

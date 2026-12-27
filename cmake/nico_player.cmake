@@ -5,7 +5,7 @@
 # compiles, links and starts.)
 #
 #   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">]
-#               [CREDIT <"line">] [OUTPUT <folder>])
+#               [CREDIT <"line">] [OUTPUT <folder>] [WITHOUT <setting>...])
 #
 # makes <target>.exe: the game alone, from the start, with a splash, a main
 # menu, its options and its pause menu (viewer/frontend_draw.cpp), drawn and
@@ -19,7 +19,9 @@
 # resource 1 is its icon. OUTPUT: where the program goes (default: the folder
 # of the CMakeLists.txt that calls it, the game's). TITLE: the game's title, as
 # its main menu writes it while the game has no logo (default: NAME). CREDIT: a
-# line about the game's makers at the menu's foot. The pictures, the splash and
+# line about the game's makers at the menu's foot. WITHOUT: the ids of the
+# settings that do nothing in this game (render/extras.cpp has the effects'),
+# which its options leave out. The pictures, the splash and
 # the music are the game's files in its res/menu/ (viewer/frontend_draw.cpp
 # lists them); it may have none of them.
 #
@@ -35,7 +37,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/nico_viewer.cmake")
 option(NICO_PLAYER_DEBUG "A game's own program with the engine's own options (F1) and keys, for its developers" OFF)
 
 function(nico_player target)
-    cmake_parse_arguments(P "" "NAME;RC;TITLE;CREDIT;OUTPUT" "" ${ARGN})
+    cmake_parse_arguments(P "" "NAME;RC;TITLE;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
     if(NOT P_NAME OR NOT P_RC)
         message(FATAL_ERROR "nico_player: ${target} needs a NAME and its resources (RC)")
     endif()
@@ -46,6 +48,7 @@ function(nico_player target)
     if(NICO_PLAYER_DEBUG)
         set(debug true)
     endif()
+    list(JOIN P_WITHOUT " " without)
     set(out ${CMAKE_CURRENT_SOURCE_DIR})
     if(P_OUTPUT)
         get_filename_component(out "${P_OUTPUT}" ABSOLUTE)
@@ -56,7 +59,7 @@ function(nico_player target)
 #include \"program.h\"
 
 const viewer::Program viewer::PROGRAM = {\"@P_NAME@\", \"@target@\", \"save\", \"save/pipeline_cache.bin\", true,
-                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@};
+                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@without@\"};
 ")
     # (its game is a module: none is compiled in)
     file(CONFIGURE OUTPUT ${work}/nico_games.h @ONLY CONTENT

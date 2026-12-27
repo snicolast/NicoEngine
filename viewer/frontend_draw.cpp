@@ -58,17 +58,16 @@ struct PageAbout {
     const char *page, *about;
 };
 constexpr PageAbout PAGES[] = {
-    {"Picture", "The window, the frame rate and how sharp the picture is"},
-    {"Effects", "Light, shadows, ray tracing and weather"},
-    {"Sound", "How loud the game is"},
+    {"Display", "The screen, the frame rate and how sharp the picture is"},
+    {"Graphics", "Light, shadows, ray tracing and the sky"},
+    {"Audio", "How loud the game is"},
+    {"Controls", "The gamepad, and the sight on the screen"},
+    {"Guns", "The mouse and the light guns"},
     {"Player 1 keys", "Player 1's keys and buttons"},
     {"Player 2 keys", "Player 2's keys and buttons"},
     {"Keyboard", "The cabinet's keys, always the same"},
-    {"Mouse", "The mouse and the light guns"},
-    {"Pad", "The gamepad's sticks, buttons and vibration"},
-    {"Crosshair", "The sight drawn where each gun points"},
     {"Gun test", "Which gun is each player's"},
-    {"Menus", "How the menus name the buttons"},
+    {"Menus", "How the menus look"},
 };
 const char* about_page(const std::string& page) {
     for (const PageAbout& p : PAGES)
@@ -381,6 +380,11 @@ void Viewer::draw_backdrop(const Pen& p, bool behind_page) {
         p.down(0, 0, p.w, p.h, 0x3A2A18, 0.0f, 0.55f);
     }
     if (behind_page) return p.fill(0, 0, p.w, p.h, 0, 0.3f);
+    shade_menu(p);
+}
+
+// Darker where a menu's column goes, and along the bottom
+void Viewer::shade_menu(const Pen& p) {
     p.across(p.w * 0.40f, 0, p.w * 0.64f, p.h, 0x040508, 0.0f, 0.6f);
     p.across(p.w * 0.64f, 0, p.w, p.h, 0x040508, 0.6f, 0.84f);
     p.down(0, p.h * 0.72f, p.w, p.h, 0, 0.0f, 0.6f);
@@ -422,41 +426,39 @@ float Viewer::front_prompt(const Pen& p, float x, float mid, std::initializer_li
     return x + p.text(art_.row, 22, what, x, mid, 0, {0xD8D0BC, 0xD8D0BC}) + p.U(34);
 }
 
-// The main menu (its column at the right, clear of the picture's subject) and
-// the pause menu (at the left, over the game darkened): the chosen entry on a
-// band of light, with a line about it under it
+// The main menu and the pause menu, the same column at the right (clear of the
+// picture's subject), the pause's over the game darkened and coming in from the
+// right, an entry after another, as Sega Rally 2's: the chosen entry on a band of
+// light, with a line about it under it
 void Viewer::draw_front_menu(const Pen& p, float dt) {
     using Screen = Frontend::Screen;
     FrontArt& a = art_;
     const bool pause = front_.screen() == Screen::Pause, loading = front_.screen() == Screen::Loading;
     const Style gold{GOLD_TOP, GOLD_BOTTOM, EDGE, 5, 5};
-    const float side = p.U(110), tx = pause ? side : p.w - side, column = p.U(720);
-    const int align = pause ? 0 : 2;
-    float y = 0;
-    if (pause) {
+    const float side = p.U(110), tx = p.w - side, column = p.U(720);
+    if (pause) {   // (the game that stands still, darker, and more under the column)
         p.fill(0, 0, p.w, p.h, 0, 0.5f);
-        p.across(0, 0, p.U(1100), p.h, 0, 0.75f, 0.0f);
-        p.text(a.title, 96, "PAUSED", tx, p.U(140), 0, gold);
-        y = p.U(290);
+        shade_menu(p);
+    }
+    // The logo above the column (or the title in letters), and what the program is
+    float y = p.h * 0.44f + p.U(40);
+    if (!a.logo.px.empty()) {
+        const float room = y - p.U(110);
+        float w = p.U(640), h = 0;
+        if (w * float(a.logo.h) / float(a.logo.w) > room) w = room * float(a.logo.w) / float(a.logo.h);
+        const ImTextureRef logo = front_picture(a.logo, w, h);
+        const float foot = y - p.U(100);   // (over the line, its right end the column's)
+        p.draw->AddImage(logo, p.at(tx - w, foot - h), p.at(tx, foot));
     } else {
-        // The logo above the column (or the title in letters), and what the program is
-        y = p.h * 0.44f + p.U(40);
-        if (!a.logo.px.empty()) {
-            const float room = y - p.U(110);
-            float w = p.U(520), h = 0;
-            if (w * float(a.logo.h) / float(a.logo.w) > room) w = room * float(a.logo.w) / float(a.logo.h);
-            const ImTextureRef logo = front_picture(a.logo, w, h);
-            const float cx = p.w - p.U(350), top = p.U(60) + (room - h) / 2;
-            p.draw->AddImage(logo, p.at(cx - w / 2, top), p.at(cx + w / 2, top + h));
-        } else {
-            float px = 150;
-            while (px > 60 && p.width(a.title, px, viewer::PROGRAM.title) > p.U(1000)) px -= 5;
-            p.text(a.title, px, viewer::PROGRAM.title, tx, y - p.U(170), 2, gold);
-        }
-        if (a.logo.px.empty() || *viewer::PROGRAM.credit) {
-            p.fill(tx - p.U(330), y - p.U(76), tx, y - p.U(76) + std::max(1.0f, p.U(2)), AMBER, 0.7f);
-            p.text(a.medium, 24, "AN UNOFFICIAL, FAN-MADE RECOMPILATION", tx, y - p.U(50), 2, {0xF0C890, 0xF0C890, 0, 0, 2});
-        }
+        float px = 150;
+        while (px > 60 && p.width(a.title, px, viewer::PROGRAM.title) > p.U(1000)) px -= 5;
+        p.text(a.title, px, viewer::PROGRAM.title, tx, y - p.U(170), 2, gold);
+    }
+    p.fill(tx - p.U(330), y - p.U(76), tx, y - p.U(76) + std::max(1.0f, p.U(2)), AMBER, 0.7f);
+    p.text(a.medium, 24, "AN UNOFFICIAL, FAN-MADE RECOMPILATION", tx, y - p.U(50), 2, {0xF0C890, 0xF0C890, 0, 0, 2});
+    if (pause) {
+        p.text(a.title, 64, "PAUSED", tx, y + p.U(24), 2, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
+        y += p.U(76);
     }
 
     // The entries (LOADING: PLAY alone, saying so)
@@ -465,10 +467,18 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     const int chosen = loading ? 0 : front_.row();
     const bool anew = a.menu_of != front_.screen();
     a.menu_of = front_.screen();
+    a.menu_t = anew ? 0 : a.menu_t + dt;
+    // How far to the right an entry still is
+    auto coming = [&](int i) {
+        constexpr float WAITS = 0.05f, EACH = 0.06f, LASTS = 0.4f;   // seconds
+        if (!pause) return 0.0f;
+        const float left = 1 - std::clamp((a.menu_t - WAITS - EACH * float(i)) / LASTS, 0.0f, 1.0f);
+        return left * left * left * left * left * p.U(820);
+    };
     float band_y = 0, band_h = 0, row_y[8] = {};
     for (size_t i = 0; i < entries.size(); i++) {
         const bool big = !pause && i == 0;
-        const float h = p.U(big ? 104 : pause ? 80 : 66);
+        const float h = p.U(big ? 104 : 66);
         float& open = a.about_open[i];
         const float target = int(i) == chosen ? 1.0f : 0.0f;
         open = anew ? target : open + (target - open) * (1 - std::exp(-dt * 16));
@@ -478,31 +488,24 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     }
     const float k = anew ? 1 : 1 - std::exp(-dt * 20);
     a.band_y += (band_y - a.band_y) * k, a.band_h += (band_h - a.band_h) * k;
-    if (pause) {
-        p.across(0, a.band_y, side + column, a.band_y + a.band_h, AMBER, 0.34f, 0.0f);
-        p.fill(0, a.band_y, p.U(8), a.band_y + a.band_h, AMBER);
-    } else {
-        p.across(tx - p.U(620), a.band_y, p.w, a.band_y + a.band_h, AMBER, 0.0f, 0.55f);
-        p.fill(p.w - p.U(13), a.band_y, p.w, a.band_y + a.band_h, AMBER, 0.75f);
-        p.fill(p.w - p.U(8), a.band_y, p.w, a.band_y + a.band_h, BLADE);
-    }
+    const float right = p.w + coming(chosen);
+    p.across(right - side - p.U(620), a.band_y, right, a.band_y + a.band_h, AMBER, 0.0f, 0.55f);
+    p.fill(right - p.U(13), a.band_y, right, a.band_y + a.band_h, AMBER, 0.75f);
+    p.fill(right - p.U(8), a.band_y, right, a.band_y + a.band_h, BLADE);
     const ImVec2 moved = ImGui::GetIO().MouseDelta;
     int taken = -1;
     for (size_t i = 0; i < entries.size(); i++) {
         const bool is = int(i) == chosen, big = !pause && i == 0;
-        const float h = p.U(big ? 104 : pause ? 80 : 66), mid = row_y[i] + h / 2, px = big ? 92.0f : pause ? 58.0f : 50.0f;
-        const float wide = p.text(a.title, px, entries[i].name, tx, mid, align,
+        const float h = p.U(big ? 104 : 66), mid = row_y[i] + h / 2, px = big ? 92.0f : 50.0f, ex = tx + coming(int(i));
+        const float wide = p.text(a.title, px, entries[i].name, ex, mid, 2,
                                   is ? Style{WHITE_TOP, WHITE_BOTTOM, INK, 2, 3} : Style{PALE_TOP, PALE_BOTTOM, INK, 2, 3, 0.95f});
-        if (is && !loading && std::fabs(a.band_y - band_y) < 1) {
-            if (pause) p.arrow(tx - p.U(28), mid, p.U(20), Pen::To::Right, POINTER, 0.95f);
-            else p.arrow(tx - wide - p.U(28), mid, p.U(22), Pen::To::Right, POINTER, 0.95f);
-        }
+        if (is && !loading && std::fabs(a.band_y - band_y) < 1) p.arrow(ex - wide - p.U(28), mid, p.U(22), Pen::To::Right, POINTER, 0.95f);
         if (const float open = a.about_open[i]; open > 0.05f)
-            p.text(a.prose, 23, entries[i].about, tx, row_y[i] + h + p.U(16) - (1 - open) * p.U(10), align, {HINT, HINT, 0, 0, 0, open * open});
+            p.text(a.prose, 23, entries[i].about, ex, row_y[i] + h + p.U(16) - (1 - open) * p.U(10), 2, {HINT, HINT, 0, 0, 0, open * open});
         if (loading) continue;
         // (with the line under it: as an entry opens those below move, and the pointer stays on it)
         const float foot_y = row_y[i] + h + a.about_open[i] * p.U(40);
-        if (pause ? p.on(0, row_y[i], side + column, foot_y) : p.on(p.w - side - column, row_y[i], p.w, foot_y)) {
+        if (p.on(p.w - side - column, row_y[i], p.w, foot_y)) {
             // (the pointer chooses as it moves: still, the entry the keys chose stays)
             if (moved.x != 0 || moved.y != 0) front_.point(int(i));
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) taken = int(i);
@@ -519,15 +522,15 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     // Along the bottom: the credit to the game's makers, the program's own, and the keys
     p.down(0, p.h - p.U(120), p.w, p.h, 0, 0.0f, 0.85f);
     const float foot = p.h - p.U(48);
-    if (!pause) p.text(a.row, 22, viewer::PROGRAM.credit, p.U(80), foot, 0, {0xB8B09A, 0xA09884});
-    if (!pause && !a.maker.px.empty()) {
+    p.text(a.row, 22, viewer::PROGRAM.credit, p.U(80), foot, 0, {0xB8B09A, 0xA09884});
+    if (!a.maker.px.empty()) {
         float h = 0;
         const float w = p.U(270);
         const ImTextureRef maker = front_picture(a.maker, w, h);
         p.draw->AddImage(maker, p.at((p.w - w) / 2, p.h - p.U(30) - h), p.at((p.w + w) / 2, p.h - p.U(30)));
         p.text(a.row, 18, "PC VERSION BY", p.w / 2, p.h - p.U(30) - h - p.U(18), 1, {FOOT, FOOT});
     }
-    float x = pause ? side : p.w - p.U(loading ? 230 : 240);
+    float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
     if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
     if (pause || loading) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
     if (taken >= 0) front_does(front_.take(taken));

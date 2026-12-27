@@ -474,6 +474,7 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     prompts.choices = {"Auto", "Xbox", "PlayStation"};
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries(), game_ ? game_->touches : 0u)) out.push_back(std::move(s));
+    std::erase_if(out, [](const Setting& s) { return viewer::left_out(viewer::PROGRAM.without, s.id); });
     return out;
 }
 
@@ -722,6 +723,7 @@ void Viewer::toggle_menu(bool by_pad) {
     std::vector<nico::Setting> settings = all_settings();
     // (over the frontend, whose letters are as tall as the window makes them)
     if (front_.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "editor_size"; });
+    if (viewer::PROGRAM.player) viewer::player_pages(settings);
     art_.page_of = -1, art_.opened = true;
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
     menu_.driven(by_pad);
@@ -734,6 +736,7 @@ void Viewer::toggle_menu(bool by_pad) {
 void Viewer::open_front(viewer::Frontend::Screen screen) {
     note_pad_style();
     front_.open(screen);
+    art_.menu_of = viewer::Frontend::Screen::None;   // (it comes in anew)
     session_.under_menu(true);
 }
 

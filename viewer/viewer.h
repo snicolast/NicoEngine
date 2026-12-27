@@ -336,6 +336,8 @@ private:
         ImTextureRef splash_picture;
         int splash_w = 0, splash_h = 0;
         float splash_t = 0, splash_end = -1, splash_hurry = -1;   // seconds into it, its end and a key's hurry (-1: not yet)
+        bool splash_plays = false;             // its video goes: not before the window shows the splash's own black (draw_splash)
+        int splash_drawn = 0, splash_even = 0;   // pictures of that black so far, and the last of them that came at an even pace
         float music_level = 0;
         bool music_on = false;
         viewer::Frontend::Screen menu_of = viewer::Frontend::Screen::None;   // the menu drawn last

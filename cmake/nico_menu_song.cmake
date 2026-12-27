@@ -49,4 +49,5 @@ function(nico_menu_song id)
         DEPENDS ${tool} ${data}/sound_program.bin ${data}/sound_samples.bin
         COMMENT "The menus' music, from the game's own ROM" VERBATIM)
     add_custom_target(${tool}_wav ALL DEPENDS ${data}/menu_music.wav)
+    add_dependencies(nico_${id} ${tool}_wav)   # (a build that names its targets has it too)
 endfunction()

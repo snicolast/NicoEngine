@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 17: what a game gives, which game gives it today, and how each piece
+version 18: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,14 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 18 adds: a haze that stays low
+
+- **How much the far haze keeps to the horizon** (`NicoLook::haze_low`;
+  `HAZE_LOW` in `src/video/look.h`): for a game whose sky is part of its world
+  and stands no farther than its farthest scenery, which would be hazed whole.
+  Only what is past half of the farthest scenery's distance is told by its
+  height. 0, and a game of an older version, as before.
 
 ## What version 17 adds: how it is played, and the distance haze's calibration
 

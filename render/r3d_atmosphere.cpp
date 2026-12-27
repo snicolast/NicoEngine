@@ -362,7 +362,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         u.haze[3] = haze_strength_;
         u.range[1] = std::max(w->scenery_far, 50.0f);
         u.range[0] = haze_start_ * u.range[1];   // the tint starts past the near scenery
-        u.haze_look[0] = haze_most_, u.haze_look[1] = 1.0f / haze_reach_, u.haze_look[2] = haze_backdrop_;
+        u.haze_look[0] = haze_most_, u.haze_look[1] = 1.0f / haze_reach_, u.haze_look[2] = haze_backdrop_, u.haze_look[3] = haze_low_;
         u.range[2] = 0.6f;          // desaturation
         u.range[3] = back_layer_extended() ? 1.0f : 0.0f;   // (haze_appears: where the 2D layer behind is)
         u.backdrop[2] = lay.game_x0 / lay.view_w;

@@ -61,7 +61,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     extras_ = extras, look_ = look;
     const ExtraLevels l = levels_of(extras, look);
     r3d_.set_distance_haze(l.haze);
-    r3d_.set_haze_look(l.haze_most, l.haze_start, l.haze_reach, l.haze_sky, l.haze_backdrop);
+    r3d_.set_haze_look(l.haze_most, l.haze_start, l.haze_reach, l.haze_sky, l.haze_backdrop, l.haze_low);
     r3d_.set_bloom(l.bloom);
     r3d_.set_picture(l.saturation, l.gamma);
     r3d_.set_ambient_occlusion(l.occlusion);

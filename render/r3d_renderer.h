@@ -199,9 +199,9 @@ public:
     // being drawn; 0 = off, 1 = default strength
     void set_distance_haze(float strength) { haze_strength_ = strength; }
     // ... as calibrated for the game (nico::Look's haze_most, haze_start,
-    // haze_reach, haze_sky, haze_backdrop)
-    void set_haze_look(float most, float start, float reach, float sky, float backdrop) {
-        haze_most_ = most, haze_start_ = start, haze_reach_ = reach, haze_sky_ = sky, haze_backdrop_ = backdrop;
+    // haze_reach, haze_sky, haze_backdrop, haze_low)
+    void set_haze_look(float most, float start, float reach, float sky, float backdrop, float low) {
+        haze_most_ = most, haze_start_ = start, haze_reach_ = reach, haze_sky_ = sky, haze_backdrop_ = backdrop, haze_low_ = low;
     }
     // Bloom (not in the original): soft glow around the bright parts of
     // luminous surfaces (fire, explosions, lights); 0 = off, 1 = default
@@ -607,7 +607,7 @@ private:
     R3DVertexUpload vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;
-    float haze_most_ = 0.4f, haze_start_ = 0.1f, haze_reach_ = 0.5f, haze_sky_ = 0.3f, haze_backdrop_ = 0;
+    float haze_most_ = 0.4f, haze_start_ = 0.1f, haze_reach_ = 0.5f, haze_sky_ = 0.3f, haze_backdrop_ = 0, haze_low_ = 0;
     float haze_color_[3] = {0.6f, 0.66f, 0.64f};   // horizon colour, eased from frame to frame
     std::vector<float> back_rows_ = std::vector<float>(384 * 4);   // per back layer row: colour sum, pixels
     float back_luma_ = 0;   // average brightness of the back layer (0..1, set_layers)

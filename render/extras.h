@@ -131,7 +131,7 @@ struct ExtraLevels {
     bool ao_actors = false;
     float ao_share = 0.01f, ao_most = 6.0f;   // R3DRenderer::set_occlusion_reach: the game's
     bool ao_traced_cap = false, ao_with_world = true;
-    float haze_most = 0.4f, haze_start = 0.1f, haze_reach = 0.5f, haze_sky = 0.3f, haze_backdrop = 0;   // R3DRenderer::set_haze_look: the game's
+    float haze_most = 0.4f, haze_start = 0.1f, haze_reach = 0.5f, haze_sky = 0.3f, haze_backdrop = 0, haze_low = 0;   // R3DRenderer::set_haze_look: the game's
     float relief = 0, relief_reach = 120;   // R3DRenderer::set_relief: 0 off, its strength; the game's reach
     bool actors_solid = true;   // R3DRenderer::set_actors_solid: the game's
     bool alpha_dlaa = false;    // R3DRenderer::set_alpha_through_dlaa: the game's

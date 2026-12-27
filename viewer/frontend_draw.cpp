@@ -702,7 +702,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     using Kind = nico::Setting::Kind;
     FrontArt& a = art_;
     const bool over_game = !front_.covers();
-    const bool listing = menu_.listing();   // (the chosen one's values, in a list over the panel)
+    const bool listing = menu_.listing();   // (the chosen one's values, in a list over the page)
     const bool asks = menu_.prompt().on || listing;   // (the game's window or that list is up: the rest answers nothing)
     const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !asks;
     bool changed = false, close = false;
@@ -976,7 +976,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         }
     }
 
-    if (listing) changed |= draw_front_list(p, panel_x0, top - p.U(8), p.w - mx, bottom);
+    if (listing) changed |= draw_front_list(p, dt);
+    else a.list_t = 0;
 
     // The keys along the bottom, or what was just said
     p.fill(0, p.h - p.U(76), p.w, p.h, 0, 0.5f);
@@ -1016,21 +1017,28 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     if (changed) menu_done();
 }
 
-// Every value the chosen setting may have, over the panel (as Sega Rally 2's):
-// the one in use marked, what the setting does under them where it fits. A
-// click takes one; anywhere else it closes the list
-bool Viewer::draw_front_list(const Pen& p, float x0, float y0, float x1, float bottom) {
+// Every value the chosen setting may have, on a card over the darkened page
+// (as The Lost World's) that unfolds up and down from the middle: the one in
+// use marked. A click takes one; anywhere else it closes the list
+bool Viewer::draw_front_list(const Pen& p, float dt) {
     using Key = nico::Menu::Key;
     FrontArt& a = art_;
     const std::vector<nico::Menu::Value>& values = menu_.values();
     const nico::Setting& s = menu_.settings()[size_t(menu_.chosen())];
     const int n = int(values.size());
-    const float row = p.U(46), head = p.U(76), pad = p.U(28);
-    const int shown = std::clamp(int((bottom - y0 - head - p.U(20)) / row), 1, n);
-    p.fill(x0, y0, x1, bottom, PANEL, 1);   // (what the panel said must not show through)
-    p.frame(x0, y0, x1, bottom, std::max(1.0f, p.U(1)), PAGE_LINE);
-    p.fill(x0, y0, x1, y0 + std::max(2.0f, p.U(4)), ACCENT);
-    p.text(a.medium, 24, capitals(s.label), x0 + pad, y0 + p.U(42), 0, {GROUP, GROUP});
+    const float foot = p.h - p.U(76);   // (the keys' line stays in sight under it)
+    const float half = std::min(p.U(360), p.w / 2 - p.U(16)), row = p.U(50), head = p.U(130), tail = p.U(44), cx = p.w / 2;
+    const int shown = std::clamp(int((foot - p.U(32) - head - tail) / row), 1, n);
+    const float card_h = head + float(shown) * row + tail, y0 = std::max(p.U(16), (foot - card_h) / 2), y1 = y0 + card_h, x0 = cx - half, x1 = cx + half;
+    a.list_t = std::min(1.0f, a.list_t + dt / 0.14f);
+    const float in = 1 - (1 - a.list_t) * (1 - a.list_t), open = std::max(0.08f, in) * card_h / 2, mid_y = (y0 + y1) / 2;
+    p.fill(0, 0, p.w, p.h, 0, 0.62f * in);
+    p.fill(x0, mid_y - open, x1, mid_y + open, PANEL, 0.97f);
+    p.draw->PushClipRect(p.at(x0, mid_y - open), p.at(x1, mid_y + open), true);
+    const std::string title = capitals(s.label);
+    float title_px = 60;
+    while (title_px > 30 && p.width(a.title, title_px, title) > 2 * half - p.U(60)) title_px -= 2;
+    p.text(a.title, title_px, title, cx, y0 + p.U(62), 1, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
 
     bool changed = false;
     const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
@@ -1047,7 +1055,7 @@ bool Viewer::draw_front_list(const Pen& p, float x0, float y0, float x1, float b
     for (int k = 0; k < shown; k++) {
         const int i = a.list_top + k;
         const float y = first + float(k) * row, mid = y + row / 2;
-        const bool under = p.on(x0 + p.U(12), y, x1 - p.U(12), y + row), in_use = values[size_t(i)].value == s.value;
+        const bool under = p.on(x0, y, x1, y + row), in_use = values[size_t(i)].value == s.value;
         if (under && (moved.x != 0 || moved.y != 0) && i != at) {   // (the pointer moved onto it)
             while (menu_.value_at() != i) menu_.key(i > menu_.value_at() ? Key::Down : Key::Up);
             at = i;
@@ -1056,30 +1064,22 @@ bool Viewer::draw_front_list(const Pen& p, float x0, float y0, float x1, float b
         const bool is = i == at;
         if (is) {
             const float slant = row * 0.4f;
-            p.ribbon(x0 + p.U(18), y, x1 - p.U(14) - slant, y + row, slant, 0.45f, 0.75f, p.U(6), p.U(5));
-            p.arrow(x0 + p.U(40), mid, p.U(14), Pen::To::Right, POINTER, 0.95f);
+            p.ribbon(x0 + p.U(26), y + p.U(2), x1 - p.U(26) - slant, y + row - p.U(2), slant, 0.45f, 0.75f, p.U(6), p.U(5));
+            p.arrow(x0 + p.U(50), mid, p.U(14), Pen::To::Right, POINTER, 0.95f);
         }
-        const float mark = in_use ? p.width(a.medium, 20, "IN USE") + p.U(24) : 0;
+        const float mark = in_use ? p.width(a.medium, 22, "IN USE") + p.U(24) : 0;
         const std::string name = capitals(values[size_t(i)].text);
-        float px = 30;
-        while (px > 16 && p.width(a.row, px, name) > x1 - x0 - p.U(56 + 46) - mark) px -= 1;
-        p.text(a.row, px, name, x0 + p.U(56), mid, 0, is ? Style{GOLD_TOP, GOLD_BOTTOM, EDGE, 2} : Style{PAGE_TEXT, PAGE_TEXT, 0, 0, 2});
-        if (in_use) p.text(a.medium, 20, "IN USE", x1 - p.U(46), mid, 2, is ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{GROUP, GROUP});
+        float px = 32;
+        while (px > 16 && p.width(a.row, px, name) > 2 * half - p.U(68 + 66) - mark) px -= 1;
+        p.text(a.row, px, name, x0 + p.U(68), mid, 0, is ? Style{GOLD_TOP, GOLD_BOTTOM, EDGE, 2} : Style{PAGE_TEXT, PAGE_TEXT, 0, 0, 2});
+        if (in_use) p.text(a.medium, 22, "IN USE", x1 - p.U(66), mid, 2, is ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{GROUP, GROUP});
     }
-    const float end = first + float(shown) * row;
-    if (a.list_top > 0) p.arrow((x0 + x1) / 2, first - p.U(12), p.U(16), Pen::To::Up, GOLD_BOTTOM);
-    if (a.list_top + shown < n) p.arrow((x0 + x1) / 2, end + p.U(12), p.U(16), Pen::To::Down, GOLD_BOTTOM);
-    float y = end + p.U(26);
-    nico::Setting there = s;   // (a line about each choice, where the setting has them)
-    there.value = values[size_t(at)].value;
-    const std::vector<std::string> about = p.wrap(a.prose, 24, there.about(), x1 - x0 - 2 * pad);
-    if (!about.empty() && y + p.U(28) + float(about.size()) * p.U(34) < bottom) {
-        p.fill(x0 + pad, y, x1 - pad, y + std::max(1.0f, p.U(1)), PAGE_LINE);
-        y += p.U(36);
-        for (const std::string& line : about) p.text(a.prose, 24, line, x0 + pad, y, 0, {ABOUT, ABOUT}), y += p.U(34);
-    }
+    if (a.list_top > 0) p.arrow(cx, first - p.U(16), p.U(18), Pen::To::Up, GOLD_BOTTOM);
+    if (a.list_top + shown < n) p.arrow(cx, first + float(shown) * row + p.U(18), p.U(18), Pen::To::Down, GOLD_BOTTOM);
+    p.draw->PopClipRect();
+    p.frame(x0, mid_y - open, x1, mid_y + open, std::max(1.0f, p.U(2)), AMBER, 0.9f);
     if (took >= 0) menu_.take_value(took), changed = true;
-    else if (click && !p.on(x0, y0, x1, bottom)) menu_.take_value(-1), changed = true;
+    else if (click && !p.on(x0, y0, x1, y1)) menu_.take_value(-1), changed = true;
     return changed;
 }
 

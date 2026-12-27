@@ -9,6 +9,7 @@
 //   background.png (or .jpg)   the picture behind the menus
 //   backdrop.ini               what moves in that picture (docs/GAME_API.md), and
 //   background_front.png       what of it is in front: white there, black elsewhere
+//   background_flow.png        what of it may flow, the same way (without it, all that its line says)
 //   logo.png                   its logo; without one, its title in letters
 //   splash.mp4, splash.png     the splash (the picture where Windows cannot play the video)
 //   maker.png                  who made the program, small under the main menu
@@ -255,9 +256,11 @@ std::vector<uint8_t> averaged(const std::vector<uint32_t>& px, int w, int h, int
 
 // What of the backdrop is in front (white in `px`; nothing given: a black
 // point), as living_picture.frag takes it: in red as it is, in green spread and
-// soft, so that what moves takes what is around it along
-std::vector<uint8_t> front_masks(const std::vector<uint32_t>& px, int& w, int& h) {
-    if (px.empty()) return w = h = 1, std::vector<uint8_t>{0, 0, 0, 255};
+// soft, so that what moves takes what is around it along; and in blue what may
+// flow (`flow`, white in it; nothing given: everything)
+std::vector<uint8_t> front_masks(std::vector<uint32_t> px, int& w, int& h, const std::vector<uint32_t>& flow, int flow_w, int flow_h) {
+    if (px.empty()) w = std::max(flow_w, 1), h = std::max(flow_h, 1), px.assign(size_t(w) * size_t(h), 0xFF000000);
+    const std::vector<uint8_t> flows = flow.empty() ? std::vector<uint8_t>(size_t(w) * size_t(h) * 4, 255) : averaged(flow, flow_w, flow_h, w, h);
     const int lw = std::max(1, w / 4), lh = std::max(1, h / 4);
     const std::vector<uint8_t> quarter = averaged(px, w, h, lw, lh);
     std::vector<float> wide(size_t(lw) * size_t(lh)), from;
@@ -287,7 +290,8 @@ std::vector<uint8_t> front_masks(const std::vector<uint32_t>& px, int& w, int& h
             const float fx = sx - float(ix), fy = sy - float(iy);
             const float soft = (wide[at(ix, iy)] * (1 - fx) + wide[at(ix + 1, iy)] * fx) * (1 - fy) + (wide[at(ix, iy + 1)] * (1 - fx) + wide[at(ix + 1, iy + 1)] * fx) * fy;
             uint8_t* o = &out[(size_t(y) * size_t(w) + size_t(x)) * 4];
-            o[0] = uint8_t((px[size_t(y) * size_t(w) + size_t(x)] >> 16) & 255), o[1] = uint8_t(soft + 0.5f), o[2] = 0, o[3] = 255;
+            o[0] = uint8_t((px[size_t(y) * size_t(w) + size_t(x)] >> 16) & 255), o[1] = uint8_t(soft + 0.5f);
+            o[2] = flows[(size_t(y) * size_t(w) + size_t(x)) * 4], o[3] = 255;
         }
     return out;
 }
@@ -342,9 +346,9 @@ void Viewer::load_front() {
                     }
         }
         a.blurred = editor_.kept_picture(soft.data(), w, h);
-        FrontArt::Source front;
-        load("background_front.png", front);
-        const std::vector<uint8_t> masks = front_masks(front.px, front.w, front.h);
+        FrontArt::Source front, flow;
+        load("background_front.png", front), load("background_flow.png", flow);
+        const std::vector<uint8_t> masks = front_masks(std::move(front.px), front.w, front.h, flow.px, flow.w, flow.h);
         a.front = editor_.kept_picture(masks.data(), front.w, front.h);
         a.living.init(presenter_, viewer::read_backdrop(std::string(MENU_FOLDER) + "backdrop.ini"));
     }

@@ -10,7 +10,8 @@ layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 color;
 layout(set = 0, binding = 0) uniform sampler2D pic;
 layout(set = 1, binding = 0) uniform sampler2D soft_pic;   // small and out of focus
-layout(set = 2, binding = 0) uniform sampler2D front_pic;  // red: what is in front; green: the same, wide and soft
+layout(set = 2, binding = 0) uniform sampler2D front_pic;  // red: what is in front; green: the same, wide and soft;
+                                                           // blue: what may flow
 const int LAMPS = 8;
 struct Lamp {
     vec4 at;     // x, y, radius (picture heights), seconds of a beat
@@ -98,13 +99,15 @@ float inside(vec2 p, vec4 where, float edge) {
 }
 
 // What is behind, carried along `by` for ever: two copies half a turn apart,
-// each fading out before it jumps back. Never takes what is in front along
-vec3 carried(vec2 p, vec2 by, float turn, vec3 still) {
+// each fading out before it jumps back. Never takes what is in front along,
+// nor, `kept` 1, what may not flow
+vec3 carried(vec2 p, vec2 by, float turn, float kept, vec3 still) {
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 2; i++) {
         float ph = fract(turn + 0.5 * float(i));
         vec2 from = p - by * (ph - 0.5);
-        float clear = 1.0 - smoothstep(0.0, 0.25, texture(front_pic, from).r);
+        vec4 mask = texture(front_pic, from);
+        float clear = (1.0 - smoothstep(0.0, 0.25, mask.r)) * mix(1.0, mask.b, kept);
         sum += mix(still, texture(pic, from).rgb, clear) * (1.0 - abs(2.0 * ph - 1.0));
     }
     return sum;
@@ -174,10 +177,10 @@ void main() {
 
     // 3. Traffic, water, clouds: a part of the picture that flows away from a
     // point (faster the farther from it)
-    float flows = e.flow_look.z * inside(p, e.flow, 0.45) * behind;
+    float flows = e.flow_look.z * inside(p, e.flow, 0.45) * behind * texture(front_pic, p).b;
     if (flows > 0.001) {
         vec2 away = (p - e.flow_look.xy) * square;
-        col = mix(col, carried(p, 0.45 * away / square, t / e.flow_look.w, still), min(flows, 1.0));
+        col = mix(col, carried(p, 0.30 * away / square, t / e.flow_look.w, 1.0, still), min(flows, 1.0));
     }
 
     // 4. The fire: it swells from its middle and boils, brighter and darker in
@@ -188,7 +191,7 @@ void main() {
         vec2 boil = vec2(fbm(q * 9.0 + vec2(0.0, t * 0.55)), fbm(q * 9.0 + vec2(31.0, -t * 0.5))) - 0.5;
         vec2 middle = 0.05 * vec2(sin(t * 0.31), cos(t * 0.23)) + boil * 0.25;   // (no star where it all comes from)
         vec2 swell = (from_fire - middle) * 0.24 + boil * 0.10;
-        vec3 burning = carried(p, swell / square, t / 3.4 + 0.35 * vnoise(q * 5.0), still);
+        vec3 burning = carried(p, swell / square, t / 3.4 + 0.35 * vnoise(q * 5.0), 0.0, still);
         float patches = fbm(q * 6.0 + boil * 1.5 + vec2(-t * 0.10, t * 0.42));
         // (what dims cools to orange, never to grey: what is white hot stays so)
         vec3 cooler = mix(vec3(1.0, 0.62, 0.22), vec3(1.0), smoothstep(0.45, 0.95, burning.b));

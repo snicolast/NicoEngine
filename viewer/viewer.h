@@ -35,6 +35,7 @@
 #include "commands.h"
 #include "editor.h"
 #include "entities.h"
+#include "experience.h"
 #include "free_view.h"
 #include "frontend.h"
 #include "gizmo.h"
@@ -282,6 +283,7 @@ private:
     nico::Extras first_extras() const;
     std::vector<nico::Setting> all_settings();
     bool set_own(const std::string& id, int value);
+    void set_experience(viewer::Experience e);
     void load_settings();
     void keep(const std::string& id, int value);
     void next_shading();
@@ -290,6 +292,7 @@ private:
     bool set_failed_ = false;                            // ...and one of them was not
     void toggle_menu(bool by_pad = false);   // (by_pad: opened by a pad's sticks)
     bool menu_key(WPARAM vk, bool repeat);
+    void fill_menu();
     void menu_done();
     void menu_game();
     void drop_spare();
@@ -611,6 +614,7 @@ private:
     viewer::GameSession session_;
     nico::Menu menu_;
     viewer::Frontend front_;
+    viewer::Experience experience_ = viewer::Experience::Pc;   // (a game's own program: "experience")
     FrontArt art_;
     bool front_by_pad_ = false;     // a pad moved in it last: its buttons are the help's
     bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go

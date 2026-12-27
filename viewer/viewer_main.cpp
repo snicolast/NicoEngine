@@ -402,13 +402,21 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     using nico::Setting;
     std::vector<Setting> out;
     // (each on the page and under the heading said last)
-    const char* page = "Picture";
-    const char* section = "Display";
+    const char* page = "Experience";
+    const char* section = "";
     auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int initial, const char* hint) -> Setting& {
         Setting& s = out.emplace_back();
         s.id = id, s.group = page, s.section = section, s.label = label, s.kind = kind, s.value = value, s.initial = initial, s.hint = hint;
         return s;
     };
+    if (viewer::PROGRAM.player) {
+        Setting& which = add("experience", "Experience", Setting::Kind::Choice, int(experience_), 0,
+                             "PC edition: the main menu, and the picture with what is added to it. Arcade original: the game as it was, with no menu, straight "
+                             "to its attract (START plays, Esc pauses), in 4:3 and with nothing added. Each keeps its own picture; the sound, the controls "
+                             "and the guns are the same for both");
+        which.choices = {"PC edition", "Arcade original"};
+    }
+    page = "Picture", section = "Display";
     int width = 0;
     for (int i = 0; i < int(std::size(WIDTHS)); i++)
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
@@ -475,18 +483,22 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries(), game_ ? game_->touches : 0u)) out.push_back(std::move(s));
     std::erase_if(out, [](const Setting& s) { return viewer::left_out(viewer::PROGRAM.without, s.id); });
+    if (experience_ == viewer::Experience::Arcade)
+        for (Setting& s : out) viewer::of_the_look(s.id, &s.initial);
     return out;
 }
 
 // The extras where a player never said: all of them for a game they were
-// made for, none for another
+// made for, none for another (nor for the arcade original)
 nico::Extras Viewer::first_extras() const {
+    if (experience_ == viewer::Experience::Arcade) return {};
     const uint32_t on = game_ ? game_->extras : 0u;
     nico::Extras e = (on & nico::ExtrasAll) ? nico::Extras::all() : nico::Extras{};
     // (and what not every game starts with: as the game's own program does)
     if (on & nico::ExtrasNightSky) e.night_sky = true;
     if (on & nico::ExtrasShafts) e.shafts = true;
     if (on & nico::ExtrasFixedClouds) e.fixed_clouds = true;
+    if (on & nico::ExtrasHaze) e.haze = true;
     // (and the colour saturation the game is calibrated with: its look.h)
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));
     return e;
@@ -503,6 +515,10 @@ std::vector<nico::Setting> Viewer::all_settings() {
 
 // One of the program's own set. false: it is not one of them
 bool Viewer::set_own(const std::string& id, int value) {
+    if (id == "experience") {
+        set_experience(viewer::Experience(value != 0));
+        return true;
+    }
     if (id == "hd_textures" || id == "hd_screen") {
         (id == "hd_textures" ? pack_.textures : pack_.screen) = value != 0;
         // (the same models in the same order: the selection stays. A game that
@@ -556,6 +572,21 @@ void Viewer::step_pace(float dt) {
     if (!pace_.due()) return;
     const uint64_t before = base_.number;
     if (!take_live_frame() || (pace_.on && base_.number == before)) pace_.missed();
+}
+
+// The other experience from now on, the game going on: its own picture, as it
+// was kept or as it first is
+void Viewer::set_experience(viewer::Experience e) {
+    if (e == experience_) return;
+    experience_ = e;
+    front_.arcade = e == viewer::Experience::Arcade;
+    for (const nico::Setting& s : own_settings()) {
+        if (s.fixed || !viewer::of_the_look(s.id)) continue;
+        if ((s.id == "msaa" && args_.msaa_given) || (s.id == "widest_picture" && args_.aspect_given)) continue;   // (--msaa, --aspect: for the whole run)
+        const auto it = saved_.find(viewer::kept_as(s.id, e));
+        const int value = it != saved_.end() && s.takes(it->second) ? it->second : s.initial;
+        if (value != s.value) set_own(s.id, value);
+    }
 }
 
 // The picture's quality (the Picture page), from the next picture on
@@ -619,6 +650,8 @@ void Viewer::load_settings() {
     if (settings) printf("Settings: %s\n", SETTINGS_FILE.c_str());
     if (keys) printf("Controls: %s\n", CONTROLS_FILE.c_str());
     for (const auto& [id, value] : controls) saved_[id] = value;
+    // (the experience first: it says which picture is read, and how it is where none was kept)
+    if (const auto it = saved_.find("experience"); viewer::PROGRAM.player && it != saved_.end()) set_experience(viewer::Experience(it->second != 0));
     const std::vector<nico::Setting> all = all_settings();
     // (a key that is always the same now, which the players had changed before: their own key's row has it)
     for (const char* id : {"key_coin", "key_start"}) {
@@ -630,7 +663,7 @@ void Viewer::load_settings() {
         saved_.erase(old);
     }
     for (const nico::Setting& s : all) {
-        const auto it = saved_.find(s.id);
+        const auto it = saved_.find(viewer::kept_as(s.id, experience_));
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
         set_kept(s, it->second);
     }
@@ -665,7 +698,8 @@ bool Viewer::set_given() {
 // (set as they are: the game's frame is made after this, by whoever asked for the game)
 void Viewer::set_kept(const nico::Setting& s, int value) {
     nico::Live* live = session_.live();
-    if (s.id == "hd_textures") pack_.textures = value != 0;
+    if (s.id == "experience") set_experience(viewer::Experience(value != 0));
+    else if (s.id == "hd_textures") pack_.textures = value != 0;
     else if (s.id == "msaa") {
         if (!args_.msaa_given) set_quality(s.id, value);
     } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, value);
@@ -685,8 +719,9 @@ void Viewer::set_kept(const nico::Setting& s, int value) {
 // A setting's value kept in the file from now on
 void Viewer::keep(const std::string& id, int value) {
     if (menu_.is_open()) menu_.refresh(id, value);   // (changed by a key while the options are open beside)
-    if (const auto it = saved_.find(id); it != saved_.end() && it->second == value) return;
-    saved_[id] = value;
+    const std::string name = viewer::kept_as(id, experience_);
+    if (const auto it = saved_.find(name); it != saved_.end() && it->second == value) return;
+    saved_[name] = value;
     if (!game_) return;   // (no project: no game's folder to keep it in)
     CreateDirectoryA("save", nullptr);
     CreateDirectoryA(viewer::PROGRAM.save, nullptr);
@@ -711,24 +746,29 @@ void Viewer::toggle_menu(bool by_pad) {
     if (!editor_.ok()) return say("The options are a window of the editor's, which could not be started", true);
     edits_.end_move();
     // (the game's own pages are about its devices: it has them from now on, started or not)
-    nico::Live* live = session_.live();
-    if (live) live->devices(&devices_);
+    if (nico::Live* live = session_.live()) live->devices(&devices_);
+    note_pad_style();   // (the pads' buttons named as they will be shown)
+    art_.page_of = -1, art_.opened = true;
+    fill_menu();
+    menu_.driven(by_pad);
+    options_focused_ = options_take_focus_ = true;
+    session_.under_menu(true);
+}
+
+// The menu on its first page, with everything as it is set now
+void Viewer::fill_menu() {
     // (no control may have a key the viewer keeps while the game plays)
     std::vector<std::pair<int, std::string>> taken;
     for (const viewer::Command& c : viewer::commands())
         if ((c.flags & viewer::Game) && (!viewer::PROGRAM.player || viewer::kept_by_player(c, viewer::PROGRAM.debug)))
             for (const viewer::Binding& b : c.binding)
                 if (b.vk) taken.push_back({b.vk, c.in_game});
-    note_pad_style();   // (the pads' buttons named as they will be shown)
     std::vector<nico::Setting> settings = all_settings();
     // (over the frontend, whose letters are as tall as the window makes them)
     if (front_.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "editor_size"; });
     if (viewer::PROGRAM.player) viewer::player_pages(settings);
-    art_.page_of = -1, art_.opened = true;
+    nico::Live* live = session_.live();
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
-    menu_.driven(by_pad);
-    options_focused_ = options_take_focus_ = true;
-    session_.under_menu(true);
 }
 
 // The frontend over the game, which stands still under it (its power-on
@@ -835,6 +875,7 @@ bool Viewer::menu_key(WPARAM vk, bool repeat) {
 // in the file, and once it is closed the game goes on
 void Viewer::menu_done() {
     menu_game();
+    const viewer::Experience was = experience_;
     for (const std::string& id : menu_.take_changed())
         for (const nico::Setting& s : menu_.settings()) {
             if (s.id != id) continue;
@@ -843,6 +884,10 @@ void Viewer::menu_done() {
                 build_scene();   // (what the game sets may be of the picture: the snapshot's sky)
             keep(id, s.value);
         }
+    // (the other experience: its own values, on the page they were changed from, the first)
+    if (experience_ != was && menu_.is_open()) fill_menu();
+    // (it has no main menu to go back to)
+    if (front_.arcade && !menu_.is_open() && front_.screen() == viewer::Frontend::Screen::Main) front_.open(viewer::Frontend::Screen::Loading);
     if (!in_menus()) session_.under_menu(false), front_let_go_ = true;
 }
 
@@ -1838,7 +1883,8 @@ int Viewer::run(const Args& args) {
         show_card_ = false;
         if (editor_.ok()) {
             load_front();
-            open_front(!args.menu && begin_splash() ? viewer::Frontend::Screen::Splash : viewer::Frontend::Screen::Main);
+            using Screen = viewer::Frontend::Screen;
+            open_front(front_.arcade ? Screen::Loading : !args.menu && begin_splash() ? Screen::Splash : Screen::Main);
         }
     }
     const bool opened = player || (!path.empty() ? open(path) : !project_dir.empty() && open_project(project_dir));

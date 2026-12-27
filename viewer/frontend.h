@@ -34,6 +34,9 @@ public:
     void open(Screen screen) { screen_ = screen, row_ = 0; }
     void close() { screen_ = Screen::None; }
 
+    // The arcade original (experience.h): there is no main menu to go to, nor back to
+    bool arcade = false;
+
     std::span<const Entry> entries() const {
         static constexpr Entry MAIN[] = {{Does::Play, "PLAY", "Start a game"},
                                          {Does::Options, "OPTIONS", "Picture, sound and controls"},
@@ -42,8 +45,9 @@ public:
                                           {Does::Options, "SETTINGS", "Picture, sound and controls"},
                                           {Does::MainMenu, "MAIN MENU", "This game ends"},
                                           {Does::Quit, "QUIT", "Close the game"}};
+        static constexpr Entry ARCADE_PAUSE[] = {PAUSE[0], PAUSE[1], PAUSE[3]};
         if (screen_ == Screen::Main) return MAIN;
-        if (screen_ == Screen::Pause) return PAUSE;
+        if (screen_ == Screen::Pause) return arcade ? std::span<const Entry>(ARCADE_PAUSE) : std::span<const Entry>(PAUSE);
         return {};
     }
     int row() const { return row_; }
@@ -58,7 +62,7 @@ public:
         case Screen::None: return Does::Nothing;
         case Screen::Splash: return k == Key::Accept || k == Key::Back ? Does::Hurry : Does::Nothing;
         case Screen::Loading:   // (given up: the game goes on starting behind the menu)
-            if (k == Key::Back) open(Screen::Main);
+            if (k == Key::Back && !arcade) open(Screen::Main);
             return Does::Nothing;
         case Screen::Main: case Screen::Pause: break;
         }

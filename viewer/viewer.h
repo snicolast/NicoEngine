@@ -316,6 +316,7 @@ private:
         struct Face {
             ImFont* font = nullptr;
             float box = 1, ascent = 1, cap = 0.7f;
+            bool leans = false;   // (as the game's theme has its titles)
         };
         Face title, row, medium, prose, mono;
         // A picture of the game's, and as last made for its width on the screen

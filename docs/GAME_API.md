@@ -483,6 +483,23 @@ these files in its `res/menu/`, all optional:
 | `splash.mp4`, `splash.png` | the splash, and its picture where Windows cannot play the video |
 | `maker.png` | who made the program, at the foot of the main menu |
 | `music.mp3` | the main menu's music, played round and round |
+| `theme.ini` | the menus' colours and ribbon, so that a game's menus are its own |
+
+`theme.ini` has a line for each thing it changes (`name = value`; `#` before a
+remark); what it leaves out stays as The Lost World's gold and amber:
+
+| Name | What it is |
+|---|---|
+| `ribbon` | `glow` (what is chosen lies on a glow) or `bar` (on a solid leaning bar in a thin outline) |
+| `lean` | how far the titles lean to the right, 0 to 0.4 of their height |
+| `ribbon_colour`, `ribbon_line` | the ribbon's colour and its bright edge or outline |
+| `title_top`, `title_bottom`, `title_edge` | the titles' letters from top to foot, and their outline |
+| `chosen_top`, `chosen_bottom`, `entry_top`, `entry_bottom`, `entry_edge` | the entries' letters, the chosen one's and the rest's |
+| `text`, `text_dim`, `text_faint`, `value`, `heading`, `about` | the options' letters |
+| `accent`, `accent_lit`, `trough`, `line`, `panel` | the options' ribbon, bars, lines and side panel |
+| `pointer`, `hint`, `tagline`, `foot` | the arrow, the line below an entry, the lines below the logo, the small print |
+
+A colour is six hexadecimal digits (`D80A0A`). A value that is not one is ignored.
 
 A game is started once in a run of the program, so MAIN MENU in the pause menu
 ends the program and starts it again at its main menu. What it keeps is in the game's

@@ -774,6 +774,7 @@ void Viewer::fill_menu() {
     if (viewer::PROGRAM.player) viewer::player_pages(settings);
     nico::Live* live = session_.live();
     menu_.pad_resets_pages(front_.is_open());
+    menu_.lists(front_.is_open());   // (the engine's own window has lists of its own)
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
 }
 
@@ -2038,7 +2039,7 @@ int Viewer::run(const Args& args) {
             front_does(front_asks);
         } else if (menu_.is_open()) {
             const int chosen = menu_.chosen(), page = menu_.page(), row = menu_.row(), choice = menu_.choice();
-            const bool listening = menu_.listening();
+            const bool listening = menu_.listening(), listing = menu_.listing();
             const std::string note = menu_.note();
             menu_.pad(pad);
             // (after the pad, and only for a row that listened before it: the
@@ -2048,7 +2049,7 @@ int Viewer::run(const Args& args) {
                 for (const nico::Menu::Key k : live->in_menu(in_front)) menu_.key(k);
             menu_.wait(dt);
             if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || row != menu_.row() || choice != menu_.choice() ||
-                listening != menu_.listening() || note != menu_.note())
+                listening != menu_.listening() || listing != menu_.listing() || note != menu_.note())
                 menu_done();
             else menu_game();
         } else if (listen_inputs(false); pad.down[nico::Pad::LeftStick] && pad.down[nico::Pad::RightStick] &&

@@ -311,6 +311,24 @@ public:
     // button or trigger that goes down is it
     void pad(const Pad& p);
     void pad_resets_pages(bool on) { pad_resets_pages_ = on; }
+    // Where whoever shows the menu can show a list: Accept on a switch, a
+    // choice or a level opens the list of every value it may have, in place
+    // of changing it (a level of more than LIST_MOST steps has none). While
+    // the list is open Up and Down go along it, PrevPage and NextPage by
+    // several at a time, Accept takes the one it is on and Back leaves the
+    // setting as it was
+    void lists(bool on) { lists_ = on; }
+    bool listing() const { return !values_.empty(); }
+    struct Value {
+        int value;
+        std::string text;
+    };
+    const std::vector<Value>& values() const { return values_; }   // of the chosen setting
+    int value_at() const { return value_at_; }                     // the one the list is on
+    // A pointer's: the chosen setting's list opened (false: it has none), one of its values taken (-1: none, closed)
+    bool open_list();
+    void take_value(int at);
+    static constexpr int LIST_MOST = 64;
     // Who drives the menu: a pad, once it did something in it (then its
     // buttons are what the menu's help shows, in pad_style()), until a key
     // or the pointer does. `driven` says so as the menu opens (by a pad's
@@ -346,6 +364,9 @@ private:
     std::vector<Row> rows_;
     Prompt prompt_;
     int row_ = -1, choice_ = 0;
+    bool lists_ = false;
+    std::vector<Value> values_;   // the open list's (none: no list is open)
+    int value_at_ = 0;
     std::vector<Ask> asks_;
     int page_ = 0, chosen_ = -1;
     float listened_ = 0;

@@ -251,6 +251,7 @@ function(nico_viewer_program target)
         viewer/picture_overlays.cpp
         viewer/options_window.cpp
         viewer/frontend_draw.cpp
+        viewer/living_picture.cpp
         viewer/media_player.cpp
         viewer/camera_control.cpp
         viewer/commands.cpp

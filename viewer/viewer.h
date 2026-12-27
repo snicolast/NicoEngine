@@ -45,6 +45,7 @@
 #include "game_module.h"
 #include "game_session.h"
 #include "image_io.h"
+#include "living_picture.h"
 #include "media_player.h"
 #include "mod.h"
 #include "mod_editing.h"
@@ -326,8 +327,9 @@ private:
             ImTextureRef made;
         };
         Source logo, small_logo, maker;
-        ImTextureRef backdrop, blurred;
+        ImTextureRef backdrop, blurred, front;   // (front: what of it is in front, for its motion)
         float back_w = 1, back_h = 1;
+        viewer::LivingPicture living;
         viewer::MediaPlayer splash, music;
         std::vector<uint8_t> splash_px;
         ImTextureRef splash_picture;

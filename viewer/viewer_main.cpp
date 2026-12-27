@@ -2179,6 +2179,7 @@ int Viewer::run(const Args& args) {
     art_.splash.close(), art_.music.close();
     g_editor = nullptr;
     if (editor_.ok()) vkDeviceWaitIdle(presenter_.device());
+    art_.living.shutdown();
     editor_.shutdown();
     renderer_.shutdown();
     presenter_.shutdown();

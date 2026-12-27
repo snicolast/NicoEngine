@@ -7,6 +7,8 @@
 // A game gives it its title and its credit line (cmake/nico_player.cmake)
 // and, in its folder's res/menu/, what it has of these:
 //   background.png (or .jpg)   the picture behind the menus
+//   backdrop.ini               what moves in that picture (docs/GAME_API.md), and
+//   background_front.png       what of it is in front: white there, black elsewhere
 //   logo.png                   its logo; without one, its title in letters
 //   splash.mp4, splash.png     the splash (the picture where Windows cannot play the video)
 //   maker.png                  who made the program, small under the main menu
@@ -251,6 +253,45 @@ std::vector<uint8_t> averaged(const std::vector<uint32_t>& px, int w, int h, int
     return rgba;
 }
 
+// What of the backdrop is in front (white in `px`; nothing given: a black
+// point), as living_picture.frag takes it: in red as it is, in green spread and
+// soft, so that what moves takes what is around it along
+std::vector<uint8_t> front_masks(const std::vector<uint32_t>& px, int& w, int& h) {
+    if (px.empty()) return w = h = 1, std::vector<uint8_t>{0, 0, 0, 255};
+    const int lw = std::max(1, w / 4), lh = std::max(1, h / 4);
+    const std::vector<uint8_t> small = averaged(px, w, h, lw, lh);
+    std::vector<float> wide(size_t(lw) * size_t(lh)), from;
+    auto at = [&](int x, int y) { return size_t(std::clamp(y, 0, lh - 1)) * size_t(lw) + size_t(std::clamp(x, 0, lw - 1)); };
+    for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) {
+            uint8_t most = 0;
+            for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++) most = std::max(most, small[at(x + dx, y + dy) * 4]);
+            wide[at(x, y)] = float(most);
+        }
+    constexpr int REACH = 4;
+    for (int pass = 0; pass < 6; pass++) {   // (along, down, three times)
+        from = wide;
+        for (int y = 0; y < lh; y++)
+            for (int x = 0; x < lw; x++) {
+                float sum = 0;
+                for (int d = -REACH; d <= REACH; d++) sum += from[pass & 1 ? at(x, y + d) : at(x + d, y)];
+                wide[at(x, y)] = sum / float(2 * REACH + 1);
+            }
+    }
+    std::vector<uint8_t> out(size_t(w) * size_t(h) * 4);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const float sx = (float(x) + 0.5f) * float(lw) / float(w) - 0.5f, sy = (float(y) + 0.5f) * float(lh) / float(h) - 0.5f;
+            const int ix = int(std::floor(sx)), iy = int(std::floor(sy));
+            const float fx = sx - float(ix), fy = sy - float(iy);
+            const float soft = (wide[at(ix, iy)] * (1 - fx) + wide[at(ix + 1, iy)] * fx) * (1 - fy) + (wide[at(ix, iy + 1)] * (1 - fx) + wide[at(ix + 1, iy + 1)] * fx) * fy;
+            uint8_t* o = &out[(size_t(y) * size_t(w) + size_t(x)) * 4];
+            o[0] = uint8_t((px[size_t(y) * size_t(w) + size_t(x)] >> 16) & 255), o[1] = uint8_t(soft + 0.5f), o[2] = 0, o[3] = 255;
+        }
+    return out;
+}
+
 // The game's pictures, the letters and the music, before the first picture of it
 void Viewer::load_front() {
     FrontArt& a = art_;
@@ -301,6 +342,11 @@ void Viewer::load_front() {
                     }
         }
         a.blurred = editor_.kept_picture(soft.data(), w, h);
+        FrontArt::Source front;
+        load("background_front.png", front);
+        const std::vector<uint8_t> masks = front_masks(front.px, front.w, front.h);
+        a.front = editor_.kept_picture(masks.data(), front.w, front.h);
+        a.living.init(presenter_, viewer::read_backdrop(std::string(MENU_FOLDER) + "backdrop.ini"));
     }
     const std::string of_rom = (args_.data_dir.empty() ? "data" : args_.data_dir) + "/menu_music.wav";
     if (a.music.open(std::string(MENU_FOLDER) + "music.mp3", true) || a.music.open(of_rom, true)) a.music.set_volume(0);
@@ -433,9 +479,11 @@ void Viewer::draw_splash(const Pen& p, float dt) {
 // The picture behind the menus, covering the window, darker where the menu's
 // column goes; out of focus and darker still behind the options
 void Viewer::draw_backdrop(const Pen& p, bool behind_page) {
-    const FrontArt& a = art_;
+    FrontArt& a = art_;
     p.fill(0, 0, p.w, p.h, 0x07090C);
-    if (a.backdrop._TexData) {
+    if (a.backdrop._TexData && a.living.ok()) {
+        a.living.draw(p.draw, a.backdrop, a.blurred, a.front, p.w, p.h, float(fmod(ImGui::GetTime(), 7200.0)), behind_page);
+    } else if (a.backdrop._TexData) {
         const float s = std::max(p.w / a.back_w, p.h / a.back_h), cu = p.w / (a.back_w * s) / 2, cv = p.h / (a.back_h * s) / 2;
         p.draw->AddImage(behind_page ? a.blurred : a.backdrop, p.at(0, 0), p.at(p.w, p.h), {0.5f - cu, 0.5f - cv}, {0.5f + cu, 0.5f + cv});
     } else {

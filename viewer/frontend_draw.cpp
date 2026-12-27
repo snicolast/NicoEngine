@@ -279,7 +279,7 @@ void Viewer::end_splash() {
     a.splash.close();
     if (a.splash_picture._TexData) editor_.drop_picture(a.splash_picture);
     a.splash_picture = {};
-    front_.open(Frontend::Screen::Main);
+    open_front(Frontend::Screen::Main);
 }
 
 // How loud the menus' own sounds are: as the game's sound is set (its
@@ -320,7 +320,7 @@ void Viewer::draw_front(float dt) {
         } else {
             if (front_.covers()) draw_backdrop(p, menu_.is_open());
             if (menu_.is_open()) draw_front_options(p, dt);
-            else draw_front_menu(p, dt);
+            else draw_front_menu(p, std::min(dt, 1.0f / 30));   // (a slow picture as it begins: its motion waits)
         }
     }
     ImGui::End();
@@ -328,10 +328,13 @@ void Viewer::draw_front(float dt) {
 }
 
 // In from black, to its end (the picture: a while), and out to black. As
-// large as fits, its own ground around it
+// large as fits, its own ground around it. A button of the mouse hurries it,
+// as a key does (front_key)
 void Viewer::draw_splash(const Pen& p, float dt) {
     constexpr float COMES = 0.4f, STAYS = 1.8f, GOES = 0.5f, HURRIED = 0.25f;   // seconds
     FrontArt& a = art_;
+    for (int button = 0; button < ImGuiMouseButton_COUNT; button++)
+        if (ImGui::IsMouseClicked(button)) front_does(front_.key(Frontend::Key::Accept));
     p.fill(0, 0, p.w, p.h, 0);
     a.splash_t += dt;
     const bool video = a.splash.is_open();
@@ -429,9 +432,11 @@ float Viewer::front_prompt(const Pen& p, float x, float mid, std::initializer_li
 }
 
 // The main menu and the pause menu, the same column at the right (clear of the
-// picture's subject), the pause's over the game darkened and coming in from the
-// right, an entry after another, as Sega Rally 2's: the chosen entry on a band of
-// light, with a line about it under it
+// picture's subject), the pause's over the game darkened: the chosen entry on a
+// band of light, with a line about it under it. The main menu comes from
+// black, and the entries of both from the right, one after another; they go
+// out that way before the options open, and come back after them (Sega Rally
+// 2's and Speed Busters', and their times)
 void Viewer::draw_front_menu(const Pen& p, float dt) {
     using Screen = Frontend::Screen;
     FrontArt& a = art_;
@@ -482,14 +487,27 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     static constexpr Frontend::Entry LOADING[] = {{Frontend::Does::Nothing, "LOADING", "The game is starting"}};
     const std::span<const Frontend::Entry> entries = loading ? std::span<const Frontend::Entry>(LOADING) : front_.entries();
     const int chosen = loading ? 0 : front_.row();
-    const bool anew = a.menu_of != front_.screen();
+    const Screen came_from = a.menu_of;
+    const bool anew = came_from != front_.screen();
     a.menu_of = front_.screen();
+    if (anew) {
+        if (a.menu_back) a.menu_waits = 0, a.menu_each = 0.06f, a.menu_lasts = 0.4f;
+        else a.menu_waits = pause ? 0.05f : 0.35f, a.menu_each = 0.085f, a.menu_lasts = 0.55f;   // (once the picture is half in from black)
+        a.dark_t = came_from == Screen::None && !pause && !a.menu_back ? 0.0f : -1.0f;
+        if (loading) a.menu_waits = a.menu_each = 0, a.menu_lasts = 0.001f;   // (PLAY, where it was)
+        a.menu_back = false;
+    } else if (a.dark_t >= 0) {
+        a.dark_t += dt;
+    }
     a.menu_t = anew ? 0 : a.menu_t + dt;
-    // How far to the right an entry still is
+    // How far to the right an entry still is, or already
+    constexpr float OUT_EACH = 0.035f, OUT_LASTS = 0.25f;
     auto coming = [&](int i) {
-        constexpr float WAITS = 0.05f, EACH = 0.06f, LASTS = 0.4f;   // seconds
-        if (!pause) return 0.0f;
-        const float left = 1 - std::clamp((a.menu_t - WAITS - EACH * float(i)) / LASTS, 0.0f, 1.0f);
+        if (a.menu_leaves) {
+            const float out = std::clamp((a.menu_t - OUT_EACH * float(i)) / OUT_LASTS, 0.0f, 1.0f);
+            return out * out * out * p.U(820);
+        }
+        const float left = 1 - std::clamp((a.menu_t - a.menu_waits - a.menu_each * float(i)) / a.menu_lasts, 0.0f, 1.0f);
         return left * left * left * left * left * p.U(820);
     };
     float band_y = 0, band_h = 0, row_y[8] = {};
@@ -519,7 +537,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         if (is && !loading && std::fabs(a.band_y - band_y) < 1) p.arrow(ex - wide - p.U(28), mid, p.U(22), Pen::To::Right, POINTER, 0.95f);
         if (const float open = a.about_open[i]; open > 0.05f)
             p.text(a.prose, 23, entries[i].about, ex, row_y[i] + h + p.U(16) - (1 - open) * p.U(10), 2, {HINT, HINT, 0, 0, 0, open * open});
-        if (loading) continue;
+        if (loading || a.menu_leaves) continue;
         // (with the line under it: as an entry opens those below move, and the pointer stays on it)
         const float foot_y = row_y[i] + h + a.about_open[i] * p.U(40);
         if (p.on(p.w - side - column, row_y[i], p.w, foot_y)) {
@@ -550,7 +568,9 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
     if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
     if (pause || (loading && !front_.arcade)) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
-    if (taken >= 0) front_does(front_.take(taken));
+    if (constexpr float DARK = 0.8f; a.dark_t >= 0 && a.dark_t < DARK) p.fill(0, 0, p.w, p.h, 0, 1 - a.dark_t / DARK);
+    if (a.menu_leaves && a.menu_t >= OUT_EACH * float(entries.size() - 1) + OUT_LASTS) toggle_menu(front_by_pad_);
+    else if (taken >= 0) front_does(front_.take(taken));
 }
 
 // The options over the whole window: the pages in a column at the left, the

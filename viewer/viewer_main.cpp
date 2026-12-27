@@ -751,6 +751,7 @@ void Viewer::toggle_menu(bool by_pad) {
     if (nico::Live* live = session_.live()) live->devices(&devices_);
     note_pad_style();   // (the pads' buttons named as they will be shown)
     art_.page_of = -1, art_.opened = true;
+    art_.menu_of = viewer::Frontend::Screen::None, art_.menu_leaves = false, art_.menu_back = true;   // (the menu under them comes in anew)
     fill_menu();
     menu_.driven(by_pad);
     options_focused_ = options_take_focus_ = true;
@@ -779,7 +780,7 @@ void Viewer::fill_menu() {
 void Viewer::open_front(viewer::Frontend::Screen screen) {
     note_pad_style();
     front_.open(screen);
-    art_.menu_of = viewer::Frontend::Screen::None;   // (it comes in anew)
+    art_.menu_of = viewer::Frontend::Screen::None, art_.menu_leaves = art_.menu_back = false;   // (it comes in anew)
     session_.under_menu(true);
 }
 
@@ -787,6 +788,7 @@ void Viewer::open_front(viewer::Frontend::Screen screen) {
 // sticks): the pause menu, or back to the game from it; from the options,
 // back to the menu they were opened from
 void Viewer::toggle_pause() {
+    if (art_.menu_leaves) toggle_menu(front_by_pad_);
     if (menu_.is_open()) return toggle_menu();
     if (front_.is_open()) return front_does(front_.key(viewer::Frontend::Key::Back));
     if (editor_.ok() && session_.playing()) open_front(viewer::Frontend::Screen::Pause);
@@ -800,7 +802,7 @@ void Viewer::front_does(viewer::Frontend::Does does) {
         if (art_.splash_hurry < 0) art_.splash_hurry = art_.splash_t;
         break;
     case Does::Resume: session_.under_menu(false), front_let_go_ = true; break;
-    case Does::Options: toggle_menu(front_by_pad_); break;
+    case Does::Options: art_.menu_leaves = true, art_.menu_t = 0; break;   // (they open once the entries are out: draw_front_menu)
     case Does::MainMenu: start_again(); break;
     case Does::Quit: PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0); break;
     }
@@ -814,6 +816,10 @@ bool Viewer::front_key(WPARAM vk, bool repeat) {
         return true;
     }
     front_by_pad_ = false;
+    if (art_.menu_leaves) {   // (a key meanwhile: the options at once, and it is theirs)
+        toggle_menu();
+        return menu_key(vk, repeat);
+    }
     if (vk == VK_UP) front_does(front_.key(Key::Up));
     else if (vk == VK_DOWN) front_does(front_.key(Key::Down));
     else if (repeat) return true;
@@ -2017,7 +2023,7 @@ int Viewer::run(const Args& args) {
         const bool in_front_end = front_.is_open() && !menu_.is_open();
         // (read closed too: a stick already held moves nothing)
         viewer::Frontend::Does front_asks = viewer::Frontend::Does::Nothing;
-        if (!menu_.is_open()) {
+        if (!menu_.is_open() && !art_.menu_leaves) {
             const int row = front_.row();
             front_asks = front_.pad(pad);
             if (front_asks != viewer::Frontend::Does::Nothing || row != front_.row()) front_by_pad_ = true;

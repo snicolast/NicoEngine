@@ -773,7 +773,7 @@ if(NICO_TESTS)
     add_test(NAME game_module COMMAND game_module_test)
     # A game's own program (cmake/nico_player.cmake), with no game: it is compiled and linked, and says its usage
     include(cmake/nico_player.cmake)
-    nico_player(player_test NAME "Player test" TITLE "PLAYER TEST" CREDIT "No game" RC res/nicoengine.rc OUTPUT ${CMAKE_BINARY_DIR}/player)
+    nico_player(player_test NAME "Player test" TITLE "PLAYER TEST" YEAR 2026 CREDIT "No game" RC res/nicoengine.rc OUTPUT ${CMAKE_BINARY_DIR}/player)
     add_test(NAME player COMMAND player_test --help)
     # The projects as text (viewer/projects.h): the module a game's folder names, the recent ones. No file, no game
     add_executable(projects_test tests/projects_test.cpp viewer/projects.cpp)

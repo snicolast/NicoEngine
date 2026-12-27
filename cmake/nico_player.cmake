@@ -4,7 +4,7 @@
 # needed. (The engine's own build makes one with no game, as a test: that it
 # compiles, links and starts.)
 #
-#   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">]
+#   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">] [YEAR <year>]
 #               [CREDIT <"line">] [OUTPUT <folder>] [WITHOUT <setting>...])
 #
 # makes <target>.exe: the game alone, from the start, with a splash, a main
@@ -18,7 +18,8 @@
 # NAME: the window's title, and the title of its messages. RC: its resources;
 # resource 1 is its icon. OUTPUT: where the program goes (default: the folder
 # of the CMakeLists.txt that calls it, the game's). TITLE: the game's title, as
-# its main menu writes it while the game has no logo (default: NAME). CREDIT: a
+# its menus write it: under its logo, or in its place while it has none
+# (default: NAME). YEAR: the arcade game's, said there too. CREDIT: a
 # line about the game's makers at the menu's foot. WITHOUT: the ids of the
 # settings that do nothing in this game (render/extras.cpp has the effects'),
 # which its options leave out. The pictures, the splash and
@@ -37,7 +38,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/nico_viewer.cmake")
 option(NICO_PLAYER_DEBUG "A game's own program with the engine's own options (F1) and keys, for its developers" OFF)
 
 function(nico_player target)
-    cmake_parse_arguments(P "" "NAME;RC;TITLE;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
+    cmake_parse_arguments(P "" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
     if(NOT P_NAME OR NOT P_RC)
         message(FATAL_ERROR "nico_player: ${target} needs a NAME and its resources (RC)")
     endif()
@@ -59,7 +60,7 @@ function(nico_player target)
 #include \"program.h\"
 
 const viewer::Program viewer::PROGRAM = {\"@P_NAME@\", \"@target@\", \"save\", \"save/pipeline_cache.bin\", true,
-                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@without@\"};
+                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\"};
 ")
     # (its game is a module: none is compiled in)
     file(CONFIGURE OUTPUT ${work}/nico_games.h @ONLY CONTENT

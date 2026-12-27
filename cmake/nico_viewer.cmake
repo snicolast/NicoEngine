@@ -196,8 +196,8 @@ foreach(font Regular SemiBold)
 endforeach()
 
 # The letters of a game's own program's frontend (viewer/frontend_draw.cpp;
-# third_party/fonts): its titles, its rows, its small headings and its prose
-foreach(pair title=SairaExtraCondensed-Bold row=BarlowCondensed-SemiBold medium=BarlowCondensed-Medium prose=Barlow-Regular)
+# third_party/fonts): its titles, its rows, its small headings, its prose and what the program is
+foreach(pair title=SairaExtraCondensed-Bold row=BarlowCondensed-SemiBold medium=BarlowCondensed-Medium prose=Barlow-Regular mono=ShareTechMono-Regular)
     string(REPLACE "=" ";" pair ${pair})
     list(GET pair 0 name)
     list(GET pair 1 font)

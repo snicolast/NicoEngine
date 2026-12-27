@@ -19,8 +19,8 @@
 #endif
 
 // (cmake/nico_viewer.cmake keeps them in the program)
-extern const unsigned char nico_front_title[], nico_front_row[], nico_front_medium[], nico_front_prose[];
-extern const unsigned nico_front_title_size, nico_front_row_size, nico_front_medium_size, nico_front_prose_size;
+extern const unsigned char nico_front_title[], nico_front_row[], nico_front_medium[], nico_front_prose[], nico_front_mono[];
+extern const unsigned nico_front_title_size, nico_front_row_size, nico_front_medium_size, nico_front_prose_size, nico_front_mono_size;
 
 namespace {
 
@@ -212,6 +212,7 @@ void Viewer::load_front() {
     a.row = face(nico_front_row, nico_front_row_size, 1.0f, 0.2f, 0.7f);
     a.medium = face(nico_front_medium, nico_front_medium_size, 1.0f, 0.2f, 0.7f);
     a.prose = face(nico_front_prose, nico_front_prose_size, 1.0f, 0.2f, 0.7f);
+    a.mono = face(nico_front_mono, nico_front_mono_size, 0.885f, 0.242f, 0.7f);
 
     auto load = [](const char* name, FrontArt::Source& s) {
         const std::string path = std::string(MENU_FOLDER) + name;
@@ -440,22 +441,37 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         p.fill(0, 0, p.w, p.h, 0, 0.5f);
         shade_menu(p);
     }
-    // The logo above the column (or the title in letters), and what the program is
+    // Above the column, centred in the room there: the logo (or the title in
+    // letters), an amber rule and what the program is, in lines of amber
+    // typewriter capitals, as in the Nico games before this one
     float y = p.h * 0.44f + p.U(40);
-    if (!a.logo.px.empty()) {
-        const float room = y - p.U(110);
-        float w = p.U(640), h = 0;
-        if (w * float(a.logo.h) / float(a.logo.w) > room) w = room * float(a.logo.w) / float(a.logo.h);
-        const ImTextureRef logo = front_picture(a.logo, w, h);
-        const float foot = y - p.U(100);   // (over the line, its right end the column's)
-        p.draw->AddImage(logo, p.at(tx - w, foot - h), p.at(tx, foot));
+    const bool logo = !a.logo.px.empty();
+    const std::string year = viewer::PROGRAM.year;
+    std::vector<std::string> lines = {"AN UNOFFICIAL, FAN-MADE RECOMPILATION", "OF THE " + (year.empty() ? "" : year + " ") + "ARCADE GAME"};
+    if (logo) lines.push_back(viewer::PROGRAM.title);
+    const float line_h = p.U(28), gap = p.U(14), below = 2 * gap + float(lines.size()) * line_h;
+    const float room0 = p.h * 0.05f, room1 = y - p.U(50), cx = p.w - p.U(350);
+    float top = 0;   // the rule's place
+    if (logo) {
+        const float most = room1 - room0 - below;   // (a tall logo: as high as fits)
+        float w = p.U(400), h = 0;
+        if (w * float(a.logo.h) / float(a.logo.w) > most) w = most * float(a.logo.w) / float(a.logo.h);
+        const ImTextureRef picture = front_picture(a.logo, w, h);
+        top = std::round(room0 + std::max(0.0f, (room1 - room0 - h - below) / 2));
+        p.draw->AddImage(picture, p.at(cx - w / 2, top), p.at(cx + w / 2, top + h));
+        top += h + gap;
     } else {
-        float px = 150;
-        while (px > 60 && p.width(a.title, px, viewer::PROGRAM.title) > p.U(1000)) px -= 5;
-        p.text(a.title, px, viewer::PROGRAM.title, tx, y - p.U(170), 2, gold);
+        float px = 120;
+        while (px > 50 && p.width(a.title, px, viewer::PROGRAM.title) > p.U(600)) px -= 5;
+        top = std::round(room0 + (room1 - room0 + p.U(px) - below) / 2 + gap);
+        p.text(a.title, px, viewer::PROGRAM.title, cx, top - gap - p.U(px * 0.4f), 1, gold);
     }
-    p.fill(tx - p.U(330), y - p.U(76), tx, y - p.U(76) + std::max(1.0f, p.U(2)), AMBER, 0.7f);
-    p.text(a.medium, 24, "AN UNOFFICIAL, FAN-MADE RECOMPILATION", tx, y - p.U(50), 2, {0xF0C890, 0xF0C890, 0, 0, 2});
+    p.fill(cx - p.U(165), top, cx + p.U(165), top + std::max(1.0f, p.U(1.5f)), AMBER, 0.7f);
+    top += gap;
+    for (const std::string& line : lines) {
+        p.text(a.mono, 20, line, cx, top + p.U(10.7f), 1, {0xF0C890, 0xF0C890, 0, 0, 2});
+        top += line_h;
+    }
     if (pause) {
         p.text(a.title, 64, "PAUSED", tx, y + p.U(24), 2, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
         y += p.U(76);

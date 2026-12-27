@@ -314,7 +314,7 @@ private:
             ImFont* font = nullptr;
             float box = 1, ascent = 1, cap = 0.7f;
         };
-        Face title, row, medium, prose;
+        Face title, row, medium, prose, mono;
         // A picture of the game's, and as last made for its width on the screen
         struct Source {
             std::vector<uint32_t> px;

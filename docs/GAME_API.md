@@ -399,7 +399,7 @@ its editor. Its `CMakeLists.txt` includes
 engine, and calls
 
 ```cmake
-nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" CREDIT "<a line about its makers>"
+nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" YEAR <its year> CREDIT "<a line about its makers>"
             WITHOUT <settings>)
 ```
 

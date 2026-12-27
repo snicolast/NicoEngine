@@ -60,7 +60,7 @@ constexpr Switch SWITCHES[] = {
 };
 // The order they are listed in: as the game's own menu has them
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
-                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_sharpen",
+                                 "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_filter_2d", "fx_sharpen",
                                  // (then what a game asks for, under a heading of their own)
                                  "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions",
                                  "fx_glow_light", "fx_glossy_black", "fx_sand", "fx_fill_gaps", "fx_relief"};
@@ -109,6 +109,10 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
         } else if (name == "fx_gamma") {
             Setting& s = add(id, "Gamma", Setting::Kind::Level, now.gamma, initial.gamma, "Brightness of the mid-tones (100% = original)", false);
             s.least = 50, s.most = 150, s.step = 5, s.unit = "%";
+        } else if (name == "fx_filter_2d") {
+            add(id, "2D filter", Setting::Kind::Choice, now.smooth_2d, initial.smooth_2d,
+                "The game's own letters and HUD: the board's square pixels, or their edges redrawn", false)
+                .choices = {"Pixels", "Smooth"};
         } else {
             for (const Switch& w : SWITCHES)
                 if (name == w.id && (!w.touch || (touches & w.touch)))
@@ -129,6 +133,7 @@ bool set_extra(Extras& extras, const std::string& id, int value) {
         else if (id == "fx_rain") extras.rain = value;
         else if (id == "fx_saturation") extras.saturation = value;
         else if (id == "fx_gamma") extras.gamma = value;
+        else if (id == "fx_filter_2d") extras.smooth_2d = value != 0;
         else
             for (const Switch& w : SWITCHES)
                 if (id == w.id) extras.*w.value = value != 0;
@@ -159,6 +164,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.occlusion = e.occlusion ? 1.0f : 0.0f;
     l.shadows = e.shadows ? 1.0f : 0.0f;
     l.sharpen = e.sharpen ? SHARPEN : 0.0f;
+    l.smooth_2d = e.smooth_2d;
     l.saturation = float(std::clamp(e.saturation, 0, 200)) / 100.0f;
     l.gamma = float(std::clamp(e.gamma, 50, 150)) / 100.0f;
     l.ray_tracing = std::clamp(e.ray_tracing, 0, 2);
@@ -265,13 +271,16 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float HAZE_BACKDROP = %.2ff;\n\n"
                "// HAZE_LOW: distance haze: how much the far haze keeps to the horizon, for a sky that is part of the game's world (0: it is hazed whole)\n"
                "constexpr float HAZE_LOW = %.2ff;\n\n"
+               "// SMOOTH_2D: the 2D filter a player starts with: the game's letters, HUD and pictures smoothed (false: the board's square pixels)\n"
+               "constexpr bool SMOOTH_2D = %s;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
             look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false",
             look.ao_rays, look.shadow_rays, look.ao_share, look.ao_most, look.ao_traced_cap ? "true" : "false",
             look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation,
-            look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop, look.haze_low);
+            look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop, look.haze_low,
+            look.smooth_2d ? "true" : "false");
     return fclose(f) == 0;
 }
 

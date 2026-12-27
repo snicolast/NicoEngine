@@ -972,7 +972,65 @@ void test_pages_under() {
     CHECK(s.about() == "second");
 }
 
+// The list of a setting's values, where whoever shows the menu can show one
+void test_lists() {
+    using Key = Menu::Key;
+    using Kind = Setting::Kind;
+    std::vector<Setting> all = some();
+    Setting loud = make("loud", "Picture", "Loud", Kind::Level, 40), fine = make("fine", "Picture", "Fine", Kind::Level, 3);
+    loud.least = 0, loud.most = 100, loud.step = 10, loud.unit = "%";
+    fine.least = 0, fine.most = 1000, fine.step = 1;
+    all.push_back(loud), all.push_back(fine);
+    Menu m;
+    m.open(all);
+    CHECK(!m.open_list() && !m.listing());   // (nobody shows them)
+    m.lists(true);
+    // A choice: on the one it has; nothing changes until one is taken
+    m.key(Key::Down);
+    const Setting width = of(m, "width");
+    const int n = int(width.choices.size());
+    m.key(Key::Accept);
+    CHECK(m.listing() && int(m.values().size()) == n && m.value_at() == width.value && m.values()[0].text == width.choices[0] && m.take_changed().empty());
+    m.key(Key::Down);
+    m.key(Key::Left), m.key(Key::Reset);   // (nothing else is done)
+    CHECK(m.listing() && m.value_at() == (width.value + 1) % n && of(m, "width").value == width.value);
+    m.key(Key::Back);
+    CHECK(m.is_open() && !m.listing() && of(m, "width").value == width.value && m.take_changed().empty());
+    m.key(Key::Accept), m.key(Key::Up), m.key(Key::Accept);
+    CHECK(!m.listing() && of(m, "width").value == (width.value + n - 1) % n && m.take_changed() == std::vector<std::string>({"width"}));
+    // Every one of them can be had by a pointer, the first from the last too
+    for (int v = n - 1; v >= 0; v--) {
+        CHECK(m.open_list());
+        m.take_value(v);
+        CHECK(!m.listing() && of(m, "width").value == v);
+    }
+    m.open_list();
+    m.take_value(-1);
+    CHECK(!m.listing() && of(m, "width").value == 0);
+    // A switch, a level by its steps, and one of too many
+    m.key(Key::Up), m.key(Key::Accept);
+    CHECK(m.values().size() == 2 && m.values()[0].text == "off" && m.values()[1].text == "on");
+    m.go_to(0);   // (gone elsewhere: closed)
+    CHECK(!m.listing());
+    const auto place = [&](const char* id) {
+        for (size_t i = 0; i < m.settings().size(); i++)
+            if (m.settings()[i].id == id) return int(i);
+        return -1;
+    };
+    m.choose(place("loud"));
+    CHECK(m.open_list() && m.values().size() == 11 && m.value_at() == 4 && m.values()[4].text == "40%");
+    m.key(Key::NextPage);
+    CHECK(m.value_at() == 10);
+    m.key(Key::PrevPage), m.key(Key::Accept);
+    CHECK(of(m, "loud").value == 20);
+    m.choose(place("fine"));
+    CHECK(!m.open_list() && !m.listing());
+    m.open_list(), m.close();
+    CHECK(!m.listing());
+}
+
 int main() {
+    test_lists();
     test_pages_under();
     test_inputs();
     test_kept();

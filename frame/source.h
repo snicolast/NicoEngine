@@ -146,6 +146,10 @@ struct Look {
     // degrees. For a sky that is part of the game's world, no farther than
     // its farthest scenery: hazed whole otherwise, up to the top
     float haze_low = 0.0f;
+    // What a player starts with of the 2D filter: the screen's own letters,
+    // HUD and pictures with their edges redrawn smooth (xBR), or, false, in
+    // the square pixels the board drew
+    bool smooth_2d = true;
     bool operator==(const Look&) const = default;
 };
 

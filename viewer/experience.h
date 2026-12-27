@@ -14,7 +14,7 @@ enum class Experience { Pc, Arcade };
 // Whether a setting is of the picture's look, and so of one experience alone
 // (not the screen's: its frame rate, its render scale). `arcade`: what it is
 // in the arcade original where a player never said, but for the effects'
-// (fx_*), which are nico::Extras' own: none of them
+// (fx_*), which are nico::Extras' own: none of them, its 2D in square pixels
 inline bool of_the_look(const std::string& id, int* arcade = nullptr) {
     static constexpr struct { const char* id; int arcade; } LOOK[] = {
         {"widest_picture", 0},      // 4:3

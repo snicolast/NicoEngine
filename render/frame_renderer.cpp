@@ -35,7 +35,6 @@ bool Renderer::init(VkPresenter& presenter, int msaa, float max_aspect) {
     max_aspect_ = max_aspect;
     r3d_.set_max_aspect(max_aspect);
     r3d_.set_pixel_aspect(1.0f);
-    r3d_.set_smooth_2d(true);
     // (the ends of a frame's bands go out to the sides: show)
     r3d_.set_hud_edges(true);
     r3d_.set_hud_band(false);
@@ -104,6 +103,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_reflections(l.reflections);
     r3d_.set_global_illumination(l.bounced);
     r3d_.set_sharpen(l.sharpen);
+    r3d_.set_smooth_2d(l.smooth_2d);
     r3d_.set_fxaa(l.fxaa);
 }
 

@@ -529,6 +529,7 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
     rows_.clear();
     prompt_ = Prompt{};
     row_ = -1, choice_ = 0;
+    values_.clear();
     asks_.clear();
     open_ = true;
     listening_ = false;
@@ -543,6 +544,7 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
 void Menu::close() {
     if (open_ && prompt_.on) asks_.push_back({Ask::What::Stop, own(), 0, 0});   // (the game's window does not outlive the menu)
     open_ = listening_ = false;
+    values_.clear();
     note_.clear();
     rows_.clear();
     prompt_ = Prompt{};
@@ -598,6 +600,7 @@ void Menu::turn(int dir) {
 // A page, its first setting that can be changed chosen
 void Menu::show(int page) {
     listening_ = false;
+    values_.clear();
     chosen_ = -1;
     page_ = 0;
     if (page < 0 || page >= int(pages_.size())) return;
@@ -657,6 +660,30 @@ void Menu::step(int dir) {
     }
 }
 
+bool Menu::open_list() {
+    values_.clear();
+    if (!open_ || !lists_ || prompt_.on || listening_ || own() >= 0 || chosen_ < 0) return false;
+    Setting s = settings_[size_t(chosen_)];   // (a copy: it says each value's name)
+    int first = 0, count = 0, step = 1;
+    if (s.kind == Setting::Kind::Switch) count = 2;
+    else if (s.kind == Setting::Kind::Choice) count = int(s.choices.size());
+    else if (s.kind == Setting::Kind::Level && s.step > 0) first = s.least, step = s.step, count = (s.most - s.least) / s.step + 1;
+    if (count < 2 || count > LIST_MOST) return false;
+    const int now = s.value;
+    value_at_ = 0;
+    for (int i = 0; i < count; i++) {
+        s.value = first + i * step;
+        if (s.value == now) value_at_ = i;
+        values_.push_back({s.value, s.text()});
+    }
+    return true;
+}
+
+void Menu::take_value(int at) {
+    if (at >= 0 && at < int(values_.size()) && chosen_ >= 0) change(chosen_, values_[size_t(at)].value);
+    values_.clear();
+}
+
 // The chosen one as it first is
 void Menu::reset() {
     if (chosen_ < 0) return;
@@ -679,6 +706,19 @@ void Menu::key(Key k) {
         return;
     }
     note_.clear();
+    if (listing()) {   // the list of the chosen one's values
+        const int n = int(values_.size());
+        switch (k) {
+        case Key::Up: value_at_ = (value_at_ + n - 1) % n; break;
+        case Key::Down: value_at_ = (value_at_ + 1) % n; break;
+        case Key::PrevPage: value_at_ = std::max(0, value_at_ - 8); break;
+        case Key::NextPage: value_at_ = std::min(n - 1, value_at_ + 8); break;
+        case Key::Accept: take_value(value_at_); break;
+        case Key::Back: take_value(-1); break;
+        default: break;
+        }
+        return;
+    }
     if (prompt_.on) {   // the game's window: its choices, and the way out of it
         const int n = int(prompt_.choices.size());
         if (k == Key::Left && n > 0) choice_ = (choice_ + n - 1) % n;
@@ -717,7 +757,7 @@ void Menu::key(Key k) {
         break;
     }
     case Key::Accept: {
-        if (chosen_ < 0) break;
+        if (chosen_ < 0 || open_list()) break;
         const Setting& s = settings_[size_t(chosen_)];
         if (s.kind == Setting::Kind::Switch) change(chosen_, s.value ? 0 : 1);
         else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, (s.value + 1) % int(s.choices.size()));
@@ -749,6 +789,7 @@ void Menu::choose(int setting) {
     const std::vector<int> here = listed();
     if (std::find(here.begin(), here.end(), setting) == here.end()) return;
     listening_ = false;
+    values_.clear();
     by_pad_ = false;
     note_.clear();
     chosen_ = setting;

@@ -413,7 +413,7 @@ static void test_extras() {
         soft.ao_rays = 6, soft.shadow_rays = 4;
         soft.ao_share = 0.04f, soft.ao_most = 12.0f, soft.ao_traced_cap = true, soft.ao_with_world = false;
         soft.relief_reach = 300.0f, soft.saturation = 0.8f;
-        soft.haze_most = 0.5f, soft.haze_start = 0.04f, soft.haze_reach = 0.0f, soft.haze_sky = 0.6f, soft.haze_backdrop = 0.35f, soft.haze_low = 0.9f;
+        soft.haze_most = 0.5f, soft.haze_start = 0.04f, soft.haze_reach = 0.0f, soft.haze_sky = 0.6f, soft.haze_backdrop = 0.35f, soft.haze_low = 0.9f, soft.smooth_2d = false;
         CHECK(levels_of(none).haze_most == 0.4f && levels_of(none).haze_start == 0.1f && levels_of(none).haze_reach == 0.5f && levels_of(none).haze_sky == 0.3f &&
               levels_of(none).haze_backdrop == 0 && levels_of(none).haze_low == 0);   // (as it was before a game could say)
         CHECK(levels_of(none, soft).haze_most == 0.5f && levels_of(none, soft).haze_reach == 0.05f && levels_of(none, soft).haze_backdrop == 0.35f && levels_of(none, soft).haze_low == 0.9f && levels_of(none, soft).haze == 0);
@@ -474,7 +474,7 @@ static void test_extras() {
         CHECK(text.find("constexpr float RELIEF_REACH = 300.0f;") != std::string::npos && text.find("constexpr float SATURATION = 0.80f;") != std::string::npos);
         CHECK(text.find("constexpr float HAZE_MOST = 0.50f;") != std::string::npos && text.find("constexpr float HAZE_START = 0.04f;") != std::string::npos &&
               text.find("constexpr float HAZE_SKY = 0.60f;") != std::string::npos && text.find("constexpr float HAZE_BACKDROP = 0.35f;") != std::string::npos &&
-              text.find("constexpr float HAZE_LOW = 0.90f;") != std::string::npos);
+              text.find("constexpr float HAZE_LOW = 0.90f;") != std::string::npos && text.find("constexpr bool SMOOTH_2D = false;") != std::string::npos);
         CHECK(text.find("constexpr int AO_RAYS = 6;") != std::string::npos && text.find("constexpr int SHADOW_RAYS = 4;") != std::string::npos);
         // (every float a value a compiler takes: "220f" is not one)
         for (size_t at = text.find("constexpr float "); at != std::string::npos; at = text.find("constexpr float ", at + 1))
@@ -550,6 +550,7 @@ static void test_extras() {
             {"fx_gamma", 50, ex([](Extras& x) { x.gamma = 50; }), lv([](ExtraLevels& l) { l.gamma = 0.5f; })},
             {"fx_gamma", 150, ex([](Extras& x) { x.gamma = 150; }), lv([](ExtraLevels& l) { l.gamma = 1.5f; })},
             {"fx_fxaa", 1, ex([](Extras& x) { x.fxaa = true; }), lv([](ExtraLevels& l) { l.fxaa = true; })},
+            {"fx_filter_2d", 0, ex([](Extras& x) { x.smooth_2d = false; }), lv([](ExtraLevels& l) { l.smooth_2d = false; })},
             {"fx_sharpen", 1, ex([](Extras& x) { x.sharpen = true; }), lv([](ExtraLevels& l) { l.sharpen = 0.5f; })},
         };
         std::set<std::string> met;
@@ -559,7 +560,8 @@ static void test_extras() {
             CHECK(x == c.extras);
             CHECK(levels_of(x) == c.levels);
             // (and back: a switch off again, a level at its first value)
-            CHECK(set_extra(x, c.id, std::string(c.id) == "fx_saturation" || std::string(c.id) == "fx_gamma" ? 100 : 0) && x == none);
+            const std::string id = c.id;
+            CHECK(set_extra(x, c.id, id == "fx_saturation" || id == "fx_gamma" ? 100 : id == "fx_filter_2d" ? 1 : 0) && x == none);
             met.insert(c.id);
         }
         CHECK(met.size() == extras_settings(none, none, true).size());   // (every one of the page)
@@ -582,20 +584,21 @@ static void test_extras() {
     Extras most = all;
     most.fxaa = most.rim = most.torch = most.night_sky = most.shafts = most.lightning = true;
     most.weather = 4, most.rain = 2;
-    CHECK(!all.fxaa && !all.rim && !all.torch && !all.night_sky && !all.shafts && !all.lightning && all.weather == 0 && all.rain == 0);
+    most.smooth_2d = false;   // (what is on at first, off)
+    CHECK(!all.fxaa && !all.rim && !all.torch && !all.night_sky && !all.shafts && !all.lightning && all.smooth_2d && all.weather == 0 && all.rain == 0);
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 33);
+    CHECK(page.size() == 34);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
         const std::vector<Setting> plain = extras_settings(most, none, true, 0);
-        CHECK(plain.size() == 23);
+        CHECK(plain.size() == 24);
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
-        CHECK(lights.size() == 24 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[23].id == "fx_night_lights" && page[24].id == "fx_dark_ahead" && page[26].id == "fx_space_look" && page[27].id == "fx_explosions" && page[30].id == "fx_sand" && page[31].id == "fx_fill_gaps" && page[32].id == "fx_relief" && page[32].section == "For this game");
+        CHECK(lights.size() == 25 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
+        CHECK(page[24].id == "fx_night_lights" && page[25].id == "fx_dark_ahead" && page[27].id == "fx_space_look" && page[28].id == "fx_explosions" && page[31].id == "fx_sand" && page[32].id == "fx_fill_gaps" && page[33].id == "fx_relief" && page[33].section == "For this game");
         // What the game is told the player has on (NicoHost::touches_on): its touches alone
         CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions | TouchGlowLight |
                                                          TouchGlossyBlack | TouchSand | TouchFillGaps | TouchRelief));
@@ -609,7 +612,7 @@ static void test_extras() {
         CHECK(s.group == EXTRAS_PAGE && !s.label.empty() && !s.hint.empty() && s.hint.size() <= 86 && !s.fixed);
         CHECK(s.takes(s.value) && s.takes(s.initial));
         const bool level = s.kind == Setting::Kind::Level;
-        CHECK(level ? s.value == 100 && s.initial == 100 : s.value > 0 && s.initial == 0);
+        CHECK(level ? s.value == 100 && s.initial == 100 : s.id == "fx_filter_2d" ? s.value == 0 && s.initial == 1 : s.value > 0 && s.initial == 0);
         // Each one set by itself is that one and no other
         Extras one = none;
         CHECK(set_extra(one, s.id, level ? s.least : s.value));

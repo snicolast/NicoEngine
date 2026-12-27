@@ -41,6 +41,7 @@ constexpr float HAZE_REACH = nico::Look{}.haze_reach;
 constexpr float HAZE_SKY = nico::Look{}.haze_sky;
 constexpr float HAZE_BACKDROP = nico::Look{}.haze_backdrop;
 constexpr float HAZE_LOW = nico::Look{}.haze_low;
+constexpr bool SMOOTH_2D = nico::Look{}.smooth_2d;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -74,6 +75,7 @@ constexpr float haze_reach = HAZE_REACH;
 constexpr float haze_sky = HAZE_SKY;
 constexpr float haze_backdrop = HAZE_BACKDROP;
 constexpr float haze_low = HAZE_LOW;
+constexpr bool smooth_2d = SMOOTH_2D;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -108,6 +110,7 @@ inline nico::Look game_look() {
     l.haze_sky = look::as_read::haze_sky;
     l.haze_backdrop = look::as_read::haze_backdrop;
     l.haze_low = look::as_read::haze_low;
+    l.smooth_2d = look::as_read::smooth_2d;
     return l;
 }
 #else

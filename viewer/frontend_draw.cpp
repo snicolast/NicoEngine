@@ -259,14 +259,14 @@ std::vector<uint8_t> averaged(const std::vector<uint32_t>& px, int w, int h, int
 std::vector<uint8_t> front_masks(const std::vector<uint32_t>& px, int& w, int& h) {
     if (px.empty()) return w = h = 1, std::vector<uint8_t>{0, 0, 0, 255};
     const int lw = std::max(1, w / 4), lh = std::max(1, h / 4);
-    const std::vector<uint8_t> small = averaged(px, w, h, lw, lh);
+    const std::vector<uint8_t> quarter = averaged(px, w, h, lw, lh);
     std::vector<float> wide(size_t(lw) * size_t(lh)), from;
     auto at = [&](int x, int y) { return size_t(std::clamp(y, 0, lh - 1)) * size_t(lw) + size_t(std::clamp(x, 0, lw - 1)); };
     for (int y = 0; y < lh; y++)
         for (int x = 0; x < lw; x++) {
             uint8_t most = 0;
             for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++) most = std::max(most, small[at(x + dx, y + dy) * 4]);
+                for (int dx = -2; dx <= 2; dx++) most = std::max(most, quarter[at(x + dx, y + dy) * 4]);
             wide[at(x, y)] = float(most);
         }
     constexpr int REACH = 4;

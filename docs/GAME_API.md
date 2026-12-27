@@ -354,6 +354,13 @@ from the engine the game keeps. So its frames cross the API too, in plain C:
   before it stops it (`stop`). A setting of the game's is changed between
   `pause` on and off, while no frame is made, and `again` has the frame in
   hand made again with it.
+  A standalone Model 3 game can opt in with `nico_player(<target> SMOOTH_DELIVERY ...)`
+  when its executable and module are built together. With Motion Smooth on
+  during play, `ahead` receives `NICO_AHEAD_SMOOTH` and the worker can keep
+  one additional scene. It must link the last scene taken to the newest,
+  and be at most 25 ms old. Refreshing the 2D layers does not extend that
+  deadline. Otherwise the newest scene wins. The default and the editor
+  still use 0 (on demand) or 1 (prepare ahead).
 - Three members at the end of `NicoGame`, read only from a game whose
   `NicoGameInfo::api_version` is 6 or more: `new_source` and
   `new_live_frames`, which give those tables, and `extras` (the renderer's

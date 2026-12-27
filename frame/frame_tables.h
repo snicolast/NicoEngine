@@ -37,7 +37,7 @@ public:
     virtual void wide(float by) = 0;
     virtual void lighting(Lighting lit) = 0;
     virtual void whole(bool on, bool discarded) = 0;
-    virtual void ahead(bool on) = 0;
+    virtual void ahead(bool on, bool smooth) = 0;
     // on: once no frame is being made, and none is until off (a setting of
     // the game changes in between); again: the frame in hand made again
     // though nothing it is made from changed
@@ -75,7 +75,7 @@ public:
     void wide(float by);
     void lighting(Lighting lit);
     void whole(bool on, bool discarded);
-    void ahead(bool on);
+    void ahead(bool on, bool smooth = false);
     // `change` (a setting of the game's) made while no frame is: true, it
     // was taken, and the frame in hand is made again with it
     bool changing(const std::function<bool()>& change);

@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "culling_ram.h"
+#include "frame_delivery.h"
 #include "frame_tables.h"
 #include "nico_game_api.h"
 #include "game_scene.h"
@@ -110,10 +111,11 @@ public:
         ask_.whole = on, ask_.discarded = discarded;
     }
     // While the game plays: the frames made ahead on a thread of their own
-    void ahead(bool on) override {
+    void ahead(bool on, bool smooth) override {
         if (on && !worker_.joinable() && started_ && !stopped_) worker_ = std::thread([this] { work(); });
         std::lock_guard<std::mutex> lock(mutex_);
         ahead_ = on;
+        delivery_.smooth(on && smooth);
         wake_.notify_all();
     }
     // (a setting of the game's changes in between: never while a frame is made)
@@ -124,6 +126,7 @@ public:
     void again() override {
         std::lock_guard<std::mutex> lock(mutex_);
         again_ = true;
+        delivery_.discard_previous();
     }
     bool skies() const override { return game::live_skies(); }
     std::vector<nico::WorldObject> objects() const override { return started_ && !stopped_ ? game::live_objects() : std::vector<nico::WorldObject>{}; }
@@ -163,7 +166,7 @@ public:
         return text;
     }
 
-    // The newest frame made, if the viewer has not had it. Held, it is made
+    // The next frame made, if the viewer has not had it. Held, it is made
     // now; going, the thread makes it, and this waits only for one made as
     // asked when what is asked changed (the pack, the light, the width...)
     bool frame(nico::PackUse use, nico::Frame& out) override {
@@ -183,10 +186,8 @@ public:
             wake_.notify_all();
             made_.wait_for(lock, std::chrono::seconds(2), [&] { return !again_ && made_ask_ == ask_; });
         }
-        if (ready_serial_ == given_serial_) return false;
-        std::swap(out, ready_);
-        given_serial_ = ready_serial_;
-        return true;
+        if (again_ || !(made_ask_ == ask_)) delivery_.discard_previous();
+        return delivery_.take(out, delivery_.pending() ? now_seconds() : 0);
     }
 
     std::vector<nico::Image> take_images() override {
@@ -206,8 +207,11 @@ private:
         bool operator==(const Ask&) const = default;
     };
 
-    // One frame made, as asked now, if anything is new (make_mutex_ held):
-    // in the place of the one ready, which the viewer had or never will
+    static double now_seconds() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    // One frame made, as asked now, if anything is new (make_mutex_ held)
     void make_once() {
         Ask ask;
         bool again;
@@ -227,9 +231,10 @@ private:
             return;
         }
         // (when: how long it waits for the viewer keeps Motion Smooth's clock in step)
-        spare_.ready = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        spare_.ready = now_seconds();
         std::lock_guard<std::mutex> lock(mutex_);
-        std::swap(ready_, spare_);
+        delivery_.publish(spare_);
+        if (again || again_ || !(made_ask_ == ask) || !(ask_ == ask)) delivery_.discard_previous();
         ready_serial_++;
         made_ask_ = ask;
         for (nico::Image& image : images) images_.push_back(std::move(image));
@@ -405,8 +410,8 @@ private:
     Ask ask_, made_ask_;                     // what is asked, and what the last frame was made as
     bool again_ = false;                     // made again, though nothing changed (a game's setting)
     bool ahead_ = false, quit_ = false;
-    nico::Frame ready_;                      // the last one made...
-    uint64_t ready_serial_ = 0, given_serial_ = 0;   // ... its count, and that of the last the viewer had
+    Model3FrameDelivery delivery_;
+    uint64_t ready_serial_ = 0;   // the worker checks whether it published a frame
     std::vector<nico::Image> images_;        // the pictures those need, not given yet
     double times_[6] = {};                   // ms of the parts of making one, eased (times())
     std::thread worker_;

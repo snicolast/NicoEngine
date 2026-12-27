@@ -5,6 +5,7 @@
 #include <array>
 #include <vector>
 
+#include "../model3/frame_delivery.h"
 #include "smooth_check.h"
 #include "smooth_pace.h"
 
@@ -213,7 +214,71 @@ static void test_check() {
     CHECK(viewer::check_motion(now, {}).lost == 5);
 }
 
+static void test_delivery() {
+    Model3FrameDelivery delivery;
+    nico::Frame next, out;
+    auto publish = [&](uint64_t number, double ready, int layer = 0) {
+        next.number = number;
+        next.number_before = number - 1;
+        next.ready = ready;
+        next.fade = float(layer);
+        delivery.publish(next);
+    };
+
+    // Original mode: only the newest. A miss leaves the picture in hand alone.
+    publish(1, 0);
+    publish(2, 0.017);
+    CHECK(delivery.take(out, 0.018) && out.number == 2);
+    CHECK(!delivery.take(out, 0.019) && out.number == 2);
+    delivery.smooth(true);
+    publish(3, 0.030);
+    publish(3, 0.036, 1);
+    publish(4, 0.047);
+    publish(4, 0.050, 2);
+    CHECK(delivery.take(out, 0.051) && out.number == 3 && out.fade == 1);
+    publish(5, 0.064);
+    CHECK(delivery.take(out, 0.066) && out.number == 4 && out.fade == 2);
+    CHECK(delivery.take(out, 0.080) && out.number == 5);
+    CHECK(!delivery.take(out, 0.081));
+
+    // A later layer cannot extend the time budget. A missing predecessor
+    // or an extra publication must not leave a queue to catch up with.
+    publish(6, 0.090);
+    publish(6, 0.100, 1);
+    publish(7, 0.108);
+    CHECK(delivery.take(out, 0.116) && out.number == 7);
+    publish(9, 0.130);
+    publish(10, 0.145);
+    CHECK(delivery.take(out, 0.149) && out.number == 10);
+    publish(11, 0.160);
+    publish(12, 0.166);
+    publish(13, 0.172);
+    CHECK(delivery.take(out, 0.175) && out.number == 13);
+
+    // Rebuilding the same 3D frame cancels the old pairing. Settings,
+    // pause and switching Motion Smooth off also discard the older picture.
+    publish(14, 0.190);
+    publish(15, 0.204);
+    CHECK(delivery.pending());
+    next.number = next.number_before = 15;
+    next.ready = 0.205;
+    delivery.publish(next);
+    CHECK(delivery.take(out, 0.206) && out.number == 15);
+    publish(16, 0.220);
+    publish(17, 0.235);
+    CHECK(delivery.pending());
+    delivery.discard_previous();
+    CHECK(delivery.take(out, 0.238) && out.number == 17);
+    publish(18, 0.250);
+    publish(19, 0.266);
+    CHECK(delivery.pending());
+    delivery.smooth(false);
+    CHECK(delivery.take(out, 0.267) && out.number == 19);
+    CHECK(!delivery.take(out, 0.268));
+}
+
 int main() {
+    test_delivery();
     test_basics();
     test_steady();
     test_late();

@@ -36,6 +36,7 @@
 #include "editor.h"
 #include "entities.h"
 #include "free_view.h"
+#include "frontend.h"
 #include "gizmo.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -43,12 +44,13 @@
 #include "game_module.h"
 #include "game_session.h"
 #include "image_io.h"
+#include "media_player.h"
 #include "mod.h"
 #include "mod_editing.h"
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
-#include "pause_menu.h"
+#include "player_pages.h"
 #include "program.h"
 #include "projects.h"
 #include "real3d_textures.h"
@@ -122,6 +124,11 @@ struct Args {
     // setting's id and value as the settings' file has them)
     std::vector<std::pair<std::string, int>> set;
     bool help = false;
+    // A game's own program: at the main menu at once, without the splash (it
+    // starts itself again so: Viewer::start_again), and what it was given, to
+    // give it again
+    bool menu = false;
+    std::vector<std::string> again;
 };
 
 // Files and folders
@@ -151,6 +158,8 @@ std::string newest_snapshot(const std::vector<std::string>& dirs);
 std::string usage();
 // A line on the console, and a box on the screen as well when it is an error
 void report(const std::string& message, bool error);
+// A picture (0xAARRGGBB) made `wide` x `tall`, no larger than it is: red, green, blue and alpha
+std::vector<uint8_t> averaged(const std::vector<uint32_t>& px, int w, int h, int wide, int tall);
 std::string strf(const char* fmt, ...);
 // What a view is to a camera that moves, as the console and the editor tell it
 const char* role_name(nico::View::Role role);
@@ -289,13 +298,63 @@ private:
     void poll(float dt);
     // The editor (F2): menus, panels docked around the picture, a status line
     void draw_card();
-    // A game's own program (program.h): its pause menu, over the game that stands still
+    // A game's own program (program.h): its frontend (frontend.h), the game
+    // standing still under it, and how it is drawn (frontend_draw.cpp)
+    void open_front(viewer::Frontend::Screen screen);
     void toggle_pause();
-    void pause_does(int row);   // a row of it taken (PauseMenu::Row; -1: none)
-    bool pause_key(WPARAM vk, bool repeat);
-    void draw_pause();
-    // The options or the pause menu are up: the game has no controls and stands still
-    bool in_menus() const { return menu_.is_open() || pause_.is_open(); }
+    void front_does(viewer::Frontend::Does does);
+    bool front_key(WPARAM vk, bool repeat);
+    void start_again();   // the program anew, at its main menu, once this run ended
+    struct Pen;
+    // What the frontend draws with, and where its motion is
+    struct FrontArt {
+        // A typeface: its size as Dear ImGui counts it, how far its letters
+        // stand from its top and its capitals' height, in the letters' own size
+        struct Face {
+            ImFont* font = nullptr;
+            float box = 1, ascent = 1, cap = 0.7f;
+        };
+        Face title, row, medium, prose, mono;
+        // A picture of the game's, and as last made for its width on the screen
+        struct Source {
+            std::vector<uint32_t> px;
+            int w = 0, h = 0, made_w = 0;
+            ImTextureRef made;
+        };
+        Source logo, small_logo, maker;
+        ImTextureRef backdrop, blurred;
+        float back_w = 1, back_h = 1;
+        viewer::MediaPlayer splash, music;
+        std::vector<uint8_t> splash_px;
+        ImTextureRef splash_picture;
+        int splash_w = 0, splash_h = 0;
+        float splash_t = 0, splash_end = -1, splash_hurry = -1;   // seconds into it, its end and a key's hurry (-1: not yet)
+        float music_level = 0;
+        bool music_on = false;
+        viewer::Frontend::Screen menu_of = viewer::Frontend::Screen::None;   // the menu drawn last
+        float about_open[8] = {}, band_y = 0, band_h = 0, loading_t = 0, menu_t = 0;
+        // The options: the page drawn last, its first row in sight, the chosen one, and a level being dragged
+        int page_of = -1, scroll = 0, seen = -1, dragged = -1;
+        bool opened = true;
+        float page_y = 0, row_y = -1;
+    };
+    void load_front();
+    bool begin_splash();
+    bool splash_still();
+    void end_splash();
+    float menu_volume();
+    void step_menu_music(float dt);
+    void draw_front(float dt);
+    void draw_splash(const Pen& p, float dt);
+    void draw_backdrop(const Pen& p, bool behind_page);
+    void shade_menu(const Pen& p);
+    ImTextureRef front_picture(FrontArt::Source& s, float w, float& h);
+    float front_prompt(const Pen& p, float x, float mid, std::initializer_list<int> pad, const char* key, const char* what, bool by_pad);
+    void draw_front_menu(const Pen& p, float dt);
+    void draw_front_options(const Pen& p, float dt);
+    bool draw_front_prompt(const Pen& p);
+    // The options or the frontend are up: the game has no controls and stands still
+    bool in_menus() const { return menu_.is_open() || front_.is_open(); }
     // The editor is drawn: over a frame that is held or a snapshot's, and
     // around a game that plays where the player chose that (Play in the
     // editor); else a game that plays has the whole window
@@ -338,6 +397,7 @@ private:
         ImTextureRef picture;
     };
     std::vector<PadPicture> pad_pictures_;
+    const PadPicture& pad_picture(int input, float h);
     void draw_mark(const nico::Row& r, int number);
     bool draw_game_window(ImVec2 over_min, ImVec2 over_max);
     void say(const std::string& message, bool warning = false) {
@@ -550,8 +610,11 @@ private:
     // runs until the program ends): going, with the keyboard the cabinet's, or held
     viewer::GameSession session_;
     nico::Menu menu_;
-    viewer::PauseMenu pause_;
-    float card_left_ = 0;   // a game's own program: seconds until the card of its controls goes by itself (0: it stays)
+    viewer::Frontend front_;
+    FrontArt art_;
+    bool front_by_pad_ = false;     // a pad moved in it last: its buttons are the help's
+    bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go
+    bool again_ = false;            // start_again asked
     // The options (F1) beside the editor, not over it: with the game held the
     // picture, its camera and the panels go on working while it is open. The
     // keys are the menu's while its window is in front (clicked), and the

@@ -78,6 +78,8 @@ public:
     // drop_picture of it
     ImTextureRef kept_picture(const uint8_t* rgba, int w, int h);
     void drop_picture(ImTextureRef picture);
+    // Other pixels for one of them, as many as it was made with (a video's next picture)
+    void change_picture(ImTextureRef picture, const uint8_t* rgba);
 
     // The colours of the editor, for what the panels draw themselves
     struct Colors {

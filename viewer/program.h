@@ -13,8 +13,13 @@ struct Program {
     const char* save;
     const char* pipelines;   // the compiled pipelines' file, from the program's folder
     // A game's own program: the game of the folder it is in, from the start
-    // to the end. No editor, no projects, no snapshots, no Mod
+    // to the end, with its frontend (frontend.h). No editor, no projects, no snapshots, no Mod
     bool player;
+    const char* title = "";    // the game's title, as its main menu writes it without a logo
+    const char* credit = "";   // a line about the game's makers, at the foot of the main menu
+    bool debug = false;        // with the engine's own options (F1), card (Tab) and keys, for who develops it
+    const char* year = "";     // the year of the arcade game, for the line under its logo
+    const char* without = "";  // the settings its game has no use for, not among its options: their ids, a space between each
 };
 
 extern const Program PROGRAM;

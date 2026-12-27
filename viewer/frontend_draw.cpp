@@ -85,6 +85,7 @@ struct Viewer::Pen {
     float x, y, w, h, u;   // the window (in ImGui's coordinates), and a unit
 
     float U(float v) const { return std::round(v * u); }
+    float U(int v) const { return U(float(v)); }
     ImVec2 at(float px, float py) const { return {x + px, y + py}; }
 
     void fill(float x0, float y0, float x1, float y1, uint32_t rgb, float a = 1) const { draw->AddRectFilled(at(x0, y0), at(x1, y1), ink(rgb, a)); }
@@ -229,9 +230,9 @@ void Viewer::load_front() {
         // The same out of focus, behind the options: very small and smoothed,
         // drawn as large as the window
         const int w = std::min(back.w, 96), h = std::max(1, back.h * w / back.w);
-        std::vector<uint8_t> small = averaged(back.px, back.w, back.h, w, h);
+        std::vector<uint8_t> soft = averaged(back.px, back.w, back.h, w, h);
         for (int pass = 0; pass < 3; pass++) {
-            const std::vector<uint8_t> from = small;
+            const std::vector<uint8_t> from = soft;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                     for (int k = 0; k < 3; k++) {
@@ -239,10 +240,10 @@ void Viewer::load_front() {
                         for (int dy = -1; dy <= 1; dy++)
                             for (int dx = -1; dx <= 1; dx++)
                                 sum += from[(size_t(std::clamp(y + dy, 0, h - 1)) * size_t(w) + size_t(std::clamp(x + dx, 0, w - 1))) * 4 + size_t(k)];
-                        small[(size_t(y) * size_t(w) + size_t(x)) * 4 + size_t(k)] = uint8_t(sum / 9);
+                        soft[(size_t(y) * size_t(w) + size_t(x)) * 4 + size_t(k)] = uint8_t(sum / 9);
                     }
         }
-        a.blurred = editor_.kept_picture(small.data(), w, h);
+        a.blurred = editor_.kept_picture(soft.data(), w, h);
     }
     if (a.music.open(std::string(MENU_FOLDER) + "music.mp3", true)) a.music.set_volume(0);
 }
@@ -489,7 +490,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     int taken = -1;
     for (size_t i = 0; i < entries.size(); i++) {
         const bool is = int(i) == chosen, big = !pause && i == 0;
-        const float h = p.U(big ? 104 : pause ? 80 : 66), mid = row_y[i] + h / 2, px = big ? 92 : pause ? 58 : 50;
+        const float h = p.U(big ? 104 : pause ? 80 : 66), mid = row_y[i] + h / 2, px = big ? 92.0f : pause ? 58.0f : 50.0f;
         const float wide = p.text(a.title, px, entries[i].name, tx, mid, align,
                                   is ? Style{WHITE_TOP, WHITE_BOTTOM, INK, 2, 3} : Style{PALE_TOP, PALE_BOTTOM, INK, 2, 3, 0.95f});
         if (is && !loading && std::fabs(a.band_y - band_y) < 1) {

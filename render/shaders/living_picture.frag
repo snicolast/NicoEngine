@@ -19,7 +19,7 @@ struct Lamp {
 layout(set = 3, binding = 0, std140) uniform Effects {
     vec4 zoom;        // x, y of what stays in place; how far it breathes; how far it drifts
     vec4 front;       // how far it floats (picture heights); seconds; how far it tilts (radians); glint's seconds
-    vec4 front_at;    // x, y it tilts about; -, -
+    vec4 front_at;    // x, y it tilts about; parallax (picture heights); how much of it follows the pointer
     vec4 fire;        // x, y, half its width, half its height (picture heights)
     vec4 fire_look;   // strength, embers, haze, -
     vec4 flow;        // x, y, half its width, half its height
@@ -34,6 +34,7 @@ layout(push_constant) uniform Params {
     float screen_aspect;   // width / height of the window
     float pic_aspect;      // ... of the picture
     float blurred;         // 1: behind the options
+    vec2 look;             // where the pointer looks, -1 to 1 from the middle
 } pc;
 
 const float TAU = 6.2831853;
@@ -153,11 +154,16 @@ void main() {
     // drifting, never past its edges
     float breath = e.zoom.z * (1.0 + sin(TAU * t / 19.0)) + 2.2 * e.zoom.w;
     vec2 pan = e.zoom.w * vec2(sin(TAU * t / 23.5), 0.6 * sin(TAU * t / 17.0 + 0.7));
+    // (the parallax: as if whoever looks moved, by themselves and with the
+    // pointer. What is behind goes one way, what is in front the other)
+    vec2 side = e.front_at.z * mix(vec2(sin(TAU * t / 11.0), 0.45 * sin(TAU * t / 8.3 + 1.0)), pc.look, e.front_at.w);
+    pan += 0.75 * side / square;
+    breath += 1.7 * e.front_at.z;
     vec2 p = cover(clamp(e.zoom.xy + (uv - e.zoom.xy) / (1.0 + breath) + pan, 0.0, 1.0));
 
     // 2. What is in front floats: it goes up and down and tilts, and takes
     // with it, less and less, what is just around it
-    vec2 bob = e.front.x * vec2(0.55 * sin(TAU * t / (e.front.y * 1.7) + 0.9), sin(TAU * t / e.front.y));
+    vec2 bob = side + e.front.x * vec2(0.55 * sin(TAU * t / (e.front.y * 1.7) + 0.9), sin(TAU * t / e.front.y));
     float tilt = e.front.z * sin(TAU * t / (e.front.y * 1.3) + 2.0);
     vec2 arm = (p - e.front_at.xy) * square;
     float held = smoothstep(0.02, 0.5, texture(front_pic, p).g);
@@ -191,14 +197,19 @@ void main() {
     }
     float near_fire = exp(-dot(from_fire, from_fire) / (3.2 * max(dot(e.fire.zw, e.fire.zw), 1e-4)));
     col += vec3(1.0, 0.46, 0.14) * near_fire * fire_level * (0.04 + 0.36 * still * (1.0 - hot)) * mix(1.0, 0.6, front);
+    vec3 around = smooth_sample(p);   // (its shine: what is bright, out of focus, over everything near)
+    col += around * around * vec3(1.0, 0.74, 0.50) * near_fire * fire_level * mix(0.42, 0.30, front);
 
     // 5. A glow behind what is in front, beating, with rays running out of it
     if (e.glow.z > 0.0) {
         vec2 d = (p - e.glow.xy) * square;
         float r = length(d) / e.glow.z, angle = atan(d.y, d.x);
         float rays = vnoise(vec2(angle * 9.0, r * 2.2 - t * 2.4)) * vnoise(vec2(angle * 23.0 + 5.0, r * 1.5 - t * 3.1));
-        float beat = 0.62 + 0.38 * sin(TAU * t / e.glow.w) + 0.25 * (vnoise(vec2(t * 7.0, 41.0)) - 0.5);
-        col += e.glow_look.rgb * behind * exp(-r * r * 1.1) * (0.35 + 1.6 * rays) * beat;
+        float surge = pow(vnoise(vec2(t * 0.7, 53.0)), 3.0);   // (now and then a burst of it)
+        float beat = 0.62 + 0.30 * sin(TAU * t / e.glow.w) + 0.25 * (vnoise(vec2(t * 9.0, 41.0)) - 0.5) + 1.1 * surge;
+        float wrap = smoothstep(0.0, 1.0, 1.0 - texture(front_pic, p).g) * front;   // (over the edge of what is in front)
+        col += e.glow_look.rgb * beat * (behind * exp(-r * r * 1.1) * (0.35 + 1.6 * rays) + (0.10 * front + 0.7 * wrap) * exp(-r * r * 1.6));
+        col += around * around * e.glow_look.rgb * exp(-r * r * 1.4) * beat * mix(0.9, 0.35, front);
     }
 
     // 6. Haze rolling over the dark of what is behind, warm near the fire

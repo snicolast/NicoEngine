@@ -12,7 +12,7 @@ namespace viewer {
 namespace {
 
 struct Params {   // living_picture.frag's push constants
-    float t, screen_aspect, pic_aspect, blurred;
+    float t, screen_aspect, pic_aspect, blurred, look[2];
 };
 
 VkShaderModule make_module(VkDevice dev, const uint32_t* code, size_t bytes) {
@@ -134,8 +134,8 @@ void LivingPicture::shutdown() {
     *this = {};
 }
 
-void LivingPicture::draw(ImDrawList* list, ImTextureRef picture, ImTextureRef blurred, ImTextureRef front, float w, float h, float t, bool behind_page) {
-    Shown s{this, picture._TexData, blurred._TexData, front._TexData, w, h, t, behind_page ? 1.0f : 0.0f};
+void LivingPicture::draw(ImDrawList* list, ImTextureRef picture, ImTextureRef blurred, ImTextureRef front, float w, float h, float t, ImVec2 look, bool behind_page) {
+    Shown s{this, picture._TexData, blurred._TexData, front._TexData, w, h, t, behind_page ? 1.0f : 0.0f, look};
     list->AddCallback(record, &s, sizeof(s));
     list->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
 }
@@ -155,7 +155,7 @@ void LivingPicture::record(const ImDrawList*, const ImDrawCmd* cmd) {
     const VkCommandBuffer cb = state->CommandBuffer;
     const VkViewport viewport{0, 0, s.w, s.h, 0, 1};
     const VkRect2D scissor{{0, 0}, {uint32_t(s.w), uint32_t(s.h)}};
-    const Params params{s.t, s.w / s.h, float(s.picture->Width) / float(s.picture->Height), s.behind_page};
+    const Params params{s.t, s.w / s.h, float(s.picture->Width) / float(s.picture->Height), s.behind_page, {s.look.x, s.look.y}};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s.self->pipeline_);
     vkCmdSetViewport(cb, 0, 1, &viewport);
     vkCmdSetScissor(cb, 0, 1, &scissor);

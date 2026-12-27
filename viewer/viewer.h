@@ -330,6 +330,7 @@ private:
         ImTextureRef backdrop, blurred, front;   // (front: what of it is in front, for its motion)
         float back_w = 1, back_h = 1;
         viewer::LivingPicture living;
+        ImVec2 look{0, 0};   // the pointer, slowly followed (-1 to 1 from the middle)
         viewer::MediaPlayer splash, music;
         std::vector<uint8_t> splash_px;
         ImTextureRef splash_picture;

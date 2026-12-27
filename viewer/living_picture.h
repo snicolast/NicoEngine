@@ -18,15 +18,16 @@ public:
     bool ok() const { return pipeline_ != VK_NULL_HANDLE; }
 
     // Covering `w` x `h` pixels from the window's top left, `t` seconds into its
-    // motion. `front`: what is in front, in red, and the same wide and soft, in
+    // motion; `look`: where the pointer is, -1 to 1 from the middle. `front`: what is in front, in red, and the same wide and soft, in
     // green. `behind_page`: out of focus, behind the options
-    void draw(ImDrawList* list, ImTextureRef picture, ImTextureRef blurred, ImTextureRef front, float w, float h, float t, bool behind_page);
+    void draw(ImDrawList* list, ImTextureRef picture, ImTextureRef blurred, ImTextureRef front, float w, float h, float t, ImVec2 look, bool behind_page);
 
 private:
     struct Shown {   // what the callback is given (copied into the draw list)
         LivingPicture* self;
         ImTextureData *picture, *blurred, *front;
         float w, h, t, behind_page;
+        ImVec2 look;
     };
     static void record(const ImDrawList*, const ImDrawCmd* cmd);
 

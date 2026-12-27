@@ -482,7 +482,13 @@ void Viewer::draw_backdrop(const Pen& p, bool behind_page) {
     FrontArt& a = art_;
     p.fill(0, 0, p.w, p.h, 0x07090C);
     if (a.backdrop._TexData && a.living.ok()) {
-        a.living.draw(p.draw, a.backdrop, a.blurred, a.front, p.w, p.h, float(fmod(ImGui::GetTime(), 7200.0)), behind_page);
+        const ImGuiIO& io = ImGui::GetIO();
+        const float follow = 1 - std::exp(-3 * std::min(io.DeltaTime, 0.1f));
+        if (ImGui::IsMousePosValid()) {
+            a.look.x += (std::clamp((io.MousePos.x - p.x) / p.w * 2 - 1, -1.0f, 1.0f) - a.look.x) * follow;
+            a.look.y += (std::clamp((io.MousePos.y - p.y) / p.h * 2 - 1, -1.0f, 1.0f) - a.look.y) * follow;
+        }
+        a.living.draw(p.draw, a.backdrop, a.blurred, a.front, p.w, p.h, float(fmod(ImGui::GetTime(), 7200.0)), a.look, behind_page);
     } else if (a.backdrop._TexData) {
         const float s = std::max(p.w / a.back_w, p.h / a.back_h), cu = p.w / (a.back_w * s) / 2, cv = p.h / (a.back_h * s) / 2;
         p.draw->AddImage(behind_page ? a.blurred : a.backdrop, p.at(0, 0), p.at(p.w, p.h), {0.5f - cu, 0.5f - cv}, {0.5f + cu, 0.5f + cv});

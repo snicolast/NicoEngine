@@ -512,6 +512,7 @@ seconds. Each line is optional and has all its numbers:
 |---|---|
 | `zoom = x y breath drift` | the picture grows and shrinks by `breath` about a place that stays, and drifts |
 | `float = height seconds tilt x y` | what is in front goes up and down over the rest and tilts (radians) about a place |
+| `parallax = size follow` | what is in front and what is behind go opposite ways by `size` (0.05 at most), by themselves or, as `follow` goes from 0 to 1, with the pointer |
 | `fire = x y half-width half-height strength` | that part burns: it swells, boils, flares up and lights what is around it |
 | `embers = strength` | sparks thrown by the fire, behind and before what is in front |
 | `haze = strength colour` | haze rolling over what is dark and behind |

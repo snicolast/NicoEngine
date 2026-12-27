@@ -22,6 +22,8 @@ int main() {
     CHECK(line("haze = 0.4 000000") && close_to(e.haze, 0.4f));   // (a colour of digits alone)
     CHECK(line("flow = 0.1 0.6 0.3 0.2 0.2 0.4 5 1") && e.flow_strength == 1);
 
+    CHECK(line("parallax = 0.5 0.5") && close_to(e.parallax, 0.05f) && close_to(e.follows, 0.5f));
+
     // A line without all its numbers, or with something else, changes nothing
     const float was = e.fire[0];
     CHECK(!line("fire = 0.9 0.5") && !line("fire = 0.9 0.5 0.2 0.3 much") && !line("fire = 0.9 0.5 0.2 0.3 FFFFFF") && e.fire[0] == was);

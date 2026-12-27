@@ -23,7 +23,7 @@ struct BackdropEffects {
     // only breathes and drifts)
     float zoom_x = 0.5f, zoom_y = 0.5f, zoom = 0.010f, drift = 0.006f;
     float floats = 0, float_seconds = 5, tilt = 0, glint = 0;
-    float front_x = 0.5f, front_y = 0.5f, unused[2] = {};
+    float front_x = 0.5f, front_y = 0.5f, parallax = 0, follows = 0;
     float fire[4] = {};
     float fire_strength = 0, embers = 0, haze = 0, unused1 = 0;
     float flow[4] = {};
@@ -63,6 +63,7 @@ inline bool backdrop_line(const char* line, BackdropEffects& e, int& lamp) {
     auto seconds = [&](int i) { return std::max(f(i), 0.1f); };
     if (is("zoom", 4, -1)) return e.zoom_x = f(0), e.zoom_y = f(1), e.zoom = std::clamp(f(2), 0.0f, 0.2f), e.drift = std::clamp(f(3), 0.0f, 0.1f), true;
     if (is("float", 5, -1)) return e.floats = f(0), e.float_seconds = seconds(1), e.tilt = f(2), e.front_x = f(3), e.front_y = f(4), true;
+    if (is("parallax", 2, -1)) return e.parallax = std::clamp(f(0), 0.0f, 0.05f), e.follows = std::clamp(f(1), 0.0f, 1.0f), true;
     if (is("fire", 5, -1)) return e.fire[0] = f(0), e.fire[1] = f(1), e.fire[2] = f(2), e.fire[3] = f(3), e.fire_strength = std::max(f(4), 0.0f), true;
     if (is("embers", 1, -1)) return e.embers = std::max(f(0), 0.0f), true;
     if (is("haze", 2, 1)) return e.haze = std::max(f(0), 0.0f), tint(e.haze_colour, 1), true;

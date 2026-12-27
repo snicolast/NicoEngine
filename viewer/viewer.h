@@ -316,6 +316,7 @@ private:
         struct Face {
             ImFont* font = nullptr;
             float box = 1, ascent = 1, cap = 0.7f;
+            bool leans = false;   // (as the game's theme has its titles)
         };
         Face title, row, medium, prose, mono;
         // A picture of the game's, and as last made for its width on the screen
@@ -335,7 +336,12 @@ private:
         float music_level = 0;
         bool music_on = false;
         viewer::Frontend::Screen menu_of = viewer::Frontend::Screen::None;   // the menu drawn last
-        float about_open[8] = {}, band_y = 0, band_h = 0, loading_t = 0, menu_t = 0;
+        float about_open[8] = {}, band_y = 0, band_h = 0, loading_t = 0;
+        // Its entries: seconds into their way in from the right (when each
+        // begins, how long each takes), or out to it before the options open
+        float menu_t = 0, menu_waits = 0, menu_each = 0, menu_lasts = 1;
+        bool menu_leaves = false, menu_back = false;   // (back: from the options)
+        float dark_t = -1;                             // seconds into the main menu's coming from black (-1: it is not)
         // The options: the page drawn last, its first row in sight, the chosen one, and a level being dragged
         int page_of = -1, scroll = 0, seen = -1, dragged = -1;
         bool opened = true;

@@ -11,6 +11,7 @@
 //   splash.mp4, splash.png     the splash (the picture where Windows cannot play the video)
 //   maker.png                  who made the program, small under the main menu
 //   music.mp3                  the main menu's music, played round and round
+//   theme.ini                  the menus' colours and ribbon (docs/GAME_API.md)
 #include "viewer.h"
 
 #include "imgui_internal.h"
@@ -28,13 +29,42 @@ using viewer::Frontend;
 
 constexpr const char* MENU_FOLDER = "res/menu/";
 
-// The colours: gold letters, amber for what is chosen, warm greys for the rest
-constexpr uint32_t GOLD_TOP = 0xFFEA5C, GOLD_BOTTOM = 0xFF8A00, EDGE = 0x1C0A00, AMBER = 0xFFA032, BLADE = 0xFFE3A8;
-constexpr uint32_t WHITE_TOP = 0xFFF6E0, WHITE_BOTTOM = 0xFFE2A8, PALE_TOP = 0xE6DCC0, PALE_BOTTOM = 0xBFB294, INK = 0x080806;
-constexpr uint32_t FOOT = 0x8A8070, PANEL = 0x090D0B, HINT = 0xE8C890;
-constexpr uint32_t PAGE_TEXT = 0xF2EAD6, PAGE_DIM = 0x9C9280, PAGE_FAINT = 0x655E50, PAGE_LINE = 0x4A4234;
-constexpr uint32_t GROUP = 0xF0A040, VALUE = 0xF2D07A, ACCENT = 0xE8861C, ABOUT = 0xE2D8C4, POINTER = 0xFFE08A;
+// The colours. As they are here: gold letters, amber for what is chosen, warm
+// greys for the rest. A game's theme.ini may change them
+uint32_t GOLD_TOP = 0xFFEA5C, GOLD_BOTTOM = 0xFF8A00, EDGE = 0x1C0A00, AMBER = 0xFFA032, BLADE = 0xFFE3A8;
+uint32_t WHITE_TOP = 0xFFF6E0, WHITE_BOTTOM = 0xFFE2A8, PALE_TOP = 0xE6DCC0, PALE_BOTTOM = 0xBFB294, INK = 0x080806;
+uint32_t FOOT = 0x8A8070, PANEL = 0x090D0B, HINT = 0xE8C890, TAGLINE = 0xF0C890;
+uint32_t PAGE_TEXT = 0xF2EAD6, PAGE_DIM = 0x9C9280, PAGE_FAINT = 0x655E50, PAGE_LINE = 0x4A4234, TROUGH = 0x3A3428;
+uint32_t GROUP = 0xF0A040, VALUE = 0xF2D07A, ACCENT = 0xE8861C, ACCENT_LIT = 0xFFB040, ABOUT = 0xE2D8C4, POINTER = 0xFFE08A;
 constexpr uint32_t WARN = 0xFF8C73, HEARD = 0x78D890;
+bool BAR = false;   // what is chosen lies on a solid bar in an outline (`ribbon = bar`), not on a glow
+float LEAN = 0;     // how far the titles lean: their tops to the right, in their height
+
+struct ThemeColour {
+    const char* name;
+    uint32_t* at;
+};
+const ThemeColour THEME[] = {
+    {"title_top", &GOLD_TOP}, {"title_bottom", &GOLD_BOTTOM}, {"title_edge", &EDGE}, {"ribbon_colour", &AMBER}, {"ribbon_line", &BLADE},
+    {"chosen_top", &WHITE_TOP}, {"chosen_bottom", &WHITE_BOTTOM}, {"entry_top", &PALE_TOP}, {"entry_bottom", &PALE_BOTTOM}, {"entry_edge", &INK},
+    {"foot", &FOOT}, {"panel", &PANEL}, {"hint", &HINT}, {"tagline", &TAGLINE}, {"text", &PAGE_TEXT}, {"text_dim", &PAGE_DIM}, {"text_faint", &PAGE_FAINT},
+    {"line", &PAGE_LINE}, {"trough", &TROUGH}, {"heading", &GROUP}, {"value", &VALUE}, {"accent", &ACCENT}, {"accent_lit", &ACCENT_LIT}, {"about", &ABOUT},
+    {"pointer", &POINTER},
+};
+
+void read_theme(const std::string& path) {
+    FILE* file = fopen(path.c_str(), "r");
+    if (!file) return;
+    char line[256], name[64], value[64];
+    while (fgets(line, sizeof line, file)) {
+        if (sscanf(line, " %63[a-z_] = %63s", name, value) != 2) continue;
+        for (const ThemeColour& c : THEME)
+            if (!strcmp(c.name, name) && strlen(value) == 6 && strspn(value, "0123456789abcdefABCDEF") == 6) *c.at = uint32_t(strtoul(value, nullptr, 16));
+        if (!strcmp(name, "ribbon")) BAR = !strcmp(value, "bar");
+        if (!strcmp(name, "lean")) LEAN = std::clamp(float(atof(value)), 0.0f, 0.4f);
+    }
+    fclose(file);
+}
 
 ImU32 ink(uint32_t rgb, float alpha = 1) {
     return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, int(std::clamp(alpha, 0.0f, 1.0f) * 255 + 0.5f));
@@ -113,8 +143,28 @@ struct Viewer::Pen {
             draw->PrimWriteVtx(at(r, y1), white, cr);
             draw->PrimWriteVtx(at(l, y1), white, cl);
         };
+        if (BAR) return bar(x0, y0, x1, y1, slant, a1 < a0);
         quad(x0, x1, a0, a1);
         if (stripe > 0) quad(x0 - gap - stripe, x0 - gap, 0.9f * std::max(a0, a1), 0.9f * std::max(a0, a1));
+    }
+    // A leaning box in one colour, its left alpha to its right one
+    void lean(float x0, float y0, float x1, float y1, float slant, uint32_t rgb, float a0, float a1) const {
+        const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
+        const ImU32 l = ink(rgb, a0), r = ink(rgb, a1);
+        draw->PrimReserve(6, 4);
+        const ImDrawIdx first = ImDrawIdx(draw->_VtxCurrentIdx);
+        for (const int i : {0, 1, 2, 0, 2, 3}) draw->PrimWriteIdx(ImDrawIdx(first + i));
+        draw->PrimWriteVtx(at(x0 + slant, y0), white, l);
+        draw->PrimWriteVtx(at(x1 + slant, y0), white, r);
+        draw->PrimWriteVtx(at(x1, y1), white, r);
+        draw->PrimWriteVtx(at(x0, y1), white, l);
+    }
+    // The other ribbon a theme may have, from x0 to x1 at its foot: a solid bar
+    // in a thin outline. One that ends lighter than it begins fades out there
+    void bar(float x0, float y0, float x1, float y1, float slant, bool fades) const {
+        const float h = y1 - y0, k = slant / h, line = std::max(1.0f, U(h > U(60) ? 4 : 3)), hair = std::max(1.0f, U(1)), end = fades ? 0.0f : 1.0f;
+        auto box = [&](float in, uint32_t rgb, float a) { lean(x0 + in + in * k, y0 + in, x1 - (fades ? 0 : in), y1 - in, slant - 2 * in * k, rgb, a, a * end); };
+        box(-std::max(1.0f, U(2)), 0, 0.8f), box(0, BLADE, 1), box(line, 0, 1), box(line + hair, AMBER, 1);
     }
     enum class To { Left, Right, Up, Down };
     void arrow(float cx, float cy, float size, To to, uint32_t rgb, float a = 1) const {
@@ -138,6 +188,7 @@ struct Viewer::Pen {
         const float size = px * u * f.box, cap = px * u * f.cap, wide = width(f, px, s);
         const float left = std::round(tx - (align == 1 ? wide / 2 : align == 2 ? wide : 0));
         const float foot = mid + cap / 2, top = std::round(foot - px * u * f.ascent);
+        const int first = draw->VtxBuffer.Size;
         auto put = [&](float ox, float oy, ImU32 c) { draw->AddText(f.font, size, at(left + ox, top + oy), c, s.c_str()); };
         if (st.shadow > 0) put(st.shadow * u / 2, st.shadow * u, ink(0, 0.5f * st.alpha));
         if (st.edge_px > 0) {
@@ -147,6 +198,8 @@ struct Viewer::Pen {
         const int from = draw->VtxBuffer.Size;
         put(0, 0, ink(0xFFFFFF, st.alpha));
         ImGui::ShadeVertsLinearColorGradientKeepAlpha(draw, from, draw->VtxBuffer.Size, at(0, foot - cap), at(0, foot), ink(st.top), ink(st.bottom));
+        if (f.leans)
+            for (int i = first; i < draw->VtxBuffer.Size; i++) draw->VtxBuffer[i].pos.x += (at(0, mid).y - draw->VtxBuffer[i].pos.y) * LEAN;
         return wide;
     }
     // Lines at most `most` wide, broken between words
@@ -200,6 +253,7 @@ std::vector<uint8_t> averaged(const std::vector<uint32_t>& px, int w, int h, int
 // The game's pictures, the letters and the music, before the first picture of it
 void Viewer::load_front() {
     FrontArt& a = art_;
+    read_theme(std::string(MENU_FOLDER) + "theme.ini");
     auto face = [](const unsigned char* bytes, unsigned size, float ascent, float descent, float cap) {
         ImFontConfig cfg;
         cfg.FontDataOwnedByAtlas = false;   // (the program's own bytes)
@@ -213,6 +267,7 @@ void Viewer::load_front() {
     a.row = face(nico_front_row, nico_front_row_size, 1.0f, 0.2f, 0.7f);
     a.medium = face(nico_front_medium, nico_front_medium_size, 1.0f, 0.2f, 0.7f);
     a.prose = face(nico_front_prose, nico_front_prose_size, 1.0f, 0.2f, 0.7f);
+    a.title.leans = LEAN > 0;
     a.mono = face(nico_front_mono, nico_front_mono_size, 0.885f, 0.242f, 0.7f);
 
     auto load = [](const char* name, FrontArt::Source& s) {
@@ -279,7 +334,7 @@ void Viewer::end_splash() {
     a.splash.close();
     if (a.splash_picture._TexData) editor_.drop_picture(a.splash_picture);
     a.splash_picture = {};
-    front_.open(Frontend::Screen::Main);
+    open_front(Frontend::Screen::Main);
 }
 
 // How loud the menus' own sounds are: as the game's sound is set (its
@@ -320,7 +375,7 @@ void Viewer::draw_front(float dt) {
         } else {
             if (front_.covers()) draw_backdrop(p, menu_.is_open());
             if (menu_.is_open()) draw_front_options(p, dt);
-            else draw_front_menu(p, dt);
+            else draw_front_menu(p, std::min(dt, 1.0f / 30));   // (a slow picture as it begins: its motion waits)
         }
     }
     ImGui::End();
@@ -328,10 +383,13 @@ void Viewer::draw_front(float dt) {
 }
 
 // In from black, to its end (the picture: a while), and out to black. As
-// large as fits, its own ground around it
+// large as fits, its own ground around it. A button of the mouse hurries it,
+// as a key does (front_key)
 void Viewer::draw_splash(const Pen& p, float dt) {
     constexpr float COMES = 0.4f, STAYS = 1.8f, GOES = 0.5f, HURRIED = 0.25f;   // seconds
     FrontArt& a = art_;
+    for (int button = 0; button < ImGuiMouseButton_COUNT; button++)
+        if (ImGui::IsMouseClicked(button)) front_does(front_.key(Frontend::Key::Accept));
     p.fill(0, 0, p.w, p.h, 0);
     a.splash_t += dt;
     const bool video = a.splash.is_open();
@@ -429,9 +487,11 @@ float Viewer::front_prompt(const Pen& p, float x, float mid, std::initializer_li
 }
 
 // The main menu and the pause menu, the same column at the right (clear of the
-// picture's subject), the pause's over the game darkened and coming in from the
-// right, an entry after another, as Sega Rally 2's: the chosen entry on a band of
-// light, with a line about it under it
+// picture's subject), the pause's over the game darkened: the chosen entry on a
+// band of light, with a line about it under it. The main menu comes from
+// black, and the entries of both from the right, one after another; they go
+// out that way before the options open, and come back after them (Sega Rally
+// 2's and Speed Busters', and their times)
 void Viewer::draw_front_menu(const Pen& p, float dt) {
     using Screen = Frontend::Screen;
     FrontArt& a = art_;
@@ -470,7 +530,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     p.fill(cx - p.U(165), top, cx + p.U(165), top + std::max(1.0f, p.U(1.5f)), AMBER, 0.7f);
     top += gap;
     for (const std::string& line : lines) {
-        p.text(a.mono, 20, line, cx, top + p.U(10.7f), 1, {0xF0C890, 0xF0C890, 0, 0, 2});
+        p.text(a.mono, 20, line, cx, top + p.U(10.7f), 1, {TAGLINE, TAGLINE, 0, 0, 2});
         top += line_h;
     }
     if (pause) {
@@ -482,14 +542,27 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     static constexpr Frontend::Entry LOADING[] = {{Frontend::Does::Nothing, "LOADING", "The game is starting"}};
     const std::span<const Frontend::Entry> entries = loading ? std::span<const Frontend::Entry>(LOADING) : front_.entries();
     const int chosen = loading ? 0 : front_.row();
-    const bool anew = a.menu_of != front_.screen();
+    const Screen came_from = a.menu_of;
+    const bool anew = came_from != front_.screen();
     a.menu_of = front_.screen();
+    if (anew) {
+        if (a.menu_back) a.menu_waits = 0, a.menu_each = 0.06f, a.menu_lasts = 0.4f;
+        else a.menu_waits = pause ? 0.05f : 0.35f, a.menu_each = 0.085f, a.menu_lasts = 0.55f;   // (once the picture is half in from black)
+        a.dark_t = came_from == Screen::None && !pause && !a.menu_back ? 0.0f : -1.0f;
+        if (loading) a.menu_waits = a.menu_each = 0, a.menu_lasts = 0.001f;   // (PLAY, where it was)
+        a.menu_back = false;
+    } else if (a.dark_t >= 0) {
+        a.dark_t += dt;
+    }
     a.menu_t = anew ? 0 : a.menu_t + dt;
-    // How far to the right an entry still is
+    // How far to the right an entry still is, or already
+    constexpr float OUT_EACH = 0.035f, OUT_LASTS = 0.25f;
     auto coming = [&](int i) {
-        constexpr float WAITS = 0.05f, EACH = 0.06f, LASTS = 0.4f;   // seconds
-        if (!pause) return 0.0f;
-        const float left = 1 - std::clamp((a.menu_t - WAITS - EACH * float(i)) / LASTS, 0.0f, 1.0f);
+        if (a.menu_leaves) {
+            const float out = std::clamp((a.menu_t - OUT_EACH * float(i)) / OUT_LASTS, 0.0f, 1.0f);
+            return out * out * out * p.U(820);
+        }
+        const float left = 1 - std::clamp((a.menu_t - a.menu_waits - a.menu_each * float(i)) / a.menu_lasts, 0.0f, 1.0f);
         return left * left * left * left * left * p.U(820);
     };
     float band_y = 0, band_h = 0, row_y[8] = {};
@@ -506,9 +579,14 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     const float k = anew ? 1 : 1 - std::exp(-dt * 20);
     a.band_y += (band_y - a.band_y) * k, a.band_h += (band_h - a.band_h) * k;
     const float right = p.w + coming(chosen);
-    p.across(right - side - p.U(620), a.band_y, right, a.band_y + a.band_h, AMBER, 0.0f, 0.55f);
-    p.fill(right - p.U(13), a.band_y, right, a.band_y + a.band_h, AMBER, 0.75f);
-    p.fill(right - p.U(8), a.band_y, right, a.band_y + a.band_h, BLADE);
+    if (!BAR) {
+        p.across(right - side - p.U(620), a.band_y, right, a.band_y + a.band_h, AMBER, 0.0f, 0.55f);
+        p.fill(right - p.U(13), a.band_y, right, a.band_y + a.band_h, AMBER, 0.75f);
+        p.fill(right - p.U(8), a.band_y, right, a.band_y + a.band_h, BLADE);
+    } else {   // (from before the widest entry, so it keeps its place)
+        const float slant = a.band_h * 0.36f;
+        p.bar(right - side - p.U(330) - slant / 2, a.band_y, right + p.U(20), a.band_y + a.band_h, slant, false);
+    }
     const ImVec2 moved = ImGui::GetIO().MouseDelta;
     int taken = -1;
     for (size_t i = 0; i < entries.size(); i++) {
@@ -519,7 +597,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         if (is && !loading && std::fabs(a.band_y - band_y) < 1) p.arrow(ex - wide - p.U(28), mid, p.U(22), Pen::To::Right, POINTER, 0.95f);
         if (const float open = a.about_open[i]; open > 0.05f)
             p.text(a.prose, 23, entries[i].about, ex, row_y[i] + h + p.U(16) - (1 - open) * p.U(10), 2, {HINT, HINT, 0, 0, 0, open * open});
-        if (loading) continue;
+        if (loading || a.menu_leaves) continue;
         // (with the line under it: as an entry opens those below move, and the pointer stays on it)
         const float foot_y = row_y[i] + h + a.about_open[i] * p.U(40);
         if (p.on(p.w - side - column, row_y[i], p.w, foot_y)) {
@@ -550,7 +628,9 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
     if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
     if (pause || (loading && !front_.arcade)) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
-    if (taken >= 0) front_does(front_.take(taken));
+    if (constexpr float DARK = 0.8f; a.dark_t >= 0 && a.dark_t < DARK) p.fill(0, 0, p.w, p.h, 0, 1 - a.dark_t / DARK);
+    if (a.menu_leaves && a.menu_t >= OUT_EACH * float(entries.size() - 1) + OUT_LASTS) toggle_menu(front_by_pad_);
+    else if (taken >= 0) front_does(front_.take(taken));
 }
 
 // The options over the whole window: the pages in a column at the left, the
@@ -748,7 +828,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
             const float w = p.U(120), x0 = right - w, t = p.U(5);
             const float v = std::clamp(r.meter == nico::Row::Meter::None ? r.fill : r.live, -1.0f, 1.0f);
             const uint32_t lit = r.meter != nico::Row::Meter::None && std::fabs(v) > 0.02f ? HEARD : ACCENT;
-            p.fill(x0, mid - t, right, mid + t, 0x3A3428);
+            p.fill(x0, mid - t, right, mid + t, TROUGH);
             if (r.meter == nico::Row::Meter::Turn) p.fill(x0 + w / 2 + std::min(0.0f, v) * w / 2, mid - t, x0 + w / 2 + std::max(0.0f, v) * w / 2, mid + t, lit);
             else p.fill(x0, mid - t, x0 + std::max(0.0f, v) * w, mid + t, lit);
             value_right = x0 - p.U(40);
@@ -762,9 +842,9 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         if (l.bar >= 0) {
             const float bx1 = value_right - p.width(a.row, 30, "200%") - p.U(18), bx0 = bx1 - p.U(wide ? 230 : 150), t = p.U(6);
             p.fill(bx0 - 1, mid - t - 1, bx1 + 1, mid + t + 1, 0, 0.8f);
-            p.fill(bx0, mid - t, bx1, mid + t, 0x3A3428);
-            p.fill(bx0, mid - t, bx0 + (bx1 - bx0) * l.bar, mid + t, is ? 0xFFB040 : ACCENT);
-            p.fill(bx0, mid - t, bx0 + (bx1 - bx0) * l.bar, mid - t / 2, 0xFFE0A0, 0.35f);
+            p.fill(bx0, mid - t, bx1, mid + t, TROUGH);
+            p.fill(bx0, mid - t, bx0 + (bx1 - bx0) * l.bar, mid + t, is ? ACCENT_LIT : ACCENT);
+            p.fill(bx0, mid - t, bx0 + (bx1 - bx0) * l.bar, mid - t / 2, BLADE, 0.35f);
             value_x0 = bx0;
             const nico::Setting& s = menu_.settings()[size_t(l.index)];
             if (l.live && click && p.on(bx0 - p.U(6), ry, bx1 + p.U(6), ry + row_h)) a.dragged = l.index;
@@ -883,7 +963,7 @@ bool Viewer::draw_front_prompt(const Pen& p) {
     float y = y0 + p.U(148);
     for (const std::string& l : lines) p.text(a.prose, 26, l, x, y, 0, {ABOUT, ABOUT}), y += p.U(36);
     if (const float done = q.time_left >= 0 ? q.time_left : q.progress; done > 0) {
-        p.fill(x, y, x + inner, y + p.U(8), 0x3A3428);
+        p.fill(x, y, x + inner, y + p.U(8), TROUGH);
         p.fill(x, y, x + inner * std::clamp(done, 0.0f, 1.0f), y + p.U(8), q.time_left >= 0 ? ACCENT : HEARD);
     }
     bool changed = false;
@@ -894,7 +974,7 @@ bool Viewer::draw_front_prompt(const Pen& p) {
         const bool is = !stop && i == menu_.choice();
         const std::string name = stop ? "STOP" : capitals(q.choices[size_t(i)]);
         const float bw = p.width(a.row, 26, name) + p.U(48);
-        p.fill(bx, by - p.U(24), bx + bw, by + p.U(24), is ? ACCENT : 0x2A2418);
+        p.fill(bx, by - p.U(24), bx + bw, by + p.U(24), is ? ACCENT : TROUGH);
         p.text(a.row, 26, name, bx + bw / 2, by, 1, is ? Style{0x1C0A00, 0x1C0A00} : Style{PAGE_TEXT, PAGE_TEXT});
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && p.on(bx, by - p.U(24), bx + bw, by + p.U(24)) && !changed) {
             if (!stop)

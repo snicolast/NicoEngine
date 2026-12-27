@@ -110,7 +110,8 @@ struct AtmosphereUniform {
     // how much their traced occlusion darkens them (0: none)
     float fixed_things[4];
     // The distance haze as calibrated (set_haze_look): x the most of it the
-    // scenery takes, y how fast it gets there, z how much the 2D layer behind takes
+    // scenery takes, y how fast it gets there, z how much the 2D layer behind takes, w how much
+    // of the far one keeps to the horizon
     float haze_look[4];
 };
 

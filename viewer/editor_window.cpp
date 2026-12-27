@@ -623,7 +623,8 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("How much the farthest scenery takes; where it starts and how far past that it is nearly all there (1: the farthest scenery)");
     share("Haze of the backdrop's colour", look_.haze_sky, 0.0f, 1.0f);
     share("Haze over the backdrop", look_.haze_backdrop, 0.0f, 1.0f);
-    ImGui::TextDisabled("How much of its colour comes from the picture behind the world, and how much of it that picture takes, by the horizon");
+    share("Haze kept to the horizon", look_.haze_low, 0.0f, 1.0f);
+    ImGui::TextDisabled("Its colour from the picture behind the world, how much that picture takes, and the far haze kept low (a sky that is part of the world)");
     if (!extras_.haze) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Distance haze is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
     float relief_reach = look_.relief_reach;

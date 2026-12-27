@@ -117,7 +117,8 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 fixed_things;
     // The distance haze as the game has it (R3DRenderer::set_haze_look): x the
     // most of it the scenery takes, y how fast it gets there with the distance
-    // (in farthest sceneries), z how much of it the 2D layer behind takes
+    // (in farthest sceneries), z how much of it the 2D layer behind takes, w
+    // how much of the far one keeps to the horizon
     vec4 haze_look;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
@@ -267,6 +268,10 @@ vec3 distance_haze(vec3 c, vec3 view_point, float game_fog) {
         float up = dot(view_point / d, normalize(atm.axes[1].xyz));
         k *= mix(1.0, 1.0 - smoothstep(0.02, 0.22, up), beyond);
     }
+    // A sky no farther than that is told by its height in the picture alone:
+    // the far haze stays low, for a game calibrated so
+    float low = atm.haze_look.w * smoothstep(0.5 * far, 0.9 * far, d);
+    if (low > 0.0) k *= 1.0 - low * smoothstep(0.02, 0.22, dot(view_point / d, normalize(atm.axes[1].xyz)));
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(c, vec3(luma), atm.range.z * k);
     c = mix(c, atm.haze.rgb, k);

@@ -154,6 +154,7 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.haze_reach = std::clamp(look.haze_reach, 0.05f, 4.0f);
     l.haze_sky = std::clamp(look.haze_sky, 0.0f, 1.0f);
     l.haze_backdrop = std::clamp(look.haze_backdrop, 0.0f, 1.0f);
+    l.haze_low = std::clamp(look.haze_low, 0.0f, 1.0f);
     l.bloom = BLOOM[std::clamp(e.bloom, 0, int(std::size(BLOOM)) - 1)];
     l.occlusion = e.occlusion ? 1.0f : 0.0f;
     l.shadows = e.shadows ? 1.0f : 0.0f;
@@ -262,13 +263,15 @@ bool save_look(const std::string& path, const Look& look) {
                "// HAZE_SKY, HAZE_BACKDROP: distance haze: how much of its colour is the picture's behind the world, and how much of it that picture takes\n"
                "constexpr float HAZE_SKY = %.2ff;\n"
                "constexpr float HAZE_BACKDROP = %.2ff;\n\n"
+               "// HAZE_LOW: distance haze: how much the far haze keeps to the horizon, for a sky that is part of the game's world (0: it is hazed whole)\n"
+               "constexpr float HAZE_LOW = %.2ff;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
             look.actors_solid ? "true" : "false", look.alpha_dlaa ? "true" : "false", look.lamp_turns ? "true" : "false",
             look.ao_rays, look.shadow_rays, look.ao_share, look.ao_most, look.ao_traced_cap ? "true" : "false",
             look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation,
-            look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop);
+            look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop, look.haze_low);
     return fclose(f) == 0;
 }
 

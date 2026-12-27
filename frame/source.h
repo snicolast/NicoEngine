@@ -141,6 +141,11 @@ struct Look {
     // game whose far scenery stands before a painted one, which stayed clear)
     float haze_sky = 0.3f;
     float haze_backdrop = 0.0f;
+    // How much the far haze keeps to the horizon: 0 the same however high it
+    // is seen (as before a game could say), 1 none of it above some 12
+    // degrees. For a sky that is part of the game's world, no farther than
+    // its farthest scenery: hazed whole otherwise, up to the top
+    float haze_low = 0.0f;
     bool operator==(const Look&) const = default;
 };
 

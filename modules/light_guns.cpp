@@ -584,6 +584,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
             // (player 1's: this pad has the gun from now on, not the mouse)
             if (p == 0) first_pad_aims_ = i;
             if (!seen.playing[p]) gun.join = true;
+            else says.pauses = true;
         }
         s.pulled_was[0] = pulled[0], s.pulled_was[1] = pulled[1];
     }

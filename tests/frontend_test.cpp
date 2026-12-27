@@ -64,6 +64,13 @@ static void test_pause() {
     // Back goes on whatever is chosen: it never leaves the game
     f.key(Key::Up);
     CHECK(f.key(Key::Back) == Does::Resume && !f.is_open());
+    // ... and so does a pad's START, which opened it; A takes what is chosen
+    f.open(Screen::Pause);
+    f.point(3);
+    CHECK(f.pad(pressed(nico::Pad::Start)) == Does::Resume && !f.is_open());
+    f.open(Screen::Pause);
+    f.point(3);
+    CHECK(f.pad(pressed(nico::Pad::South)) == Does::Quit && f.is_open());
     f.open(Screen::Pause);
     CHECK(f.row() == 0);
     f.point(3);

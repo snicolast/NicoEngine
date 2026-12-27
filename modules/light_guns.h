@@ -32,8 +32,9 @@
 //   Gamepad   the sticks move the gun's sight, which stays where it is left,
 //             and so does turning the pad, on one with a gyroscope, once the
 //             players turn it on; RT, RB and A fire, LT, LB and X reload,
-//             START joins the game (a credit and START), BACK is a coin. A
-//             stick pressed puts the sight back in the middle. Over a target
+//             START joins the game (a credit and START), or asks for the
+//             pause once its player is in it, and BACK is a coin. A stick
+//             pressed puts the sight back in the middle. Over a target
 //             the sight slows down and follows it (the aim assist)
 //
 // The first pad plugged in shares player 1's gun with the mouse: whichever
@@ -75,11 +76,13 @@ struct Guns {
         bool join = false;
     } gun[2];
     // Each pad: whose gun it is (-1: not plugged in), whether it fired or
-    // reloaded just now, and whether it was touched in the last minute (the
-    // pads of a player who is hit shake, not one left on the table)
+    // reloaded just now, whether it was touched in the last minute (the
+    // pads of a player who is hit shake, not one left on the table), and
+    // whether its START was pressed by a player who is in the game already:
+    // there is nothing to join, and whoever shows the game may pause it
     struct PadSays {
         int player = -1;
-        bool fired = false, reloaded = false, used = false;
+        bool fired = false, reloaded = false, used = false, pauses = false;
     } pad[nico::Devices::PADS];
 };
 

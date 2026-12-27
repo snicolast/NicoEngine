@@ -787,8 +787,8 @@ void Viewer::open_front(viewer::Frontend::Screen screen) {
     session_.under_menu(true);
 }
 
-// Esc in a game's own program (and a player's MENU button, or a pad's two
-// sticks): the pause menu, or back to the game from it; from the options,
+// Esc in a game's own program (and a player's MENU button, a pad's START in
+// the game, or its two sticks): the pause menu, or back to the game from it; from the options,
 // back to the menu they were opened from
 void Viewer::toggle_pause() {
     if (art_.menu_leaves) toggle_menu(front_by_pad_);
@@ -2068,6 +2068,10 @@ int Viewer::run(const Args& args) {
                 for (const int vk : {VK_LBUTTON, VK_RETURN, VK_SPACE, VK_ESCAPE}) front_let_go_ |= keys(vk);
             }
             session_.running()->controls(in_front && !front_let_go_ ? &held : nullptr);
+            if (player && session_.running()->pause_asked()) {   // (a pad's START, its player in the game)
+                front_by_pad_ = true;
+                toggle_pause();
+            }
         }
         // (where this picture's time in the viewer goes, for F9's report: PaceLog)
         float parts[5] = {};

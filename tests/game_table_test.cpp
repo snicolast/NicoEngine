@@ -350,6 +350,17 @@ void test_controls() {
     // (and the right trigger's)
     CHECK(pads.triggers.size() == 1 && pads.triggers[0].pad == 0 && pads.triggers[0].low == 0 && std::fabs(pads.triggers[0].high - 0.85f) < 1e-4f);
     pads.pads[0].trigger[1] = 0.0f;
+    // START, its player in the game: the pause is asked for once, not to join; a player out of it joins
+    pads.pads[0].pressed[nico::Pad::Start] = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(t.pause_asked() && !g.last.gun[0].join);
+    t.controls(nullptr, nullptr, now += 1.0 / 60);
+    CHECK(!t.pause_asked());
+    pads.pads[0].pressed[nico::Pad::Start] = false;
+    pads.pads[1].pressed[nico::Pad::Start] = true;
+    t.controls(&held, nullptr, now += 1.0 / 60);
+    CHECK(!t.pause_asked() && g.last.gun[1].join);
+    pads.pads[1].pressed[nico::Pad::Start] = false;
     pads.shook.clear(), pads.triggers.clear();
     g.hit = true;
     t.controls(&held, nullptr, now += 1.0 / 60);

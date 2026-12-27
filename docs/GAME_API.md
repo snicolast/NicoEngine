@@ -462,7 +462,8 @@ folder it is in, by its `nicoengine.toml`, full screen and at once, and ends
 with it. Around the game it has a frontend, the same for every game: a
 splash, a main menu (PLAY, OPTIONS, QUIT) with the game starting unseen behind
 it, the options over the whole window, and a pause menu (Esc, a player's MENU
-button, or a pad's two sticks). It has none of the editor: no panels,
+button, a pad's START once its player is in the game (`gun_needs`'
+`playing`), or its two sticks). It has none of the editor: no panels,
 projects, snapshots or Mod, and none of their keys. Built with
 `-DNICO_PLAYER_DEBUG=ON` it also has the engine's own options (F1), the card
 of the keys (Tab), T and F7: for who develops the game, never for its players.

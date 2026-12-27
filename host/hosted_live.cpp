@@ -48,6 +48,7 @@ public:
         pointed_ = false;   // (said anew each time, or the mouse is nowhere)
     }
     int menu(const std::function<bool(int)>* held) override { return stopped_ ? 0 : table_.menu(held); }
+    bool pause_asked() const override { return started_ && !stopped_ && table_.pause_asked(); }
 
     void wide(float by) override { frames_.wide(by); }
     void lighting(Lighting lit) override { frames_.lighting(lit); }

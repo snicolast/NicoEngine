@@ -52,6 +52,8 @@ public:
     // As nico::Live's menu(): MENU of each module the game is played with
     // that has one (the light guns' now; a lever's buttons could be later)
     int menu(const std::function<bool(int)>* held);
+    // As nico::Live's pause_asked(): a pad's START at the last controls(), by a player in the game
+    bool pause_asked() const { return pause_asked_; }
     bool confine_pointer() const { return uses(NICO_MODULE_GUN) && guns_.confines(); }
     // The pages of a menu the host keeps by itself, as nico::Live's: a game
     // played with the light guns has "Gun test", every mouse and light gun
@@ -133,7 +135,7 @@ private:
     // The light guns' force feedback (Gun outputs): on as the players set
     // it, its server opened while the game runs, why it could not be, and
     // the game's frames given (on the game's thread)
-    bool started_ = false, holding_ = false;
+    bool started_ = false, holding_ = false, pause_asked_ = false;
     gun_outputs::Live outputs_;
     int outputs_on_ = 0;
     int outputs_port_ = gun_outputs::PORT;

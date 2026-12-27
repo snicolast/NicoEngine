@@ -21,6 +21,7 @@ It names no game. A game describes its board and adds what is its own.
 | `eeprom.*`, `jtag.*`, `disk_writer.*` | The 93C46 EEPROM, the Real3D's JTAG chain (Step 2.1 checks the ASICs' IDs at boot), the EEPROM's file written off the game thread. |
 | `../sound/sound_board.*` | The sound board: its 68000 and two SCSPs, fed by the MIDI port; a game mixes its own sound over it (`mix_over`). From The Lost World's, with that game's weather left to it. |
 | `../sound/scsp.*` | The SCSP: slots, envelopes, LFOs, DSP, timers, MIDI. |
+| `../sound/song_to_wav.cpp` | A tune of the sound board alone, from the player's ROM to a WAV file: the menus' music of a game's program (`cmake/nico_menu_song.cmake`). |
 | `../sound/audio_stream.*`, `audio_out.*` | The four channels to the PC's output (WASAPI; nothing heard off Windows yet). |
 | `third_party/musashi` | Karl Stenerud's 68000 (MIT licence, its readme), as the games kept it; its opcode tables are made by its generator at build time. |
 | `board_check.cpp` | A game on the kit with no window (and its sound written to a WAV file with `--wav`): runs N vblanks at full speed and prints the board's report, the 3D frames closed, hashes of RAM and the 2D layers, and can write RAM, the 2D layers' memory and texture RAM to files. Compiled with a game's `build/gen`. |

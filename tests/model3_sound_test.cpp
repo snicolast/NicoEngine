@@ -73,6 +73,22 @@ int main() {
     CHECK(samples >= 45900 && samples <= 46100);   // a second of 44.1 kHz
     CHECK(loudest == 0.0f);                        // nothing keyed on: silence
 
+    // The sample ROM: the program sees 8 MB of it, and bit 4 of the control
+    // register says which 8 (a game with 8 MB sees the same ones in both)
+    for (const size_t megabytes : {16, 8}) {
+        std::vector<uint8_t> rom(megabytes << 20, 0x11);
+        std::fill(rom.begin() + 0x800000 - (megabytes == 8 ? 0x800000 : 0), rom.end(), uint8_t(0x22));
+        SoundBoard banked;
+        CHECK(banked.init(program, rom, nullptr));
+        const uint8_t low = megabytes == 16 ? 0x11 : 0x22;
+        for (const uint32_t a : {0x800000u, 0xA00000u, 0xFFFFFFu}) {
+            banked.write8(0x400001, 0xED);
+            CHECK(banked.read8(a) == low);
+            banked.write8(0x400001, 0xFD);
+            CHECK(banked.read8(a) == 0x22);
+        }
+    }
+
     // The chip by itself: a slot as the chip plays it, a loud effect raised
     // (Scsp::set_effect_boost), and a game's own voices
     Scsp::set_cubic(false);

@@ -482,7 +482,7 @@ these files in its `res/menu/`, all optional:
 | `logo.png` | the game's logo (without one, its title in letters) |
 | `splash.mp4`, `splash.png` | the splash, and its picture where Windows cannot play the video |
 | `maker.png` | who made the program, at the foot of the main menu |
-| `music.mp3` | the main menu's music, played round and round |
+| `music.mp3` | the main menu's music, played round and round. Without it, `data/menu_music.wav`: a tune of the game's own that its build may take from the player's ROM (`cmake/nico_menu_song.cmake`, Model 3 games) |
 | `theme.ini` | the menus' colours and ribbon, so that a game's menus are its own |
 
 `theme.ini` has a line for each thing it changes (`name = value`; `#` before a

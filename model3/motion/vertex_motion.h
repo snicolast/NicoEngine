@@ -14,6 +14,7 @@
 namespace model3_motion {
 
 class VertexMotion {
+    struct SameInstance { uint32_t operator()(uint32_t id) const { return id; } };
     enum class Layout { Vertices, Triangles, Polygons };
 
 public:
@@ -26,9 +27,9 @@ public:
     void prefer_fast_links() { fast_links_.prefer_enabled(); }
 
     // Keep back faces in the same index so a face can turn into view.
-    template<class Scene, class Instances, class Scenery>
+    template<class Scene, class Instances, class Scenery, class History = SameInstance>
     Movement link_vertices(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
-                           const std::vector<uint64_t>& backs, Scenery scenery) {
+                           const std::vector<uint64_t>& backs, Scenery scenery, const History& history = {}) {
         const size_t drawn = scene.vertices.size();
         if (keys.size() != drawn || backs.size() != scene.backs.size()) return unpaired(scene);
         const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
@@ -38,12 +39,12 @@ public:
             // A validated triple has one instance and three consecutive keys.
             // Keep the per-corner path for a split face or an irregular frame.
             if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0)
-                return fast_links() ? link_triangles<true>(scene, instances, keys, backs, scenery)
-                                    : link_triangles<false>(scene, instances, keys, backs, scenery);
-            return link<Layout::Triangles>(scene, instances, key_at, scenery);
+                return fast_links() ? link_triangles<true>(scene, instances, keys, backs, scenery, history)
+                                    : link_triangles<false>(scene, instances, keys, backs, scenery, history);
+            return link<Layout::Triangles>(scene, instances, key_at, scenery, history);
         }
         index_.reset(total);
-        return link<Layout::Vertices>(scene, instances, key_at, scenery);
+        return link<Layout::Vertices>(scene, instances, key_at, scenery, history);
     }
 
     // For large scenes with consecutive polygon corners (low three bits,
@@ -208,25 +209,28 @@ private:
 
     // Both indices contain complete triangles. Share the history lookup,
     // but keep the scenery test, distance limit and movement count per corner.
-    template<bool fast, class Scene, class Instances, class Scenery>
+    template<bool fast, class Scene, class Instances, class Scenery, class History>
     Movement link_triangles(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
-                            const std::vector<uint64_t>& backs, Scenery scenery) {
+                            const std::vector<uint64_t>& backs, Scenery scenery, const History& history = {}) {
         check_turns(instances);
         const size_t drawn = keys.size();
         next_positions_.resize(drawn + backs.size());
         auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base) {
             size_t moved = 0;
             uint32_t last = 0;
+            uint64_t remap = 0;
             bool spin = false;
             const Transform* transform = nullptr;
             for (size_t i = 0; i < ids.size(); i += 3) {
-                const auto key = ids[i];
+                auto key = ids[i];
                 const auto instance = uint32_t(key >> 32);
                 if (!i || instance != last) {
                     last = instance;
+                    remap = uint64_t(history(instance) ^ instance) << 32;
                     spin = spinning_.count(instance) != 0;
                     transform = rigid.find(instance);
                 }
+                key ^= remap;
                 if constexpr (fast) {
                     if (!spin && transform) {
                         // A rigid world corner never reads keyed history. Only
@@ -284,8 +288,8 @@ private:
         return {visible, visible + hidden};
     }
 
-    template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery>
-    Movement link(Scene& scene, const Instances& instances, KeyAt key_at, Scenery scenery) {
+    template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery, class History = SameInstance>
+    Movement link(Scene& scene, const Instances& instances, KeyAt key_at, Scenery scenery, const History& history = {}) {
         check_turns(instances);
         const size_t drawn = scene.vertices.size(), total = drawn + scene.backs.size();
         constexpr bool polygons = layout == Layout::Polygons;
@@ -296,12 +300,13 @@ private:
         Movement moving{};
         TriangleLookup triangle;
         uint32_t last = 0;
+        uint64_t remap = 0;
         bool spin = false;
         const Transform* transform = nullptr;
         for (size_t i = 0; i < total; ++i) {
             auto& v = i < drawn ? scene.vertices[i] : scene.backs[i - drawn];
             std::memcpy(v.prev, v.pos, sizeof(v.pos));
-            const uint64_t key = key_at(i);
+            uint64_t key = key_at(i);
             const uint32_t corner = polygons ? uint32_t(key & 7) : 0;
             if constexpr (layout != Layout::Triangles) {
                 if (corner == 0) index_.insert(key, uint32_t(i));
@@ -309,9 +314,11 @@ private:
             const auto instance = uint32_t(key >> 32);
             if (i == 0 || instance != last) {
                 last = instance;
+                remap = uint64_t(history(instance) ^ instance) << 32;
                 spin = spinning_.count(instance) != 0;
                 transform = rigid.find(instance);
             }
+            key ^= remap;
             if (spin) continue;
             const bool world = scenery(v);
             auto moved = [&] {

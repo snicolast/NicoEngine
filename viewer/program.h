@@ -20,6 +20,7 @@ struct Program {
     bool debug = false;        // with the engine's own options (F1), card (Tab) and keys, for who develops it
     const char* year = "";     // the year of the arcade game, for the line under its logo
     const char* without = "";  // the settings its game has no use for, not among its options: their ids, a space between each
+    bool smooth_delivery = false;   // allow one pending 3D predecessor during Motion Smooth
 };
 
 extern const Program PROGRAM;

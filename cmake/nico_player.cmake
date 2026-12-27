@@ -5,7 +5,7 @@
 # compiles, links and starts.)
 #
 #   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">] [YEAR <year>]
-#               [CREDIT <"line">] [OUTPUT <folder>] [WITHOUT <setting>...])
+#               [CREDIT <"line">] [OUTPUT <folder>] [SMOOTH_DELIVERY] [WITHOUT <setting>...])
 #
 # makes <target>.exe: the game alone, from the start, with a splash, a main
 # menu, its options and its pause menu (viewer/frontend_draw.cpp), drawn and
@@ -26,6 +26,9 @@
 # the music are the game's files in its res/menu/ (viewer/frontend_draw.cpp
 # lists them); it may have none of them.
 #
+# SMOOTH_DELIVERY: ask the game's module for one pending 3D predecessor
+# during Motion Smooth. Use with a module built with the same engine.
+#
 # NICO_PLAYER_DEBUG (an option of the build, OFF): the program with the engine's
 # own options (F1), the card of its keys (Tab) and T and F7 too, for who
 # develops the game. A game's players get it OFF.
@@ -38,12 +41,16 @@ include("${CMAKE_CURRENT_LIST_DIR}/nico_viewer.cmake")
 option(NICO_PLAYER_DEBUG "A game's own program with the engine's own options (F1) and keys, for its developers" OFF)
 
 function(nico_player target)
-    cmake_parse_arguments(P "" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
+    cmake_parse_arguments(P "SMOOTH_DELIVERY" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
     if(NOT P_NAME OR NOT P_RC)
         message(FATAL_ERROR "nico_player: ${target} needs a NAME and its resources (RC)")
     endif()
     if(NOT P_TITLE)
         set(P_TITLE "${P_NAME}")
+    endif()
+    set(delivery false)
+    if(P_SMOOTH_DELIVERY)
+        set(delivery true)
     endif()
     set(debug false)
     if(NICO_PLAYER_DEBUG)
@@ -60,7 +67,7 @@ function(nico_player target)
 #include \"program.h\"
 
 const viewer::Program viewer::PROGRAM = {\"@P_NAME@\", \"@target@\", \"save\", \"save/pipeline_cache.bin\", true,
-                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\"};
+                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\", @delivery@};
 ")
     # (its game is a module: none is compiled in)
     file(CONFIGURE OUTPUT ${work}/nico_games.h @ONLY CONTENT

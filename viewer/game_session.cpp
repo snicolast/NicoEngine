@@ -56,6 +56,7 @@ void GameSession::go(bool on) {
     if (!live_) return;
     playing_ = on;
     live_->hold(!on);
+    smooth_delivery_ = false;
     live_->ahead(on);   // (going, its frames made on a thread of their own; held, when asked for)
     if (on) on_frame_ = true;
     else live_->controls(nullptr);
@@ -67,8 +68,12 @@ void GameSession::under_menu(bool open) {
     if (open) live_->controls(nullptr);
 }
 
-bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, nico::Frame& out, std::vector<nico::Image>& images) {
+bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, bool smooth, nico::Frame& out, std::vector<nico::Image>& images) {
     if (!live_) return false;
+    if (playing_ && smooth_delivery_ != smooth) {
+        smooth_delivery_ = smooth;
+        live_->ahead(true, smooth);
+    }
     live_->lighting(lit);
     live_->whole(whole > 0 && !playing_, whole > 1);   // (going, the game as it draws it)
     if (!live_->frame(pack, out)) return false;

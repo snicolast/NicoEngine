@@ -1183,7 +1183,8 @@ bool Viewer::take_live_frame() {
     // (where the vertices were, for F9's check of the next frame: smooth_check)
     spare_.resize(base_.vertices.size());
     for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
-    if (!session_.frame(pack_, lighting(), whole_, base_, images)) return false;
+    const bool ordered = viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus();
+    if (!session_.frame(pack_, lighting(), whole_, ordered, base_, images)) return false;
     if (base_.number != before) before_.swap(spare_), before_number_ = before;
     if (smoothing() && (!pace_.on || base_.number != before)) {
         // (how long it was ready before it was taken: SmoothPace::lead)

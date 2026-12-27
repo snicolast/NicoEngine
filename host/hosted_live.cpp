@@ -52,7 +52,7 @@ public:
     void wide(float by) override { frames_.wide(by); }
     void lighting(Lighting lit) override { frames_.lighting(lit); }
     void whole(bool on, bool discarded) override { frames_.whole(on, discarded); }
-    void ahead(bool on) override { frames_.ahead(on); }
+    void ahead(bool on, bool smooth) override { frames_.ahead(on, smooth); }
     bool skies() const override { return frames_.skies(); }
     std::vector<WorldObject> objects() const override { return started_ && !stopped_ ? frames_.objects() : std::vector<WorldObject>{}; }
     std::vector<Sight> sights() const override { return started_ && !stopped_ ? table_.sights() : std::vector<Sight>{}; }

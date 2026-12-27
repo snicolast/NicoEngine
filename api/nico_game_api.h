@@ -642,6 +642,11 @@ typedef struct NicoSource {
  * table when it has started it and before it stops it. Its calls are made
  * from the engine's own thread; the frames may be made ahead on one of the
  * module's. close lets go of it and the table */
+/* ahead: 0 makes frames on request, 1 prepares the newest on a worker.
+ * A player built together with its module may request one pending predecessor
+ * for Motion Smooth. Still nonzero for adapters that only know on/off. */
+enum { NICO_AHEAD_SMOOTH = 3 };
+
 typedef struct NicoLiveFrames {
     void* self;
     void (*close)(void* self);
@@ -662,7 +667,7 @@ typedef struct NicoLiveFrames {
     /* Text that lives until the next call of the same ("": nothing to tell) */
     const char* (*report)(void* self);
     const char* (*times)(void* self);
-    /* The newest frame, if there is one the last call did not give (or the
+    /* The next frame (newest unless smoothing), if one is available (or the
      * same again, when what is asked of the pack changed): nonzero, in `out` */
     int (*frame)(void* self, int pack_textures, int pack_screen, NicoFrameView* out);
     size_t (*take_images)(void* self, const NicoImage** out);

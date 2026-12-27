@@ -61,11 +61,11 @@ public:
     void under_menu(bool open);
     // A snapshot opened while the game is held: the frame in hand is no longer the game's
     void leave_frame() { on_frame_ = false; }
-    // The newest frame the game made, if there is one: made with `pack`, the
+    // The next frame the game made, if there is one: made with `pack`, the
     // renderer's light, and the whole of its memory held (whole: 0 as the
     // game draws it, 1 all of it, 2 and what it turned off). Its pack's
     // pictures in `images`. false: `out` is left as it was
-    bool frame(nico::PackUse pack, nico::Lighting lit, int whole, nico::Frame& out, std::vector<nico::Image>& images);
+    bool frame(nico::PackUse pack, nico::Lighting lit, int whole, bool smooth, nico::Frame& out, std::vector<nico::Image>& images);
     // A game made for what a player may set and never started lets go of the devices
     nico::Live* spare() const { return spare_.get(); }
     void drop_spare();
@@ -87,6 +87,7 @@ private:
     std::vector<std::string> ended_ids_;               // the games they are of
     std::string dir_;
     std::string id_;   // of the game started
+    bool smooth_delivery_ = false;
     bool playing_ = false, on_frame_ = false, seen_ = false;
 };
 

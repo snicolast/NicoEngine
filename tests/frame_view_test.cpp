@@ -289,7 +289,7 @@ static void test_source_table() {
 
 struct FramesLog {
     int started = 0, stops = 0, pauses = 0, agains = 0, gone = 0;
-    bool paused = false, ahead = false;
+    bool paused = false, ahead = false, smooth = false;
     float wide = 1;
     nico::Lighting lit;
 };
@@ -304,7 +304,7 @@ public:
     void wide(float by) override { g_log.wide = by; }
     void lighting(nico::Lighting lit) override { g_log.lit = lit; }
     void whole(bool, bool) override {}
-    void ahead(bool on) override { g_log.ahead = on; }
+    void ahead(bool on, bool smooth) override { g_log.ahead = on, g_log.smooth = smooth; }
     void pause(bool on) override {
         g_log.paused = on;
         if (on) g_log.pauses++;
@@ -340,7 +340,12 @@ static void test_live_frames_table() {
         frames.started();
         frames.wide(1.25f);
         frames.lighting({true, false});
+        frames.ahead(true, true);
+        CHECK(g_log.ahead && g_log.smooth);
+        frames.ahead(false, true);
+        CHECK(!g_log.ahead && !g_log.smooth);
         frames.ahead(true);
+        CHECK(g_log.ahead && !g_log.smooth);
         CHECK(g_log.started == 1 && g_log.wide == 1.25f && g_log.lit == (nico::Lighting{true, false}) && g_log.ahead);
         CHECK(frames.skies() && frames.times().rfind("fast; read into the engine's frame ", 0) == 0 && frames.report() == "frame 500");
         const std::vector<nico::WorldObject> objects = frames.objects();

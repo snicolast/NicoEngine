@@ -18,6 +18,7 @@
 #include "r3d_scene_profile.h"
 #include "r3d_draw_list.h"
 #include "r3d_world.h"
+#include "scenery_links.h"
 #include "viewport_pass.h"
 #include "copy_pairing.h"
 #include "vertex_motion.h"
@@ -46,6 +47,7 @@ public:
     bool batch_triangles() const { return motion_.batch_triangles(); }
     bool fast_links() const { return motion_.fast_links(); }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
+    void prefer_scenery_links() { recover_.prefer_enabled(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }
     bool compact_world() const { return world_.compact_history(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
@@ -126,6 +128,8 @@ private:
     std::vector<R3DInstance> instances_;                         // viewport being built
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
+    model3::BuilderOption recover_{"NICO_R3D_SCENERY_LINKS"};
+    SceneryLinks scenery_links_;
     model3_motion::VertexMotion motion_;
     model3::BuilderOption direct_emit_{"NICO_R3D_DIRECT_EMIT"};
 };

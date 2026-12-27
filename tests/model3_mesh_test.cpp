@@ -425,6 +425,53 @@ static int scene_policy() {
     return 0;
 }
 
+static int scenery_links() {
+    R3DScene s;
+    s.viewports.emplace_back();
+    auto& v = s.viewports[0];
+    v.world = true;
+    v.node = 1;
+    v.world_axes[0] = v.world_axes[4] = v.world_axes[8] = 1;
+    std::vector<std::vector<R3DInstance>> lists(1);
+    R3DInstance prop{};
+    prop.start = model3_mesh::first_vrom;
+    prop.origin[2] = -50;
+    prop.axes[2] = -1;
+    prop.axes[4] = prop.axes[6] = 1;
+    SceneryLinks links;
+    auto step = [&](uint32_t key, bool tracked = true, bool twice = false) {
+        ++s.frame;
+        v.camera[0] += 2;
+        prop.origin[0] -= 2;
+        prop.key = key;
+        lists[0] = {prop};
+        if (twice) lists[0].push_back(prop);
+        links.update(s, lists, tracked);
+        return links(key);
+    };
+    CHECK(step(1, false) == 1);
+    CHECK(step(2) == 1 && links(400) == 400);
+    CHECK(step(3) == 2);
+    prop.origin[1] += 2;
+    CHECK(step(4) == 4);
+    prop.axes[2] = 1;
+    prop.axes[6] = -1;
+    CHECK(step(5) == 5);
+    CHECK(step(6, true, true) == 6 && step(7) == 7);
+    ++s.frame;
+    CHECK(step(8) == 8);
+    CHECK(step(9, false) == 9);
+    ++v.node;
+    CHECK(step(10) == 10);
+    v.world = false;
+    CHECK(step(11) == 11);
+    v.world = true;
+    CHECK(step(12) == 12 && step(13) == 12);
+    prop.start = 42;
+    CHECK(step(14) == 14 && step(15) == 15);
+    return 0;
+}
+
 int main() {
     if (scene_policy()) return 1;
     if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
@@ -436,7 +483,7 @@ int main() {
     if (borrowed_corners() || viewports() || boundaries()) return 1;
     if (motion_policy("0", false, false) || motion_policy("1", true, true) ||
         motion_policy("unknown", false, false) || motion_policy("", false, true)) return 1;
-    if (world_history()) return 1;
+    if (scenery_links() || world_history()) return 1;
     std::puts("model3 meshes: ok");
     return 0;
 }

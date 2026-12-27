@@ -134,9 +134,15 @@ void R3DSceneBuilder::link_previous(R3DScene& out, bool tracked) {
             if (in.lod) motion_.rigid.observe(in.key, in.lod, in.origin, in.axes, v.world_axes, v.camera);
     }
     profile_.end_stage(BuildStage::Rigid);
-    out.moving = motion_.link_vertices(out, viewport_instances_, keys_, back_keys_, [](const R3DVertex& v) {
+    auto scenery = [](const R3DVertex& v) {
         return (v.flags & (R3D_WORLD | R3D_ACTOR)) == R3D_WORLD;
-    }).total;
+    };
+    if (recover_.enabled()) {
+        scenery_links_.update(out, viewport_instances_, tracked);
+        out.moving = motion_.link_vertices(out, viewport_instances_, keys_, back_keys_, scenery, scenery_links_).total;
+    } else {
+        out.moving = motion_.link_vertices(out, viewport_instances_, keys_, back_keys_, scenery).total;
+    }
     profile_.end_stage(BuildStage::Link);
 }
 

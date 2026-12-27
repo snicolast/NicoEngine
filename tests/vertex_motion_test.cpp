@@ -224,6 +224,34 @@ static int check_modes() {
     return 0;
 }
 
+static int changed_path(bool triples, bool indexed) {
+    model3_motion::VertexMotion motion;
+    if (indexed) motion.prefer_triangle_index();
+    if (triples) motion.prefer_batch_triangles();
+    Scene scene;
+    Instances instances{{straight}};
+    std::vector<uint64_t> keys, backs;
+    for (uint32_t frame = 1; frame <= 3; ++frame) {
+        motion.rigid.begin_frame(frame, true);
+        auto& id = instances[0][0].key;
+        id = 40 + frame;
+        uint64_t base = uint64_t(id) << 32;
+        keys = {base, base+1, base+2};
+        backs = {base+8, base+9, base+10};
+        scene.vertices.assign(3, Vertex{{float(frame),0,-30}});
+        scene.backs.assign(3, Vertex{{float(frame)+5,0,-30}});
+        auto old = [](uint32_t now) { return now-1; };
+        auto moved = motion.link_vertices(scene, instances, keys, backs, world, old);
+        CHECK(moved.total == (frame == 1 ? 0 : 6));
+        if (frame > 1) {
+            CHECK(scene.vertices[1].prev[0] == float(frame)-1);
+            CHECK(scene.backs[2].prev[0] == float(frame)+4);
+        }
+        CHECK(keys[0] == base && backs[0] == base+8);
+    }
+    return 0;
+}
+
 int main() {
     const char* key = "NICO_R3D_FAST_LINKS";
     CHECK(setting("", key));
@@ -248,6 +276,7 @@ int main() {
         CHECK(setting(value, key));
         CHECK(!plain.fast_links() && model3_motion::VertexMotion{}.fast_links() == (*value == '1'));
         CHECK(!check_modes());
+        CHECK(!changed_path(false, false) && !changed_path(false, true) && !changed_path(true, true));
     }
     return 0;
 }

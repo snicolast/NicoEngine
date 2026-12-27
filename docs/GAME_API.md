@@ -481,6 +481,7 @@ these files in its `res/menu/`, all optional:
 | `background.png` or `.jpg` | the picture behind the menus |
 | `backdrop.ini` | what moves in that picture. Without it, it only breathes and drifts a little |
 | `background_front.png` | what of it is in front, white on black, in the same proportions (half its size is enough) |
+| `background_flow.png` | what of it the `flow` line below may move, the same way. Without it, all of that line's ellipse |
 | `logo.png` | the game's logo (without one, its title in letters) |
 | `splash.mp4`, `splash.png` | the splash, and its picture where Windows cannot play the video |
 | `maker.png` | who made the program, at the foot of the main menu |
@@ -516,7 +517,7 @@ seconds. Each line is optional and has all its numbers:
 | `fire = x y half-width half-height strength` | that part burns: it swells, boils, flares up and lights what is around it |
 | `embers = strength` | sparks thrown by the fire, behind and before what is in front |
 | `haze = strength colour` | haze rolling over what is dark and behind |
-| `flow = x y half-width half-height from-x from-y strength seconds` | that part flows away from a point: traffic, water, clouds |
+| `flow = x y half-width half-height from-x from-y strength seconds` | that part flows away from a point: traffic, water, clouds. `background_flow.png` keeps it off what is beside |
 | `glow = x y radius colour strength seconds` | a glow with rays behind what is in front, beating |
 | `glint = seconds` | a glint crosses what is in front that often |
 | `lamp = x y radius colour strength seconds starts` | a lamp that flashes, up to 8 of them; `starts`: where in its beat, 0 to 1. 0 seconds: it stays lit |

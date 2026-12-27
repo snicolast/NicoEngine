@@ -300,7 +300,8 @@ public:
     // While the game plays: whether its frames are made ahead, on a thread
     // of their own, frame() giving the newest made (and waiting only for one
     // made as asked, when what is asked changed); off, made when asked for
-    virtual void ahead(bool on) { (void)on; }
+    // With smooth, a still useful predecessor can be taken before the newest.
+    virtual void ahead(bool on, bool smooth = false) { (void)on; (void)smooth; }
     // What the keys and the devices do, a line each, for whoever shows them
     virtual std::vector<std::string> keys() const = 0;
     // What a player may set of the game (settings.h), with the values they

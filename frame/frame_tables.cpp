@@ -109,7 +109,7 @@ const NicoLiveFrames* live_frames_table(std::unique_ptr<LiveFrames> frames) {
     t.wide = [](void* self, float by) { live_of(self)->frames->wide(by); };
     t.lighting = [](void* self, int sun, int shadows) { live_of(self)->frames->lighting({sun != 0, shadows != 0}); };
     t.whole = [](void* self, int on, int discarded) { live_of(self)->frames->whole(on != 0, discarded != 0); };
-    t.ahead = [](void* self, int on) { live_of(self)->frames->ahead(on != 0); };
+    t.ahead = [](void* self, int on) { live_of(self)->frames->ahead(on != 0, on == NICO_AHEAD_SMOOTH); };
     t.pause = [](void* self, int on) { live_of(self)->frames->pause(on != 0); };
     t.again = [](void* self) { live_of(self)->frames->again(); };
     t.skies = [](void* self) -> int { return live_of(self)->frames->skies() ? 1 : 0; };
@@ -234,8 +234,8 @@ void TableFrames::lighting(Lighting lit) {
 void TableFrames::whole(bool on, bool discarded) {
     if (table_->whole) table_->whole(table_->self, on, discarded);
 }
-void TableFrames::ahead(bool on) {
-    if (table_->ahead) table_->ahead(table_->self, on);
+void TableFrames::ahead(bool on, bool smooth) {
+    if (table_->ahead) table_->ahead(table_->self, on && smooth ? NICO_AHEAD_SMOOTH : int(on));
 }
 
 bool TableFrames::changing(const std::function<bool()>& change) {

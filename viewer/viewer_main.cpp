@@ -1283,7 +1283,7 @@ void Viewer::refresh() {
 
 bool Viewer::to_game_screen(POINT at, float out[2]) const {
     const nico::Layout lay = layout();
-    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = screen_tall();
     if (!(lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)) return false;
     out[0] = ((float(at.x) - lay.ox) / (lay.scale * lay.px_aspect) - lay.game_x0) / screen_w;
     out[1] = (float(at.y) - lay.oy) / (lay.scale * screen_h);
@@ -1307,6 +1307,15 @@ void Viewer::give_mice(bool in_front) {
         if (GetSystemMetrics(SM_SWAPBUTTON) && !d.absolute) std::swap(m.left, m.right);
         m.presses = d.presses, m.heard = d.heard;
         all.push_back(std::move(m));
+    }
+    // (a mouse read by itself goes a pixel a count, without the pointer's
+    // speed and acceleration, and drifts from it: under the menus, where the
+    // pointer is seen, the only mouse that has moved is where the pointer is,
+    // as in the game, which a mouse alone aims by the pointer)
+    if (in_menus() && std::count_if(all.begin(), all.end(), [](const nico::Mouse& m) { return m.heard >= 0; }) == 1) {
+        const auto one = std::find_if(all.begin(), all.end(), [](const nico::Mouse& m) { return m.heard >= 0; });
+        POINT at{};
+        if (!one->absolute && GetCursorPos(&at) && ScreenToClient(presenter_.hwnd(), &at)) one->placed = to_game_screen(at, one->at);
     }
     live->mice(all);
     mice_now_ = std::move(all);
@@ -2037,7 +2046,9 @@ int Viewer::run(const Args& args) {
         if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
-        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(front_.screen() != viewer::Frontend::Screen::Splash && !(sights && (!playing_in_editor() || mouse_on_picture())));
+        // (nor where several mice have a mark each, on Gun test: the arrow is all of theirs at once)
+        const bool marks = menu_.own() >= 0 && std::count_if(menu_.rows().begin(), menu_.rows().end(), [](const nico::Row& r) { return r.points; }) > 1;
+        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(front_.screen() != viewer::Frontend::Screen::Splash && !marks && !(sights && (!playing_in_editor() || mouse_on_picture())));
         mark(parts[3]);
         editor_.end();
         mark(parts[4]);

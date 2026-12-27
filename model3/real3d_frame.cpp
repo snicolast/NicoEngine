@@ -46,6 +46,18 @@ uint32_t traits_of(const X& x, long) {
     return game::traits(x.flags);
 }
 
+// How much scenery that has just come into the distance is still dissolved
+// into what is behind it, for a builder that says so (the kit's, by
+// model3/scene/adapter_scene.h: other builders have the bits for their own)
+template <class X>
+auto appears_of(const X& x, int) -> decltype(float(fade_in_of(x))) {
+    return fade_in_of(x);
+}
+template <class X>
+float appears_of(const X&, long) {
+    return 0.0f;
+}
+
 Material material_of(const R3DVertex& x) {
     Material m;
     for (const auto& f : FLAGS)
@@ -53,6 +65,7 @@ Material material_of(const R3DVertex& x) {
     m.flags |= traits_of(x, 0);
     if (game::drawn_shadow(x)) m.flags |= Material::DrawnShadow;
     if (game::rain(x)) m.flags |= Material::Rain;
+    m.flags |= Material::appearing(appears_of(x, 0));
     m.texture = x.tex;
     m.replacement = replacement(x);
     m.fog = x.fog;

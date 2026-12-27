@@ -132,6 +132,19 @@ static void test_scene() {
     CHECK(mark.flags == (R3D_LUMINOUS | R3D_MARK | R3D_WORLD));
     CHECK(s.vertices[6].flags == rock.flags);   // (the culled face: there, in no viewport's lists, and among the backs)
 
+    {   // Scenery that has just come into the distance: how much, from 15 steps to the renderer's 63
+        Frame h = f;
+        h.materials[0].flags |= Material::appearing(1), h.materials[1].flags |= Material::appearing(0.4f), h.materials[2].flags |= Material::appearing(0.01f);
+        R3DScene t;
+        frame_to_scene(h, t);
+        CHECK(h.materials[1].surface() == Material::Surface::UnclippedCaster && h.materials[1].appears() == 6 && t.vertices.size() == 15);
+        if (t.vertices.size() == 15) {
+            CHECK(t.vertices[0].flags == (rock.flags | R3D_APPEARS | 63u << R3D_APPEARS_SHIFT));
+            CHECK(t.vertices[3].flags == (glass.flags | R3D_APPEARS | 25u << R3D_APPEARS_SHIFT) && t.vertices[3].surface == glass.surface);
+            CHECK(t.vertices[9].flags == lamp.flags);
+        }
+    }
+
     const R3DViewport &w = s.viewports[0], &g = s.viewports[1];
     const View& view = f.views[0];
     CHECK(w.priority == 2 && w.x == 0 && w.y == 0 && w.w == 496 && w.h == 384 && w.world && !g.world);

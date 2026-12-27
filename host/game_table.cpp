@@ -321,8 +321,8 @@ std::vector<Row> GameTable::rows(int page) const {
     guns.hint = picked ? "Enter: pick them again, by firing player 1's gun and then player 2's. Backspace: automatic again"
                        : "Enter: pick them, by firing player 1's gun and then player 2's: each is that player's from then on, "
                          "wherever it is plugged in. Automatic: in a game, the second mouse to fire becomes player 2's gun";
-    if (!c.mouse) guns.hint += ". The mouse gun is off (page Mouse): no mouse is read";
-    else if (!c.second_mouse) guns.hint += ". Second mouse is off (page Mouse): every mouse and gun moves player 1's sight";
+    if (!c.mouse) guns.hint += ". Mouse gun is off: no mouse is read";
+    else if (!c.second_mouse) guns.hint += ". Second mouse is off: every mouse and gun moves player 1's sight";
     else if (heard.size() == 1)
         guns.hint += ". Only one has moved so far: two guns that move this same mark reach the game as one (set each as a mouse of its own in its software)";
     out.push_back(guns);

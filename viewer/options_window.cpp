@@ -542,7 +542,7 @@ bool Viewer::draw_own_rows() {
 // number, drawn over everything
 void Viewer::draw_mark(const nico::Row& r, int number) {
     const nico::Layout lay = layout();
-    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = base_.screen_h;
+    const float screen_w = lay.view_w - 2 * lay.game_x0, screen_h = screen_tall();
     if (!(lay.scale > 0 && lay.px_aspect > 0 && screen_w > 0 && screen_h > 0)) return;
     const ImGuiViewport* main = ImGui::GetMainViewport();
     const float x = main->Pos.x + lay.ox + (r.at[0] * screen_w + lay.game_x0) * lay.scale * lay.px_aspect;

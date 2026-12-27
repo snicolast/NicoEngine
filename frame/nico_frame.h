@@ -94,7 +94,14 @@ struct Material {
         // beside its traits (Surface; 0: none)
         SurfaceShift = 24,
         SurfaceBits = 15u << SurfaceShift,
+        // Bits 28 to 31: scenery that has just come into the distance, and
+        // how much it is still dissolved into what is behind it (15: wholly,
+        // falling to 0). A renderer draws it so with its distance haze on
+        AppearsShift = 28,
+        AppearsBits = 15u << AppearsShift,
     };
+    // `much`: 0 to 1
+    static constexpr uint32_t appearing(float much) { return uint32_t((much < 0 ? 0 : much > 1 ? 1 : much) * 15 + 0.5f) << AppearsShift; }
     // The renderer's own rules for drawing a surface. A game marks a surface
     // with one (its adapter, with Material::with); the renderer draws each
     // the same way for every game
@@ -130,6 +137,7 @@ struct Material {
     uint8_t shininess = 0;      // how small: 0 the widest to 3
 
     bool is(uint32_t flag) const { return (flags & flag) != 0; }
+    uint32_t appears() const { return (flags & AppearsBits) >> AppearsShift; }   // 0 to 15
     Surface surface() const { return Surface((flags & SurfaceBits) >> SurfaceShift); }
     bool operator==(const Material& o) const {
         return flags == o.flags && texture == o.texture && replacement == o.replacement && fog == o.fog && specular == o.specular &&

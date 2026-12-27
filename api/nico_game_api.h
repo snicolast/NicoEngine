@@ -49,7 +49,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 15
+#define NICO_GAME_API_VERSION 16
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -101,6 +101,11 @@ enum {
  * older version leaves them 0 */
 #define NICO_MAT_SURFACE_SHIFT 24
 #define NICO_MAT_SURFACE_MASK (15u << NICO_MAT_SURFACE_SHIFT)
+
+/* Scenery that has just come into the distance: how much it is still
+ * dissolved into what is behind it, 15 (wholly) falling to 0. From version 16 on */
+#define NICO_MAT_APPEARS_SHIFT 28
+#define NICO_MAT_APPEARS_MASK (15u << NICO_MAT_APPEARS_SHIFT)
 
 /* What rule of its own the renderer draws a surface by, beside its traits.
  * A new rule is added here, for every game */

@@ -38,7 +38,8 @@
  * saturation a player starts with). Version 17 adds which of its experiences
  * a game is played as (NicoGame::experience) and the calibration of the
  * distance haze (NicoLook), version 18 how much of it stays by the horizon
- * (NicoLook::haze_low). A game says the version it
+ * (NicoLook::haze_low), version 19 whether its 2D starts smoothed or as the
+ * board drew it (NicoLook::smooth_2d). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -52,7 +53,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 18
+#define NICO_GAME_API_VERSION 19
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -607,6 +608,8 @@ typedef struct NicoLook {
     float haze_most, haze_start, haze_reach, haze_sky, haze_backdrop;
     /* From version 18 (likewise) */
     float haze_low;
+    /* From version 19 (likewise) */
+    int32_t smooth_2d;
 } NicoLook;
 
 /* A thing the game places in its world by itself, from a table of its own

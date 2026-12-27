@@ -88,6 +88,9 @@ struct Extras {
     // DLSS gets in Sega Rally 2 in the place of MSAA. Not in Extras::all()
     bool fxaa = false;
     bool sharpen = false;
+    // The screen's 2D (its letters, the HUD, its pictures) with the edges
+    // redrawn smooth (xBR); false: in the square pixels the board drew
+    bool smooth_2d = true;
     int saturation = 100;      // of the colours, in %: 0 grey, 100 as they are
     int gamma = 100;           // in %: 100 as it is, more is brighter mid-tones
 
@@ -120,6 +123,7 @@ bool traces_shadows(const Extras& extras, bool ray_queries);
 
 // What the renderer is told (R3DRenderer's set_...)
 struct ExtraLevels {
+    bool smooth_2d = true;
     float haze = 0, bloom = 0, occlusion = 0, shadows = 0, sharpen = 0;
     float sun = 0;   // how strong (R3DRenderer::set_sun): 0 off, 1 the strongest
     float self_lit = 1;   // R3DRenderer::set_self_lit: the game's, whatever is on

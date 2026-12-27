@@ -60,6 +60,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         {"texture_filtering", "Display", "Smoothing", "Anisotropic filter"},
         {"hd_textures", "Display", "Smoothing"},
         {"hd_screen", "Display", "Smoothing", "HD text"},
+        {"fx_filter_2d", "Display", "Smoothing"},
         {"fx_saturation", "Display", "Picture", "Color saturation"},
         {"fx_gamma", "Display", "Picture"},
         {"fx_sharpen", "Display", "Picture"},

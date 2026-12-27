@@ -490,9 +490,10 @@ std::vector<nico::Setting> Viewer::own_settings() const {
 }
 
 // The extras where a player never said: all of them for a game they were
-// made for, none for another (nor for the arcade original)
+// made for, none for another (nor for the arcade original, whose 2D is in the
+// square pixels the board drew)
 nico::Extras Viewer::first_extras() const {
-    if (experience_ == viewer::Experience::Arcade) return {};
+    if (experience_ == viewer::Experience::Arcade) return {.smooth_2d = false};
     const uint32_t on = game_ ? game_->extras : 0u;
     nico::Extras e = (on & nico::ExtrasAll) ? nico::Extras::all() : nico::Extras{};
     // (and what not every game starts with: as the game's own program does)
@@ -500,7 +501,8 @@ nico::Extras Viewer::first_extras() const {
     if (on & nico::ExtrasShafts) e.shafts = true;
     if (on & nico::ExtrasFixedClouds) e.fixed_clouds = true;
     if (on & nico::ExtrasHaze) e.haze = true;
-    // (and the colour saturation the game is calibrated with: its look.h)
+    // (and the 2D filter and the colour saturation the game is calibrated with: its look.h)
+    if (game_) e.smooth_2d = look_saved_.smooth_2d;
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));
     return e;
 }
@@ -1332,7 +1334,7 @@ void Viewer::refresh() {
     edits_.lay_over(seen_);
     nico::to_show(seen_, opt_, layout(), shown_);
     // (wire frame is lines alone: nothing is added to them)
-    const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{} : extras_;
+    const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
     renderer_.show(shown_);
     scene_dirty_ = false;

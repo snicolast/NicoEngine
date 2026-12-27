@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 18: what a game gives, which game gives it today, and how each piece
+version 19: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,15 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 19 adds: how a game's 2D starts
+
+- **The 2D filter a player starts with** (`NicoLook::smooth_2d`; `SMOOTH_2D`
+  in `src/video/look.h`): the screen's own letters, HUD and pictures with
+  their edges redrawn smooth (xBR), or, false, in the square pixels the board
+  drew. The player changes it in the options (2D filter, `fx_filter_2d`), and
+  the arcade original always starts with the pixels. A game of an older
+  version starts smoothed, as before.
 
 ## What version 18 adds: a haze that stays low
 

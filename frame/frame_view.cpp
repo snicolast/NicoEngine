@@ -388,6 +388,7 @@ NicoLook view_look(const Look& l) {
     v.ao_share = l.ao_share, v.ao_most = l.ao_most, v.relief_reach = l.relief_reach, v.saturation = l.saturation;
     v.ao_traced_cap = l.ao_traced_cap, v.ao_with_world = l.ao_with_world;
     v.haze_most = l.haze_most, v.haze_start = l.haze_start, v.haze_reach = l.haze_reach, v.haze_sky = l.haze_sky, v.haze_backdrop = l.haze_backdrop, v.haze_low = l.haze_low;
+    v.smooth_2d = l.smooth_2d;
     return v;
 }
 
@@ -401,6 +402,7 @@ Look read_look(const NicoLook& v) {
     l.ao_share = v.ao_share, l.ao_most = v.ao_most, l.relief_reach = v.relief_reach, l.saturation = v.saturation;
     l.ao_traced_cap = v.ao_traced_cap != 0, l.ao_with_world = v.ao_with_world != 0;
     l.haze_most = v.haze_most, l.haze_start = v.haze_start, l.haze_reach = v.haze_reach, l.haze_sky = v.haze_sky, l.haze_backdrop = v.haze_backdrop, l.haze_low = v.haze_low;
+    l.smooth_2d = v.smooth_2d != 0;
     return l;
 }
 

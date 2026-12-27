@@ -635,6 +635,8 @@ void Viewer::draw_look() {
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Saturation to start with", &saturation, 0.0f, 150.0f, "%.0f%%")) look_.saturation = saturation / 100.0f;
     ImGui::TextDisabled("The colour saturation a player starts with (100%: as the game drew it); a player changes it in the Options");
+    ImGui::Checkbox("2D smoothed to start with", &look_.smooth_2d);
+    ImGui::TextDisabled("The 2D filter a player starts with: the game's letters, HUD and pictures smoothed; off: the board's square pixels");
     ImGui::Separator();
     bool lamp_turns = look_.lamp_turns;
     if (ImGui::Checkbox("Two players' torches take turns with the spotlight", &lamp_turns)) look_.lamp_turns = lamp_turns, scene_dirty_ = true;

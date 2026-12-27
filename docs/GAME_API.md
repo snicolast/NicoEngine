@@ -479,6 +479,8 @@ these files in its `res/menu/`, all optional:
 | File | What it is |
 |---|---|
 | `background.png` or `.jpg` | the picture behind the menus |
+| `backdrop.ini` | what moves in that picture. Without it, it only breathes and drifts a little |
+| `background_front.png` | what of it is in front, white on black, in the same proportions (half its size is enough) |
 | `logo.png` | the game's logo (without one, its title in letters) |
 | `splash.mp4`, `splash.png` | the splash, and its picture where Windows cannot play the video |
 | `maker.png` | who made the program, at the foot of the main menu |
@@ -500,6 +502,28 @@ remark); what it leaves out stays as The Lost World's gold and amber:
 | `pointer`, `hint`, `tagline`, `foot` | the arrow, the line below an entry, the lines below the logo, the small print |
 
 A colour is six hexadecimal digits (`D80A0A`). A value that is not one is ignored.
+
+`backdrop.ini` brings the picture behind the menus to life, drawn over it by
+one shader (`render/shaders/living_picture.frag`). Places (`x y`) are fractions
+of the picture from its top left; sizes are fractions of its height; times are
+seconds. Each line is optional and has all its numbers:
+
+| Line | What it does |
+|---|---|
+| `zoom = x y breath drift` | the picture grows and shrinks by `breath` about a place that stays, and drifts |
+| `float = height seconds tilt x y` | what is in front goes up and down over the rest and tilts (radians) about a place |
+| `parallax = size follow` | what is in front and what is behind go opposite ways by `size` (0.05 at most), by themselves or, as `follow` goes from 0 to 1, with the pointer |
+| `fire = x y half-width half-height strength` | that part burns: it swells, boils, flares up and lights what is around it |
+| `embers = strength` | sparks thrown by the fire, behind and before what is in front |
+| `haze = strength colour` | haze rolling over what is dark and behind |
+| `flow = x y half-width half-height from-x from-y strength seconds` | that part flows away from a point: traffic, water, clouds |
+| `glow = x y radius colour strength seconds` | a glow with rays behind what is in front, beating |
+| `glint = seconds` | a glint crosses what is in front that often |
+| `lamp = x y radius colour strength seconds starts` | a lamp that flashes, up to 8 of them; `starts`: where in its beat, 0 to 1. 0 seconds: it stays lit |
+
+The fire, the flow, the glow and the haze never touch what is in front, which
+`background_front.png` tells. A line that is not understood is named in the
+program's output and ignored.
 
 A game is started once in a run of the program, so MAIN MENU in the pause menu
 ends the program and starts it again at its main menu. What it keeps is in the game's

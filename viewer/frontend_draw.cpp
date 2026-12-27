@@ -360,10 +360,10 @@ void Viewer::load_front() {
 bool Viewer::begin_splash() {
     FrontArt& a = art_;
     a.splash_t = 0, a.splash_end = a.splash_hurry = -1;
+    a.splash_plays = false, a.splash_drawn = a.splash_even = 0;
     if (a.splash.open(std::string(MENU_FOLDER) + "splash.mp4")) {
         a.splash.set_volume(menu_volume());
-        a.splash.play();
-        return true;
+        return true;   // (loading, still: draw_splash starts it)
     }
     return splash_still();
 }
@@ -439,12 +439,25 @@ void Viewer::draw_front(float dt) {
 // as a key does (front_key)
 void Viewer::draw_splash(const Pen& p, float dt) {
     constexpr float COMES = 0.4f, STAYS = 1.8f, GOES = 0.5f, HURRIED = 0.25f;   // seconds
+    constexpr float EVEN = 0.09f;   // a picture this soon after the one before: nothing holds the window up
     FrontArt& a = art_;
     for (int button = 0; button < ImGuiMouseButton_COUNT; button++)
         if (ImGui::IsMouseClicked(button)) front_does(front_.key(Frontend::Key::Accept));
     p.fill(0, 0, p.w, p.h, 0);
-    a.splash_t += dt;
     const bool video = a.splash.is_open();
+    // The video's sound goes to the speakers by itself: started before the
+    // window shows this black, it was heard over the engine's own start-up
+    // picture. So it starts once a few pictures have come one after another
+    // (the first ones are slow), or after a while on a slow computer
+    if (video && !a.splash_plays) {
+        if (a.splash_hurry >= 0) return end_splash();
+        a.splash_even = a.splash_drawn++ > 0 && dt < EVEN ? a.splash_even + 1 : 0;
+        if (a.splash_even < 3 && a.splash_drawn < 30) return;
+        a.splash.play();
+        a.splash_plays = true;
+        return;
+    }
+    a.splash_t += dt;
     if (video && (a.splash.failed() || (a.splash_t > 3 && !a.splash_picture._TexData))) {   // (it will not play, or gives no pictures: Wine's)
         if (!splash_still()) end_splash();
         return;

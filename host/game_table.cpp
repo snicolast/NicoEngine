@@ -183,6 +183,7 @@ float GameTable::vibration() const { return VIBRATION[std::clamp(vibration_, 0, 
 float GameTable::trigger_vibration() const { return vibration() * float(std::clamp(trigger_percent_, 0, 100)) / 100.0f; }
 
 void GameTable::controls(const std::function<bool(int)>* held, const float* pointer, double now) {
+    pause_asked_ = false;
     if (!game_) return;
     held_ = held;
     NicoControls c{};
@@ -210,6 +211,7 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
             c.cabinet.coin[p] = d.coin[p], c.cabinet.start[p] = d.start[p];
         }
         c.cabinet.test = d.test, c.cabinet.service = d.service;
+        for (const gun::Guns::PadSays& pad : d.pad) pause_asked_ = pause_asked_ || pad.pauses;
         // What a pad feels of its gun: a jolt for each shot and each reload,
         // in the right trigger and the left one where it has motors there
         const float strength = vibration(), triggers = trigger_vibration();

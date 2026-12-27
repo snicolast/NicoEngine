@@ -561,8 +561,17 @@ void test_pad_buttons() {
     pad.pressed[Pad::Start] = true;
     d = b.step();
     CHECK(d.gun[0].join && !d.gun[1].join && !d.start[0] && !d.coin[0]);
+    CHECK(!d.pad[0].pauses);
     pad.pressed[Pad::Start] = false;
     CHECK(!b.step().gun[0].join);
+    // ... and once its player is in it, asks for the pause, at the press alone
+    b.seen.playing[0] = true;
+    pad.pressed[Pad::Start] = true;
+    d = b.step();
+    CHECK(d.pad[0].pauses && !d.gun[0].join && !d.start[0]);
+    pad.pressed[Pad::Start] = false;
+    CHECK(!b.step().pad[0].pauses);
+    b.seen.playing[0] = false;
 
     // A control on a trigger is pressed when the trigger goes past half way, once
     CHECK(b.shooters.set("pad_start", Pad::LeftTrigger) && b.shooters.set("pad_reload", -1));

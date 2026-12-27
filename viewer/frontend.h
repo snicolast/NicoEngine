@@ -1,8 +1,9 @@
 // The frontend of a game's own program (program.h), what its player sees
 // around the game: the maker's splash, the main menu (play, options, quit),
 // the wait until the game has a picture, and the pause menu (Esc, a player's
-// MENU button or a pad's two sticks), the game standing still under it. The
-// options are nico::Menu's (settings.h), opened from either menu over it.
+// MENU button, a pad's START in the game or its two sticks), the game
+// standing still under it. The options are nico::Menu's (settings.h), opened
+// from either menu over it.
 //
 // Here is which screen is up, what its entries are and what the keys, a
 // click and a pad do; how it is drawn is frontend_draw.cpp's. No window, no
@@ -92,7 +93,8 @@ public:
         return true;
     }
     // A pad, read every picture, open or not (a stick held as it opens moves
-    // nothing until it is let go). A and B where the pad prints them, as Menu's
+    // nothing until it is let go). A and B where the pad prints them, as Menu's.
+    // START, which paused the game, goes on with it whatever is chosen
     Does pad(const nico::Pad& p) {
         const bool stick[2] = {p.stick[0][1] < -0.6f, p.stick[0][1] > 0.6f};
         const bool went[2] = {stick[0] && !stick_was_[0], stick[1] && !stick_was_[1]};
@@ -101,6 +103,7 @@ public:
         if (p.pressed[nico::Pad::Up] || went[0]) key(Key::Up);
         if (p.pressed[nico::Pad::Down] || went[1]) key(Key::Down);
         if (p.pressed[p.nintendo ? nico::Pad::South : nico::Pad::East]) return key(Key::Back);
+        if (p.pressed[nico::Pad::Start] && screen_ == Screen::Pause) return key(Key::Back);
         if (p.pressed[p.nintendo ? nico::Pad::East : nico::Pad::South] || p.pressed[nico::Pad::Start]) return key(Key::Accept);
         return Does::Nothing;
     }

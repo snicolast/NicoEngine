@@ -70,7 +70,7 @@ void Viewer::draw_card() {
         if (!edits_.mod().empty())
             ImGui::TextColored(edits_.on() ? good : warn, "%s",
                                edits_.on() ? strf("M: Mod on, %zu edits", edits_.mod().edits().size()).c_str() : "M: Mod off, the game as it is");
-        ImGui::TextUnformatted(player ? "Esc: pause, and the way out (pad: both sticks pressed)" : "F5, Esc: hold the game (then the editor has its frame)");
+        ImGui::TextUnformatted(player ? "Esc: pause, and the way out (pad: START in the game, or both sticks pressed)" : "F5, Esc: hold the game (then the editor has its frame)");
         ImGui::TextUnformatted(player ? "F1: options" : "F1: options (pad: both sticks pressed)");
         ImGui::TextUnformatted(width_line().c_str());
         if (has_pack_)

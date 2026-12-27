@@ -262,6 +262,10 @@ public:
     // until let go). Whoever shows the game decides what it does (the
     // engine's window: what F1 does). A game with no such input: 0
     virtual int menu(const std::function<bool(int)>* held) { (void)held; return 0; }
+    // Whether a pad asked for the pause at the last controls(): its START,
+    // pressed by a player who is in the game already (by one who is not, it
+    // joins the game). A game's own program opens its pause menu for it
+    virtual bool pause_asked() const { return false; }
     // Where the mouse points, for the controls() that comes next: across and
     // down the game's own screen, 0..1 each (beyond: in the sides of a wider
     // picture, or outside it). Not said before a controls(): nowhere known.

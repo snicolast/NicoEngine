@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "frontend.h"
+#include "experience.h"
 #include "player_pages.h"
 
 static int g_failed = 0;
@@ -73,6 +74,29 @@ static void test_pause() {
     CHECK(f.take(1) == Does::Options && f.is_open());
 }
 
+static void test_arcade() {
+    // The arcade original: no main menu, from the wait or from the pause
+    Frontend f;
+    f.arcade = true;
+    f.open(Screen::Loading);
+    CHECK(f.key(Key::Back) == Does::Nothing && f.screen() == Screen::Loading);
+    CHECK(f.loaded(true) && !f.is_open());
+    f.open(Screen::Pause);
+    CHECK(f.entries().size() == 3 && f.take(1) == Does::Options && f.take(2) == Does::Quit);
+    f.arcade = false;
+    CHECK(f.entries().size() == 4 && f.take(2) == Does::MainMenu);
+
+    // Each experience keeps its own picture, and nothing else
+    using viewer::Experience;
+    int first = 7;
+    CHECK(viewer::of_the_look("widest_picture", &first) && first == 0);
+    first = 7;
+    CHECK(viewer::of_the_look("fx_haze", &first) && first == 7);
+    CHECK(viewer::kept_as("fx_haze", Experience::Arcade) == "arcade_fx_haze" && viewer::kept_as("fx_haze", Experience::Pc) == "fx_haze");
+    for (const char* id : {"experience", "volume", "motion_smooth", "render_scale", "sight", "gun_border"})
+        CHECK(viewer::kept_as(id, Experience::Arcade) == id);
+}
+
 static void test_pad() {
     // A pad's cross and buttons, where the pad prints A and B
     Frontend f;
@@ -140,6 +164,7 @@ static void test_pages() {
 int main() {
     test_splash_and_play();
     test_pause();
+    test_arcade();
     test_pad();
     test_pages();
     if (g_failed) return printf("%d checks failed\n", g_failed), 1;

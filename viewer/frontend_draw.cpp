@@ -548,7 +548,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     }
     float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
     if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
-    if (pause || loading) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
+    if (pause || (loading && !front_.arcade)) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
     if (taken >= 0) front_does(front_.take(taken));
 }
 

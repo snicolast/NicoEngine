@@ -27,6 +27,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
     // A setting by its id, in the order shown...
     struct Place { const char* what; const char* page; const char* section; };
     static constexpr Place BY_ID[] = {
+        {"experience", "Experience", ""},
         {"widest_picture", "Display", "Screen"},
         {"render_scale", "Display", "Screen"},
         {"motion_smooth", "Display", "Frame rate"},

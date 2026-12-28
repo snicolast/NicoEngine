@@ -45,6 +45,13 @@ world and with its camera, says which those are in `setup_builder`
 casts the sun's shadows, takes them, and is lit by the sun the world has. Its
 effects stay out. **LAM** asks for it (`holds_people`).
 
+A game that draws some shadows as solid black polygons of its models, no
+different one by one from a dark window, gives its `game_scene.h` a
+`model_shadow(const R3DVertex&)` that says which could be one. The adapter
+then marks as drawn shadows (`NICO_MAT_DRAWN_SHADOW`) those that are the whole
+of their model, or that lie flat at the foot of a thing that stands over them
+(`model3/model_shadows.h`). **LAM** has it, for its bikes and cars.
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

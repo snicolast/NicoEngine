@@ -15,6 +15,7 @@
 #include "extras.h"
 #include "frame_scene.h"
 #include "lamp_turns.h"
+#include "model_shadows.h"
 #include "nico_frame.h"
 #include "pipeline_build.h"
 #include "real3d_textures.h"
@@ -1405,8 +1406,37 @@ static void test_pipeline_build() {
     CHECK(progress == 1);
 }
 
+// The shadows a game draws as a part of its models: a model that is nothing
+// else, and the sheet at the foot of a car. Not a dark window, nor the black
+// bed of a long stretch of ground
+static void test_model_shadows() {
+    struct V {
+        float pos[3];
+        bool black;
+    };
+    const float up[3] = {0, 0.6f, 0.8f};   // (a camera that looks down)
+    auto found = [&](float along, std::vector<std::pair<float, bool>> sheets) {   // {height, black}
+        std::vector<V> list;
+        for (const auto& [h, black] : sheets)
+            for (int c = 0; c < 3; c++) {
+                const float x = c == 1 ? along : 0.0f, z = c == 2 ? along / 2 : 0.0f;
+                list.push_back({{x, h * up[1] - z * up[2], h * up[2] + z * up[1]}, black});
+            }
+        std::string s(sheets.size(), '.');
+        size_t marks = 0;
+        model_shadows::find(list.data(), list.size(), up, [](const V& v) { return v.black; }, [&](size_t i) { s[i / 3] = 'S', marks++; });
+        return marks % 3 ? std::string("half a polygon") : s;
+    };
+    CHECK(found(40, {}) == "");
+    CHECK(found(40, {{0, true}, {0.4f, true}}) == "SS");
+    CHECK(found(40, {{0.1f, true}, {0, false}, {12, false}, {6, true}}) == "S...");
+    CHECK(found(1400, {{0.1f, true}, {0, false}, {12, false}, {6, true}}) == "....");
+    CHECK(found(40, {{0, false}, {12, false}}) == "..");
+}
+
 int main() {
     test_sharp();
+    test_model_shadows();
     test_empty();
     test_scene();
     test_shadows();

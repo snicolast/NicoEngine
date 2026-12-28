@@ -1,6 +1,7 @@
 #include "real3d_frame.h"
 
 #include "free_view.h"
+#include "model_shadows.h"
 
 #include <algorithm>
 #include <cstring>
@@ -9,7 +10,7 @@
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
-// The hooks a game's game_scene.h may leave out (side_rows, open_sky) are looked for
+// The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -18,6 +19,7 @@ namespace game {
 struct AdapterNoHook {};
 float side_rows(AdapterNoHook);
 void open_sky(AdapterNoHook, AdapterNoHook);
+bool model_shadow(AdapterNoHook);
 }   // namespace game
 
 namespace {
@@ -155,8 +157,8 @@ void glows_of(const S&, std::vector<nico::Frame::Glow>& out, long) {
 class Materials {
 public:
     explicit Materials(std::vector<Material>& list) : list_(list) {}
-    uint32_t of(const R3DVertex& x) {
-        Material m = material_of(x);
+    uint32_t of(const R3DVertex& x) { return of(material_of(x)); }
+    uint32_t of(const Material& m) {
         // (a polygon's vertices come one after the other: mostly the one before)
         if (last_ != nico::NO_INDEX && list_[last_] == m) return last_;
         std::vector<uint32_t>& same_hash = index_[hash(m)];
@@ -180,6 +182,35 @@ private:
     std::unordered_map<uint64_t, std::vector<uint32_t>> index_;
     uint32_t last_ = nico::NO_INDEX;
 };
+
+// The shadows a game draws as a part of its models (model_shadows.h), for one
+// whose game_scene.h says which polygons could be one (model_shadow): the
+// same material, marked as the ones drawn_shadow knows by themselves
+template <class S>
+auto mark_model_shadows(const S& scene, const std::vector<std::vector<R3DInstance>>& instances, Materials& materials, nico::Frame& out, int)
+    -> decltype(void(bool(game::model_shadow(scene.vertices[0])))) {
+    const R3DViewport* world = nullptr;
+    for (const R3DViewport& v : scene.viewports)
+        if (v.world) world = &v;
+    if (!world) return;
+    for (const R3DViewport& v : scene.viewports) {
+        if (v.priority != world->priority || v.build_index >= instances.size()) continue;
+        for (const R3DInstance& in : instances[v.build_index]) {
+            const uint32_t end = std::min(in.opaque[1], v.opaque_count), first = std::min(in.opaque[0], end);
+            const uint32_t at = v.opaque_first + first;
+            model_shadows::find(
+                scene.vertices.data() + at, end - first, world->world_axes + 3, [](const auto& x) { return game::model_shadow(x); },
+                [&](size_t i) {
+                    Material m = out.materials[out.vertices[at + i].material];
+                    if (m.is(Material::DrawnShadow)) return;
+                    m.flags |= Material::DrawnShadow;
+                    out.vertices[at + i].material = materials.of(m);
+                });
+        }
+    }
+}
+template <class S>
+void mark_model_shadows(const S&, const std::vector<std::vector<R3DInstance>>&, Materials&, nico::Frame&, long) {}
 
 // A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
 nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
@@ -217,6 +248,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     };
     take(scene.vertices, 0);
     take(backs.vertices, drawn);
+    mark_model_shadows(scene, instances, materials, out, 0);
 
     // What goes out with a side of a wider picture, in a view that takes the
     // whole of it: such a view is drawn `wide` times as wide through a lens

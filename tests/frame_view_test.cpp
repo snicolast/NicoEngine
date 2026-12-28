@@ -198,6 +198,7 @@ static void test_images_look_objects() {
     look.sun = 0.4f, look.ao_actors = true, look.actors_solid = false, look.lamp_turns = true, look.shadow_rays = 6;
     look.ao_share = 0.04f, look.ao_most = 12, look.ao_traced_cap = true, look.ao_with_world = false, look.relief_reach = 300, look.saturation = 0.8f;
     look.haze_most = 0.5f, look.haze_start = 0.05f, look.haze_reach = 0.3f, look.haze_sky = 0.6f, look.haze_backdrop = 0.35f, look.haze_low = 0.9f, look.smooth_2d = false;
+    look.metre = 10, look.painted_shadow = 0.35f, look.shadow_daylight = 0.45f, look.sun_held[1] = 0.924f, look.sun_held[2] = -0.383f, look.sun_round = 300, look.sun_height = 50;
     CHECK(nico::read_look(nico::view_look(look)) == look);
     CHECK(nico::read_look(nico::view_look(nico::Look{})) == nico::Look{});
 

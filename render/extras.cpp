@@ -176,9 +176,14 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.hdr_least = std::clamp(look.hdr_least, 0.5f, 1.15f);
     l.sky_glow = std::clamp(look.sky_glow, 0.0f, 1.0f);
     l.shadow_depth = std::clamp(look.shadow_depth, 0.0f, 1.0f);
-    l.shadow_range = std::clamp(look.shadow_range, 20.0f, 1000.0f);
-    l.shadow_indoors = std::clamp(look.shadow_indoors, 0.0f, 1000.0f);
-    l.ao_radius = std::clamp(look.ao_radius, 0.0f, 50.0f);
+    // (the most a distance may be is in metres: a game of small units has its world farther)
+    l.metre = std::clamp(look.metre, 0.01f, 1000.0f);
+    const float far_metre = std::max(l.metre, 1.0f);
+    l.shadow_range = std::clamp(look.shadow_range, 20.0f, 1000.0f * far_metre);
+    l.shadow_indoors = std::clamp(look.shadow_indoors, 0.0f, 1000.0f * far_metre);
+    l.painted_shadow = std::clamp(look.painted_shadow, 0.0f, 1.0f);
+    l.shadow_daylight = std::clamp(look.shadow_daylight, 0.0f, 1.0f);
+    l.ao_radius = std::clamp(look.ao_radius, 0.0f, 50.0f * far_metre);
     l.ao_high = std::max(look.ao_high, 0.0f);
     l.ao_low = std::clamp(look.ao_low, 0.0f, l.ao_high);
     l.ao_traced = std::clamp(look.ao_traced, 0.0f, 4.0f);
@@ -189,11 +194,11 @@ ExtraLevels levels_of(const Extras& e, const Look& look) {
     l.ao_rays = std::clamp(look.ao_rays, 1, 64);
     l.shadow_rays = std::clamp(look.shadow_rays, 4, 64);
     l.ao_share = std::clamp(look.ao_share, 0.001f, 0.2f);
-    l.ao_most = std::clamp(look.ao_most, 1.5f, 50.0f);
+    l.ao_most = std::clamp(look.ao_most, 1.5f, 50.0f * far_metre);
     l.ao_traced_cap = look.ao_traced_cap;
     l.ao_with_world = look.ao_with_world;
     l.relief = e.relief ? RELIEF : 0.0f;
-    l.relief_reach = std::clamp(look.relief_reach, 10.0f, 2000.0f);
+    l.relief_reach = std::clamp(look.relief_reach, 10.0f, 2000.0f * far_metre);
     l.soft = e.soft, l.hdr = e.hdr, l.reflections = e.reflections, l.fxaa = e.fxaa, l.night_lights = e.night_lights, l.dark_ahead = e.dark_ahead;
     l.space_backdrop = e.space_backdrop, l.space_look = e.space_look;
     l.glow_light = e.glow_light, l.glossy_black = e.glossy_black, l.sand = e.sand, l.fill_gaps = e.fill_gaps;
@@ -273,6 +278,19 @@ bool save_look(const std::string& path, const Look& look) {
                "constexpr float HAZE_LOW = %.2ff;\n\n"
                "// SMOOTH_2D: the 2D filter a player starts with: the game's letters, HUD and pictures smoothed (false: the board's square pixels)\n"
                "constexpr bool SMOOTH_2D = %s;\n\n"
+               "// METRE: the world's units in a metre, which the effects' own distances are told in\n"
+               "constexpr float METRE = %.2ff;\n\n"
+               "// PAINTED_SHADOW: sun shadows on the surfaces the game shaded by itself: how much of their light one takes (0: none falls on them)\n"
+               "constexpr float PAINTED_SHADOW = %.2ff;\n\n"
+               "// SHADOW_DAYLIGHT: sun shadows: none where the game's ambient light is under this, taken for a place without daylight (0: in every one)\n"
+               "constexpr float SHADOW_DAYLIGHT = %.2ff;\n\n"
+               "// SUN_HELD_X, SUN_HELD_Y, SUN_HELD_Z: the light of a game whose sun turns with the camera (right, up, back; all 0: none does)\n"
+               "constexpr float SUN_HELD_X = %.3ff;\n"
+               "constexpr float SUN_HELD_Y = %.3ff;\n"
+               "constexpr float SUN_HELD_Z = %.3ff;\n\n"
+               "// SUN_ROUND, SUN_HEIGHT: where the sun stands in the world in its place, with the sun's shadows on: degrees round from its x to its z, and up\n"
+               "constexpr float SUN_ROUND = %.1ff;\n"
+               "constexpr float SUN_HEIGHT = %.1ff;\n\n"
                "}   // namespace look\n",
             look.sun, look.self_lit, look.contrast, look.hdr_knee, look.hdr_least, look.sky_glow, look.shadow_depth,
             look.shadow_range, look.shadow_indoors, look.ao_radius, look.ao_low, look.ao_high, look.ao_traced, look.ao_actors ? "true" : "false",
@@ -280,7 +298,8 @@ bool save_look(const std::string& path, const Look& look) {
             look.ao_rays, look.shadow_rays, look.ao_share, look.ao_most, look.ao_traced_cap ? "true" : "false",
             look.ao_with_world ? "true" : "false", look.relief_reach, look.saturation,
             look.haze_most, look.haze_start, look.haze_reach, look.haze_sky, look.haze_backdrop, look.haze_low,
-            look.smooth_2d ? "true" : "false");
+            look.smooth_2d ? "true" : "false", look.metre, look.painted_shadow, look.shadow_daylight,
+            look.sun_held[0], look.sun_held[1], look.sun_held[2], look.sun_round, look.sun_height);
     return fclose(f) == 0;
 }
 

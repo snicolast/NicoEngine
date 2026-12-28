@@ -74,7 +74,7 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
                      // y: distance ahead where the world's scenery has faded into the dark (0 = none), z: how much of that dark
     // The world in space (R3DViewport::space): x how far past what it shadows a
     // caster may be in the shadow map's depth (0: any), y the sun rays' reach
-    // (0: SUN_RANGE), z hulls toned to the films' grey (r3d.frag)
+    // (0: rt_sun_range), z hulls toned to the films' grey (r3d.frag)
     vec4 space;
     // x: the full glow of a dark scene, y: the films' grade, z: 1 = the
     // renderer's space drawn behind (compose.frag)
@@ -120,6 +120,10 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // (in farthest sceneries), z how much of it the 2D layer behind takes, w
     // how much of the far one keeps to the horizon
     vec4 haze_look;
+    // The game's world (R3DRenderer::set_metre, set_painted_shadows): x its
+    // units in a metre, y how much of the light a sun shadow takes off a
+    // surface the game shaded by itself (FIXED_SHADE; 0: none falls on them)
+    vec4 world_look;
 } atm;
 const int CAR_PROBE_CARS = 4, CAR_PROBES = 3;   // (R3DRenderer::CAR_PROBE_CARS, CAR_PROBES)
 

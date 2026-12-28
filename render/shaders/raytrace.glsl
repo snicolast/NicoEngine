@@ -1,7 +1,8 @@
 // Ray traced effects (r3d_raytrace.h): the opaque world of this image in an
 // acceleration structure, and the texture and colour of its triangles. The
 // includer defines RT_SET (the descriptor set of the 3D pass, whose bindings
-// 6 and 7 these are) and declares texture_ram and replacements in it.
+// 6 and 7 these are), declares texture_ram and replacements in it, and
+// includes atmosphere.glsl before this.
 #include "r3d_texture.glsl"
 
 const uint RT_LOW = 1u, RT_HIGH = 2u, RT_ACTOR = 4u, RT_FIXED = 8u;   // R3DRayTracer instance masks: casters near the ground, what is higher up, the models that move
@@ -106,6 +107,11 @@ float cutout_solid(uint index, vec2 bary, int level) {
     return (c.flags & ALPHA_TEST) != 0u ? a : a * float(c.color >> 24) / 255.0;
 }
 
+// How far a ray towards the sun is followed (view units): past the tallest
+// caster (35 m, R3DRayTracer::prepare) under a low sun, and well short of a
+// sky dome that is part of the game's world, which would shade all of it
+float rt_sun_range() { return max(2000.0, 300.0 * atm.world_look.x); }
+
 // How much light comes along `dir` from within `range` to `origin`, 0..1:
 // nothing past a solid surface, and past cut-outs (foliage, fences) what
 // their texture lets through, smoothly. (Each ray stopped or not by the
@@ -198,7 +204,7 @@ vec3 rt_bounce(vec3 origin, vec3 dir, float reach, vec3 L, float sun, float ambi
     // Back from the surface met, on the side the ray came from: where the
     // sun is behind it, the ray towards the sun meets it again
     vec3 at = origin + dir * (dist - 0.03 - 0.004 * dist);
-    float lit = sun > 0.0 ? rt_light(at, L, 2000.0, RT_LOW | RT_ACTOR) : 0.0;
+    float lit = sun > 0.0 ? rt_light(at, L, rt_sun_range(), RT_LOW | RT_ACTOR) : 0.0;
     // Half its colour: the game's ground is a strong yellow, and in full its
     // light turned every white thing beside the road (the boards, the
     // crowd's shirts, the cars) cream: a yellow cast over the whole picture

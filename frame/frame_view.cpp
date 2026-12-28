@@ -389,6 +389,8 @@ NicoLook view_look(const Look& l) {
     v.ao_traced_cap = l.ao_traced_cap, v.ao_with_world = l.ao_with_world;
     v.haze_most = l.haze_most, v.haze_start = l.haze_start, v.haze_reach = l.haze_reach, v.haze_sky = l.haze_sky, v.haze_backdrop = l.haze_backdrop, v.haze_low = l.haze_low;
     v.smooth_2d = l.smooth_2d;
+    v.metre = l.metre, v.painted_shadow = l.painted_shadow, v.shadow_daylight = l.shadow_daylight;
+    memcpy(v.sun_held, l.sun_held, sizeof(v.sun_held)), v.sun_round = l.sun_round, v.sun_height = l.sun_height;
     return v;
 }
 
@@ -403,6 +405,8 @@ Look read_look(const NicoLook& v) {
     l.ao_traced_cap = v.ao_traced_cap != 0, l.ao_with_world = v.ao_with_world != 0;
     l.haze_most = v.haze_most, l.haze_start = v.haze_start, l.haze_reach = v.haze_reach, l.haze_sky = v.haze_sky, l.haze_backdrop = v.haze_backdrop, l.haze_low = v.haze_low;
     l.smooth_2d = v.smooth_2d != 0;
+    l.metre = v.metre, l.painted_shadow = v.painted_shadow, l.shadow_daylight = v.shadow_daylight;
+    memcpy(l.sun_held, v.sun_held, sizeof(l.sun_held)), l.sun_round = v.sun_round, l.sun_height = v.sun_height;
     return l;
 }
 

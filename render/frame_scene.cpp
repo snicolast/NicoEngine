@@ -179,6 +179,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         v.proj[11] = -1;
         v.proj[14] = 1e-3f;
         memcpy(v.sun, view.light, sizeof(v.sun));
+        memcpy(v.sun_given, view.light, sizeof(v.sun_given));
         v.sun_intensity = view.light_strength;
         v.ambient = view.ambient;
         memcpy(v.fog_color, view.fog.color, sizeof(v.fog_color));
@@ -224,6 +225,26 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
         v.space = v.world && frame.in_space;
         v.stars = frame.starfield == i + 1;
     }
+}
+
+bool stand_sun(R3DScene& scene, const Look& look, bool on) {
+    const float* held = look.sun_held;
+    const float size = std::sqrt(held[0] * held[0] + held[1] * held[1] + held[2] * held[2]);
+    const float round = look.sun_round * 0.01745329f, height = look.sun_height * 0.01745329f;
+    const float sun[3] = {std::cos(height) * std::cos(round), std::sin(height), std::cos(height) * std::sin(round)};
+    bool moved = false;
+    for (R3DViewport& v : scene.viewports) {
+        if (!v.world && !v.with_world) continue;
+        float to[3] = {v.sun_given[0], v.sun_given[1], v.sun_given[2]};
+        const float given = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        const float along = to[0] * held[0] + to[1] * held[1] + to[2] * held[2];
+        // (within half a degree or so: the game's numbers are not exact)
+        if (on && size > 0 && given > 0 && along > 0.9999f * size * given)
+            for (int k = 0; k < 3; k++) to[k] = v.world_axes[k] * sun[0] + v.world_axes[3 + k] * sun[1] + v.world_axes[6 + k] * sun[2];
+        moved = moved || memcmp(v.sun, to, sizeof(to)) != 0;
+        memcpy(v.sun, to, sizeof(to));
+    }
+    return moved;
 }
 
 void fit_behind(const Picture* p, uint32_t empty, std::vector<uint32_t>& out) {

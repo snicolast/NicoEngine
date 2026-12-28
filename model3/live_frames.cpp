@@ -71,6 +71,15 @@ bool shown() {
 #endif
 }
 
+// Only runtimes that signal tile snapshots can overlap the wait with the
+// scene build. Older runtimes still sample at the end of the build.
+#ifdef NICO_VIDEO_READY
+std::condition_variable* const video_ready = &NICO_VIDEO_READY;
+#else
+std::condition_variable build_finished;
+std::condition_variable* const video_ready = &build_finished;
+#endif
+
 class Model3LiveFrames final : public nico::LiveFrames {
 public:
     ~Model3LiveFrames() override { end_worker(); }
@@ -279,26 +288,24 @@ private:
         if (worker_.joinable()) worker_.join();
     }
 
+    // With g_video_mutex held. Never compose while holding the board lock.
     bool read_layers() {
-        std::lock_guard<std::mutex> lock(g_video_mutex);
         if (composed_ && g_video_frame == vblank_) return false;
         vblank_ = g_video_frame;
         vram_ = g_video_vram;
         return true;
     }
 
-    // Draw the tile layers alongside the 3D, also when a pack or sky changes.
-    std::future<double> compose_layers(bool changed, bool sharp, bool skies) {
-        if ((!changed && sharp == sharp_ && skies == skies_) || vram_.size() < TILEGEN_SIZE) return {};
+    double compose_layers(bool changed, bool sharp, bool skies) {
+        if ((!changed && sharp == sharp_ && skies == skies_) || vram_.size() < TILEGEN_SIZE) return 0;
         if (vblank_ != layers_vblank_) layers_before_ = layers_vblank_, layers_vblank_ = vblank_;
         composed_ = true;
         sharp_ = sharp;
         skies_ = skies;
-        return std::async(std::launch::async, [this, sharp, skies, number = vblank_] {
-            const auto from = std::chrono::steady_clock::now();
-            screen_.compose(vram_.data(), sharp, layers_, skies, number);
-            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
-        });
+        const uint64_t number = vblank_;
+        const auto from = std::chrono::steady_clock::now();
+        screen_.compose(vram_.data(), sharp, layers_, skies, number);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
     }
 
     // The frame of what the game has now, made as asked, in `out`, and the
@@ -320,12 +327,14 @@ private:
             std::lock_guard<std::mutex> lock(g_r3d_mutex);
             state = g_r3d_latest;
         }
-        // In ordered play the board usually publishes the next tile snapshot
-        // just after the 3D. Sample it after building that scene, while we
-        // still have its vertices to convert. This avoids converting the same
-        // geometry twice. Standalone 2D updates must still work without a flush.
-        const bool late_layers = ordered && state && state != state_;
-        const bool new_layers = !late_layers && read_layers();
+        // For a new ordered scene the following vblank often has the HUD
+        // for it. Independent tile updates must still work without a flush.
+        const bool next_layers = ordered && state && state != state_;
+        bool new_layers = false;
+        if (!next_layers) {
+            std::lock_guard<std::mutex> lock(g_video_mutex);
+            new_layers = read_layers();
+        }
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
@@ -336,8 +345,18 @@ private:
         // (... and when a player has the game's skies drawn anew, or no longer)
         const bool sharp = use.screen && screen_.active(), skies = game::live_skies();
         mark(5);
-        std::future<double> composing;
-        if (!late_layers) composing = compose_layers(new_layers, sharp, skies);
+        Model3LayerWindow window(g_video_mutex, next_layers ? video_ready : nullptr);
+        if (next_layers || new_layers || sharp != sharp_ || skies != skies_) {
+            window.composing = std::async(std::launch::async, [this, &window, sharp, skies, next_layers, new_layers,
+                                                              after = state ? state->vblank : 0] {
+                bool changed = new_layers;
+                if (next_layers) {
+                    auto lock = window.snapshot(g_video_frame, after);
+                    changed = read_layers();
+                }
+                return compose_layers(changed, sharp, skies);
+            });
+        }
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
             texels->w = texels->h = 2048;
@@ -379,10 +398,7 @@ private:
             number_before_ = built_number_;
             built_number_ = scene_.frame;
         }
-        if (late_layers) {
-            composing = compose_layers(read_layers(), sharp, skies);
-            mark(5);
-        }
+        window.finish();
         if (state && built_) {
             real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide);
             frame_game_space(*built_, scene_, out);
@@ -390,16 +406,10 @@ private:
         out.number_before = number_before_;
         out.texels = texels_;
         mark(4);
-        if (composing.valid()) parts[0] = composing.get();   // (its own time, beside the rest)
+        if (window.composing.valid()) parts[0] = window.composing.get();   // (its own time, beside the rest)
         mark(5);
         screen_to_frame(state ? &scene_ : nullptr, layers_, out);
-        // The picture behind goes on between frames with the 3D where its
-        // frames are those of the two 3D frames the pictures go between: the
-        // 2D of a vblank is what the game wrote in the frame before it, its
-        // sky scrolled as the camera of the 3D frame before (the game's own
-        // program's app.cpp, set_back_shift)
-        const bool paired = out.behind_scroll && built_before_ && layers_vblank_ == built_vblank_ && layers_before_ == built_before_;
-        out.behind_moves = paired ? float(built_vblank_ - built_before_) : 0.0f;
+        out.behind_moves = out.behind_scroll ? model3_back_motion(built_before_, built_vblank_, layers_before_, layers_vblank_, ordered) : 0;
         out.behind_turn = game::BEHIND_TURN;
         mark(4);
         for (RgbaImage& src : pack_.take_new_images()) {

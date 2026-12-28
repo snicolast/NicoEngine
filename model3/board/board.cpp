@@ -477,7 +477,7 @@ void r3d_flush() {
 // The 2D layers' memory, copied on every vblank for whoever draws it (only
 // the pages written since the last copy)
 void video_snapshot() {
-    std::lock_guard<std::mutex> lock(g_shared.video_mutex);
+    std::unique_lock<std::mutex> lock(g_shared.video_mutex);
     g_shared.video_vram.resize(TILEGEN_SIZE);
     for (uint32_t p = 0; p < TILEGEN_PAGES; p++) {
         if (!(g_tilegen_dirty >> p & 1)) continue;
@@ -488,6 +488,8 @@ void video_snapshot() {
     }
     g_tilegen_dirty = 0;
     g_shared.video_frame = g_frame;
+    lock.unlock();
+    g_shared.video_ready.notify_all();
 }
 
 // Keeps the game at the cabinet's speed (a vblank every 1 / frame_hz)

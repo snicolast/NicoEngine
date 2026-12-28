@@ -1336,19 +1336,19 @@ bool Viewer::open(const std::string& given) {
 void Viewer::refresh() {
     // The unmodified game already has the player's point of view. Only
     // the editor, a free camera or an active Mod needs a working copy.
-    const bool direct = viewer::PROGRAM.player && viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus() &&
-                        !camera_.camera().moved() && (!edits_.on() || edits_.mod().empty());
+    direct_view_ = viewer::PROGRAM.player && viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus() &&
+                   !camera_.camera().moved() && (!edits_.on() || edits_.mod().empty());
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
     opt_.traces = !session_.playing();
     // (an edit to every copy of the model: all of them lit, the selected one the most)
     opt_.copies = !edits_.one_copy();
     // (the world's far side for the renderer's shadows: not drawn)
     opt_.world_backs = true;
-    if (!direct) {
+    if (!direct_view_) {
         nico::seen_from(base_, camera_.camera(), seen_);
         edits_.lay_over(seen_);
     }
-    nico::to_show(direct ? base_ : seen_, opt_, layout(), shown_);
+    nico::to_show(camera_frame(), opt_, layout(), shown_);
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);

@@ -415,13 +415,13 @@ struct Frame {
     // made from this one. Either may be missing
     std::shared_ptr<const Picture> behind, over;
     std::shared_ptr<const Skies> skies;     // what of `behind` is a sky drawn anew; nullptr: nothing
-    // Motion Smooth: how `behind` scrolled (nullptr: not said); how many of
-    // the game's frames it goes on by while the pictures go from the frame
-    // before to this one (0: it stays as it is: its frames are not those of
-    // the two 3D frames); and how far it scrolls as the world's camera turns,
-    // in pixels per radian (0: not known)
+    // Motion Smooth: the scrolling backdrop, the span of the 3D step in
+    // vblanks and the pixels per radian of camera turn (0: unknown).
+    // A positive span starts at the sampled backdrop. A negative span
+    // ends there. Zero keeps unpaired backgrounds still.
     std::shared_ptr<const Scroll> behind_scroll;
     float behind_moves = 0, behind_turn = 0;
+    static float back_shift(float moves, float t) { return moves < 0 ? (1 - t) * moves : t * moves; }
     std::shared_ptr<const Texels> texels;   // what the materials' textures are read from
     std::vector<Band> bands;                // no row is in two of them
     // How many rows lower the right end of each band goes as it goes out (as

@@ -500,7 +500,7 @@ private:
     struct CameraHost : viewer::CameraControl::Host {
         Viewer& v;
         explicit CameraHost(Viewer& viewer) : v(viewer) {}
-        const nico::Frame& seen() const override { return v.seen_; }
+        const nico::Frame& seen() const override { return v.camera_frame(); }
         nico::Layout layout() const override { return v.layout(); }
         const float* up() const override { return v.up_; }
         nico::Options options() const override { return v.opt_; }
@@ -513,7 +513,9 @@ private:
     CameraHost camera_host_{*this};
     viewer::CameraControl camera_{camera_host_};
     using Drag = viewer::CameraControl::Drag;
-    bool scene_dirty_ = true, show_card_ = true;
+    // The camera can take over before refresh() has made a working copy.
+    const nico::Frame& camera_frame() const { return direct_view_ ? base_ : seen_; }
+    bool scene_dirty_ = true, show_card_ = true, direct_view_ = false;
     int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)

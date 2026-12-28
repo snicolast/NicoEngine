@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 
+#include "../frame/nico_frame.h"
 #include "sky_fields.h"
 #include "sky_motion.h"
 
@@ -38,7 +39,7 @@ struct Drawn {
     float t, pos;
 };
 static std::vector<Drawn> play(SkyMotion& m, const std::vector<int>& xs, uint64_t first = 100,
-                               const std::vector<float>* camera = nullptr, int axis = 0) {
+                               const std::vector<float>* camera = nullptr, int axis = 0, float span = 1) {
     std::vector<Drawn> out;
     for (size_t i = 0; i < xs.size(); i++) {
         uint64_t frame = first + i;
@@ -64,7 +65,8 @@ static std::vector<Drawn> play(SkyMotion& m, const std::vector<int>& xs, uint64_
         CHECK(std::fabs(offset - row.offset) < 0.01f);
         CHECK(std::fabs(velocity - row.velocity) < 0.01f);
         CHECK(int((texel >> 16) & 255) - 128 == row.step);
-        for (float t : {0.25f, 0.75f}) out.push_back({frame, t, float(xs[i]) + offset + velocity * t});
+        for (float t : {0.25f, 0.75f})
+            out.push_back({frame, t, float(xs[i]) + offset + velocity * nico::Frame::back_shift(span, t)});
     }
     return out;
 }
@@ -81,6 +83,15 @@ static void steps(const std::vector<Drawn>& d, float& back, float& forward, int 
 }
 
 int main() {
+    {   // A two-pixel pan sampled at either end of each 3D step. Decode
+        // the actual motion texels and compare the interpolated positions.
+        SkyMotion earlier, later;
+        auto a = play(earlier, {10, 12, 14, 16, 18});
+        auto b = play(later, {12, 14, 16, 18, 20}, 101, nullptr, 0, -1);
+        CHECK(a.size() == 8 && b.size() == a.size());
+        for (size_t i = 0; i < a.size() && i < b.size(); i++)
+            CHECK(std::fabs(a[i].pos - b[i].pos) < 0.01f);
+    }
     {   // The same renderer can switch between games with and without wind.
         SkyFieldsUpdate fields;
         CHECK(fields.next(2048, true, 0).count == 2048);

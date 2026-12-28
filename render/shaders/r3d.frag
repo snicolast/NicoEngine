@@ -1005,10 +1005,14 @@ void main() {
             float w = atm.sunlight.z;
             // (a surface the game shaded by itself has its light in its shade,
             // sun and sky together, and is often as bright as it gets already:
-            // it takes more or less of it by the way it faces the sun)
-            if (sunny >= 0.0)
-                light *= mix(vec3(1.0 - 0.34 * w, 1.0 - 0.28 * w, 1.0 - 0.18 * w), vec3(1.0 + 0.50 * w, 1.0 + 0.40 * w, 1.0 + 0.22 * w), sunny);
-            else
+            // it takes more or less of it by the way it faces the sun. Under
+            // the sun's shadows, which darken its shade already, that is only
+            // cooler)
+            if (sunny >= 0.0) {
+                vec3 away = mix(vec3(1.0 - 0.34 * w, 1.0 - 0.28 * w, 1.0 - 0.18 * w), vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w),
+                                painted >= 0.0 ? clamp(atm.shadow.x, 0.0, 1.0) : 0.0);
+                light *= mix(away, vec3(1.0 + 0.50 * w, 1.0 + 0.40 * w, 1.0 + 0.22 * w), sunny);
+            } else
                 light = s * vp.sun.w * atm.sunlight.x * vec3(1.0, 1.0 - 0.05 * w, 1.0 - 0.14 * w) +
                         ambient * atm.sunlight.y * vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w);
         }

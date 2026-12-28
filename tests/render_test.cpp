@@ -1,6 +1,7 @@
 // What the engine's renderer is given of a Nico Frame, without a window or a
 // game: the scene made of its triangles, the 2D layers made of its pictures
 // (render/frame_scene.h) and its textures read back (render/real3d_textures.h).
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>

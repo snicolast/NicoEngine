@@ -108,7 +108,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_smooth_2d(l.smooth_2d);
     r3d_.set_fxaa(l.fxaa);
     // (the frame on screen too: a player who turns the shadows on in the pause menu)
-    if (stand_sun(scene_, look_, extras_.shadows || extras_.bounced)) r3d_.set_scene(&scene_);
+    if (stand_sun(scene_, look_, stands_sun(extras_, look_))) r3d_.set_scene(&scene_);
 }
 
 void Renderer::add_images(std::vector<Image>&& images) {
@@ -143,7 +143,7 @@ void Renderer::shutdown() {
 void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
     frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()), look_.shadow_daylight > 0);
-    stand_sun(scene_, look_, extras_.shadows || extras_.bounced);
+    stand_sun(scene_, look_, stands_sun(extras_, look_));
     r3d_.set_scene(&scene_);
     int splits[3], rows[3];
     r3d_.set_hud_band(bands_to_splits(frame, splits, rows) || !scene_.hud_bands.empty());

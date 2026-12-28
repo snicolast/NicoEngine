@@ -52,6 +52,15 @@ then marks as drawn shadows (`NICO_MAT_DRAWN_SHADOW`) those that are the whole
 of their model, or that lie flat at the foot of a thing that stands over them
 (`model3/model_shadows.h`). **LAM** has it, for its bikes and cars.
 
+A game may leave its people and cars a little over the ground, which its own
+black patches hid and a cast shadow shows. One that defines
+`ground_snap(const R3DScene&)` in its `game_scene.h` has them set down: it
+gives the world's units in a metre while it wants it so, 0 otherwise (LAM:
+with the sun's shadows on, never in the arcade's picture). What touches goes
+down together, by the gap to the highest ground under it, up to 45 cm; from
+there to 1.2 m less and less, and past that it flies
+(`frame/ground_snap.h`). The game's own hit tests do not move
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

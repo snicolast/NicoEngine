@@ -143,13 +143,17 @@ struct R3DViewport {
 // light. The world viewport's gains on the sun and the ambient, and how clear
 // it is, times the strength (0: the game's own light; R3DRenderer's
 // atmosphere, r3d.frag). At 1 the ambient, all the shade has, loses 40%
-// (weather_fog, overcast: the renderer's own weather where it shows, r3d_weather.h)
+// (weather_fog, overcast: the renderer's own weather where it shows, r3d_weather.h).
+// metre: the world's units in one, that fog is told by. painted: a game that
+// painted the light of its world (Look::painted_shadow), whose layers' fog
+// says nothing of its scenery's; it has a sun where there is `daylight`
 inline float r3d_sun_gains(const R3DViewport& w, float strength, float& sun_gain, float& ambient_gain,
-                           float weather_fog = 0.0f, float overcast = 0.0f) {
+                           float weather_fog = 0.0f, float overcast = 0.0f, float metre = 1.0f, bool painted = false,
+                           float daylight = 1.0f) {
     sun_gain = ambient_gain = 1.0f;
     if (strength <= 0.0f || w.sun_intensity <= 0.3f) return 0.0f;
-    float fogged = std::clamp(w.scroll_fog * 2.0f + std::max(w.fog_density, weather_fog) * 300.0f + overcast, 0.0f, 1.0f);
-    float k = (1.0f - fogged) * std::min(strength, 1.0f);
+    float fogged = std::clamp((painted ? 0.0f : w.scroll_fog * 2.0f) + std::max(w.fog_density * metre, weather_fog) * 300.0f + overcast, 0.0f, 1.0f);
+    float k = (1.0f - fogged) * std::min(strength, 1.0f) * (painted ? daylight : 1.0f);
     sun_gain = 1.0f + 0.45f * k;
     ambient_gain = 1.0f - 0.4f * k;
     return k;

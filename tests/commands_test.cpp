@@ -114,6 +114,8 @@ static void test_player() {
         const viewer::Command* c = viewer::find(vk, false, false, true, true, true);
         CHECK(c && c->cmd == cmd);
     }
+    // Even a debug player never needs the editor's per-vertex F9 history.
+    CHECK(!viewer::find(VK_F9, false, false, true, true, true));
     CHECK(in_player(VK_F11) == Cmd::FullScreen);
     CHECK(in_player(VK_F12) == Cmd::Shot);
     for (const unsigned vk : {unsigned(VK_F5), unsigned(VK_F6), unsigned(VK_F9), unsigned('M'), unsigned('P'), unsigned('O')}) CHECK(in_player(vk) == Cmd::None);

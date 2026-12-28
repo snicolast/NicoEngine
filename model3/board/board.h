@@ -131,6 +131,8 @@ struct BoardShared {
     // The game thread's own time (not its waits) summed over `busy_frames`
     // frames, in microseconds: whoever reads them may take them back to 0
     std::atomic<uint64_t> busy_us{0}, busy_frames{0};
+    // Notified once a complete video_frame is available under video_mutex.
+    std::condition_variable video_ready;
 };
 
 // Sets up the board. The game's RAM and devices start cleared. `roms` are

@@ -25,4 +25,6 @@ inline R3DTextureRam& g_texture_ram = model3::board_shared().texture_ram;
 inline std::mutex& g_video_mutex = model3::board_shared().video_mutex;
 inline std::vector<uint8_t>& g_video_vram = model3::board_shared().video_vram;
 inline uint64_t& g_video_frame = model3::board_shared().video_frame;
+// A game with its own runtime.h can omit the snapshot notification.
+#define NICO_VIDEO_READY model3::board_shared().video_ready
 inline uint64_t (&g_video_page_serial)[model3::TILEGEN_PAGES] = model3::board_shared().video_page_serial;

@@ -69,13 +69,12 @@ public:
     // towards the frame shown, by how far each vertex went between them
     // (Vertex::moved): 0 where it was in the frame before, 1 the frame as it
     // is (as after init). For pictures between a game's frames
-    // The picture behind (the sky) goes on alike from where its frame put it,
-    // as far as the 3D has gone towards the frame shown, where its frames are
-    // those of the 3D frames the picture goes between (Frame::behind_moves)
+    // Move a paired sky with the 3D, relative to whichever end of the
+    // step its tiles represent (Frame::behind_moves).
     void set_between(float t) {
         t = t < 0 ? 0 : (t > 1 ? 1 : t);
         r3d_.set_interpolation(t);
-        r3d_.set_back_shift(t * behind_moves_, behind_moves_ > 0);
+        r3d_.set_back_shift(Frame::back_shift(behind_moves_, t), behind_moves_ != 0);
     }
 
     // The picture's quality, changed while it is drawn (from the next picture on):

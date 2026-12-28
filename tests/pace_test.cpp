@@ -1,5 +1,6 @@
 // Motion Smooth's clock (viewer/smooth_pace.h): frames as a game makes them
 // and a screen sees them, and where each picture is drawn
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <array>
@@ -214,8 +215,64 @@ static void test_check() {
     CHECK(viewer::check_motion(now, {}).lost == 5);
 }
 
+static void test_tiles() {
+    std::mutex mutex;
+    std::condition_variable ready;
+    uint64_t frame = 10;
+    {
+        Model3LayerWindow window(mutex, &ready);
+        window.composing = std::async(std::launch::async, [&] {
+            auto lock = window.snapshot(frame, 10);
+            return double(frame);
+        });
+        CHECK(window.composing.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            frame = 11;
+        }
+        ready.notify_all();
+        CHECK(window.composing.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+        window.finish();
+        CHECK(window.composing.get() == 11);
+    }
+    {
+        // A snapshot published before the task starts is already available.
+        Model3LayerWindow window(mutex, &ready);
+        auto lock = window.snapshot(frame, 10);
+        CHECK(lock.owns_lock() && frame == 11);
+    }
+    {
+        // The board can pause without publishing another vblank.
+        Model3LayerWindow window(mutex, &ready);
+        window.composing = std::async(std::launch::async, [&] {
+            auto lock = window.snapshot(frame, 11);
+            return double(frame);
+        });
+        window.finish();
+        CHECK(window.composing.get() == 11);
+    }
+
+    // A background sampled at the start or end of a step must appear at
+    // the same position throughout that step, with no double advance.
+    const float start = model3_back_motion(10, 11, 10, 11, true);
+    const float end = model3_back_motion(10, 11, 11, 12, true);
+    CHECK(start == 1 && end == -1);
+    for (float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+        CHECK(100 + 4 * nico::Frame::back_shift(start, t) == 104 + 4 * nico::Frame::back_shift(end, t));
+    }
+    CHECK(model3_back_motion(10, 12, 10, 12, false) == 2);
+    CHECK(model3_back_motion(10, 12, 11, 13, true) == -2);
+    CHECK(model3_back_motion(10, 11, 11, 12, false) == 0);
+    CHECK(model3_back_motion(10, 11, 10, 12, true) == 0);
+    CHECK(model3_back_motion(10, 11, 11, 11, true) == 0);
+    CHECK(model3_back_motion(10, 11, 12, 13, true) == 0);
+    CHECK(model3_back_motion(0, 1, 1, 2, true) == 0);
+    CHECK(model3_back_motion(10, 10, 11, 11, true) == 0);
+}
+
 static void test_delivery() {
     Model3FrameDelivery delivery;
+    CHECK(!delivery.ordered());
     nico::Frame next, out;
     auto publish = [&](uint64_t number, double ready, int layer = 0) {
         next.number = number;
@@ -231,6 +288,7 @@ static void test_delivery() {
     CHECK(delivery.take(out, 0.018) && out.number == 2);
     CHECK(!delivery.take(out, 0.019) && out.number == 2);
     delivery.smooth(true);
+    CHECK(delivery.ordered());
     publish(3, 0.030);
     publish(3, 0.036, 1);
     publish(4, 0.047);
@@ -273,11 +331,13 @@ static void test_delivery() {
     publish(19, 0.266);
     CHECK(delivery.pending());
     delivery.smooth(false);
+    CHECK(!delivery.ordered());
     CHECK(delivery.take(out, 0.267) && out.number == 19);
     CHECK(!delivery.take(out, 0.268));
 }
 
 int main() {
+    test_tiles();
     test_delivery();
     test_basics();
     test_steady();

@@ -216,6 +216,7 @@ static void test_check() {
 
 static void test_delivery() {
     Model3FrameDelivery delivery;
+    CHECK(!delivery.ordered());
     nico::Frame next, out;
     auto publish = [&](uint64_t number, double ready, int layer = 0) {
         next.number = number;
@@ -231,6 +232,7 @@ static void test_delivery() {
     CHECK(delivery.take(out, 0.018) && out.number == 2);
     CHECK(!delivery.take(out, 0.019) && out.number == 2);
     delivery.smooth(true);
+    CHECK(delivery.ordered());
     publish(3, 0.030);
     publish(3, 0.036, 1);
     publish(4, 0.047);
@@ -273,6 +275,7 @@ static void test_delivery() {
     publish(19, 0.266);
     CHECK(delivery.pending());
     delivery.smooth(false);
+    CHECK(!delivery.ordered());
     CHECK(delivery.take(out, 0.267) && out.number == 19);
     CHECK(!delivery.take(out, 0.268));
 }

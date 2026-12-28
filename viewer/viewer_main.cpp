@@ -1198,12 +1198,16 @@ void Viewer::log_models() {
 bool Viewer::take_live_frame() {
     std::vector<nico::Image> images;
     const uint64_t before = base_.number;
-    // (where the vertices were, for F9's check of the next frame: smooth_check)
-    spare_.resize(base_.vertices.size());
-    for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
+    // Only the editor offers F9's motion check. Playback interpolates with
+    // the motion already carried by the vertices.
+    const bool check = !viewer::PROGRAM.player;
+    if (check) {
+        spare_.resize(base_.vertices.size());
+        for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
+    }
     const bool ordered = viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus();
     if (!session_.frame(pack_, lighting(), whole_, ordered, base_, images)) return false;
-    if (base_.number != before) before_.swap(spare_), before_number_ = before;
+    if (check && base_.number != before) before_.swap(spare_), before_number_ = before;
     if (smoothing() && (!pace_.on || base_.number != before)) {
         // (how long it was ready before it was taken: SmoothPace::lead)
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1330,15 +1334,21 @@ bool Viewer::open(const std::string& given) {
 }
 
 void Viewer::refresh() {
-    nico::seen_from(base_, camera_.camera(), seen_);
+    // The unmodified game already has the player's point of view. Only
+    // the editor, a free camera or an active Mod needs a working copy.
+    const bool direct = viewer::PROGRAM.player && viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus() &&
+                        !camera_.camera().moved() && (!edits_.on() || edits_.mod().empty());
     // (what the Mod hides leaves a trace to click while the frame is looked at; none in the game as it runs)
     opt_.traces = !session_.playing();
     // (an edit to every copy of the model: all of them lit, the selected one the most)
     opt_.copies = !edits_.one_copy();
     // (the world's far side for the renderer's shadows: not drawn)
     opt_.world_backs = true;
-    edits_.lay_over(seen_);
-    nico::to_show(seen_, opt_, layout(), shown_);
+    if (!direct) {
+        nico::seen_from(base_, camera_.camera(), seen_);
+        edits_.lay_over(seen_);
+    }
+    nico::to_show(direct ? base_ : seen_, opt_, layout(), shown_);
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);

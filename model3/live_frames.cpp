@@ -214,16 +214,17 @@ private:
     // One frame made, as asked now, if anything is new (make_mutex_ held)
     void make_once() {
         Ask ask;
-        bool again;
+        bool again, ordered;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ask = ask_;
+            ordered = delivery_.ordered();
             again = again_;
             again_ = false;
         }
         std::vector<nico::Image> images;
         double parts[6] = {};
-        if (!make(ask, again, spare_, images, parts)) {
+        if (!make(ask, again, ordered, spare_, images, parts)) {
             // (made as asked already: frame() waits for nothing)
             std::lock_guard<std::mutex> lock(mutex_);
             made_ask_ = ask;
@@ -278,10 +279,32 @@ private:
         if (worker_.joinable()) worker_.join();
     }
 
+    bool read_layers() {
+        std::lock_guard<std::mutex> lock(g_video_mutex);
+        if (composed_ && g_video_frame == vblank_) return false;
+        vblank_ = g_video_frame;
+        vram_ = g_video_vram;
+        return true;
+    }
+
+    // Draw the tile layers alongside the 3D, also when a pack or sky changes.
+    std::future<double> compose_layers(bool changed, bool sharp, bool skies) {
+        if ((!changed && sharp == sharp_ && skies == skies_) || vram_.size() < TILEGEN_SIZE) return {};
+        if (vblank_ != layers_vblank_) layers_before_ = layers_vblank_, layers_vblank_ = vblank_;
+        composed_ = true;
+        sharp_ = sharp;
+        skies_ = skies;
+        return std::async(std::launch::async, [this, sharp, skies, number = vblank_] {
+            const auto from = std::chrono::steady_clock::now();
+            screen_.compose(vram_.data(), sharp, layers_, skies, number);
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        });
+    }
+
     // The frame of what the game has now, made as asked, in `out`, and the
     // pictures it needs that were not given yet; false: nothing new since
     // the last one made as this asks
-    bool make(const Ask& ask, bool again, nico::Frame& out, std::vector<nico::Image>& images, double parts[6]) {
+    bool make(const Ask& ask, bool again, bool ordered, nico::Frame& out, std::vector<nico::Image>& images, double parts[6]) {
         const nico::PackUse use = ask.use;
         if (again) made_ok_ = false;
         // (where the time goes: times())
@@ -297,16 +320,12 @@ private:
             std::lock_guard<std::mutex> lock(g_r3d_mutex);
             state = g_r3d_latest;
         }
-        // The 2D layers of the game's last vblank
-        bool new_layers = false;
-        {
-            std::lock_guard<std::mutex> lock(g_video_mutex);
-            if (!composed_ || g_video_frame != vblank_) {
-                vblank_ = g_video_frame;
-                vram_ = g_video_vram;
-                new_layers = true;
-            }
-        }
+        // In ordered play the board usually publishes the next tile snapshot
+        // just after the 3D. Sample it after building that scene, while we
+        // still have its vertices to convert. This avoids converting the same
+        // geometry twice. Standalone 2D updates must still work without a flush.
+        const bool late_layers = ordered && state && state != state_;
+        const bool new_layers = !late_layers && read_layers();
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
@@ -317,20 +336,8 @@ private:
         // (... and when a player has the game's skies drawn anew, or no longer)
         const bool sharp = use.screen && screen_.active(), skies = game::live_skies();
         mark(5);
-        // (the 2D layers composed beside the rest: the game's tile generator
-        // touches nothing of the 3D's)
         std::future<double> composing;
-        if ((new_layers || sharp != sharp_ || skies != skies_) && vram_.size() >= TILEGEN_SIZE) {
-            if (vblank_ != layers_vblank_) layers_before_ = layers_vblank_, layers_vblank_ = vblank_;
-            composing = std::async(std::launch::async, [this, sharp, skies, number = vblank_] {
-                const auto from = std::chrono::steady_clock::now();
-                screen_.compose(vram_.data(), sharp, layers_, skies, number);
-                return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
-            });
-            composed_ = true;
-            sharp_ = sharp;
-            skies_ = skies;
-        }
+        if (!late_layers) composing = compose_layers(new_layers, sharp, skies);
         if (new_texels) {
             auto texels = std::make_shared<nico::Texels>();
             texels->w = texels->h = 2048;
@@ -339,7 +346,12 @@ private:
         }
         mark(1);
 
+        // real3d_to_frame resizes the array and writes every vertex. Keep
+        // its storage as the frames cycle from the player back to the worker.
+        std::vector<nico::Vertex> vertices;
+        if (ordered && state) vertices.swap(out.vertices);
         out.clear();
+        out.vertices.swap(vertices);
         out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
         // The 3D is built again only for a frame of it that is new, or what
         // it is built with changed. Not for new 2D layers or texture memory
@@ -366,6 +378,10 @@ private:
             // (the frame its vertices moved from: the one built before it)
             number_before_ = built_number_;
             built_number_ = scene_.frame;
+        }
+        if (late_layers) {
+            composing = compose_layers(read_layers(), sharp, skies);
+            mark(5);
         }
         if (state && built_) {
             real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide);

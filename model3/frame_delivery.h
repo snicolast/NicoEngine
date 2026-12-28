@@ -13,6 +13,7 @@ public:
         smooth_ = on;
         if (!on) discard_previous();
     }
+    bool ordered() const { return smooth_; }
     void discard_previous() { pending_ = false; }
 
     void publish(nico::Frame& next) {

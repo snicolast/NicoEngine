@@ -528,7 +528,10 @@ as bodywork): they are not listed.
 The first page, Experience, is how the game is played (`viewer/experience.h`):
 the PC edition, as above, or the arcade original, with no splash and no main
 menu (the game from its attract; Esc still pauses), in 4:3 and with nothing
-added to the picture. It changes at once, the game going on. Each keeps its own
+added to the picture. It changes at once, the game going on, and the pause then
+asks whether to start again in it. The arcade original's pause has two entries
+of its own: RESTORE ORIGINAL (its picture as it first is) and BACK TO PC
+EDITION. It starts on a dark screen, with no LOADING. Each keeps its own
 picture (`arcade_<id>` in `save/settings.ini` is the arcade original's); the
 sound, the controls and the guns are the same for both. The extras a game
 starts with (`NicoGame::extras`) are the PC edition's.

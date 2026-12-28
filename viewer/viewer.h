@@ -361,6 +361,7 @@ private:
     float menu_volume();
     void step_menu_music(float dt);
     void draw_front(float dt);
+    void draw_arcade_start(const Pen& p, float dt);
     void draw_splash(const Pen& p, float dt);
     void draw_backdrop(const Pen& p, bool behind_page);
     void shade_menu(const Pen& p);
@@ -633,6 +634,7 @@ private:
     viewer::Experience experience_ = viewer::Experience::Pc;   // (a game's own program: "experience")
     FrontArt art_;
     bool front_by_pad_ = false;     // a pad moved in it last: its buttons are the help's
+    bool asks_restart_ = false;     // the experience was changed in the pause's options
     bool went_ = false;             // a game that begins from the main menu was going (GameSession::in_game)
     bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go
     bool again_ = false;            // start_again asked

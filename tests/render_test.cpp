@@ -1497,6 +1497,17 @@ static void test_ground_snap() {
     f = make(41, 3, 3, 0);
     snap.apply(f, 0);
     CHECK(close_to(f.vertices[3].pos[1], -17));
+    // A blade that turns under one that hovers: it is left alone, and once it stands it is set down again
+    snap.apply(f = make(60, 3, 3, 0), 10);
+    for (uint64_t n = 61; n < 65; n++) {
+        const float gap = n % 2 ? 3.0f : 3.4f;
+        f = make(n, gap, n == 61 ? 3 : n % 2 ? 3.4f : 3.0f, 0);
+        for (int k = 3; k < 5; k++) f.vertices[k].pos[1] -= n % 2 ? 0 : 6;
+        snap.apply(f, 10);
+    }
+    CHECK(snap.things().size() == 1 && snap.things()[0].flies);
+    for (uint64_t n = 65; n < 90; n++) snap.apply(f = make(n, 2, n == 65 ? 3.4f : 2, 0), 10);
+    CHECK(!snap.things()[0].flies && close_to(f.vertices[3].pos[1], -20) && close_to(f.vertices[3].moved[1], 0));
     // (no jerk between a step and flying)
     for (float gap = 0; gap < 14; gap += 0.1f) {
         const float a = gap - GroundSnap::drop(gap, 0, 10), b = gap + 0.1f - GroundSnap::drop(gap + 0.1f, 0, 10);

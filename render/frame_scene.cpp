@@ -104,7 +104,7 @@ bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
     return true;
 }
 
-void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
+void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_without_sun) {
     out.frame = frame.number;
     out.polygons = frame.polygons;
     out.moving = 0;
@@ -125,8 +125,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows) {
     // A game whose people and ships cast their own shadows, beside the world:
     // the patches it draws for them go only where the sun's shadows are in the
     // picture, which the renderer knows (indoors it has none, and the patch
-    // is all there is)
-    bool beside = false;
+    // is all there is). Nor in the places without daylight of a game that says so
+    bool beside = some_without_sun;
     for (const View& view : frame.views) beside = beside || cast_beside_world(frame, view);
 
     std::vector<uint32_t> flags(frame.materials.size());

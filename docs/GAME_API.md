@@ -114,6 +114,13 @@ All in `NicoLook` (`src/video/look.h`, and the editor's Calibrate the effects):
   or its bounced light are on. Its other lights stay as they are, and so does
   this one with those effects off.
 
+- **More extras a game may start with** (`NicoGame::extras`):
+  `NICO_EXTRAS_BLOOM` (Medium), `NICO_EXTRAS_SHADOWS`, `NICO_EXTRAS_OCCLUSION`
+  and `NICO_EXTRAS_SUN`, each alone, beside `NICO_EXTRAS_HAZE`.
+
+A game that says it has places without daylight has the shadows it draws by
+itself (`NICO_MAT_DRAWN_SHADOW`) left out only where the sun's are cast.
+
 A game of an older version, or without them, as before.
 
 ## What version 20 adds: PLAY begins a game

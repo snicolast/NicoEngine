@@ -39,7 +39,8 @@
  * a game is played as (NicoGame::experience) and the calibration of the
  * distance haze (NicoLook), version 18 how much of it stays by the horizon
  * (NicoLook::haze_low), version 19 whether its 2D starts smoothed or as the
- * board drew it (NicoLook::smooth_2d). A game says the version it
+ * board drew it (NicoLook::smooth_2d), version 20 a game begun by the main
+ * menu's PLAY (NicoGame::begin_game, in_game). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -53,7 +54,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 19
+#define NICO_GAME_API_VERSION 20
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -797,6 +798,18 @@ typedef struct NicoGame {
      * start, and again when the player changes it as the game runs; the
      * engine's editor never does, and a game takes the arcade's until told */
     void (*experience)(int which);
+    /* A game played from a menu, from version 20 on (read only of a game
+     * whose NicoGameInfo::api_version is 20 or more; NULL: the program's
+     * PLAY shows the game as it is, from what its cabinet shows between
+     * games). begin_game: PLAY was chosen in the program's main menu, any
+     * thread, the game held or not: the game puts in by itself what a
+     * cabinet asks for (a coin, START), unseen (shown() is 0 from before
+     * this returns), until its player's first choice; one that goes already
+     * is just shown. in_game: nonzero while a game goes, from that first
+     * choice until its game over has been seen: when it ends, the program's
+     * main menu comes back over it, and PLAY begins another */
+    void (*begin_game)(void);
+    int (*in_game)(void);
 } NicoGame;
 
 /* NicoGame::experience: the PC edition (a main menu; what a cabinet shows

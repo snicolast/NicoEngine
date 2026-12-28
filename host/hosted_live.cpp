@@ -59,6 +59,11 @@ public:
     std::vector<Sight> sights() const override { return started_ && !stopped_ ? table_.sights() : std::vector<Sight>{}; }
     float gun_border() const override { return started_ && !stopped_ ? table_.gun_border() : 0.0f; }
     void experience(int which) override { table_.experience(which); }
+    void begin_game() override {
+        if (started_ && !stopped_) table_.begin_game();
+    }
+    bool shown() const override { return started_ && !stopped_ && table_.shown(); }
+    bool in_game() const override { return started_ && !stopped_ && table_.in_game(); }
     int weather() const override { return started_ && !stopped_ ? table_.weather() : -1; }
     void weather_heard(float rain, int strikes, int last_strike) override {
         if (started_ && !stopped_) table_.weather_heard(rain, strikes, last_strike);

@@ -42,8 +42,15 @@ public:
     bool playing() const { return playing_; }
     // The frame in hand is the game's (not a snapshot opened while it is held)
     bool on_frame() const { return on_frame_; }
-    // It has shown a frame (it goes through its power-on tests unseen first)
+    // It has shown a frame (it goes through its power-on tests unseen first),
+    // since the last begin()
     bool seen() const { return seen_; }
+    // PLAY in the main menu: a game that begins by itself goes to its
+    // player's first choice, unseen (nico::Live's begin_game()). One that
+    // does not is shown as it is
+    void begin();
+    // Such a game goes on: from that first choice until its game over
+    bool in_game() const { return live_ && live_->in_game(); }
     // The game's folder, the current one for as long as it runs
     const std::string& dir() const { return dir_; }
 

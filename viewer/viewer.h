@@ -631,6 +631,7 @@ private:
     viewer::Experience experience_ = viewer::Experience::Pc;   // (a game's own program: "experience")
     FrontArt art_;
     bool front_by_pad_ = false;     // a pad moved in it last: its buttons are the help's
+    bool went_ = false;             // a game that begins from the main menu was going (GameSession::in_game)
     bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go
     bool again_ = false;            // start_again asked
     // The options (F1) beside the editor, not over it: with the game held the

@@ -698,6 +698,29 @@ void test_menu() {
     CHECK(!find(lever.settings(), "p1_menu") && lever.menu(&held) == 0);
 }
 
+// ... and one begun from a menu (version 20), and the same of version 19
+int begun = 0, goes = 0;
+void made_begin() { begun++, goes = 1; }
+int made_goes() { return goes; }
+const NicoGameInfo NINETEEN_INFO = {19, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+NicoGame begun_game(const NicoGameInfo* info) {
+    NicoGame game = PLAYED_GAME;
+    game.info = info, game.begin_game = made_begin, game.in_game = made_goes;
+    return game;
+}
+
+void test_begin() {
+    const NicoGame now = begun_game(&INFO), before = begun_game(&NINETEEN_INFO);
+    CHECK(!GameTable(&now).in_game());
+    GameTable(&before).begin_game();   // (its table ends before it)
+    GameTable(&PLAYED_GAME).begin_game();   // (it gives none)
+    CHECK(begun == 0);
+    GameTable(&now).begin_game();
+    CHECK(begun == 1 && GameTable(&now).in_game() && !GameTable(&before).in_game() && !GameTable(&PLAYED_GAME).in_game());
+    goes = 0;
+    CHECK(!GameTable(&now).in_game());
+}
+
 void test_experience() {
     GameTable(&PLAYED_GAME).experience(NICO_EXPERIENCE_ARCADE);
     CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
@@ -721,6 +744,7 @@ int main() {
     test_gun_outputs();
     test_menu();
     test_experience();
+    test_begin();
     if (g_failed) return 1;
     printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback, MENU: all as expected\n");
     return 0;

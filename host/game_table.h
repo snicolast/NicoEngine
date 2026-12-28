@@ -71,6 +71,9 @@ public:
     float gun_border() const { return uses(NICO_MODULE_GUN) ? guns_.border() : 0.0f; }
     // Which way it is played (NICO_EXPERIENCE_*): nothing for a game before version 17
     void experience(int which) const;
+    // PLAY in the program's main menu, and whether a game goes (false: one that does not say)
+    void begin_game() const;
+    bool in_game() const;
     // The weather the game asks for (NicoWeather; NICO_WEATHER_OWN: a game
     // before version 3, or one that asks for none), and what it hears of it
     int weather() const;

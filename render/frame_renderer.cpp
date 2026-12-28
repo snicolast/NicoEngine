@@ -142,7 +142,7 @@ void Renderer::shutdown() {
 
 void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
-    frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()));
+    frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()), look_.shadow_daylight > 0);
     stand_sun(scene_, look_, extras_.shadows || extras_.bounced);
     r3d_.set_scene(&scene_);
     int splits[3], rows[3];

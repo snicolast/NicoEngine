@@ -29,8 +29,10 @@ namespace nico {
 // cast beside the world (R3DViewport::casts) they are marked instead
 // (R3D_SURFACE_DRAWN_SHADOW), and the renderer leaves them out where it has
 // the sun's shadows, traced or not.
+// So they are in every frame of a game that has no sun in some of its places
+// (some_without_sun, Look::shadow_daylight): only the renderer knows in which.
 // A still picture: nothing is in between two frames
-void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true);
+void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true, bool some_without_sun = false);
 
 // The sun of a game that holds it to the camera (Look::sun_held) put where
 // it stands in the world (on), or back as the game gives it: the world's

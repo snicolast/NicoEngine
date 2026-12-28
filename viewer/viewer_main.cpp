@@ -501,6 +501,10 @@ nico::Extras Viewer::first_extras() const {
     if (on & nico::ExtrasShafts) e.shafts = true;
     if (on & nico::ExtrasFixedClouds) e.fixed_clouds = true;
     if (on & nico::ExtrasHaze) e.haze = true;
+    if (on & nico::ExtrasBloom) e.bloom = 2;
+    if (on & nico::ExtrasShadows) e.shadows = true;
+    if (on & nico::ExtrasOcclusion) e.occlusion = true;
+    if (on & nico::ExtrasSun) e.sun = true;
     // (and the 2D filter and the colour saturation the game is calibrated with: its look.h)
     if (game_) e.smooth_2d = look_saved_.smooth_2d;
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));

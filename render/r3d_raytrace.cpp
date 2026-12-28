@@ -361,6 +361,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             // as triangles shrunk to a point, the faces turned away from the
             // camera among them: as many again as the world has, and nothing a ray can meet)
             if (memcmp(p, p + 3, 3 * sizeof(float)) == 0 && memcmp(p, p + 6, 3 * sizeof(float)) == 0) return;
+            // (nor a shadow the game draws, lying on the ground: it would shade that ground)
+            if (v[0].surface == R3D_SURFACE_DRAWN_SHADOW) return;
             // Canopies and roofs high above would put whole scenes in the dark:
             // they cast no sun shadows, only the ambient occlusion sees them.
             // Nor what gives off light (R3D_CASTS_NO_SHADOW: Star Wars

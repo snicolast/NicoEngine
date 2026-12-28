@@ -161,11 +161,15 @@ enum { NICO_TOUCH_RELIEF = 1u << 9 };
  * value before version 13); from version 13 also the night sky behind dark
  * worlds and the sun's shafts. FIXED_CLOUDS keeps the clouds on the
  * panorama as the horizon scrolls. HAZE: the distance haze alone, for a game
- * that starts with no other. Older hosts ignore those two bits. */
+ * that starts with no other. Older hosts ignore those two bits. From version
+ * 21, for such a game too, each alone: BLOOM (Medium), SHADOWS (the sun's),
+ * OCCLUSION (ambient) and SUN. */
 enum {
     NICO_EXTRAS_ALL = 1u << 0, NICO_EXTRAS_NIGHT_SKY = 1u << 1,
     NICO_EXTRAS_SHAFTS = 1u << 2, NICO_EXTRAS_FIXED_CLOUDS = 1u << 3,
-    NICO_EXTRAS_HAZE = 1u << 4
+    NICO_EXTRAS_HAZE = 1u << 4, NICO_EXTRAS_BLOOM = 1u << 5,
+    NICO_EXTRAS_SHADOWS = 1u << 6, NICO_EXTRAS_OCCLUSION = 1u << 7,
+    NICO_EXTRAS_SUN = 1u << 8
 };
 
 /* NicoFrameView::space, from version 9 */

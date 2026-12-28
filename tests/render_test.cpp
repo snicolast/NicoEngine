@@ -258,6 +258,15 @@ static void test_shadows() {
     }
     CHECK(bare.viewports[0].trans_first == 3 && bare.viewports[0].trans_count == 6);
 
+    // A game with places without daylight: the patch as it was, marked for the
+    // renderer, which leaves it out where the sun's shadows are
+    R3DScene marked;
+    frame_to_scene(f, marked, false, true);
+    for (size_t i = 0; i < marked.vertices.size() && i < f.vertices.size(); i++) {
+        CHECK(marked.vertices[i].color == f.vertices[i].color);
+        CHECK(marked.vertices[i].surface == (i >= 3 && i < 6 ? uint32_t(R3D_SURFACE_DRAWN_SHADOW) : 0u));
+    }
+
     // The world's culled faces and the car's far side beside the scene, whole
     // triangles of them, as their vertices are in the frame: what the world's
     // far side and the car's cast of shadow

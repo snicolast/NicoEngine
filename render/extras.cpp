@@ -31,7 +31,7 @@ struct Switch {
 };
 constexpr Switch SWITCHES[] = {
     {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
-    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under things and on the ground around them", false},
+    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners and under things (ray traced occlusion takes its place)", false},
     {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight and deeper shade, as calibrated for the game", false},
     {"fx_shadows", &Extras::shadows, "Sun shadows", "The scenery and what moves in it cast shadows away from the sun", false},
     {"fx_car_probes", &Extras::car_probes, "Car light probes", "The cars darken in the shade of trees and stands and under roofs (with Sun shadows on)", false},
@@ -92,7 +92,7 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
                 "Off", "Low", "Medium", "High"};
         } else if (name == "fx_ray_tracing") {
             add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
-                "Traces what Sun shadows and Ambient occlusion draw: each still needs its own switch", true)
+                "Traced shadows (with Sun shadows on); with occlusion, corners and contacts darken too", true)
                 .choices = {"Off", "Shadows", "Shadows + occlusion"};
         } else if (name == "fx_weather") {
             Setting& s = add(id, "Weather", Setting::Kind::Choice, now.weather, initial.weather,
@@ -150,6 +150,8 @@ uint32_t touches_of(const Extras& extras) {
 }
 
 bool traces_shadows(const Extras& extras, bool ray_queries) { return extras.shadows && extras.ray_tracing >= 1 && ray_queries; }
+
+bool draws_occlusion(const Extras& extras, bool ray_queries) { return extras.occlusion || (extras.ray_tracing >= 2 && ray_queries); }
 
 ExtraLevels levels_of(const Extras& e, const Look& look) {
     ExtraLevels l;

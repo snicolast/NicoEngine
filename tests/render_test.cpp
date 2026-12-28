@@ -723,6 +723,16 @@ static void test_extras() {
     CHECK(!traces_shadows(e, true));
     e.ray_tracing = 1;
     CHECK(traces_shadows(e, true));
+
+    // The occlusion is drawn by its own switch, or by "Shadows + occlusion" on a card that can
+    e = none;
+    CHECK(!draws_occlusion(e, true));
+    e.ray_tracing = 1;
+    CHECK(!draws_occlusion(e, true));
+    e.ray_tracing = 2;
+    CHECK(draws_occlusion(e, true) && !draws_occlusion(e, false));
+    e.ray_tracing = 0, e.occlusion = true;
+    CHECK(draws_occlusion(e, true) && draws_occlusion(e, false));
 }
 
 static void test_layers() {

@@ -63,7 +63,7 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_haze_look(l.haze_most, l.haze_start, l.haze_reach, l.haze_sky, l.haze_backdrop, l.haze_low);
     r3d_.set_bloom(l.bloom);
     r3d_.set_picture(l.saturation, l.gamma);
-    r3d_.set_ambient_occlusion(l.occlusion);
+    r3d_.set_ambient_occlusion(draws_occlusion(extras, ray_queries()) ? 1.0f : l.occlusion);
     r3d_.set_sun(l.sun);
     r3d_.set_self_lit(l.self_lit);
     r3d_.set_hdr_tone(l.hdr_knee, l.hdr_least);

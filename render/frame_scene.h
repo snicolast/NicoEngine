@@ -38,7 +38,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true
 // it stands in the world (on), or back as the game gives it: the world's
 // views, and those with its camera, whose light is that one. The sun's
 // shadows need one that stays: turning with the camera they would sweep the
-// ground. Whether a light changed
+// ground. What casts beside the world (R3DViewport::casts) goes under the
+// world's. Whether a light changed
 bool stand_sun(R3DScene& scene, const Look& look, bool on);
 
 // The frame's bands (Frame::bands) as the renderer's shader takes them

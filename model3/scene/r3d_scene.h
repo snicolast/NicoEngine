@@ -66,6 +66,12 @@ public:
     // (the far side of every model, for its traced shadows), and would
     // otherwise build every frame a second time to find them
     void set_keep_backs(bool keep) { keep_backs_ = keep; }
+    // The viewports a game draws beside the world, over it and with its
+    // camera, that hold things standing in it (its people and vehicles, not
+    // its effects): `beside` says it of a viewport of the world's own
+    // priority, given the world's too. What they hold is then marked as the world's (R3D_WORLD,
+    // R3D_ACTOR), and casts and takes the sun's shadows with it
+    void set_beside_world(bool (*beside)(const R3DViewport& world, const R3DViewport& v)) { beside_world_ = beside; }
     // Replacement textures (nullptr = none)
     void set_texture_pack(TexturePack* pack, R3DTextureRam* ram) {
         pack_ = pack;
@@ -92,6 +98,7 @@ private:
     uint32_t model_word(uint32_t addr);
     Mat matrix(uint32_t index);
     void link_previous(R3DScene& out, bool tracked);
+    void mark_beside_world(R3DScene& out) const;
     uint32_t instance_key(uint32_t model_addr);
     void apply_texture_pack(R3DScene& out);
 
@@ -115,6 +122,7 @@ private:
     // polygon that turns round between frames is found where it was
     std::vector<uint64_t> back_keys_, backs_keys_;
     bool keep_backs_ = false;
+    bool (*beside_world_)(const R3DViewport&, const R3DViewport&) = nullptr;
     model3_motion::CopyPairing<R3DInstance> copies_;
     std::unordered_map<uint32_t, uint32_t> instance_count_;
     uint32_t node_key_ = 0, viewport_key_ = 0;

@@ -119,7 +119,9 @@ All in `NicoLook` (`src/video/look.h`, and the editor's Calibrate the effects):
   and `NICO_EXTRAS_SUN`, each alone, beside `NICO_EXTRAS_HAZE`.
 
 A game that says it has places without daylight has the shadows it draws by
-itself (`NICO_MAT_DRAWN_SHADOW`) left out only where the sun's are cast.
+itself (`NICO_MAT_DRAWN_SHADOW`) left out only where the sun's are cast. In one
+that holds its sun, what casts beside the world (its people, in a view of
+their own) is under the same sun as the world.
 
 A game of an older version, or without them, as before.
 

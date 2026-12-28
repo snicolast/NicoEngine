@@ -186,6 +186,10 @@ bool rt_trace_surface(vec3 origin, vec3 dir, float range, uint mask, out vec3 co
                  uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
     Cutout c = cutouts[index];
     vec3 vc = vec3(float(c.color & 255u), float((c.color >> 8) & 255u), float((c.color >> 16) & 255u)) / 255.0;
+    // (as it is drawn, r3d.frag: a polygon with the board's translator bit is
+    // sixteen times as bright as its colour says. Without it a game that
+    // draws its scenery so, L.A. Machineguns, had next to no bounced light)
+    if ((c.flags & TRANSLATOR) != 0u) vc = min(vc * 16.0, vec3(1.0));
     colour = (c.flags & TEXTURED) != 0u ? surface_texel(c, rayQueryGetIntersectionBarycentricsEXT(q, true), 3).rgb * vc : vc;
     return true;
 }

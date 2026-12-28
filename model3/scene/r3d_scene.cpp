@@ -111,8 +111,25 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
         profile_.end_stage(BuildStage::Textures);
     }
     link_previous(out, tracked);
+    if (beside_world_) mark_beside_world(out);
     profile_.finish(mesh_options_.mode, draws_, meshes_, viewport_instances_, out);
     if (mesh_options_.diagnostics) draws_.report(meshes_);
+}
+
+// (once the vertices are linked to the previous frame's: that goes by what
+// the scenery is, and this is none of it)
+void R3DSceneBuilder::mark_beside_world(R3DScene& out) const {
+    const auto world = std::find_if(out.viewports.begin(), out.viewports.end(), [](const R3DViewport& v) { return v.world; });
+    if (world == out.viewports.end()) return;
+    auto mark = [](std::vector<R3DVertex>& list, uint32_t first, uint32_t count) {
+        for (size_t i = first; i < std::min<size_t>(size_t(first) + count, list.size()); i++) list[i].flags |= R3D_WORLD | R3D_ACTOR;
+    };
+    for (const R3DViewport& v : out.viewports) {
+        if (v.world || v.priority != world->priority || !beside_world_(*world, v)) continue;
+        mark(out.vertices, v.opaque_first, v.opaque_count);
+        mark(out.vertices, v.trans_first, v.trans_count);
+        mark(out.backs, v.back_first, v.back_count);
+    }
 }
 
 uint32_t R3DSceneBuilder::instance_key(uint32_t model_addr) {

@@ -39,6 +39,12 @@ bands at the sides of a wide picture, its skies). Files of its own besides
 `src/engine` comes before the kit on the include path, so a game may put a
 `look.h` there.
 
+A game that draws its people and vehicles in viewports of their own, over the
+world and with its camera, says which those are in `setup_builder`
+(`builder.set_beside_world`): what they hold is marked as the world's, so it
+casts the sun's shadows, takes them, and is lit by the sun the world has. Its
+effects stay out. **LAM** asks for it (`holds_people`).
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

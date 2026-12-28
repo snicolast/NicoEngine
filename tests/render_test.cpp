@@ -170,6 +170,10 @@ static void test_scene() {
         CHECK(stand_sun(t, held, true) && !stand_sun(t, held, true) && memcmp(t.viewports[1].sun, s.viewports[1].sun, 12) == 0);
         for (int k = 0; k < 3; k++) CHECK(std::fabs(t.viewports[0].sun[k] - view.world_axes[6 + k]) < 1e-3f);
         CHECK(stand_sun(t, held, false) && memcmp(t.viewports[0].sun, view.light, 12) == 0);
+        t.viewports[1].casts = t.viewports[1].with_world = true;   // (people in a view of their own: under the world's sun)
+        CHECK(stand_sun(t, held, true) && !stand_sun(t, held, true) && memcmp(t.viewports[1].sun, t.viewports[0].sun, 12) == 0);
+        CHECK(stand_sun(t, held, false) && memcmp(t.viewports[1].sun, t.viewports[1].sun_given, 12) == 0);
+        t.viewports[1].casts = t.viewports[1].with_world = false;
         held.sun_held[0] = 1, held.sun_held[1] = held.sun_held[2] = 0;   // (another light of the game's: left as it is)
         CHECK(!stand_sun(t, held, true));
     }

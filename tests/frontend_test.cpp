@@ -81,6 +81,18 @@ static void test_pause() {
     CHECK(f.take(1) == Does::Options && f.is_open());
 }
 
+static void test_game_over() {
+    // The main menu come by itself: what the player still presses for the game is nothing yet
+    Frontend f;
+    f.open(Screen::Main), f.rest(0.9f);
+    CHECK(f.key(Key::Down) == Does::Nothing && f.row() == 0);
+    CHECK(f.key(Key::Accept) == Does::Nothing && f.take(2) == Does::Nothing && f.pad(pressed(nico::Pad::Start)) == Does::Nothing);
+    f.step(0.5f);
+    CHECK(f.take(0) == Does::Nothing && f.screen() == Screen::Main);
+    f.step(0.5f);
+    CHECK(f.pad(pressed(nico::Pad::Start)) == Does::Play && f.screen() == Screen::Loading);
+}
+
 static void test_arcade() {
     // The arcade original: no main menu, from the wait or from the pause
     Frontend f;
@@ -197,6 +209,7 @@ static void test_pages() {
 int main() {
     test_splash_and_play();
     test_pause();
+    test_game_over();
     test_arcade();
     test_pad();
     test_pages();

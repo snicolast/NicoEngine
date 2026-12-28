@@ -1,9 +1,10 @@
 // The frontend of a game's own program (program.h), what its player sees
 // around the game: the maker's splash, the main menu (play, options, quit),
-// the wait until the game has a picture, and the pause menu (Esc, a player's
-// MENU button, a pad's START in the game or its two sticks), the game
-// standing still under it. The options are nico::Menu's (settings.h), opened
-// from either menu over it.
+// the wait until the game has a picture (for a game that begins by itself,
+// its player's first choice), the main menu again once such a game is over,
+// and the pause menu (Esc, a player's MENU button, a pad's START in the game
+// or its two sticks), the game standing still under it. The options are
+// nico::Menu's (settings.h), opened from either menu over it.
 //
 // Here is which screen is up, what its entries are and what the keys, a
 // click and a pad do; how it is drawn is frontend_draw.cpp's. No window, no
@@ -34,6 +35,10 @@ public:
     bool covers() const { return is_open() && screen_ != Screen::Pause; }
     void open(Screen screen) { screen_ = screen, row_ = 0; }
     void close() { screen_ = Screen::None; }
+    // It opened by itself (a game over): what the player still presses for the
+    // game chooses nothing for this long. Each picture: step()
+    void rest(float seconds) { rests_ = seconds; }
+    void step(float dt) { rests_ = rests_ > dt ? rests_ - dt : 0; }
 
     // The arcade original (experience.h): there is no main menu to go to, nor back to
     bool arcade = false;
@@ -58,6 +63,7 @@ public:
     }
 
     Does key(Key k) {
+        if (rests_ > 0) return Does::Nothing;
         const int rows = int(entries().size());
         switch (screen_) {
         case Screen::None: return Does::Nothing;
@@ -79,7 +85,7 @@ public:
     }
     // An entry accepted, or clicked
     Does take(int row) {
-        if (row < 0 || row >= int(entries().size())) return Does::Nothing;
+        if (rests_ > 0 || row < 0 || row >= int(entries().size())) return Does::Nothing;
         row_ = row;
         const Does does = entries()[size_t(row)].does;
         if (does == Does::Play) open(Screen::Loading);
@@ -111,6 +117,7 @@ public:
 private:
     Screen screen_ = Screen::None;
     int row_ = 0;
+    float rests_ = 0;   // seconds
     bool stick_was_[2] = {false, false};
 };
 

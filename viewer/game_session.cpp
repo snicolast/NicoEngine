@@ -68,6 +68,12 @@ void GameSession::under_menu(bool open) {
     if (open) live_->controls(nullptr);
 }
 
+void GameSession::begin() {
+    if (!live_) return;
+    live_->begin_game();
+    if (!live_->shown()) seen_ = false;
+}
+
 bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, bool smooth, nico::Frame& out, std::vector<nico::Image>& images) {
     if (!live_) return false;
     if (playing_ && smooth_delivery_ != smooth) {
@@ -77,7 +83,7 @@ bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, bool 
     live_->lighting(lit);
     live_->whole(whole > 0 && !playing_, whole > 1);   // (going, the game as it draws it)
     if (!live_->frame(pack, out)) return false;
-    seen_ = true;
+    if (live_->shown()) seen_ = true;   // (not one made just before begin(), given after it)
     images = live_->take_images();
     return true;
 }

@@ -800,7 +800,8 @@ void Viewer::toggle_pause() {
 void Viewer::front_does(viewer::Frontend::Does does) {
     using Does = viewer::Frontend::Does;
     switch (does) {
-    case Does::Nothing: case Does::Play: break;   // (PLAY: LOADING until the game has a picture, the main loop)
+    case Does::Nothing: break;
+    case Does::Play: session_.begin(); break;   // (LOADING until the game has a picture, the main loop)
     case Does::Hurry:
         if (art_.splash_hurry < 0) art_.splash_hurry = art_.splash_t;
         break;
@@ -2031,7 +2032,17 @@ int Viewer::run(const Args& args) {
             front_asks = front_.pad(pad);
             if (front_asks != viewer::Frontend::Does::Nothing || row != front_.row()) front_by_pad_ = true;
         }
+        front_.step(dt);
         if (front_.loaded(session_.seen())) session_.under_menu(false), front_let_go_ = true;
+        // (the PC edition: a game over, seen to its end, goes back to the main
+        // menu; the arcade original to what its cabinet shows between games)
+        if (const bool goes = session_.in_game(); goes != went_ && !in_menus()) {
+            went_ = goes;
+            if (!goes && player && !front_.arcade && session_.playing()) {
+                open_front(viewer::Frontend::Screen::Main);
+                front_.rest(0.9f);
+            }
+        }
         if (menu_pressed) {
             listen_inputs(false);
         } else if (in_front_end) {

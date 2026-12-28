@@ -241,6 +241,16 @@ public:
     // arcade game as it was. Before it starts, and whenever it changes; never
     // said: the game decides
     virtual void experience(int which) { (void)which; }
+    // PLAY, chosen in the program's main menu: a game begins, straight at its
+    // player's first choice, unseen until then (shown()) and held or not. A
+    // game that does nothing with it is shown as it is
+    virtual void begin_game() {}
+    // Whether the game has a picture to show now: not on its power-on tests,
+    // nor while begin_game() is under way
+    virtual bool shown() const { return true; }
+    // Whether a game goes, for one that begins them with begin_game(): from
+    // the player's first choice until its game over has been seen
+    virtual bool in_game() const { return false; }
     // The game stands still, its sound too, until it is let go
     virtual void hold(bool on) = 0;
     // The gamepads and the other devices the game is played with besides the

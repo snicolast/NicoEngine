@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 19: what a game gives, which game gives it today, and how each piece
+version 20: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,23 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 20 adds: PLAY begins a game
+
+- **A game begun from the main menu** (`NicoGame::begin_game`): PLAY was
+  chosen in the game's own program. The game puts in by itself what its
+  cabinet asks for (a coin, START), unseen, unheard and as fast as it can
+  (`shown` is 0 from before the call returns), until its player's first
+  choice; the program says LOADING meanwhile. One that is going already is
+  just shown.
+- **Whether a game goes** (`NicoGame::in_game`): from that first choice until
+  its game over has been seen. When it ends, the program's main menu comes
+  back over it, and PLAY begins another in the same run.
+
+Both end `NicoGame` and are of the PC edition: the arcade original starts, and
+goes back after a game, at what its cabinet shows between games. The engine's
+editor asks for neither. A game of an older version, or one that gives none,
+is shown by PLAY as it is.
 
 ## What version 19 adds: how a game's 2D starts
 

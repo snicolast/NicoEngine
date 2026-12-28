@@ -88,6 +88,13 @@ void GameTable::experience(int which) const {
     if (version() >= 17 && game_->experience) game_->experience(which);
 }
 
+// (members a game's table has from version 20 on)
+void GameTable::begin_game() const {
+    if (version() >= 20 && game_->begin_game) game_->begin_game();
+}
+
+bool GameTable::in_game() const { return version() >= 20 && game_->in_game && game_->in_game() != 0; }
+
 // (members a game's table has from version 3 on: a table of version 2 ends before them)
 int GameTable::weather() const {
     if (!game_ || version() < 3 || !game_->weather) return NICO_WEATHER_OWN;

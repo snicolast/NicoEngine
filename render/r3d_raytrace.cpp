@@ -371,7 +371,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             bool actor = (flags & (R3D_ACTOR | R3D_CAR)) != 0;
             // (the models that move: whole, from any height, a game of cars;
             // or as the scenery, one whose doors and barriers are such models)
-            bool whole = actor && actors_solid;
+            bool whole = actor && actors_solid && !(flags & R3D_CASTS_NO_SHADOW);
             bool above = (lowest > max_height && v[0].surface != R3D_SURFACE_UNCLIPPED_CASTER) ||
                          (flags & R3D_CASTS_NO_SHADOW);
             if (above && !high && !whole) return;
@@ -396,7 +396,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             // shadow. The cars (and people) are solid to the rays
             // A camera flash (raytrace.glsl's glow_sprite) is a cut-out: the sun's rays pass it
             const uint32_t glow_mask = R3D_TEXTURED | R3D_ALPHA_TEST | R3D_LUMINOUS | R3D_TEX_ALPHA | R3D_SPECULAR;
-            bool glow = (flags & glow_mask) == (glow_mask & ~uint32_t(R3D_SPECULAR));
+            // (and what the game says is light: nothing of it in the occlusion either)
+            bool glow = (flags & R3D_CASTS_NO_SHADOW) || (flags & glow_mask) == (glow_mask & ~uint32_t(R3D_SPECULAR));
             // Fading by LOD (R3D_LOD_FADE): partly solid, a cut-out (raytrace.glsl cutout_solid)
             bool fading = (flags & R3D_LOD_FADE) && !actor;
             if (card || glow || fading || ((flags & R3D_TEXTURED) && (flags & (R3D_ALPHA_TEST | R3D_TEX_ALPHA)) && !whole)) {

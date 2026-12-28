@@ -58,6 +58,7 @@ vec4 surface_texel(Cutout c, vec2 bary, int level) {
 bool cutout_blocks(uint index, vec2 bary) {
     Cutout c = cutouts[index];
     if (lod_plain(c)) return lod_solid(c) >= 0.5;
+    if ((c.flags & TEXTURED) == 0u) return true;   // (a shot: seen in a reflection)
     float a = surface_texel(c, bary, 0).a;
     if (lod_fading(c)) return lod_solid(c) >= 0.5 && ((c.flags & ALPHA_TEST) != 0u ? a >= 32.0 / 255.0 : a >= 0.5);
     // Alpha test: what the 3D pass keeps; texture alpha: only its solid texels

@@ -552,7 +552,8 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // SUN: more contrast in clear outdoor scenes (r3d_sun_gains)
     // (not in space: its light is the films' look, set_space_look)
     if (w && !w->space)
-        u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1], weather_.fog * outdoor_, weather_.overcast * outdoor_);
+        u.sunlight[2] = r3d_sun_gains(*w, sun_, u.sunlight[0], u.sunlight[1], weather_.fog * outdoor_, weather_.overcast * outdoor_, metre_,
+                                      painted_shadow_ > 0, shadow_daylight_ > 0 ? std::clamp((w->ambient - shadow_daylight_) * 10.0f, 0.0f, 1.0f) : 1.0f);
     u.mirror[3] = reflections_ ? 1.0f : 0.0f;   // r3d.frag: ray traced reflections on the cars
     // r3d.frag: the rim light on the world's actors, the spotlight as a modern torch
     u.looks[0] = w && rim_ ? 0.6f : 0.0f;

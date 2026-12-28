@@ -15,6 +15,7 @@
 #include "extras.h"
 #include "frame_scene.h"
 #include "lamp_turns.h"
+#include "ground_snap.h"
 #include "model_shadows.h"
 #include "nico_frame.h"
 #include "pipeline_build.h"
@@ -1434,9 +1435,96 @@ static void test_model_shadows() {
     CHECK(found(40, {{0, false}, {12, false}}) == "..");
 }
 
+static bool close_to(float a, float b) { return std::fabs(a - b) < 1e-3f; }
+
+// What walks and drives set down on the ground (ground_snap.h)
+static void test_ground_snap() {
+    // (ten units to the metre; the world's axes are the view's, turned a quarter round its up)
+    auto make = [](uint64_t number, float gap, float before, float along) {
+        Frame f;
+        f.number = number;
+        f.materials.resize(3);
+        f.materials[1].flags = Material::InWorld | Material::Actor;
+        f.materials[2].flags = Material::InWorld | Material::Actor | Material::DrawnShadow;
+        const float axes[9] = {0, 0, 1, 0, 1, 0, -1, 0, 0};
+        View world;
+        world.role = View::Role::World;
+        View people = world;
+        people.role = View::Role::WithWorld;
+        memcpy(world.world_axes, axes, sizeof(axes)), memcpy(people.world_axes, axes, sizeof(axes));
+        f.views = {world, people};
+        auto model = [&](uint32_t view, uint32_t material, std::vector<std::array<float, 3>> at, float moved_up, float moved_on) {
+            Model m;
+            m.view = view;
+            m.opaque = {uint32_t(f.vertices.size()), uint32_t(at.size())};
+            for (const auto& p : at) {
+                Vertex v{};
+                memcpy(v.pos, p.data(), 12);
+                v.moved[0] = moved_on, v.moved[1] = moved_up;
+                v.material = material;
+                f.vertices.push_back(v);
+            }
+            f.models.push_back(m);
+        };
+        model(0, 0, {{-500, -20, 0}, {500, -20, 0}, {0, -20, -500}}, 0, 0);
+        const float x = along, y = -20 + gap;
+        model(1, 1, {{x - 3, y, -100}, {x + 3, y, -100}, {x, y + 9, -103}}, gap - before, 1);         // legs
+        model(1, 1, {{x - 3, y + 9, -100}, {x + 3, y + 9, -100}, {x, y + 18, -103}}, gap - before, 1);   // the rest
+        model(1, 2, {{x - 3, -20, -100}, {x + 3, -20, -100}, {x, -20, -103}}, 0, 1);                    // its patch
+        return f;
+    };
+    GroundSnap snap;
+    Frame f = make(10, 3, 3, 0);
+    snap.apply(f, 10);
+    CHECK(snap.things().size() == 1 && close_to(f.vertices[3].pos[1], -20) && close_to(f.vertices[6].pos[1], -11) && close_to(f.vertices[3].moved[1], 0));
+    CHECK(close_to(f.vertices[9].pos[1], -20) && close_to(f.vertices[0].pos[1], -20));
+    // It goes up from there in its leap: it stays, now and where it was
+    f = make(11, 3.5f, 3, 1);
+    snap.apply(f, 10);
+    CHECK(close_to(f.vertices[3].pos[1], -20) && close_to(f.vertices[3].moved[1], 0));
+    // The same frame again, made another way: the same
+    f = make(11, 3.5f, 3, 1);
+    snap.apply(f, 10);
+    CHECK(close_to(f.vertices[3].pos[1], -20) && close_to(f.vertices[3].moved[1], 0));
+    // A gap that comes at once is closed little by little (0.8 a frame)
+    f = make(12, 0, 3.5f, 2);
+    snap.apply(f, 10);
+    CHECK(close_to(f.vertices[3].pos[1], -20 - 2.7f) && close_to(f.vertices[3].pos[1] - f.vertices[3].moved[1], -20));
+    // One that flies, and a game that does not ask: as the game has them
+    f = make(40, 13, 13, 0);
+    snap.apply(f, 10);
+    CHECK(close_to(f.vertices[3].pos[1], -7));
+    f = make(41, 3, 3, 0);
+    snap.apply(f, 0);
+    CHECK(close_to(f.vertices[3].pos[1], -17));
+    // (no jerk between a step and flying)
+    for (float gap = 0; gap < 14; gap += 0.1f) {
+        const float a = gap - GroundSnap::drop(gap, 0, 10), b = gap + 0.1f - GroundSnap::drop(gap + 0.1f, 0, 10);
+        CHECK(a >= -1e-4f && b >= a - 1e-4f && b - a < 0.2f);
+    }
+}
+
+// The sunlight of a game that painted its world's (r3d_sun_gains)
+static void test_painted_sun() {
+    R3DViewport w;
+    w.sun_intensity = 1, w.ambient = 0.85f, w.scroll_fog = 0.5f, w.fog_density = 0.0001f;
+    float sun, ambient;
+    CHECK(r3d_sun_gains(w, 0.4f, sun, ambient) == 0 && sun == 1 && ambient == 1);
+    CHECK(close_to(r3d_sun_gains(w, 0.4f, sun, ambient, 0, 0, 10, true, 1), 0.28f) && sun > 1.1f && ambient < 0.9f);
+    CHECK(r3d_sun_gains(w, 0.4f, sun, ambient, 0, 0, 10, true, 0) == 0);
+    Extras on;
+    on.sun = true;
+    Look look;
+    CHECK(!stands_sun(on, look));
+    look.painted_shadow = 0.5f;
+    CHECK(stands_sun(on, look));
+}
+
 int main() {
     test_sharp();
     test_model_shadows();
+    test_ground_snap();
+    test_painted_sun();
     test_empty();
     test_scene();
     test_shadows();

@@ -116,6 +116,11 @@ bool set_extra(Extras& extras, const std::string& id, int value);
 // engine tells the game it runs (set_touches_on, NicoHost::touches_on)
 uint32_t touches_of(const Extras& extras);
 
+// Whether a sun held to the camera is to stand in the world (frame_scene.h's
+// stand_sun): for its shadows, for the light thrown back, and for a stronger
+// sun on a world whose game painted its own light
+inline bool stands_sun(const Extras& on, const Look& look) { return on.shadows || on.bounced || (on.sun && look.painted_shadow > 0); }
+
 // Whether the sun's shadows are traced: then everything casts one, and the
 // dark patches a game draws in the place of a shadow (Material::DrawnShadow)
 // are left out

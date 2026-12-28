@@ -19,8 +19,9 @@ const uint PARTICLE_FIRE = 3u;   // an explosion's parts: r3d.frag's explosion()
 // pictures with an alpha of their own, alpha tested, not shiny; the cars'
 // glass is shiny and not alpha tested) are light, not things: they cast no
 // sun shadows (the dark discs they left on the ground and the barriers)
+// Nor does what the game says is light (CASTS_NO_SHADOW: a shot, a laser bolt)
 bool glow_sprite(uint flags) {
-    return (flags & (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA | SPECULAR)) == (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA);
+    return (flags & CASTS_NO_SHADOW) != 0u || (flags & (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA | SPECULAR)) == (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA);
 }
 
 vec4 decode(uint t, uint fmt) {

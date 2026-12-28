@@ -115,8 +115,8 @@ All in `NicoLook` (`src/video/look.h`, and the editor's Calibrate the effects):
   this one with those effects off.
 
 - **More extras a game may start with** (`NicoGame::extras`):
-  `NICO_EXTRAS_BLOOM` (Medium), `NICO_EXTRAS_SHADOWS`, `NICO_EXTRAS_OCCLUSION`
-  and `NICO_EXTRAS_SUN`, each alone, beside `NICO_EXTRAS_HAZE`.
+  `NICO_EXTRAS_BLOOM` (Medium), `NICO_EXTRAS_SHADOWS`, `NICO_EXTRAS_OCCLUSION`,
+  `NICO_EXTRAS_SUN` and `NICO_EXTRAS_HDR` (HDR lighting), each alone, beside `NICO_EXTRAS_HAZE`.
 
 A game that says it has places without daylight has the shadows it draws by
 itself (`NICO_MAT_DRAWN_SHADOW`) left out only where the sun's are cast. In one

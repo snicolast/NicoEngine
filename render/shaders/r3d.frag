@@ -818,8 +818,7 @@ void main() {
     // shadows; canopies and roofs high above would put whole scenes in the dark
     if (vp.fog_color.w < 0.0 && surface != SURFACE_UNCLIPPED_CASTER &&
         dot(view_pos, vp.sun.xyz) + vp.fog_color.x > vp.fog_color.y) discard;
-    if (vp.fog_color.w < 0.0 && glow_sprite(flags)) discard;   // (a camera flash casts no shadow)
-    if (vp.fog_color.w < 0.0 && (flags & CASTS_NO_SHADOW) != 0u) discard;   // (nor what gives off light: Material::CastsNoShadow)
+    if (vp.fog_color.w < 0.0 && glow_sprite(flags)) discard;   // (a camera flash casts no shadow, nor what gives off light: Material::CastsNoShadow)
 
     vec4 t = vec4(1.0);
     if ((flags & TEXTURED) != 0u) {
@@ -929,6 +928,7 @@ void main() {
     float s = 0.0;
     bool sunlit = false;      // the sun lights it: its shadows are looked for
     vec3 face = n;            // the way it faces for them
+    float sunny = -1.0;       // ... and for a stronger sun on it (SUN), the shadows apart
     float painted = -1.0;     // of a surface the game shaded by itself: how much it faces the sun (-1: not one that takes its shadows)
     vec2 sun_count = vec2(-1.0, 0.0);   // traced shadows: this pixel's two rays (sun_probe), -1 where there are none
     if ((flags & (LUMINOUS | RAIN)) == 0u) {
@@ -940,12 +940,14 @@ void main() {
         // on): its shade says how the world was painted, not what stands
         // between it and the sun. Where the game asks for it (world_look.y)
         // the sun's shadows fall on it too, by the way the polygon faces
-        if ((flags & FIXED_SHADE) != 0u && atm.world_look.y > 0.0 && sun_shadowed()) {
+        if ((flags & FIXED_SHADE) != 0u && atm.world_look.y > 0.0 && (sun_shadowed() || atm.sunlight.z > 0.0)) {
             vec3 across = cross(dpx, dpy);
             float size = length(across);
             if (size > 0.0) {
                 face = across * ((dot(across, view_pos) > 0.0 ? -1.0 : 1.0) / size);
-                painted = smoothstep(0.0, 0.2, dot(normalize(vp.sun.xyz), face));
+                float facing = dot(normalize(vp.sun.xyz), face);
+                if (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u) sunny = smoothstep(-0.1, 0.8, facing);
+                if (sun_shadowed()) painted = smoothstep(0.0, 0.2, facing);
                 sunlit = painted > 0.0;
             }
         }
@@ -976,7 +978,7 @@ void main() {
 #else
             float shade = sun_shadow(face);
 #endif
-            if (painted >= 0.0) painted *= shade;
+            if (painted >= 0.0) painted *= shade, sunny *= shade;
             else s *= shade;
             if (car_pixel) car_sun = shade;
         }
@@ -1001,8 +1003,18 @@ void main() {
         // slightly bluer ambient (light from the sky) for more contrast
         if (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u) {
             float w = atm.sunlight.z;
-            light = s * vp.sun.w * atm.sunlight.x * vec3(1.0, 1.0 - 0.05 * w, 1.0 - 0.14 * w) +
-                    ambient * atm.sunlight.y * vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w);
+            // (a surface the game shaded by itself has its light in its shade,
+            // sun and sky together, and is often as bright as it gets already:
+            // it takes more or less of it by the way it faces the sun. Under
+            // the sun's shadows, which darken its shade already, that is only
+            // cooler)
+            if (sunny >= 0.0) {
+                vec3 away = mix(vec3(1.0 - 0.34 * w, 1.0 - 0.28 * w, 1.0 - 0.18 * w), vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w),
+                                painted >= 0.0 ? clamp(atm.shadow.x, 0.0, 1.0) : 0.0);
+                light *= mix(away, vec3(1.0 + 0.50 * w, 1.0 + 0.40 * w, 1.0 + 0.22 * w), sunny);
+            } else
+                light = s * vp.sun.w * atm.sunlight.x * vec3(1.0, 1.0 - 0.05 * w, 1.0 - 0.14 * w) +
+                        ambient * atm.sunlight.y * vec3(1.0 - 0.06 * w, 1.0, 1.0 + 0.08 * w);
         }
         // (a surface the game shaded by itself, in the shade: by day alone,
         // the less daylight the game gives it, the less there is to take)

@@ -1,6 +1,7 @@
 #include "real3d_frame.h"
 
 #include "free_view.h"
+#include "ground_snap.h"
 #include "model_shadows.h"
 
 #include <algorithm>
@@ -10,7 +11,7 @@
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
-// The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow) are looked for
+// The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow, ground_snap) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -20,6 +21,7 @@ struct AdapterNoHook {};
 float side_rows(AdapterNoHook);
 void open_sky(AdapterNoHook, AdapterNoHook);
 bool model_shadow(AdapterNoHook);
+float ground_snap(AdapterNoHook);
 }   // namespace game
 
 namespace {
@@ -212,6 +214,18 @@ auto mark_model_shadows(const S& scene, const std::vector<std::vector<R3DInstanc
 template <class S>
 void mark_model_shadows(const S&, const std::vector<std::vector<R3DInstance>>&, Materials&, nico::Frame&, long) {}
 
+// What walks and drives set down on the ground (ground_snap.h), for a game
+// whose game_scene.h says how many of its units a metre is while it wants it
+// so (ground_snap; 0: left where the game puts it)
+template <class S>
+auto ground_snap_of(const S& scene, int) -> decltype(float(game::ground_snap(scene))) {
+    return game::ground_snap(scene);
+}
+template <class S>
+float ground_snap_of(const S&, long) {
+    return 0.0f;
+}
+
 // A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
 nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
     uint32_t from = std::min(r[0], count), to = std::min(r[1], count);
@@ -361,6 +375,8 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
             out.models.push_back(m);
         }
     }
+    static nico::GroundSnap ground;   // (one game to a program, its frames made one at a time)
+    ground.apply(out, ground_snap_of(scene, 0));
 }
 
 // The bands of the screen that go out to its sides, for a game whose

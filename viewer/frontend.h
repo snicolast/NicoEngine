@@ -18,21 +18,23 @@ namespace viewer {
 
 class Frontend {
 public:
-    enum class Screen { None, Splash, Main, Loading, Pause };
+    // Restart: over the paused game, once the other experience was chosen
+    enum class Screen { None, Splash, Main, Loading, Pause, Restart };
     enum class Key { Up, Down, Accept, Back };
     // What is asked of the program. Hurry: the splash to end now
-    enum class Does { Nothing, Hurry, Play, Resume, Options, MainMenu, Quit };
+    enum class Does { Nothing, Hurry, Play, Resume, Options, MainMenu, Restore, PcEdition, Restart, Quit };
 
     struct Entry {
         Does does;
         const char* name;
         const char* about;   // a line under it while it is the chosen one
+        bool minor = false;  // smaller, apart under the others
     };
 
     Screen screen() const { return screen_; }
     bool is_open() const { return screen_ != Screen::None; }
     // A screen of its own, the game not in sight behind it
-    bool covers() const { return is_open() && screen_ != Screen::Pause; }
+    bool covers() const { return is_open() && screen_ != Screen::Pause && screen_ != Screen::Restart; }
     void open(Screen screen) { screen_ = screen, row_ = 0; }
     void close() { screen_ = Screen::None; }
     // It opened by itself (a game over): what the player still presses for the
@@ -51,9 +53,13 @@ public:
                                           {Does::Options, "SETTINGS", "Picture, sound and controls"},
                                           {Does::MainMenu, "MAIN MENU", "This game ends"},
                                           {Does::Quit, "QUIT", "Close the game"}};
-        static constexpr Entry ARCADE_PAUSE[] = {PAUSE[0], PAUSE[1], PAUSE[3]};
+        static constexpr Entry ARCADE_PAUSE[] = {PAUSE[0], PAUSE[1], PAUSE[3],
+                                                 {Does::Restore, "RESTORE ORIGINAL", "The arcade's own picture, without what was changed", true},
+                                                 {Does::PcEdition, "BACK TO PC EDITION", "The main menu and the new graphics", true}};
+        static constexpr Entry RESTART[] = {{Does::Restart, "RESTART NOW", "This game ends"}, {Does::Nothing, "LATER", "This game goes on"}};
         if (screen_ == Screen::Main) return MAIN;
         if (screen_ == Screen::Pause) return arcade ? std::span<const Entry>(ARCADE_PAUSE) : std::span<const Entry>(PAUSE);
+        if (screen_ == Screen::Restart) return RESTART;
         return {};
     }
     int row() const { return row_; }
@@ -71,7 +77,7 @@ public:
         case Screen::Loading:   // (given up: the game goes on starting behind the menu)
             if (k == Key::Back && !arcade) open(Screen::Main);
             return Does::Nothing;
-        case Screen::Main: case Screen::Pause: break;
+        case Screen::Main: case Screen::Pause: case Screen::Restart: break;
         }
         switch (k) {
         case Key::Up: row_ = (row_ + rows - 1) % rows; break;
@@ -79,6 +85,7 @@ public:
         case Key::Accept: return take(row_);
         case Key::Back:   // (never the way out of the program)
             if (screen_ == Screen::Pause) return take(0);
+            if (screen_ == Screen::Restart) return take(1);
             break;
         }
         return Does::Nothing;
@@ -90,6 +97,8 @@ public:
         const Does does = entries()[size_t(row)].does;
         if (does == Does::Play) open(Screen::Loading);
         if (does == Does::Resume) close();
+        if (does == Does::PcEdition) open(Screen::Restart);
+        else if (screen_ == Screen::Restart && does == Does::Nothing) open(Screen::Pause);
         return does;
     }
     // Each picture: PLAY was chosen and the game has a picture now. The frontend is closed by then
@@ -109,7 +118,7 @@ public:
         if (p.pressed[nico::Pad::Up] || went[0]) key(Key::Up);
         if (p.pressed[nico::Pad::Down] || went[1]) key(Key::Down);
         if (p.pressed[p.nintendo ? nico::Pad::South : nico::Pad::East]) return key(Key::Back);
-        if (p.pressed[nico::Pad::Start] && screen_ == Screen::Pause) return key(Key::Back);
+        if (p.pressed[nico::Pad::Start] && !covers()) return key(Key::Back);
         if (p.pressed[p.nintendo ? nico::Pad::East : nico::Pad::South] || p.pressed[nico::Pad::Start]) return key(Key::Accept);
         return Does::Nothing;
     }

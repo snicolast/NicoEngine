@@ -424,6 +424,8 @@ void Viewer::draw_front(float dt) {
         const Pen p{ImGui::GetWindowDrawList(), vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y, std::min(vp->Size.y / 1080, vp->Size.x / 1440)};
         if (front_.screen() == Frontend::Screen::Splash) {
             draw_splash(p, dt);
+        } else if (front_.arcade && front_.screen() == Frontend::Screen::Loading && !menu_.is_open()) {
+            draw_arcade_start(p, dt);
         } else {
             if (front_.covers()) draw_backdrop(p, menu_.is_open());
             if (menu_.is_open()) draw_front_options(p, dt);
@@ -432,6 +434,21 @@ void Viewer::draw_front(float dt) {
     }
     ImGui::End();
     ImGui::PopStyleVar(3);
+}
+
+// The arcade original while it starts: a dark screen, as a cabinet's, with
+// none of the PC edition's menu; a ring that turns if it takes a while
+void Viewer::draw_arcade_start(const Pen& p, float dt) {
+    FrontArt& a = art_;
+    if (a.menu_of != Frontend::Screen::Loading) a.menu_of = Frontend::Screen::Loading, a.loading_t = 0;
+    a.loading_t += std::min(dt, 0.1f);
+    p.fill(0, 0, p.w, p.h, 0);
+    const float shows = std::clamp(a.loading_t - 0.8f, 0.0f, 1.0f), radius = p.U(18), from = a.loading_t * 6.2831853f;
+    if (shows <= 0) return;
+    const ImVec2 middle = p.at(p.w / 2, p.h / 2);
+    p.draw->AddCircle(middle, radius, IM_COL32(255, 255, 255, int(24 * shows)), 48, p.U(3));
+    p.draw->PathArcTo(middle, radius, from, from + 2.1f, 24);
+    p.draw->PathStroke(IM_COL32(255, 255, 255, int(110 * shows)), 0, p.U(3));
 }
 
 // In from black, to its end (the picture: a while), and out to black. As
@@ -568,7 +585,7 @@ float Viewer::front_prompt(const Pen& p, float x, float mid, std::initializer_li
 void Viewer::draw_front_menu(const Pen& p, float dt) {
     using Screen = Frontend::Screen;
     FrontArt& a = art_;
-    const bool pause = front_.screen() == Screen::Pause, loading = front_.screen() == Screen::Loading;
+    const bool pause = !front_.covers(), restart = front_.screen() == Screen::Restart, loading = front_.screen() == Screen::Loading;
     const Style gold{GOLD_TOP, GOLD_BOTTOM, EDGE, 5, 5};
     const float side = p.U(110), tx = p.w - side, column = p.U(720);
     if (pause) {   // (the game that stands still, darker, and more under the column)
@@ -607,7 +624,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         top += line_h;
     }
     if (pause) {
-        p.text(a.title, 64, "PAUSED", tx, y + p.U(24), 2, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
+        p.text(a.title, 64, !restart ? "PAUSED" : front_.arcade ? "ARCADE ORIGINAL" : "PC EDITION", tx, y + p.U(24), 2, {GOLD_TOP, GOLD_BOTTOM, EDGE, 3, 4});
         y += p.U(76);
     }
 
@@ -639,9 +656,10 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         return left * left * left * left * left * p.U(820);
     };
     float band_y = 0, band_h = 0, row_y[8] = {};
+    auto tall = [&](size_t i) { return p.U(entries[i].minor ? 50 : !pause && i == 0 ? 104 : 66); };
     for (size_t i = 0; i < entries.size(); i++) {
-        const bool big = !pause && i == 0;
-        const float h = p.U(big ? 104 : 66);
+        const float h = tall(i);
+        if (entries[i].minor && !entries[i - 1].minor) y += p.U(26);
         float& open = a.about_open[i];
         const float target = int(i) == chosen ? 1.0f : 0.0f;
         open = anew ? target : open + (target - open) * (1 - std::exp(-dt * 16));
@@ -663,8 +681,8 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     const ImVec2 moved = ImGui::GetIO().MouseDelta;
     int taken = -1;
     for (size_t i = 0; i < entries.size(); i++) {
-        const bool is = int(i) == chosen, big = !pause && i == 0;
-        const float h = p.U(big ? 104 : 66), mid = row_y[i] + h / 2, px = big ? 92.0f : 50.0f, ex = tx + coming(int(i));
+        const bool is = int(i) == chosen;
+        const float h = tall(i), mid = row_y[i] + h / 2, px = entries[i].minor ? 34.0f : !pause && i == 0 ? 92.0f : 50.0f, ex = tx + coming(int(i));
         const float wide = p.text(a.title, px, entries[i].name, ex, mid, 2,
                                   is ? Style{WHITE_TOP, WHITE_BOTTOM, INK, 2, 3} : Style{PALE_TOP, PALE_BOTTOM, INK, 2, 3, 0.95f});
         if (is && !loading && std::fabs(a.band_y - band_y) < 1) p.arrow(ex - wide - p.U(28), mid, p.U(22), Pen::To::Right, POINTER, 0.95f);
@@ -700,7 +718,7 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
     }
     float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
     if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
-    if (pause || (loading && !front_.arcade)) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause ? "RESUME" : "BACK", front_by_pad_);
+    if (pause || loading) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause && !restart ? "RESUME" : "BACK", front_by_pad_);
     if (constexpr float DARK = 0.8f; a.dark_t >= 0 && a.dark_t < DARK) p.fill(0, 0, p.w, p.h, 0, 1 - a.dark_t / DARK);
     if (a.menu_leaves && a.menu_t >= OUT_EACH * float(entries.size() - 1) + OUT_LASTS) toggle_menu(front_by_pad_);
     else if (taken >= 0) front_does(front_.take(taken));

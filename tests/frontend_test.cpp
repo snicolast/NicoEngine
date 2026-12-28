@@ -101,7 +101,10 @@ static void test_arcade() {
     CHECK(f.key(Key::Back) == Does::Nothing && f.screen() == Screen::Loading);
     CHECK(f.loaded(true) && !f.is_open());
     f.open(Screen::Pause);
-    CHECK(f.entries().size() == 3 && f.take(1) == Does::Options && f.take(2) == Does::Quit);
+    CHECK(f.entries().size() == 5 && f.take(1) == Does::Options && f.take(2) == Does::Quit && f.take(3) == Does::Restore);
+    // ... back to the PC edition: now, or later (Back too), the game still there
+    CHECK(f.take(4) == Does::PcEdition && f.screen() == Screen::Restart && !f.covers() && f.entries().size() == 2 && f.row() == 0);
+    CHECK(f.key(Key::Accept) == Does::Restart && f.key(Key::Back) == Does::Nothing && f.screen() == Screen::Pause);
     f.arcade = false;
     CHECK(f.entries().size() == 4 && f.take(2) == Does::MainMenu);
 

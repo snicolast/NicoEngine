@@ -812,7 +812,14 @@ void Viewer::front_does(viewer::Frontend::Does does) {
         break;
     case Does::Resume: session_.under_menu(false), front_let_go_ = true; break;
     case Does::Options: art_.menu_leaves = true, art_.menu_t = 0; break;   // (they open once the entries are out: draw_front_menu)
-    case Does::MainMenu: start_again(); break;
+    case Does::MainMenu: case Does::Restart: start_again(); break;
+    case Does::Restore:   // (its picture's settings alone: the sound, the controls and the guns are both experiences')
+        for (const nico::Setting& s : own_settings())
+            if (!s.fixed && viewer::of_the_look(s.id) && s.value != s.initial) set_own(s.id, s.initial), keep(s.id, s.initial);
+        break;
+    case Does::PcEdition:   // (the way back from the arcade original, which has no main menu)
+        set_own("experience", int(viewer::Experience::Pc)), keep("experience", int(viewer::Experience::Pc));
+        break;
     case Does::Quit: PostMessageA(presenter_.hwnd(), WM_CLOSE, 0, 0); break;
     }
 }
@@ -905,6 +912,12 @@ void Viewer::menu_done() {
         }
     // (the other experience: its own values, on the page they were changed from, the first)
     if (experience_ != was && menu_.is_open()) fill_menu();
+    // (from a game that goes, once the options close: to start again in it, or later. Changed back: nothing to ask)
+    if (experience_ != was && front_.screen() == viewer::Frontend::Screen::Pause) asks_restart_ = !asks_restart_;
+    if (asks_restart_ && !menu_.is_open()) {
+        asks_restart_ = false;
+        if (front_.screen() == viewer::Frontend::Screen::Pause) front_.open(viewer::Frontend::Screen::Restart);
+    }
     // (it has no main menu to go back to)
     if (front_.arcade && !menu_.is_open() && front_.screen() == viewer::Frontend::Screen::Main) front_.open(viewer::Frontend::Screen::Loading);
     if (!in_menus()) session_.under_menu(false), front_let_go_ = true;

@@ -58,7 +58,8 @@ black patches hid and a cast shadow shows. One that defines
 gives the world's units in a metre while it wants it so, 0 otherwise (LAM:
 with the sun's shadows on, never in the arcade's picture). What touches goes
 down together, by the gap to the highest ground under it, up to 45 cm; from
-there to 1.2 m less and less, and past that it flies
+there to 1.2 m less and less, and past that it flies, until it has landed. A
+machine whose lowest point is a turning blade is left where it is
 (`frame/ground_snap.h`). The game's own hit tests do not move
 
 ## Motion Smooth

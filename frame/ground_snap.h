@@ -50,13 +50,14 @@ public:
         if (things_.empty()) return;
         find_ground(f, metre);
         for (Thing& t : things_) {
-            t.down[0] = t.down[1] = t.hi[1] - t.lo[1] < 7 * metre ? drop(t.low, t.ground, metre) : 0;
             const Thing* same = nullptr;
             float nearest = 1.5f * metre;
             for (const Thing& o : last_) {
                 const float d = std::hypot(o.at[0] - t.was[0], o.at[1] - t.was[1], o.at[2] - t.was[2]);
                 if (d < nearest) nearest = d, same = &o;
             }
+            tell_flight(t, same, metre);
+            t.down[0] = t.down[1] = !t.flies && t.hi[1] - t.lo[1] < 7 * metre ? drop(t.low, t.ground, metre) : 0;
             if (!same) continue;
             const float most = 0.08f * metre * frames_;
             t.down[1] = same->down[0];
@@ -93,6 +94,8 @@ public:
         float low, ground;      // its lowest point, and the ground under it
         float down[2];          // how far it is set down, now and in the frame before
         float count;
+        bool flies;             // it came from the air, and has not landed
+        int rests;              // how long it has looked landed
     };
     const std::vector<Thing>& things() const { return things_; }
 
@@ -108,6 +111,24 @@ private:
         return v.material < f.materials.size() && f.materials[v.material].is(what);
     }
     static float along(const float* p, const float* axis) { return p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2]; }
+
+    // Whether a thing flies: once it is seen well over the ground it does,
+    // until it stands on it for a moment, or keeps to a small gap over it as a
+    // car does. A machine that hovers low has no feet: its lowest point is a
+    // blade of its rotor, elsewhere each frame, and following it shook the
+    // whole machine. So does what turns over itself (a wheel that rolls down)
+    static void tell_flight(Thing& t, const Thing* before, float metre) {
+        t.flies = before && before->flies, t.rests = before ? before->rests : 0;
+        const float gap = t.low - t.ground;
+        const bool known = t.ground > NOWHERE;
+        const bool blade = before && std::fabs((t.at[1] - t.low) - (before->at[1] - before->low)) > 0.3f * metre;
+        if (blade || (known && gap >= 1.2f * metre)) t.flies = true, t.rests = 0;
+        else if (!known) return;
+        else if (gap <= 0.1f * metre) t.rests += 5;
+        else if (gap < 0.45f * metre && before && std::fabs(gap - (before->low - before->ground)) < 0.02f * metre) t.rests += 1;
+        else t.rests = 0;
+        if (t.rests >= 15) t.flies = false, t.rests = 15;
+    }
 
     // The models that move, joined where their boxes touch
     void find_things(const Frame& f, const View& world, float metre) {
@@ -185,7 +206,7 @@ private:
             uint32_t& at = index_[top(i)];
             if (at == NO_INDEX) {
                 at = uint32_t(things_.size());
-                things_.push_back({{p.lo[0], p.lo[1], p.lo[2]}, {p.hi[0], p.hi[1], p.hi[2]}, {}, {}, p.lo[1], 2 * NOWHERE, {}, 0});
+                things_.push_back({{p.lo[0], p.lo[1], p.lo[2]}, {p.hi[0], p.hi[1], p.hi[2]}, {}, {}, p.lo[1], 2 * NOWHERE, {}, 0, false, 0});
             }
             Thing& t = things_[p.thing = at];
             t.count += 1;

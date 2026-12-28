@@ -69,7 +69,9 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_hdr_tone(l.hdr_knee, l.hdr_least);
     r3d_.set_sky_glow(l.sky_glow);
     r3d_.set_contrast(l.contrast);
+    r3d_.set_metre(l.metre);
     r3d_.set_shadow_look(l.shadow_depth, l.shadow_range, l.shadow_indoors);
+    r3d_.set_painted_shadows(l.painted_shadow, l.shadow_daylight);
     r3d_.set_occlusion_look(l.ao_radius, l.ao_low, l.ao_high, l.ao_traced, l.ao_actors);
     r3d_.set_occlusion_reach(l.ao_share, l.ao_most, l.ao_traced_cap, l.ao_with_world);
     r3d_.set_relief(l.relief, l.relief_reach);
@@ -105,6 +107,8 @@ void Renderer::set_extras(const Extras& extras, const Look& look) {
     r3d_.set_sharpen(l.sharpen);
     r3d_.set_smooth_2d(l.smooth_2d);
     r3d_.set_fxaa(l.fxaa);
+    // (the frame on screen too: a player who turns the shadows on in the pause menu)
+    if (stand_sun(scene_, look_, extras_.shadows || extras_.bounced)) r3d_.set_scene(&scene_);
 }
 
 void Renderer::add_images(std::vector<Image>&& images) {
@@ -139,6 +143,7 @@ void Renderer::shutdown() {
 void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
     frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()));
+    stand_sun(scene_, look_, extras_.shadows || extras_.bounced);
     r3d_.set_scene(&scene_);
     int splits[3], rows[3];
     r3d_.set_hud_band(bands_to_splits(frame, splits, rows) || !scene_.hud_bands.empty());

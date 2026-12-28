@@ -20,11 +20,11 @@
 // for the cut-out triangles, the acceleration structure and the cut-outs
 layout(set = 1, binding = 0) uniform usampler2D texture_ram;
 layout(set = 1, binding = 1) uniform sampler2D replacements[];
-#define RT_SET 1
-#include "raytrace.glsl"
 #define ATMOSPHERE_SET 1
 #define ATMOSPHERE_BINDING 2
 #include "atmosphere.glsl"
+#define RT_SET 1
+#include "raytrace.glsl"   // (its rays' lengths: atm.world_look)
 
 // Global illumination (not in the original; GLOBAL ILLUMINATION): the sun's
 // light bounced once off the world onto this point. A few rays over the

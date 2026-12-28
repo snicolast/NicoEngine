@@ -237,6 +237,15 @@ public:
     void set_shadow_look(float depth, float range, float indoors) {
         shadow_depth_ = depth, shadow_range_ = range, shadow_indoors_ = indoors;
     }
+    // ... on the surfaces the game shaded by itself (R3D_FIXED_SHADE): how
+    // much of their light a shadow takes (0: it does not fall on them); and
+    // the ambient light under which a world is taken for one without daylight
+    // (a cave, a hall, night), where the sun casts none (0: it always does)
+    void set_painted_shadows(float share, float daylight) { painted_shadow_ = share, shadow_daylight_ = daylight; }
+    // The world's units in a metre: the renderer's own distances (how far the
+    // sun's rays go, how high a caster may stand, how soft a particle's edge
+    // is) are metres
+    void set_metre(float units) { metre_ = units; }
     // Ambient occlusion as the game is calibrated: its radius in view units
     // (0: by the size of the world, and gentler in a small one); the heights
     // above the ground between which it fades out (high 0: at no height); and
@@ -477,6 +486,8 @@ private:
     float sky_glow_ = 0.2f;
     float contrast_ = 0.22f;
     float shadow_depth_ = 1, shadow_range_ = 100, shadow_indoors_ = 120;
+    float painted_shadow_ = 0, shadow_daylight_ = 0;   // set_painted_shadows
+    float metre_ = 1;   // set_metre
     float ao_look_radius_ = 0, ao_look_low_ = 0, ao_look_high_ = 0, ao_look_traced_ = 1.3f;
     bool ao_look_actors_ = false;
     float ao_share_ = 0.01f, ao_most_ = 6.0f;

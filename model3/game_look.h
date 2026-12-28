@@ -42,6 +42,14 @@ constexpr float HAZE_SKY = nico::Look{}.haze_sky;
 constexpr float HAZE_BACKDROP = nico::Look{}.haze_backdrop;
 constexpr float HAZE_LOW = nico::Look{}.haze_low;
 constexpr bool SMOOTH_2D = nico::Look{}.smooth_2d;
+constexpr float METRE = nico::Look{}.metre;
+constexpr float PAINTED_SHADOW = nico::Look{}.painted_shadow;
+constexpr float SHADOW_DAYLIGHT = nico::Look{}.shadow_daylight;
+constexpr float SUN_HELD_X = nico::Look{}.sun_held[0];
+constexpr float SUN_HELD_Y = nico::Look{}.sun_held[1];
+constexpr float SUN_HELD_Z = nico::Look{}.sun_held[2];
+constexpr float SUN_ROUND = nico::Look{}.sun_round;
+constexpr float SUN_HEIGHT = nico::Look{}.sun_height;
 }   // namespace look_missing
 namespace look::as_read {
 using namespace look_missing;
@@ -76,6 +84,14 @@ constexpr float haze_sky = HAZE_SKY;
 constexpr float haze_backdrop = HAZE_BACKDROP;
 constexpr float haze_low = HAZE_LOW;
 constexpr bool smooth_2d = SMOOTH_2D;
+constexpr float metre = METRE;
+constexpr float painted_shadow = PAINTED_SHADOW;
+constexpr float shadow_daylight = SHADOW_DAYLIGHT;
+constexpr float sun_held_x = SUN_HELD_X;
+constexpr float sun_held_y = SUN_HELD_Y;
+constexpr float sun_held_z = SUN_HELD_Z;
+constexpr float sun_round = SUN_ROUND;
+constexpr float sun_height = SUN_HEIGHT;
 }   // namespace look::as_read
 inline nico::Look game_look() {
     nico::Look l;
@@ -111,6 +127,14 @@ inline nico::Look game_look() {
     l.haze_backdrop = look::as_read::haze_backdrop;
     l.haze_low = look::as_read::haze_low;
     l.smooth_2d = look::as_read::smooth_2d;
+    l.metre = look::as_read::metre;
+    l.painted_shadow = look::as_read::painted_shadow;
+    l.shadow_daylight = look::as_read::shadow_daylight;
+    l.sun_held[0] = look::as_read::sun_held_x;
+    l.sun_held[1] = look::as_read::sun_held_y;
+    l.sun_held[2] = look::as_read::sun_held_z;
+    l.sun_round = look::as_read::sun_round;
+    l.sun_height = look::as_read::sun_height;
     return l;
 }
 #else

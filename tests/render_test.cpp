@@ -160,6 +160,20 @@ static void test_scene() {
     CHECK(g.priority == 3 && g.x == 16 && g.y == 300 && g.w == 96 && g.h == 64 && g.opaque_first == 9 && g.opaque_count == 6);
     CHECK(g.trans_count == 0 && g.sun_intensity == 0 && g.fog_density == 0 && g.spot_radius[0] == 1 && g.proj[0] == 1 && g.proj[5] == -1);
 
+    {   // A sun held to the camera stands in the world while its shadows are on, and goes back
+        Look held;
+        for (int k = 0; k < 3; k++) held.sun_held[k] = view.light[k];
+        held.sun_round = 90, held.sun_height = 0;   // along the world's z
+        R3DScene t;
+        frame_to_scene(f, t);
+        CHECK(!stand_sun(t, Look{}, true) && !stand_sun(t, held, false) && memcmp(t.viewports[0].sun, view.light, 12) == 0);
+        CHECK(stand_sun(t, held, true) && !stand_sun(t, held, true) && memcmp(t.viewports[1].sun, s.viewports[1].sun, 12) == 0);
+        for (int k = 0; k < 3; k++) CHECK(std::fabs(t.viewports[0].sun[k] - view.world_axes[6 + k]) < 1e-3f);
+        CHECK(stand_sun(t, held, false) && memcmp(t.viewports[0].sun, view.light, 12) == 0);
+        held.sun_held[0] = 1, held.sun_held[1] = held.sun_held[2] = 0;   // (another light of the game's: left as it is)
+        CHECK(!stand_sun(t, held, true));
+    }
+
     // Only the world's own view is the world: what moves with it, or is
     // behind it, is drawn as any other view
     for (View::Role role : {View::Role::WithWorld, View::Role::Backdrop}) {
@@ -418,6 +432,14 @@ static void test_extras() {
               levels_of(none).haze_backdrop == 0 && levels_of(none).haze_low == 0);   // (as it was before a game could say)
         CHECK(levels_of(none, soft).haze_most == 0.5f && levels_of(none, soft).haze_reach == 0.05f && levels_of(none, soft).haze_backdrop == 0.35f && levels_of(none, soft).haze_low == 0.9f && levels_of(none, soft).haze == 0);
         CHECK(levels_of(sun).sun == 1 && levels_of(sun, soft).sun == 0.4f && levels_of(none, soft).sun == 0);
+        // (the size of its world: what a distance may be goes with it)
+        Look big = soft;
+        big.metre = 10, big.shadow_range = 3000, big.ao_radius = 120, big.painted_shadow = 0.35f, big.shadow_daylight = 0.45f;
+        CHECK(levels_of(none, big).metre == 10 && levels_of(none, big).shadow_range == 3000 && levels_of(none, big).ao_radius == 120 &&
+              levels_of(none, big).painted_shadow == 0.35f && levels_of(none, big).shadow_daylight == 0.45f);
+        big.metre = 1;
+        CHECK(levels_of(none, big).shadow_range == 1000 && levels_of(none, big).ao_radius == 50);
+        CHECK(levels_of(none).metre == 1 && levels_of(none).painted_shadow == 0 && levels_of(none).shadow_daylight == 0);
         // (how bright the game draws its self-lit polygons: whatever is on)
         CHECK(levels_of(none).self_lit == 1 && levels_of(none, soft).self_lit == 1.5f && levels_of(sun, soft).self_lit == 1.5f);
         // (and its contrast curve: Sega Rally 2's where a game has no look.h)

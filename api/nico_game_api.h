@@ -40,7 +40,9 @@
  * distance haze (NicoLook), version 18 how much of it stays by the horizon
  * (NicoLook::haze_low), version 19 whether its 2D starts smoothed or as the
  * board drew it (NicoLook::smooth_2d), version 20 a game begun by the main
- * menu's PLAY (NicoGame::begin_game, in_game). A game says the version it
+ * menu's PLAY (NicoGame::begin_game, in_game), version 21 the size of its
+ * world and the sun's shadows of a game that painted its own (NicoLook:
+ * metre, painted_shadow, shadow_daylight, sun_held). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -54,7 +56,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 20
+#define NICO_GAME_API_VERSION 21
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -611,6 +613,9 @@ typedef struct NicoLook {
     float haze_low;
     /* From version 19 (likewise) */
     int32_t smooth_2d;
+    /* From version 21 (likewise) */
+    float metre, painted_shadow, shadow_daylight;
+    float sun_held[3], sun_round, sun_height;
 } NicoLook;
 
 /* A thing the game places in its world by itself, from a table of its own

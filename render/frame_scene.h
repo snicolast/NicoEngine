@@ -12,6 +12,7 @@
 #include "nico_frame.h"
 #include "r3d_scene.h"
 #include "screen_2d.h"
+#include "source.h"
 
 namespace nico {
 
@@ -30,6 +31,13 @@ namespace nico {
 // the sun's shadows, traced or not.
 // A still picture: nothing is in between two frames
 void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true);
+
+// The sun of a game that holds it to the camera (Look::sun_held) put where
+// it stands in the world (on), or back as the game gives it: the world's
+// views, and those with its camera, whose light is that one. The sun's
+// shadows need one that stays: turning with the camera they would sweep the
+// ground. Whether a light changed
+bool stand_sun(R3DScene& scene, const Look& look, bool on);
 
 // The frame's bands (Frame::bands) as the renderer's shader takes them
 // (compose.frag): three bands of rows, and the columns where each parts, 0

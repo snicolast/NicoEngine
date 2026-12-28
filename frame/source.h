@@ -150,6 +150,26 @@ struct Look {
     // HUD and pictures with their edges redrawn smooth (xBR), or, false, in
     // the square pixels the board drew
     bool smooth_2d = true;
+    // The world's units in a metre: the renderer's own distances (how far the
+    // sun's rays go, how high above the ground a caster may stand, how soft a
+    // particle's edge is) are metres
+    float metre = 1.0f;
+    // Sun shadows on the surfaces the game shaded by itself (Material::
+    // OwnShade): how much of their light a shadow takes, as does facing away
+    // from the sun (0: none falls on them; a game that painted the light of
+    // most of its world has hardly any shadow otherwise)
+    float painted_shadow = 0.0f;
+    // ... and none in a world whose ambient light is under this, taken for a
+    // place without daylight (a cave, a hall, night), which its roof would
+    // shade whole (0: in every one)
+    float shadow_daylight = 0.0f;
+    // A game whose sun is held to the camera, turning with it: that light
+    // (its direction in the view: right, up, back; all 0: none is), and where
+    // the sun stands in the world in its place while the sun's shadows or its
+    // bounced light are on: degrees round from the world's x to its z, and
+    // above the ground. Its other lights stay as the game has them
+    float sun_held[3] = {0, 0, 0};
+    float sun_round = 0.0f, sun_height = 45.0f;
     bool operator==(const Look&) const = default;
 };
 

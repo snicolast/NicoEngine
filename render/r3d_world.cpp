@@ -48,7 +48,7 @@ void R3DRenderer::record_sky_fields(const Frame& f) {
 void R3DRenderer::record_ray_tracing(const Frame& f) {
     if (!rt_frame_ || !rt_world_) return;
     // the high level too: the cars' reflections (r3d.frag) see the canopies and roofs
-    rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f, true, actors_solid_);
+    rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f * metre_, true, actors_solid_);
     // Things fixed about the camera that shade one another (R3DScene::casters:
     // a cockpit): where their casters stand in this image
     float fixed_m[12];
@@ -117,7 +117,7 @@ void R3DRenderer::record_shadows(const Frame& f) {
             // Shadow pass marker, and only casters up to this height above the ground
             for (int i = 0; i < 3; i++) pc.sun[i] = shadow_up_[i];
             pc.fog_color[0] = shadow_height_;
-            pc.fog_color[1] = 35.0f;
+            pc.fog_color[1] = 35.0f * metre_;
             pc.fog_color[3] = -1.0f;
             vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                sizeof(pc), &pc);

@@ -92,7 +92,8 @@ struct R3DViewport {
     // small viewport of a HUD): -1 the left, 1 the right, 0 it keeps its place
     int side = 0;
     float proj[16];                          // column-major, Vulkan clip space, reverse Z
-    float sun[3] = {0, 0, 0};
+    float sun[3] = {0, 0, 0};                // (as drawn: another in the place of one held to the camera, frame_scene.h stand_sun)
+    float sun_given[3] = {0, 0, 0};          // ... and as the game gives it
     float sun_intensity = 0, ambient = 0;
     float fog_color[3] = {0, 0, 0};
     float fog_density = 0, fog_start = 0, fog_ambient = 0;

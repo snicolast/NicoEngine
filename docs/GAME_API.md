@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 20: what a game gives, which game gives it today, and how each piece
+version 21: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,30 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 21 adds: the size of a world, and a sun for a painted one
+
+All in `NicoLook` (`src/video/look.h`, and the editor's Calibrate the effects):
+
+- **The world's units in a metre** (`metre`; `METRE`): the renderer's own
+  distances (how far the sun's rays go, how high above the ground a caster may
+  stand, how soft a particle's edge is, how far the bounced light reaches, what
+  jump of the camera is a cut) were those of worlds of a unit to the metre.
+  The most `shadow_range`, `ao_radius` and the like may be goes with it.
+- **Sun shadows on painted surfaces** (`painted_shadow`; `PAINTED_SHADOW`):
+  they fell only on what the game lights by its sun. A game that shaded most
+  of its world by itself (`NICO_MAT_OWN_SHADE`) says how much of the light a
+  shadow takes there; what faces away from the sun is in its own shade.
+- **Shadows by daylight alone** (`shadow_daylight`; `SHADOW_DAYLIGHT`): none
+  where the game's ambient light is under this, a place under a roof that
+  would be in the shade whole.
+- **A sun that stays** (`sun_held`, `sun_round`, `sun_height`;
+  `SUN_HELD_X`...): a game that holds its sun to the camera gives that light,
+  and where the sun stands in the world in its place while the sun's shadows
+  or its bounced light are on. Its other lights stay as they are, and so does
+  this one with those effects off.
+
+A game of an older version, or without them, as before.
 
 ## What version 20 adds: PLAY begins a game
 

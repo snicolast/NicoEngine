@@ -39,7 +39,7 @@ void R3DRenderer::refresh_pose(const R3DViewport* w) {
         const WorldPose &a = pose_prev_, &b = pose_now_;
         auto dot = [](const float* p, const float* q) { return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; };
         float d[3] = {b.camera[0] - a.camera[0], b.camera[1] - a.camera[1], b.camera[2] - a.camera[2]};
-        pose_cut_ = !a.valid || !b.valid || dot(d, d) > 10.0f * 10.0f || dot(a.axes + 6, b.axes + 6) < 0.9f ||
+        pose_cut_ = !a.valid || !b.valid || dot(d, d) > 10.0f * 10.0f * metre_ * metre_ || dot(a.axes + 6, b.axes + 6) < 0.9f ||
                     dot(a.axes + 3, b.axes + 3) < 0.9f;
     }
 }
@@ -394,7 +394,11 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         // (not indoors: a small world under a roof has no sun. How small is
         // the game's, set_shadow_look: 0, none is)
         bool indoors = w->scenery_far > 0 && w->scenery_far < shadow_indoors_ && !w->space;
-        shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors;
+        // (nor where the game's ambient light is that of a place without
+        // daylight, set_painted_shadows: all its roof would shade; fading, for a
+        // light that comes and goes)
+        const float daylight = shadow_daylight_ > 0 ? std::clamp((w_ambient - shadow_daylight_) * 10.0f, 0.0f, 1.0f) : 1.0f;
+        shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors && daylight > 0;
         if (shadow_frame_) {
             const float* L = u.sun;   // towards the sun (view space)
             float sun_up[3] = {0, 1, 0};   // any axis not parallel to the sun
@@ -422,7 +426,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             float size = std::max(hi[0] - lo[0], hi[1] - lo[1]);
             float texel = size / float(shadow_map_.w);
             float cx = std::floor((lo[0] + hi[0]) * 0.5f / texel) * texel, cy = std::floor((lo[1] + hi[1]) * 0.5f / texel) * texel;
-            float zmin = lo[2], zmax = hi[2] + 400.0f, zr = zmax - zmin;
+            float zmin = lo[2], zmax = hi[2] + 400.0f * metre_, zr = zmax - zmin;
             float* m = shadow_matrix_;   // column-major
             for (int i = 0; i < 3; i++) {
                 m[i * 4 + 0] = X[i] * 2.0f / size;
@@ -442,7 +446,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
             static const float depth_tried = nico::env("NICO_SHADOW_DEPTH") ? float(atof(nico::env("NICO_SHADOW_DEPTH"))) : -1.0f;
             const float depth = depth_tried >= 0 ? depth_tried : shadow_depth_;
             // (fainter under the weather's clouds)
-            u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth * (1.0f + (std::min(weather_.sun, 1.0f) - 1.0f) * outdoor_);
+            u.shadow[0] = std::min(shadow_strength_, 1.0f) * depth * daylight * (1.0f + (std::min(weather_.sun, 1.0f) - 1.0f) * outdoor_);
             u.shadow[1] = 1.0f / float(shadow_map_.w);
             u.shadow[2] = 2.5f * texel;   // normal offset
             u.shadow[3] = 1.5f * texel / zr;   // depth bias
@@ -472,7 +476,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         // (2: what lies on the surface behind it, as the tyre tracks on the
         // sand, is not softened, r3d.frag)
         u.soft[0] = soft_particles_ ? 2.0f : 0.0f;
-        u.soft[1] = 2.0f;
+        u.soft[1] = 2.0f * metre_;
         // The dust's own motion vectors where it is dense, from 30% to 50% opacity (r3d.frag)
         u.dust_mv[0] = 1.0f;
         u.dust_mv[1] = 0.3f;
@@ -663,6 +667,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     // Surface relief: detail only where it can be seen (it costs two more texture reads)
     u.relief[0] = relief_;
     u.relief[1] = relief_reach_;
+    u.world_look[0] = metre_, u.world_look[1] = painted_shadow_;
     // The fixed things' own shadows and occlusion: with the traced sun
     // shadows, and with the traced occlusion as strong as the world's
     const bool fixed_casters = rt_frame_ && scene_ && scene_->casters && !scene_->casters->empty();
@@ -754,7 +759,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
 // bounced light alone)
 R3DRenderer::GiTune R3DRenderer::gi_tune() const {
     static const char* env = nico::env("NICO_GI");
-    GiTune t{1.0f, 2.0f, 30.0f};
+    GiTune t{1.0f, 2.0f, 30.0f * metre_};
     if (env) sscanf(env, "%f,%f,%f", &t.strength, &t.rays, &t.reach);
     return t;
 }

@@ -533,6 +533,15 @@ void Viewer::draw_look() {
     ImGui::TextWrapped("How strong each effect is for %s when a player turns it on. Players only turn them on or off, in the game's own menu.",
                        game_ ? game_->name : "the game");
     ImGui::Separator();
+    auto share = [&](const char* label, float& value, float least, float most) {
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+        if (ImGui::SliderFloat(label, &value, least, most, "%.2f")) scene_dirty_ = true;
+    };
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+    if (ImGui::SliderFloat("Units in a metre", &look_.metre, 0.1f, 100.0f, "%.1f", ImGuiSliderFlags_Logarithmic)) scene_dirty_ = true;
+    ImGui::TextDisabled("The size of the game's world: how far the effects reach, and these sliders with them");
+    const float metre = std::max(look_.metre, 1.0f);
+    ImGui::Separator();
     float sun = look_.sun;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4);
     if (ImGui::SliderFloat("Sun", &sun, 0.0f, 1.0f, "%.2f")) look_.sun = sun, scene_dirty_ = true;
@@ -567,21 +576,31 @@ void Viewer::draw_look() {
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Shadow depth", &shadow_depth, 0.0f, 1.0f, "%.2f")) look_.shadow_depth = shadow_depth, scene_dirty_ = true;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat("Shadow reach", &shadow_range, 50.0f, 400.0f, "%.0f")) look_.shadow_range = shadow_range, scene_dirty_ = true;
+    if (ImGui::SliderFloat("Shadow reach", &shadow_range, 50.0f, 400.0f * metre, "%.0f")) look_.shadow_range = shadow_range, scene_dirty_ = true;
     ImGui::TextDisabled("How much of the sun a shadow cuts (1: all of it), and how far ahead they are drawn: farther is coarser");
     float shadow_indoors = look_.shadow_indoors;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat("Shadows indoors under", &shadow_indoors, 0.0f, 300.0f, shadow_indoors > 0 ? "%.0f" : "never"))
+    if (ImGui::SliderFloat("Shadows indoors under", &shadow_indoors, 0.0f, 300.0f * metre, shadow_indoors > 0 ? "%.0f" : "never"))
         look_.shadow_indoors = shadow_indoors, scene_dirty_ = true;
     ImGui::TextDisabled("A world smaller than this is taken to be indoors and gets no sun shadows");
+    share("Shadows on painted surfaces", look_.painted_shadow, 0.0f, 1.0f);
+    share("Shadows need daylight of", look_.shadow_daylight, 0.0f, 1.0f);
+    ImGui::TextDisabled("How much light a shadow takes off what the game shaded by itself; none where its ambient light is under this");
+    if (look_.sun_held[0] != 0 || look_.sun_held[1] != 0 || look_.sun_held[2] != 0) {
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+        if (ImGui::SliderFloat("Sun round the world", &look_.sun_round, 0.0f, 360.0f, "%.0f")) scene_dirty_ = true;
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
+        if (ImGui::SliderFloat("Sun height", &look_.sun_height, 5.0f, 90.0f, "%.0f")) scene_dirty_ = true;
+        ImGui::TextDisabled("Where it stands with the sun's shadows on, in degrees: this game holds its own to the camera");
+    }
     if (!extras_.shadows) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Sun shadows are off in the Options (Effects): turn them on to see it");
     ImGui::Separator();
     float ao_radius = look_.ao_radius, ao_heights[2] = {look_.ao_low, look_.ao_high}, ao_traced = look_.ao_traced;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat("Occlusion radius", &ao_radius, 0.0f, 20.0f, ao_radius > 0 ? "%.1f" : "by the world's size"))
+    if (ImGui::SliderFloat("Occlusion radius", &ao_radius, 0.0f, 20.0f * metre, ao_radius > 0 ? "%.1f" : "by the world's size"))
         look_.ao_radius = ao_radius, scene_dirty_ = true;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat2("Occlusion up to", ao_heights, 0.0f, 100.0f, "%.0f")) {
+    if (ImGui::SliderFloat2("Occlusion up to", ao_heights, 0.0f, 100.0f * metre, "%.0f")) {
         look_.ao_high = ao_heights[1], look_.ao_low = std::min(ao_heights[0], ao_heights[1]);
         scene_dirty_ = true;
     }
@@ -593,7 +612,7 @@ void Viewer::draw_look() {
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
     if (ImGui::SliderFloat("Occlusion share of the world", &ao_share, 0.1f, 10.0f, "%.1f%%")) look_.ao_share = ao_share / 100.0f, scene_dirty_ = true;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat("Occlusion reach at most", &ao_most, 1.5f, 20.0f, "%.1f")) look_.ao_most = ao_most, scene_dirty_ = true;
+    if (ImGui::SliderFloat("Occlusion reach at most", &ao_most, 1.5f, 20.0f * metre, "%.1f")) look_.ao_most = ao_most, scene_dirty_ = true;
     ImGui::EndDisabled();
     ImGui::TextDisabled("With no radius of its own: that share of the farthest scenery, at most so far");
     bool ao_traced_cap = look_.ao_traced_cap;
@@ -613,10 +632,6 @@ void Viewer::draw_look() {
     ImGui::TextDisabled("With DLAA or DLSS: exact outlines where fog makes scenery the colour of the backdrop, for a second run of it");
     if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
-    auto share = [&](const char* label, float& value, float least, float most) {
-        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-        if (ImGui::SliderFloat(label, &value, least, most, "%.2f")) scene_dirty_ = true;
-    };
     share("Haze at most", look_.haze_most, 0.0f, 1.0f);
     share("Haze from", look_.haze_start, 0.0f, 1.0f);
     share("Haze reach", look_.haze_reach, 0.05f, 2.0f);
@@ -629,7 +644,7 @@ void Viewer::draw_look() {
     ImGui::Separator();
     float relief_reach = look_.relief_reach;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);
-    if (ImGui::SliderFloat("Surface relief reach", &relief_reach, 10.0f, 1000.0f, "%.0f")) look_.relief_reach = relief_reach, scene_dirty_ = true;
+    if (ImGui::SliderFloat("Surface relief reach", &relief_reach, 10.0f, 1000.0f * metre, "%.0f")) look_.relief_reach = relief_reach, scene_dirty_ = true;
     ImGui::TextDisabled("How far from the camera the textures read as relief (Surface relief, for a game that asks for it)");
     float saturation = look_.saturation * 100.0f;
     ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 9);

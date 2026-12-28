@@ -75,7 +75,7 @@ struct AtmosphereUniform {
     float surfaces[4];   // x: night lights on (set_night_lights); y, z: the dark ahead's distance and amount (set_dark_ahead, R3DScene::dark_far)
     // The world in space (R3DViewport::space): x how far past what it shadows a
     // caster may be in the shadow map's depth (0: any), y the sun rays' reach
-    // (0: SUN_RANGE), z hulls toned to the films' grey (set_space_look)
+    // (0: rt_sun_range), z hulls toned to the films' grey (set_space_look)
     float space[4];
     // x: the full glow of a dark scene, y: the films' grade (set_space_look),
     // z: 1 = the renderer's space drawn behind (set_space_backdrop; compose.frag)
@@ -113,6 +113,10 @@ struct AtmosphereUniform {
     // scenery takes, y how fast it gets there, z how much the 2D layer behind takes, w how much
     // of the far one keeps to the horizon
     float haze_look[4];
+    // The game's world (set_metre, set_painted_shadows): x its units in a
+    // metre, y how much of the light a sun shadow takes off a surface the
+    // game shaded by itself
+    float world_look[4];
 };
 
 // The 3D pass's depth, with a stencil for the cars' patch (blob_)

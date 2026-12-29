@@ -40,6 +40,12 @@ struct R3DInstance {
 class R3DWorldTracker {
 public:
     R3DWorldTracker();
+    // A change of coordinates invalidates world placements. A few frames
+    // of extrapolated camera motion must not move their anchors.
+    uint64_t reference() const { return tracking_ ? reference_ : 0; }
+    bool measured() const { return tracking_ && lost_ == 0; }
+    const float* atmosphere_offset() const { return loop_offset_; }
+    const float* tracker_camera() const { return camera_; }
     // A game may choose compact history before the first track() call.
     // Explicit environment settings take priority.
     void prefer_compact_history();
@@ -83,6 +89,7 @@ private:
 
     float camera_[3] = {}, velocity_[3] = {};
     float loop_offset_[3] = {};   // added to the camera for the atmosphere when the game loops its scenery
+    uint64_t reference_ = 0;
     int lost_ = 0;   // frames in a row the scenery could not be matched
     float ground_ = -20.0f;   // world height of the ground the camera is on (followed as it goes across)
     float far_ = 0;

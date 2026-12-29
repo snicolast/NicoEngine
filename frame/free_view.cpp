@@ -353,6 +353,7 @@ int main_view(const Frame& frame) {
 }
 
 void seen_from(const Frame& base, const Camera& cam, Frame& out) {
+    out.instances = base.instances;
     out.number = base.number;
     out.screen_w = base.screen_w, out.screen_h = base.screen_h;
     out.polygons = base.polygons;
@@ -420,6 +421,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
 }
 
 void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& out) {
+    out.instances = seen.instances;   // vertex.source stays in the base frame
     out.number = seen.number;
     out.screen_w = seen.screen_w, out.screen_h = seen.screen_h;
     out.polygons = seen.polygons;

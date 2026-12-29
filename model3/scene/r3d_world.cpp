@@ -229,6 +229,7 @@ bool R3DWorldTracker::track_frame(const std::vector<std::vector<R3DInstance>>& v
     // that must not cut short what is fading in
     bool continuous = !fresh && (kept * 2 >= scenery.by_key.size() || size_t(agree) * 2 >= scenery.by_key.size());
     const uint64_t frame = out.frame, memory = 120;
+    if (fresh) ++reference_;
     if (fresh) seen_.clear();   // the camera position starts over: old places no longer match
     auto& seen = seen_now_;
     seen.clear();

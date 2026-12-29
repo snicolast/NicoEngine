@@ -1,10 +1,17 @@
 #include "frame_scene.h"
+#include "../frame/frame_instances.h"
 #include "switches.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+
+uint64_t R3DScene::instance_at(size_t vertex) const {
+    if (!instances || vertex / 3 >= mesh_order.size()) return 0;
+    const auto source = mesh_order[vertex / 3];
+    return source == nico::NO_INDEX ? 0 : instances->at_source(3 * source);
+}
 
 namespace nico {
 
@@ -151,9 +158,19 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
         for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
         x.surface = patch && beside ? uint32_t(R3D_SURFACE_DRAWN_SHADOW) : uint32_t(m.surface());   // (a particle's kind, in the same bits)
     };
+    out.mesh = frame.vertices.size() % 3 == 0 ? frame.mesh : nullptr;
+    out.instances = frame.vertices.size() % 3 == 0 ? frame.instances : nullptr;
+    const bool keep_order = out.mesh || out.instances;
+    out.mesh_order.clear();
+    if (keep_order) out.mesh_order.reserve(frame.vertices.size() / 3 + frame.vertices.size() / 9);
     out.vertices.resize(frame.vertices.size());
     for (size_t i = 0; i < frame.vertices.size(); i++) {
         put(frame.vertices[i], out.vertices[i]);
+        if (keep_order && i % 3 == 0) {
+            const auto* v = &frame.vertices[i];
+            const uint32_t src = v->source;
+            out.mesh_order.push_back(src % 3 == 0 && v[1].source == src + 1 && v[2].source == src + 2 ? src / 3 : ~0u);
+        }
         const float* m = frame.vertices[i].moved;
         out.moving += m[0] != 0 || m[1] != 0 || m[2] != 0;
     }
@@ -216,6 +233,13 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
             v.back_first = uint32_t(out.backs.size());
             v.back_count = count - count % 3;
             out.backs.resize(out.backs.size() + v.back_count);
+            if ((out.mesh || out.instances) && v.back_count) {
+                // The extra shadow copy is contiguous even when the viewer
+                // has changed the order of the main triangles.
+                if (first % 3) { out.mesh.reset(); out.instances.reset(); }
+                else for (uint32_t k = 0; k < v.back_count; k += 3)
+                    out.mesh_order.push_back(out.mesh_order[(first+k)/3]);
+            }
             for (uint32_t k = 0; k < v.back_count; k++) put(frame.vertices[first + k], out.backs[v.back_first + k]);
         }
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));

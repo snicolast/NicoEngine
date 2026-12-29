@@ -23,6 +23,7 @@
 #include "r3d_scene.h"
 #include "r3d_shelter.h"
 #include "r3d_vertex_upload.h"
+namespace nico::sun_history { class History; }
 #include "r3d_weather.h"
 #include "image_io.h"
 #include "lamp_turns.h"
@@ -419,6 +420,10 @@ private:
     struct Frame;
     struct ComposePush;
     void record_uploads(Frame& f);
+    struct ResidentDraw;
+    ResidentDraw* resident_ = nullptr;
+    void end_resident();
+    bool record_resident(Frame& f, size_t nbacks);
     void record_shadows(const Frame& f);
     void record_world(const Frame& f);
     void record_world_depth(const Frame& f, const R3DViewport& w, bool msaa, bool ao_on);
@@ -615,6 +620,9 @@ private:
     VkImageView composed_alpha_ = VK_NULL_HANDLE;  // ... and its alpha
     uint64_t scene_serial_ = 0;
     Buffer texture_staging_, layer_staging_, vertices_;
+    std::shared_ptr<nico::sun_history::History> history_;
+    Buffer history_buffer_;
+    bool history_cast_ = false;
     R3DVertexUpload vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;

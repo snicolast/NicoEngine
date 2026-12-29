@@ -7,6 +7,7 @@
 // down -Z, Y up), grouped by viewport and pass. See docs/real3d_spec.md
 // sections 2-5.
 #pragma once
+#define NICO_MODEL3_MESH_LINKS 1
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +32,7 @@ class R3DSceneBuilder {
 public:
     void set_vrom(const uint8_t* data, size_t size) {
         meshes_.bind(data, size);
+        ++binding_;
         draws_.begin(0);
         prev_ = {};
     }
@@ -52,6 +54,17 @@ public:
     bool compact_world() const { return world_.compact_history(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     const model3_mesh::DrawList& draw_list() const { return draws_; }
+    void capture_mesh_links(bool on) { motion_.keep_links = on; }
+    const auto& emitted_keys() const { return keys_; }
+    const auto& emitted_backs() const { return back_keys_; }
+    const auto& mesh_links() const { return motion_.links; }
+    void set_instance_metres(float units_per_metre) { units_per_metre_ = units_per_metre; }
+    float instance_metres() const { return units_per_metre_; }
+    uint64_t instance_binding() const { return binding_; }
+    uint64_t world_reference() const { return world_.reference(); }
+    bool world_measured() const { return world_.measured(); }
+    const float* atmosphere_offset() const { return world_.atmosphere_offset(); }
+    const float* tracker_camera() const { return world_.tracker_camera(); }
     void build(const R3DFrameState& state, R3DScene& out);
     // Each of the three below is off until the game's side asks for it
     // (game_scene.h, setup_builder).
@@ -136,6 +149,8 @@ private:
     std::vector<R3DInstance> instances_;                         // viewport being built
     std::vector<std::vector<R3DInstance>> viewport_instances_;   // per viewport, in build order
     R3DWorldTracker world_;
+    uint64_t binding_ = 0;
+    float units_per_metre_ = 1.f;
     model3::BuilderOption recover_{"NICO_R3D_SCENERY_LINKS"};
     SceneryLinks scenery_links_;
     model3_motion::VertexMotion motion_;

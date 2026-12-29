@@ -398,6 +398,9 @@ inline float sides_out(float screen_w, float screen_h, float picture_w) {
     return to_edge < 0 ? 0 : to_edge < widest ? to_edge : widest;
 }
 
+struct MeshFrame;
+struct FrameInstances;
+
 struct Frame {
     uint64_t number = 0;                // the game's count of frames
     uint64_t number_before = 0;         // the frame its vertices moved from (Vertex::moved): the one built before it; 0: not said
@@ -505,6 +508,8 @@ struct Frame {
         const uint32_t m = vertices[v.opaque.first].material;
         return m < materials.size() && materials[m].is(Material::Bodywork);
     }
+    std::shared_ptr<const MeshFrame> mesh;  // optional, for the original vertices only
+    std::shared_ptr<const FrameInstances> instances;  // optional world placements, in source coordinates
     void clear() { *this = Frame{}; }
 };
 

@@ -42,7 +42,8 @@
  * board drew it (NicoLook::smooth_2d), version 20 a game begun by the main
  * menu's PLAY (NicoGame::begin_game, in_game), version 21 the size of its
  * world and the sun's shadows of a game that painted its own (NicoLook:
- * metre, painted_shadow, shadow_daylight, sun_held). A game says the version it
+ * metre, painted_shadow, shadow_daylight, sun_held). Version 22 adds optional mesh data to a frame.
+ * Version 23 adds tracked scenery instances. A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -56,7 +57,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 21
+#define NICO_GAME_API_VERSION 23
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -531,6 +532,46 @@ typedef struct NicoTexels {
     const uint16_t* data;
 } NicoTexels;
 
+/* Optional acceleration data for a frame. The vertices remain authoritative.
+ * Under a given serial, corners form an append-only array whose published
+ * prefix is immutable. The other two lists describe just this frame.
+ * Each pose stores two affine transforms (column-major, 3 rows, 4 columns).
+ * One entry per triangle, in the order of the frame's original vertices.
+ * A corner of UINT32_MAX means use the three vertices verbatim. Otherwise
+ * bits 0..29 name the first corner of a four-corner polygon, bit 30 selects
+ * triangle 0,2,3 and bit 31 flips its normals. Previous is UINT32_MAX for a
+ * still triangle, zero for literal history, or a mask of the corners that
+ * take the earlier matrix (bits 0..2). */
+typedef struct NicoMeshCorner { float pos[3], nrm[3], u, v, shade; } NicoMeshCorner;
+typedef struct NicoMeshPose { float current[12], previous[12], inv_scale; } NicoMeshPose;
+typedef struct NicoMeshTriangle { uint32_t corner, pose, previous; } NicoMeshTriangle;
+typedef struct NicoMeshView {
+    uint64_t serial;
+    uint32_t corner_count, pose_count, triangle_count;
+    const NicoMeshCorner* corners;
+    const NicoMeshPose* poses;
+    const NicoMeshTriangle* triangles;
+} NicoMeshView;
+
+/* A static placement in a tracked world. The handle is the pair
+ * (world, id) within one live session. A placement may outlive its draw.
+ * model_index is UINT32_MAX in that case. Do not draw it again from here.
+ * transform holds three columns of the scaled local basis, then the origin,
+ * in tracked space. Use the affine transform NicoInstanceView::display to place it
+ * in the displayed world's coordinates, including the atmosphere correction. */
+typedef struct NicoSceneryInstance {
+    uint64_t id, first, previous, last;
+    uint32_t model, model_index, observations, flags;
+    float transform[12];
+} NicoSceneryInstance;
+#define NICO_INSTANCE_RETURNED 1u /* missed an observed scene, now present */
+typedef struct NicoInstanceView {
+    uint64_t world;
+    size_t count;
+    const NicoSceneryInstance* entries;
+    float display[12];
+} NicoInstanceView;
+
 typedef struct NicoFrameView {
     uint64_t number, number_before;
     double ready;             /* seconds on the steady clock; 0: not said */
@@ -588,6 +629,8 @@ typedef struct NicoFrameView {
      * (three RGB, 0 to 1) */
     uint32_t open_sky;
     float open_sky_colours[9];
+    NicoMeshView mesh;  /* From version 22. Zero serial if absent. */
+    NicoInstanceView instances; /* From version 23. Zero world if absent. */
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

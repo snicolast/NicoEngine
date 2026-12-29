@@ -3,6 +3,7 @@
 // probes, the world itself, its depth and what is see-through
 
 #include "r3d_renderer_internal.h"
+#include "shadow_history.h"
 
 // How far the clouds of the drawn skies have drifted (sky_procedural.glsl):
 // with the time since the first picture, whatever the game is at
@@ -48,7 +49,8 @@ void R3DRenderer::record_sky_fields(const Frame& f) {
 void R3DRenderer::record_ray_tracing(const Frame& f) {
     if (!rt_frame_ || !rt_world_) return;
     // the high level too: the cars' reflections (r3d.frag) see the canopies and roofs
-    rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f * metre_, true, actors_solid_);
+    rt_.prepare(*scene_, scene_serial_, *rt_world_, interp_, shadow_up_, shadow_height_, 35.0f * metre_, true, actors_solid_,
+                history_cast_ ? std::span<const R3DVertex>(history_->vertices) : std::span<const R3DVertex>());
     // Things fixed about the camera that shade one another (R3DScene::casters:
     // a cockpit): where their casters stand in this image
     float fixed_m[12];
@@ -91,7 +93,7 @@ void R3DRenderer::record_shadows(const Frame& f) {
         sr.pDepthAttachment = &sd;
         vkCmdBeginRendering(cmd, &sr);
         VkDeviceSize zero = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
         bind_r3d_sets(cmd, r3d_aux_shadow_set_);   // (the shadow map being drawn: a stand-in for it)
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_);
         VkViewport sv{0, 0, float(shadow_map_.w), float(shadow_map_.h), 0, 1};
@@ -125,6 +127,16 @@ void R3DRenderer::record_shadows(const Frame& f) {
             // (their back faces too: shadowmap_backs, r3d_uploads.cpp)
             if (v.casts && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
                 f.draw(nico::profile::Pass::Shadow, v.back_count, uint32_t(vcount + v.back_first));
+            // Keep the camera stream, resident geometry and rain offsets intact.
+            if (v.world && history_cast_ &&
+                (history_buffer_.buffer || create_buffer(history_buffer_,
+                     sizeof(R3DVertex)*nico::sun_history::History::max_vertices,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))) {
+                const auto& held=history_->vertices;
+                memcpy(history_buffer_.mapped,held.data(),held.size()*sizeof(R3DVertex));
+                vkCmdBindVertexBuffers(cmd,0,1,&history_buffer_.buffer,&zero);
+                f.draw(nico::profile::Pass::Shadow,uint32_t(held.size()));
+                vkCmdBindVertexBuffers(cmd,0,1,&f.vertex_buffer,&zero);
+            }
         }
         vkCmdEndRendering(cmd);
         transition(cmd, shadow_map_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -362,7 +374,7 @@ void R3DRenderer::record_world(const Frame& f) {
 
     if (vcount) {
         VkDeviceSize zero = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
         bind_r3d_sets(cmd, r3d_aux_opaque_set_);   // (the world depth is not readable yet: a stand-in)
         float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
         float widen = lay.view_w / SCREEN_W;
@@ -424,7 +436,7 @@ void R3DRenderer::record_world(const Frame& f) {
                     rag.pDepthAttachment = &dagain;
                     rag.pStencilAttachment = &dagain;
                     vkCmdBeginRendering(cmd, &rag);
-                    vkCmdBindVertexBuffers(cmd, 0, 1, &vertices_.buffer, &zero);
+                    vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
                     bind_r3d_sets(cmd, r3d_aux_set_);   // now with the world depth
                 }
                 if (step == 1 && !any_deferred) continue;

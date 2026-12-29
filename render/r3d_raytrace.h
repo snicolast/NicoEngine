@@ -21,6 +21,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "r3d_scene.h"
@@ -47,8 +48,11 @@ public:
     // own (the cars, people): they cast sun shadows and show in reflections,
     // but the ambient occlusion leaves them out (traced from a car, it met
     // the car itself and the ground under it: the bodywork went dark)
-    enum : uint32_t { RT_LOW = 1, RT_HIGH = 2, RT_ACTOR = 4, RT_FIXED = 8 };
-    static constexpr int LEVELS = 3;
+    enum : uint32_t { RT_LOW = 1, RT_HIGH = 2, RT_ACTOR = 4, RT_FIXED = 8, RT_HISTORY = 16 };
+    // The optional fourth level is visible to direct sun rays only.
+    static constexpr uint32_t max_levels = 4;
+    static_assert(max_levels*sizeof(uint32_t)<=HEADER);
+    static constexpr uint32_t masks[max_levels] = {RT_LOW, RT_HIGH, RT_ACTOR, RT_HISTORY};
 
     // false: the device has no ray queries (VkPresenter::ray_query)
     bool init(VkPresenter& vk);
@@ -71,7 +75,8 @@ public:
     // are in that level as the scenery is in its own, up to max_height (the
     // rest in the high one), cut-outs by their texture, nothing see-through
     void prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
-                 float camera_height, float max_height, bool high, bool actors_solid = true);
+                 float camera_height, float max_height, bool high, bool actors_solid = true,
+                 std::span<const R3DVertex> history = {});
     // The shadow casters of things fixed about the camera (R3DScene::casters:
     // a cockpit), an instance of their own (RT_FIXED) placed by `m` (rows of
     // a 3x4 matrix into the world viewport's view space). Their structure is
@@ -121,7 +126,7 @@ private:
         uint32_t index;
         uint8_t how;
     };
-    enum : uint8_t { BACKS = 1, MOVES = 2, CARD = 4, WIDEN = 8 };
+    enum : uint8_t { BACKS = 1, MOVES = 2, CARD = 4, WIDEN = 8, HISTORY = 16 };
     struct Level {
         Buffer storage;
         VkAccelerationStructureKHR blas = VK_NULL_HANDLE;
@@ -134,7 +139,8 @@ private:
         std::vector<Source> solid_src, cut_src;   // where each triangle comes from, to move it again
     };
     // A triangle placed for this image (the 9 floats of its corners)
-    void place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3], float* p) const;
+    void place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3], float* p,
+               std::span<const R3DVertex> history) const;
     static bool turn_card(float* p, const float sun[3], const float up[3]);
     static void widen(float* p, float seal);
     bool create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host);
@@ -162,7 +168,8 @@ private:
     Buffer cutouts_;          // header, then a Cutout per triangle, low level first
     Buffer tlas_buffer_, scratch_, instances_;
     VkDeviceSize tlas_scratch_offset_ = 0;
-    Level levels_[LEVELS];
+    uint32_t level_count_ = 3;
+    std::vector<Level> levels_;
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     uint32_t generation_ = 0;
     // What the structures hold: the arguments of the last prepare() that
@@ -173,13 +180,14 @@ private:
         const R3DViewport* world = nullptr;
         float interp = 0, max_height = 0;
         bool high = false, actors_solid = false;
+        size_t history_vertices = 0;
         // The same game frame, sorted the same way. The image's place between
         // the two game frames may differ (interp), and with it the camera's
         // up and height, which move in every image while the camera moves:
         // the triangles stay in the levels the build sorted them into
         bool same_frame(const Key& o) const {
             return serial == o.serial && scene == o.scene && world == o.world && max_height == o.max_height && high == o.high &&
-                   actors_solid == o.actors_solid;
+                   actors_solid == o.actors_solid && history_vertices == o.history_vertices;
         }
     } key_;
     enum class Todo { Nothing, Refit, Build } todo_ = Todo::Build;

@@ -1,0 +1,58 @@
+#version 450
+// One immutable stream per VROM binding. Per-frame triangle indices follow
+// the adapter's emitted order, including translucent repeats and backs.
+layout(local_size_x = 128) in;
+layout(std430, set=0, binding=0) readonly buffer Meshes { float mesh[]; };
+layout(std430, set=0, binding=1) readonly buffer Frame { uint src[]; };
+layout(std430, set=0, binding=2) writeonly buffer Output { uint dst[]; };
+layout(push_constant) uniform Count { uint vertices; } pc;
+
+float f(uint i){return uintBitsToFloat(src[i]);}
+float applyLinear(uint base, uint i, vec3 point){
+    precise float v = f(base+i)*point.x + f(base+i+3)*point.y + f(base+i+6)*point.z;
+    return v;
+}
+float applyPoint(uint base,uint i,vec3 point){
+    precise float v = applyLinear(base,i,point) + f(base+9+i);
+    return v;
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=pc.vertices)return;
+    uint c=i%3u, t=src[0]+(i/3u)*4u, o=i*19u;
+    uint local=src[t];
+    if(local==0xffffffffu){
+        uint offset=src[3]+src[t+1]+19u*c;
+        for(uint k=0;k<19;k++)dst[o+k]=src[offset+k];
+        return;
+    }
+    uint corner=((local&0x40000000u)!=0u && c!=0u)?c+1u:c;
+    uint p=((local&0x3fffffffu)+corner)*9u;
+    uint pose=src[1]+src[t+1]*25u;
+    uint material=src[t+2];
+    uint mat=src[2]+(material&0x7fffffffu)*7u;
+    bool collapsed=(material&0x80000000u)!=0u;
+    uint previous=src[t+3];
+    uint xyz=collapsed ? p-9u*corner : p;
+    vec3 point=vec3(mesh[xyz],mesh[xyz+1],mesh[xyz+2]);
+    vec3 normal=vec3(mesh[p+3],mesh[p+4],mesh[p+5]);
+    for(uint j=0;j<3;j++){
+        precise float now=applyPoint(pose,j,point);
+        precise float n=applyLinear(pose,j,normal)*f(pose+24u);
+        dst[o+j]=floatBitsToUint(now);
+        dst[o+3+j]=floatBitsToUint(n)^((local&0x80000000u));
+        if(previous==0xffffffffu || ((previous&0x80000000u)!=0u && (previous&(1u<<(collapsed ? 0u : c)))==0u))dst[o+15+j]=floatBitsToUint(now);
+        else if((previous&0x80000000u)!=0u){
+            precise float old=applyPoint(pose+12u,j,point);
+            // Match Vertex::moved and the renderer's subtraction exactly.
+            precise float movement=now-old;
+            precise float back=now-movement;
+            dst[o+15+j]=floatBitsToUint(back);
+        }else dst[o+15+j]=src[src[3]+previous+c*3u+j];
+    }
+    dst[o+6]=floatBitsToUint(mesh[p+6]);dst[o+7]=floatBitsToUint(mesh[p+7]);
+    dst[o+8]=src[mat];dst[o+9]=src[mat+1];dst[o+10]=src[mat+2];
+    dst[o+11]=floatBitsToUint(mesh[p+8]);
+    dst[o+12]=src[mat+3];dst[o+13]=src[mat+4];dst[o+14]=src[mat+5];
+    dst[o+18]=src[mat+6];
+}

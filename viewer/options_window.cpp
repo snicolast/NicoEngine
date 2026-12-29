@@ -143,12 +143,14 @@ void Viewer::draw_options() {
             ImGui::PushFont(nullptr, ui::em(0.88f));
             ImGui::PushTextWrapPos(0.0f);
             const bool binding = s.kind == nico::Setting::Kind::Key || s.kind == nico::Setting::Kind::PadInput;
-            const char* said = !s.hint.empty() ? s.hint.c_str()
+            const char* said = !s.about().empty() ? s.about().c_str()
                                : s.fixed       ? "Always this one: it cannot be given another."
                                : binding       ? (s.kind == nico::Setting::Kind::Key ? "Click its key, or press Enter, and then press the key, the joystick's button or the mouse's right, middle, 4 or 5 button it is to have."
                                                                                       : "Click its button, or press A, and then press the button or the trigger it is to have.")
                                                : "";
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%s", said);
+            // (why it is greyed comes first)
+            if (!s.idle.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.text), "%s", s.idle.c_str());
+            else ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(c.dim), "%s", said);
             ImGui::PopTextWrapPos();
             ImGui::PopFont();
             ImGui::PopStyleVar();
@@ -274,6 +276,7 @@ bool Viewer::draw_setting_rows() {
         const int i = rows[k];
         const nico::Setting& s = menu_.settings()[size_t(i)];
         const bool is = i == menu_.chosen();
+        const bool still = s.fixed || !s.idle.empty();   // (greyed: never changed, or doing nothing as the others are)
         const bool first = k == 0 || s.section != menu_.settings()[size_t(rows[k - 1])].section;
         if (first) {   // (a box ends, and another begins under its heading)
             end_box();
@@ -293,7 +296,7 @@ bool Viewer::draw_setting_rows() {
         const ImVec2 a{at.x, at.y}, b{at.x + w, at.y + row_h};
         const bool hovered = free && ImGui::IsMouseHoveringRect(a, b);
         if (hovered) pointed = i;
-        draw->AddText({at.x + 16, at.y + (row_h - fs) / 2}, s.fixed ? c.dim : is || hovered ? IM_COL32_WHITE : c.text, s.label.c_str());
+        draw->AddText({at.x + 16, at.y + (row_h - fs) / 2}, still ? c.dim : is || hovered ? IM_COL32_WHITE : c.text, s.label.c_str());
         // Its control, at the right, in the middle of the row's height
         const float cx = at.x + w - control_w - 14, cy = at.y + pad;
         const bool listens = is && menu_.listening();
@@ -309,7 +312,7 @@ bool Viewer::draw_setting_rows() {
         ImGui::SetCursorScreenPos({cx, cy});
         switch (s.kind) {
         case nico::Setting::Kind::Switch: {
-            if (s.fixed) {
+            if (still) {
                 tag(s.text());
                 break;
             }
@@ -319,7 +322,7 @@ bool Viewer::draw_setting_rows() {
             break;
         }
         case nico::Setting::Kind::Choice: {
-            if (s.fixed) {
+            if (still) {
                 tag(s.text());
                 break;
             }
@@ -362,7 +365,7 @@ bool Viewer::draw_setting_rows() {
         }
         case nico::Setting::Kind::Level: {
             int v = s.value;
-            ImGui::BeginDisabled(s.fixed);
+            ImGui::BeginDisabled(still);
             if (ui::level("##level", &v, s.least, s.most, control_w, s.text().c_str())) {
                 const int st = std::max(1, s.step);
                 v = std::clamp(s.least + (v - s.least + st / 2) / st * st, s.least, s.most);
@@ -396,7 +399,7 @@ bool Viewer::draw_setting_rows() {
         }
         case nico::Setting::Kind::Kept: case nico::Setting::Kind::Page: break;   // (never listed; only the frontend's pages have them)
         }
-        if (!s.fixed && s.value != s.initial && !listens) {   // (back to its first value: an arrow before the control)
+        if (!still && s.value != s.initial && !listens) {   // (back to its first value: an arrow before the control)
             const float bw = ImGui::GetFrameHeight();
             ImGui::SetCursorScreenPos({(binding ? cx + control_w * 0.4f : cx) - bw - 8, at.y + (row_h - bw) / 2});
             if (ui::icon_button("##first", ui::Icon::Undo, "As at first (Backspace)")) menu_.choose(i), menu_.key(nico::Menu::Key::Reset), options_seen_ = menu_.chosen(), changed = true;
@@ -404,7 +407,7 @@ bool Viewer::draw_setting_rows() {
         // The row itself: a click on it chooses it, the chosen one is lit
         ImGui::SetCursorScreenPos(a);
         ImGui::Dummy({w, row_h});
-        if (!s.fixed && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !is) {
+        if ((!s.fixed || !s.idle.empty()) && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !is) {
             menu_.choose(i);
             options_seen_ = menu_.chosen();
             changed = true;

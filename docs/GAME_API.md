@@ -524,6 +524,10 @@ the names of The Lost World's. Each player's keys, the cabinet's own and Gun
 test are pages opened from rows of Guns. `WITHOUT`, optional, names the
 settings that do nothing in this game (`fx_car_probes`, where no car is marked
 as bodywork): they are not listed.
+What does nothing as the other settings are (Ambient occlusion while Ray
+tracing draws it, Global illumination without Ray tracing) is greyed, there and
+in the engine's own options, and says why beside the list: `viewer/idle.h`, by
+the settings' ids, so every game has it. Its value stays as it was.
 
 The first page, Experience, is how the game is played (`viewer/experience.h`):
 the PC edition, as above, or the arcade original, with no splash and no main

@@ -126,6 +126,11 @@ inline bool stands_sun(const Extras& on, const Look& look) { return on.shadows |
 // are left out
 bool traces_shadows(const Extras& extras, bool ray_queries);
 
+// Whether the ambient occlusion is drawn: by its own switch (from the depth, or
+// traced), or because Ray tracing says "Shadows + occlusion" on a card that can.
+// Traced, it takes the place of the other: they never add up
+bool draws_occlusion(const Extras& extras, bool ray_queries);
+
 // What the renderer is told (R3DRenderer's set_...)
 struct ExtraLevels {
     bool smooth_2d = true;

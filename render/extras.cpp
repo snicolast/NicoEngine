@@ -91,9 +91,13 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
             add(id, "Bloom", Setting::Kind::Choice, now.bloom, initial.bloom, "Soft glow around the sun, lights and bright reflections", false).choices = {
                 "Off", "Low", "Medium", "High"};
         } else if (name == "fx_ray_tracing") {
-            add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
-                "Traces what Sun shadows and Ambient occlusion draw: each still needs its own switch", true)
-                .choices = {"Off", "Shadows", "Shadows + occlusion"};
+            Setting& s = add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
+                             "Shadows, occlusion and bounced light found with rays instead of from the picture", true);
+            s.choices = {"Off", "Shadows", "Shadows + occlusion"};
+            if (!s.fixed)
+                s.hints = {"Sun shadows from a shadow map, and Ambient occlusion from the picture's depth",
+                           "The sun's shadows traced, exact and soft (with Sun shadows on)",
+                           "The occlusion traced too, even off screen: it takes Ambient occlusion's place"};
         } else if (name == "fx_weather") {
             Setting& s = add(id, "Weather", Setting::Kind::Choice, now.weather, initial.weather,
                              "Clouds, fog, rain or a storm over the game's own light, outdoors in daylight", false);
@@ -150,6 +154,8 @@ uint32_t touches_of(const Extras& extras) {
 }
 
 bool traces_shadows(const Extras& extras, bool ray_queries) { return extras.shadows && extras.ray_tracing >= 1 && ray_queries; }
+
+bool draws_occlusion(const Extras& extras, bool ray_queries) { return extras.occlusion || (extras.ray_tracing >= 2 && ray_queries); }
 
 ExtraLevels levels_of(const Extras& e, const Look& look) {
     ExtraLevels l;

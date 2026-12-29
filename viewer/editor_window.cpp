@@ -630,7 +630,7 @@ void Viewer::draw_look() {
     bool alpha_dlaa = look_.alpha_dlaa;
     if (ImGui::Checkbox("Outlines against the picture behind through DLAA", &alpha_dlaa)) look_.alpha_dlaa = alpha_dlaa, scene_dirty_ = true;
     ImGui::TextDisabled("With DLAA or DLSS: exact outlines where fog makes scenery the colour of the backdrop, for a second run of it");
-    if (!extras_.occlusion) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
+    if (!nico::draws_occlusion(extras_, renderer_.ray_queries())) ImGui::TextColored({1.0f, 0.75f, 0.35f, 1.0f}, "Ambient occlusion is off in the Options (Effects): turn it on to see it");
     ImGui::Separator();
     share("Haze at most", look_.haze_most, 0.0f, 1.0f);
     share("Haze from", look_.haze_start, 0.0f, 1.0f);

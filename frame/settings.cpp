@@ -61,6 +61,7 @@ bool Setting::takes(int v) const {
 }
 
 std::string Setting::text() const {
+    if (!idle.empty() && !instead.empty()) return instead;
     switch (kind) {
     case Kind::Switch: return value ? "on" : "off";
     case Kind::Choice: return value >= 0 && size_t(value) < choices.size() ? choices[size_t(value)] : "?";
@@ -511,6 +512,7 @@ bool save_controls(const std::string& path, const SettingValues& values, const s
 
 void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::string>> taken, std::vector<std::string> own) {
     settings_ = std::move(settings);
+    if (rule_) rule_(settings_);
     taken_ = std::move(taken);
     pages_.clear();
     std::erase_if(settings_, [&](const Setting& s) {
@@ -585,6 +587,7 @@ void Menu::change(int i, int value) {
     Setting& s = settings_[size_t(i)];
     if (s.value == value) return;
     s.value = value;
+    if (rule_) rule_(settings_);
     if (std::find(changed_.begin(), changed_.end(), s.id) == changed_.end()) changed_.push_back(s.id);
 }
 
@@ -619,7 +622,7 @@ std::vector<std::vector<int>> Menu::grid() const {
     std::vector<std::vector<int>> rows;
     for (int i : listed()) {
         const Setting& s = settings_[size_t(i)];
-        if (s.fixed) continue;
+        if (s.fixed && s.idle.empty()) continue;   // (one that says why may be chosen, to read it)
         if (rows.empty() || !s.beside) rows.emplace_back();
         rows.back().push_back(i);
     }
@@ -642,7 +645,7 @@ void Menu::move(int dir) {
 }
 
 void Menu::step(int dir) {
-    if (chosen_ < 0) return;
+    if (chosen_ < 0 || idle()) return;
     const Setting& s = settings_[size_t(chosen_)];
     switch (s.kind) {
     case Setting::Kind::Switch: change(chosen_, dir > 0 ? 1 : 0); break;
@@ -662,7 +665,7 @@ void Menu::step(int dir) {
 
 bool Menu::open_list() {
     values_.clear();
-    if (!open_ || !lists_ || prompt_.on || listening_ || own() >= 0 || chosen_ < 0) return false;
+    if (!open_ || !lists_ || prompt_.on || listening_ || own() >= 0 || chosen_ < 0 || idle()) return false;
     Setting s = settings_[size_t(chosen_)];   // (a copy: it says each value's name)
     int first = 0, count = 0, step = 1;
     if (s.kind == Setting::Kind::Switch) count = 2;
@@ -757,7 +760,7 @@ void Menu::key(Key k) {
         break;
     }
     case Key::Accept: {
-        if (chosen_ < 0 || open_list()) break;
+        if (chosen_ < 0 || idle() || open_list()) break;
         const Setting& s = settings_[size_t(chosen_)];
         if (s.kind == Setting::Kind::Switch) change(chosen_, s.value ? 0 : 1);
         else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, (s.value + 1) % int(s.choices.size()));
@@ -765,7 +768,9 @@ void Menu::key(Key k) {
         else if (s.kind == Setting::Kind::Page) show(int(std::find(pages_.begin(), pages_.end(), s.opens) - pages_.begin()));
         break;
     }
-    case Key::Reset: reset(); break;
+    case Key::Reset:
+        if (!idle()) reset();
+        break;
     case Key::ResetPage: {
         const int was = chosen_;
         for (int i : listed())
@@ -785,7 +790,8 @@ void Menu::go_to(int page) {
 }
 
 void Menu::choose(int setting) {
-    if (!open_ || prompt_.on || setting < 0 || setting >= int(settings_.size()) || settings_[size_t(setting)].fixed) return;
+    if (!open_ || prompt_.on || setting < 0 || setting >= int(settings_.size())) return;
+    if (settings_[size_t(setting)].fixed && settings_[size_t(setting)].idle.empty()) return;
     const std::vector<int> here = listed();
     if (std::find(here.begin(), here.end(), setting) == here.end()) return;
     listening_ = false;
@@ -797,7 +803,7 @@ void Menu::choose(int setting) {
 
 void Menu::set(int setting, int value) {
     choose(setting);
-    if (chosen_ != setting || listening_) return;
+    if (chosen_ != setting || listening_ || idle()) return;
     const Setting& s = settings_[size_t(setting)];
     if ((s.kind == Setting::Kind::Switch || s.kind == Setting::Kind::Choice || s.kind == Setting::Kind::Level) && s.takes(value)) change(setting, value);
 }
@@ -805,6 +811,7 @@ void Menu::set(int setting, int value) {
 void Menu::refresh(const std::string& id, int value) {
     for (Setting& s : settings_)
         if (s.id == id && s.takes(value)) s.value = value;
+    if (rule_) rule_(settings_);
 }
 
 void Menu::choose_row(int row) {

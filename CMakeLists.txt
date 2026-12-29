@@ -846,7 +846,7 @@ if(NICO_TESTS)
     target_include_directories(sr2_hud_test PRIVATE frame model3/games/sr2)
     add_test(NAME sr2_hud COMMAND sr2_hud_test)
     # A frame as the renderer takes it, and its textures: no game, no window
-    add_executable(render_test tests/render_test.cpp render/extras.cpp render/frame_scene.cpp render/real3d_textures.cpp render/switches.cpp frame/settings.cpp)
+    add_executable(render_test tests/render_test.cpp frame/free_view.cpp render/extras.cpp render/frame_scene.cpp render/real3d_textures.cpp render/switches.cpp frame/settings.cpp)
     target_include_directories(render_test PRIVATE frame render model3)
     add_test(NAME render COMMAND render_test)
     add_executable(mapped_buffer_test tests/mapped_buffer_test.cpp)

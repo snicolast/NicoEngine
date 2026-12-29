@@ -1378,14 +1378,16 @@ void Viewer::refresh() {
         draw.selected = inspect_.highlight && !inspect_.muted() ? inspect_.index : -1;
         draw.solo = -1;
     }
-    nico::to_show(camera_frame(), draw, layout(), shown_);
-    if (inspect_.active) renderer_.mute_instances(inspect_.hidden);
-    // Only an unmodified live game may use its original mesh transforms.
-    shown_.mesh = original_pose && opt_.mode == nico::Shading::Normal ? base_.mesh : nullptr;
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
-    renderer_.show(shown_);
+    if (!direct_view_ || inspect_.active || !renderer_.show_game(base_, draw, layout())) {
+        nico::to_show(camera_frame(), draw, layout(), shown_);
+        if (inspect_.active) renderer_.mute_instances(inspect_.hidden);
+        // Only an unmodified live game may use its original mesh transforms.
+        shown_.mesh = original_pose && opt_.mode == nico::Shading::Normal ? base_.mesh : nullptr;
+        renderer_.show(shown_);
+    }
     scene_dirty_ = false;
 }
 

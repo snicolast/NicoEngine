@@ -34,6 +34,12 @@ namespace nico {
 // A still picture: nothing is in between two frames
 void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows = true, bool some_without_sun = false);
 
+// Normal play with the original camera, with or without resident meshes.
+// Returns false before touching out if the frame needs the general viewer path.
+struct Options;
+bool play_to_scene(const Frame& base, const Options& options, R3DScene& out, bool drawn_shadows, bool some_without_sun);
+bool same_play_geometry(const R3DScene& a, const R3DScene& b);
+
 // The sun of a game that holds it to the camera (Look::sun_held) put where
 // it stands in the world (on), or back as the game gives it: the world's
 // views, and those with its camera, whose light is that one. The sun's

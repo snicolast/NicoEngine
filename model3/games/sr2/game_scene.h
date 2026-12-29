@@ -43,7 +43,11 @@ constexpr float BEHIND_TURN = 0;
 // frame's World view gets them (model3/game_space.h)
 constexpr bool CAMERA_ROOT = true;
 inline void kept_backs(const R3DScene& s, const std::vector<std::vector<R3DInstance>>& instances, ViewBacks& out) {
+#ifdef NICO_MODEL3_DIRECT_BACKS
+    out.keep_scene(s);
+#else
     out.vertices = s.backs;
+#endif
     for (size_t i = 0; i < s.viewports.size(); i++) out.viewports[i] = {s.viewports[i].back_first, s.viewports[i].back_count};
     for (size_t k = 0; k < instances.size(); k++)
         for (size_t n = 0; n < instances[k].size(); n++) out.models[k][n] = {instances[k][n].back[0], instances[k][n].back[1]};

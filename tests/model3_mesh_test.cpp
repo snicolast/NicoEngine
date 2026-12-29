@@ -1,6 +1,7 @@
 // The complete kit builder on synthetic memory. No ROM, Vulkan, game or image I/O.
 #include "r3d_scene.h"
 #include "model3/placement_basis.h"
+#include "model3/mesh_stream.h"
 #include "real3d_memory.h"
 
 #include <cstdio>
@@ -148,6 +149,58 @@ static int borrowed_corners() {
     return 0;
 }
 
+// A quad, an inverted triangle, and a second copy of both. Cover a
+// double-sided face turning over, kept backs and adapter edits.
+static int resident_codes(bool two_sided) {
+    std::vector<uint8_t> rom(VROM_WORDS * 4);
+    auto memory = test_frame(VROM_MODEL, &rom);
+    if (two_sided) put(rom, VROM_MODEL + 24, normal(1) | 0x16);
+    R3DSceneBuilder builder;
+    builder.set_vrom(rom.data(), rom.size());
+    builder.set_mesh_mode(Mode::Replay);
+    builder.set_keep_backs(true);
+    R3DScene scene;
+    builder.capture_mesh_links(true);
+    builder.build(*memory.state(1), scene);
+    constexpr uint32_t inverted = (1u << 31) | 4u, second = 1u << 30;
+    const std::vector<uint32_t> visible = two_sided
+        ? std::vector<uint32_t>{0, second, inverted, 0, second, inverted}
+        : std::vector<uint32_t>{0, second, 0, second};
+    const std::vector<uint32_t> hidden = two_sided ? std::vector<uint32_t>{}
+                                                    : std::vector<uint32_t>{inverted, inverted};
+    CHECK(builder.face_codes() == visible && builder.back_codes() == hidden);
+    nico::Frame frame;
+    frame.vertices.resize(scene.vertices.size() + scene.backs.size());
+    size_t i = 0;
+    for (const auto* list : {&scene.vertices, &scene.backs})
+        for (const auto& raw : *list) {
+            auto& v = frame.vertices[i++];
+            for (int k = 0; k < 3; ++k) {
+                v.pos[k] = raw.pos[k];
+                v.moved[k] = raw.pos[k] - raw.prev[k];
+            }
+        }
+    model3_mesh::MeshStream stream;
+    std::vector<uint8_t> changed(6);
+    stream.attach(builder, scene, frame, true, changed);
+    CHECK(frame.mesh && frame.mesh->triangles.size() == 6);
+    auto old = frame.mesh;
+    for (size_t j = 0; j < 6; ++j)
+        CHECK(old->triangles[j].corner == (j < visible.size() ? visible[j] : inverted));
+    frame.vertices[1].pos[0] += 1;
+    frame.vertices.back().moved[2] += 1;
+    changed[0] = changed[1] = changed[5] = 1;
+    stream.attach(builder, scene, frame, true, changed);
+    CHECK(frame.mesh && frame.mesh->triangles[0].corner == ~0u && frame.mesh->triangles[5].corner == ~0u);
+    CHECK(frame.mesh->triangles[1].corner == second && old->triangles[0].corner == 0);
+    stream.attach(builder, scene, frame, true);
+    CHECK(frame.mesh && frame.mesh->triangles[0].corner == ~0u && frame.mesh->triangles[5].corner == ~0u);
+    builder.capture_mesh_links(false);
+    builder.build(*memory.state(2), scene);
+    CHECK(builder.face_codes().empty() && builder.back_codes().empty());
+    return 0;
+}
+
 static int viewports() {
     std::vector<uint8_t> rom(VROM_WORDS * 4);
     auto memory = test_frame(VROM_MODEL, &rom);
@@ -174,8 +227,13 @@ static int viewports() {
     R3DScene out, expected;
     for (unsigned f = 1; f <= 3; ++f) {
         const auto state = memory.state(f);
+        reference.capture_mesh_links(f != 2);
+        replay.capture_mesh_links(f != 2);
         replay.build(*state, out);
         reference.build(*state, expected);
+        CHECK(reference.face_codes() == replay.face_codes() && reference.back_codes() == replay.back_codes());
+        CHECK(replay.face_codes().size() * 3 == (f == 2 ? 0 : out.vertices.size()));
+        CHECK(replay.back_codes().size() * 3 == (f == 2 ? 0 : out.backs.size()));
         CHECK(same_vertices(out.vertices, expected.vertices) && same_vertices(out.backs, expected.backs));
         CHECK(out.moving == expected.moving && out.viewports.size() == 2 && expected.viewports.size() == 2);
         for (size_t i = 0; i < 2; ++i) {
@@ -518,6 +576,7 @@ int main() {
     for (bool alpha : {false, true})
         for (bool backs : {false, true})
             if (copies(alpha, backs)) return 1;
+    if (resident_codes(false) || resident_codes(true)) return 1;
     if (borrowed_corners() || viewports() || boundaries()) return 1;
     if (motion_policy("0", false, false) || motion_policy("1", true, true) ||
         motion_policy("unknown", false, false) || motion_policy("", false, true)) return 1;

@@ -3,16 +3,16 @@
 #include "scene/r3d_scene.h"
 #include "nico_frame.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 
 namespace model3_mesh {
 
 // Owned by one live builder, hence one VROM binding. Polygon RAM and
 // unrecognised triangles remain literal. No game-specific addresses here.
 class MeshStream {
-    static constexpr uint32_t flip = 1u << 31, second = 1u << 30;
+    static constexpr uint32_t flip = 1u << 31;
     std::shared_ptr<nico::MeshStore> store_;
     std::shared_ptr<const nico::MeshFrame> last_;
     uint32_t count_ = 0;
@@ -57,14 +57,14 @@ class MeshStream {
     }
 
     std::shared_ptr<const nico::MeshFrame> build(const R3DSceneBuilder& b, const R3DScene& scene,
-                                                 const nico::Frame& out) {
-        const auto& faces = b.emitted_keys();
-        const auto& backs = b.emitted_backs();
+                                                 const nico::Frame& out, std::span<const uint8_t> changed) {
+        const auto& faces = b.face_codes();
+        const auto& backs = b.back_codes();
         const auto& links = b.mesh_links();
         const auto& list = b.draw_list();
         if (list.draws.empty() || list.mismatches || list.frame != scene.frame ||
-            faces.size() != scene.vertices.size() || faces.size() % 3 || backs.size() != scene.backs.size() ||
-            faces.size() + backs.size() != out.vertices.size() || backs.size() % 3)
+            faces.size() * 3 != scene.vertices.size() || backs.size() * 3 != scene.backs.size() ||
+            scene.vertices.size() + scene.backs.size() != out.vertices.size())
             return {};
         if (!store_) store_ = std::make_shared<nico::MeshStore>();
         auto data = std::make_shared<nico::MeshFrame>();
@@ -87,22 +87,18 @@ class MeshStream {
                 std::copy_n(d.matrix + 4 * k, 3, matrix.current + 3 * k);
             matrix.inv_scale = d.model_scale != 0.f ? 1.f / d.model_scale : 1.f;
             uint32_t prior = ~0u;
-            auto submit = [&](const uint32_t* range, uint32_t offset, const auto& keys, size_t base) {
-                if (range[0] > range[1] || size_t(offset) + range[1] > keys.size() || (offset + range[0]) % 3 ||
-                    (range[1] - range[0]) % 3)
-                    return;
-                for (uint32_t i = range[0]; i < range[1]; i += 3) {
-                    const auto j = offset + i;
-                    const auto key = keys[j];
-                    if (((key & 7) != 0 && (key & 7) != 3) || keys[j + 1] != key + 1 || keys[j + 2] != key + 2)
-                        continue;
-                    const auto poly = (uint32_t(key) & 0x7fffffffu) >> 3;
-                    if (poly >= b.meshes()[d.mesh].polygons.size()) continue;
+            const auto corners = b.meshes()[d.mesh].polygons.size() * 4;
+            auto submit = [&](const uint32_t* range, uint32_t offset, const auto& codes, size_t base) {
+                const size_t first = size_t(offset) + range[0], end = size_t(offset) + range[1];
+                if (first > end || end > codes.size() * 3 || first % 3 || end % 3) return;
+                for (size_t j = first, tri = (base + first) / 3; j < end; j += 3, ++tri) {
+                    const auto local = codes[j / 3];
+                    if ((local & 0x3fffffffu) >= corners) continue;
                     const auto* raw = (base ? scene.backs : scene.vertices).data() + j;
                     const auto* vert = out.vertices.data() + base + j;
                     // A HUD offset, a different back list or a snapped actor
                     // cannot be reconstructed from the original matrix.
-                    if (base || (raw->flags & R3D_ACTOR) || !v.world) {
+                    if (tri >= changed.size() || changed[tri]) {
                         bool match = true;
                         for (int c = 0; c < 3; ++c)
                             for (int k = 0; k < 3; ++k)
@@ -110,20 +106,14 @@ class MeshStream {
                                          raw[c].pos[k] - raw[c].prev[k] == vert[c].moved[k];
                         if (!match) continue;
                     }
-                    const auto corner = start + 4 * poly;
-                    const auto& pt = store_->corners[corner];
-                    const auto* m = matrix.current;
-                    float normal = (m[0] * pt.nrm[0] + m[3] * pt.nrm[1] + m[6] * pt.nrm[2]) * matrix.inv_scale;
-                    const bool inverted = std::signbit(normal) != std::signbit(vert->normal[0]);
-                    const uint32_t code = corner | ((key & 7) == 3 ? second : 0);
-                    const size_t tri = (base + j) / 3;
+                    const uint32_t code = start + local;
                     const auto link = tri < links.size() ? links[tri] : ~0u;
-                    data->triangles[tri] = {code | (inverted ? flip : 0), pose, previous(link, code, matrix, prior)};
+                    data->triangles[tri] = {code, pose, previous(link, code & ~flip, matrix, prior)};
                 }
             };
             submit(item.opaque, v.opaque_first, faces, 0);
             submit(item.trans, v.trans_first, faces, 0);
-            submit(item.back, v.back_first, backs, faces.size());
+            submit(item.back, v.back_first, backs, scene.vertices.size());
         }
         data->count = count_;
         return data->poses.empty() ? nullptr : data;
@@ -134,10 +124,11 @@ class MeshStream {
         const auto* value = std::getenv("NICO_R3D_RESIDENT");
         return value && (!std::strcmp(value, "1") || !std::strcmp(value, "check"));
     }
-    void attach(const R3DSceneBuilder& b, const R3DScene& s, nico::Frame& out, bool rebuild) {
+    void attach(const R3DSceneBuilder& b, const R3DScene& s, nico::Frame& out, bool rebuild,
+                std::span<const uint8_t> changed = {}) {
         if (rebuild) {
             try {
-                last_ = build(b, s, out);
+                last_ = build(b, s, out, changed);
             } catch (const std::bad_alloc&) {
                 last_.reset();
             }

@@ -85,6 +85,8 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     }
     keys_.clear();
     back_keys_.clear();
+    face_codes_.clear();
+    back_codes_.clear();
     out.viewports.clear();
     out.frame = state.frame;
     out.polygons = 0;
@@ -268,6 +270,7 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         v.back_first = hidden.begin();
         trans_.clear();
         trans_keys_.clear();
+        trans_codes_.clear();
         viewport_key_ = addr;
         instances_.clear();
         node_ptr(vp(0x02), base, Attribs{}, 0);
@@ -283,6 +286,7 @@ void R3DSceneBuilder::viewport(uint32_t addr, int depth) {
         v.trans_count = uint32_t(trans_.size());
         verts.insert(verts.end(), trans_.begin(), trans_.end());
         keys_.insert(keys_.end(), trans_keys_.begin(), trans_keys_.end());
+        if (!trans_codes_.empty()) face_codes_.insert(face_codes_.end(), trans_codes_.begin(), trans_codes_.end());
         out_->viewports.push_back(v);
     }
 
@@ -538,7 +542,14 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                 bool translucent = poly_alpha || a.alpha < 1.0f;
                 uint64_t poly_key = instance | (uint64_t(guard) << 3);
                 auto emit_to = [&](std::vector<R3DVertex>& list, std::vector<uint64_t>& keys, const R3DVertex* q,
-                                   uint64_t key) {
+                                   uint64_t key, std::vector<uint32_t>& codes) {
+                    if (motion_.keep_links) {
+                        // Keep the actual winding decision, including signed zero normals.
+                        // Motion keys stay unchanged when a two-sided face turns over.
+                        const uint32_t local = 4u * guard | (facing <= 0 ? 0u : 1u << 31);
+                        codes.push_back(local);
+                        if (nverts == 4) codes.push_back(local | (1u << 30));
+                    }
                     list.push_back(q[0]);
                     list.push_back(q[1]);
                     list.push_back(q[2]);
@@ -550,8 +561,8 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                     for (int c = 0; c < (nverts == 4 ? 6 : 3); c++) keys.push_back(key | uint64_t(c));
                 };
                 auto emit = [&](R3DVertex* q) {
-                    if (!translucent) emit_to(opaque_, opaque_keys_, q, poly_key);
-                    if (translucent || tex_alpha) emit_to(trans_, trans_keys_, q, poly_key | (1ull << 31));
+                    if (!translucent) emit_to(opaque_, opaque_keys_, q, poly_key, face_codes_);
+                    if (translucent || tex_alpha) emit_to(trans_, trans_keys_, q, poly_key | (1ull << 31), trans_codes_);
                 };
                 if (facing <= 0) emit(out);
                 else if (double_sided || keep_backs_) {
@@ -563,7 +574,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a, uint3
                     // two-sided. A see-through one whole in alpha is a solid
                     // polygon's whose texture has holes: kept as the solid one
                     else if (!translucent || (color >> 24) < 0xFF)
-                        emit_to(backs_, backs_keys_, out, translucent ? poly_key | (1ull << 31) : poly_key);
+                        emit_to(backs_, backs_keys_, out, translucent ? poly_key | (1ull << 31) : poly_key, back_codes_);
                 }
             }
         }

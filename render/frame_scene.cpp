@@ -240,7 +240,15 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
                 else for (uint32_t k = 0; k < v.back_count; k += 3)
                     out.mesh_order.push_back(out.mesh_order[(first+k)/3]);
             }
-            for (uint32_t k = 0; k < v.back_count; k++) put(frame.vertices[first + k], out.backs[v.back_first + k]);
+            if (out.mesh && v.back_count) {
+                // These are the final, reordered frame vertices. Keep the
+                // correspondence even if the viewer hid or moved a model.
+                v.back_source = first;
+                std::copy_n(out.vertices.data() + first, v.back_count, out.backs.data() + v.back_first);
+            } else {
+                for (uint32_t k = 0; k < v.back_count; k++)
+                    put(frame.vertices[first + k], out.backs[v.back_first + k]);
+            }
         }
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));
         memcpy(v.camera, view.eye, sizeof(v.camera));

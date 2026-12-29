@@ -108,6 +108,7 @@ public:
             placements_ = std::make_unique<model3_world::InstanceStream>(builder_.instance_metres());
         if (model3_mesh::MeshStream::requested()) {
             builder_.capture_mesh_links(true);
+            backs_.allow_direct = true;
             meshes_ = std::make_unique<model3_mesh::MeshStream>();
         }
 #endif
@@ -412,10 +413,11 @@ private:
         }
         window.finish();
         if (state && built_) {
-            real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide);
+            real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide,
+                            backs_.allow_direct && rebuild ? &changed_ : nullptr);
             frame_game_space(*built_, scene_, out);
 #ifdef NICO_MODEL3_MESH_LINKS
-            if (meshes_) meshes_->attach(builder_, scene_, out, rebuild);
+            if (meshes_) meshes_->attach(builder_, scene_, out, rebuild, changed_);
             if (placements_) placements_->attach(builder_, scene_, out, rebuild);
 #endif
         }
@@ -480,6 +482,7 @@ private:
     R3DScene scene_;
     std::shared_ptr<const R3DFrameState> built_;   // what scene_ was built from (the whole course's, with it)
     ViewBacks backs_;
+    std::vector<uint8_t> changed_;
     std::shared_ptr<const R3DFrameState> state_;   // the one the last frame was made from
     uint64_t vblank_ = 0;                          // ... and the vblank its 2D layers are of
     std::vector<uint8_t> vram_;

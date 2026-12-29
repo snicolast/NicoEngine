@@ -341,6 +341,11 @@ struct R3DRenderer::ResidentDraw {
     }
 };
 
+uint32_t R3DRenderer::uploaded_prefix(const std::shared_ptr<const nico::MeshStore>& bank) const {
+    if (!bank || !resident_ || resident_->failed || bank != resident_->store) return 0;
+    return uint32_t(resident_->uploaded / sizeof(NicoMeshCorner));
+}
+
 void R3DRenderer::end_resident() {
     if (!resident_) return;
     resident_->inspect();

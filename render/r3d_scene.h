@@ -218,6 +218,8 @@ struct R3DScene {
     float open_sky_colours[9] = {};
     std::shared_ptr<const nico::MeshFrame> mesh;
     std::shared_ptr<const nico::FrameInstances> instances;
+    // Temporary viewer visibility, in this frame's world. No game edits.
+    std::vector<uint64_t> muted_instances;
     // A vertex of the actual draw, including the appended shadow backs.
     uint64_t instance_at(size_t vertex) const;
     std::vector<uint32_t> mesh_order;  // source triangle per rendered triangle, then shadow backs

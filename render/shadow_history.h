@@ -112,6 +112,14 @@ struct Frusta {
     }
 };
 
+enum class Reason {
+    Unknown, Ordinary, Ineligible, Unobserved, InView, Ambiguous, Outside, Above, Budget, Hidden, Candidate
+};
+struct Decision {
+    Reason reason = Reason::Unknown;
+    size_t cached = 0, submitted = 0;
+};
+
 class History {
     struct Triangle {
         Point p[3];
@@ -122,6 +130,8 @@ class History {
         std::vector<Triangle> faces;
         uint64_t seen = 0, visited = 0, first_cast = 0;
         bool blocked = false;
+        Decision decision;
+        Reason blocked_by = Reason::InView;
     };
     std::unordered_map<uint64_t, Record> records_;
     std::vector<uint32_t> order_;
@@ -193,6 +203,12 @@ public:
         size_t active = 0, absent = 0, blocked = 0, offscreen = 0, miss = 0, expired = 0, possible = 0, objects = 0,
                returned = 0, overflow = 0;
     } stats;
+    uint64_t frame() const { return frame_; }
+    uint64_t world() const { return world_; }
+    Decision decision(uint64_t id) const {
+        auto it = records_.find(id);
+        return it == records_.end() ? Decision{} : it->second.decision;
+    }
     void clear() {
         records_.clear();
         vertices.clear();
@@ -233,9 +249,15 @@ public:
             clear();
             return;
         }
+        auto hidden = [&](uint64_t id) {
+            return !s.muted_instances.empty() &&
+                   std::binary_search(s.muted_instances.begin(), s.muted_instances.end(), id);
+        };
         ids->for_each_part([&](const NicoSceneryInstance& instance, Range front, Range trans, Range back) {
             const auto* e = &instance;
             if (e->observations < min_observations) return;
+            // A hidden model has collapsed triangles. Never cache that as its geometry.
+            if (hidden(e->id) && !records_.count(e->id)) return;
             auto [it, fresh] = records_.try_emplace(e->id);
             Record& r = it->second;
             if (fresh) {
@@ -251,6 +273,8 @@ public:
                 if (events_) events_.row(frame_, world_, e->id, e->model, r.seen, r.first_cast, e->observations, 0, 2);
             }
             r.first_cast = 0;
+            r.decision = {hidden(e->id) ? Reason::Hidden :
+                          r.faces.empty() ? Reason::Ineligible : Reason::Ordinary, r.faces.size(), 0};
             r.blocked = false;
             r.seen = frame_;
             r.visited = serial;
@@ -261,27 +285,40 @@ public:
             if (it == records_.end()) continue;
             auto& r = it->second;
             r.visited = serial;
+            r.decision = {Reason::Ineligible, r.faces.size(), 0};
             if (r.faces.empty()) continue;
             ++stats.absent;
             if (e.last != r.seen || frame_ <= e.last || frame_ - e.last > hold) {
+                r.decision.reason = Reason::Unobserved;
                 ++stats.expired;
                 continue;
             }
             const auto result = tests.test(r.box, current_);
             // A missing object that ought to be visible may have been
             // removed by the game. Do not resurrect it on the next pan.
-            if (result == Frusta::Visible || ids->unresolved(e.model)) r.blocked = true;
+            if (!r.blocked && (result == Frusta::Visible || ids->unresolved(e.model))) {
+                r.blocked = true;
+                r.blocked_by = result == Frusta::Visible ? Reason::InView : Reason::Ambiguous;
+            }
+            // Keep testing the safety rules during a temporary hide.
+            if (hidden(e.id)) {
+                r.decision.reason = Reason::Hidden;
+                continue;
+            }
             if (r.blocked) {
+                r.decision.reason = r.blocked_by;
                 ++stats.blocked;
                 continue;
             }
             ++stats.offscreen;
             if (result == Frusta::Miss) {
+                r.decision.reason = Reason::Outside;
                 ++stats.miss;
                 continue;
             }
             ++stats.possible;
             if (vertices.size() + 3 * r.faces.size() > max_vertices) {
+                r.decision.reason = Reason::Budget;
                 ++stats.overflow;
                 continue;
             }
@@ -303,7 +340,11 @@ public:
                     v.surface = tri.surface;
                 }
             }
-            if (vertices.size() == before) continue;
+            if (vertices.size() == before) {
+                r.decision.reason = Reason::Above;
+                continue;
+            }
+            r.decision = {Reason::Candidate, r.faces.size(), (vertices.size() - before) / 3};
             if (!r.first_cast) r.first_cast = frame_;
             ++stats.objects;
             if (events_)

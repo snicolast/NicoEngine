@@ -108,6 +108,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     record_uploads(f);
     if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
     history_cast_ = false;
+    history_map_ = history_ray_ = false;
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
     const auto sample = sampling_.advance(scene_serial_, interp_, dlaa_.ready());
@@ -189,5 +190,6 @@ void R3DRenderer::shutdown() {
         destroy_image(*img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
     for (auto& [slot, img] : sight_images_) destroy_image(img);
+    history_.reset();
     for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &history_buffer_, &atmosphere_uniform_}) destroy_buffer(*b);
 }

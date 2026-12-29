@@ -1348,6 +1348,8 @@ bool Viewer::open(const std::string& given) {
     return true;
 }
 
+#include "instance_panel.inl"
+
 void Viewer::refresh() {
     // The unmodified game already has the player's point of view. Only
     // the editor, a free camera or an active Mod needs a working copy.
@@ -1359,13 +1361,26 @@ void Viewer::refresh() {
     opt_.copies = !edits_.one_copy();
     // (the world's far side for the renderer's shadows: not drawn)
     opt_.world_backs = true;
+    const bool original_pose = direct_view_;
+    if (inspect_.active) {
+        inspect_.sync(base_);
+        if (!inspect_.hidden.empty() || !inspect_.local_hidden.empty()) direct_view_ = false;
+    }
     if (!direct_view_) {
         nico::seen_from(base_, camera_.camera(), seen_);
         edits_.lay_over(seen_);
+        if (inspect_.active) inspect_.apply(seen_);
     }
-    nico::to_show(camera_frame(), opt_, layout(), shown_);
+    auto draw = opt_;
+    if (inspect_.active) {
+        draw.copies = draw.traces = false;
+        draw.selected = inspect_.highlight && !inspect_.muted() ? inspect_.index : -1;
+        draw.solo = -1;
+    }
+    nico::to_show(camera_frame(), draw, layout(), shown_);
+    if (inspect_.active) renderer_.mute_instances(inspect_.hidden);
     // Only an unmodified live game may use its original mesh transforms.
-    shown_.mesh = direct_view_ && opt_.mode == nico::Shading::Normal ? base_.mesh : nullptr;
+    shown_.mesh = original_pose && opt_.mode == nico::Shading::Normal ? base_.mesh : nullptr;
     // (wire frame is lines alone: nothing is added to them)
     const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
@@ -1482,6 +1497,21 @@ void Viewer::export_textures() {
 bool Viewer::key(WPARAM vk, bool repeat) {
     if (menu_has_keys()) return menu_key(vk, repeat);
     if (front_.is_open()) return front_key(vk, repeat);
+    if (vk == VK_F8 && (inspect_.active || (editor_.ok() && session_.started() && base_.instances))) {
+        if (!repeat) {
+            if (inspect_.active && GetKeyState(VK_SHIFT) < 0) follow_inspection();
+            else toggle_inspection();
+        }
+        return true;
+    }
+    if (inspect_.active) {
+        if (!repeat && vk == VK_ESCAPE) toggle_inspection();
+        else if (!repeat && !session_.playing()) {
+            if (vk == 'H') inspect_.mute(), scene_dirty_ = true;
+            if (vk == 'R') inspect_.reset_hidden(), scene_dirty_ = true;
+        }
+        return vk != VK_F11;
+    }
     const viewer::Command* c = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, session_.playing(),
                                                 viewer::PROGRAM.player, viewer::PROGRAM.debug);
     // The game going: the keyboard is the cabinet's (the main loop reads it).
@@ -1712,6 +1742,16 @@ bool Viewer::run(viewer::Cmd cmd) {
 void Viewer::click(int x, int y, bool let_go) {
     if (session_.playing()) return;   // (a click on the options' window is ImGui's, never here)
     if (area_[2] >= 1 && (x < area_[0] || y < area_[1] || x >= area_[0] + area_[2] || y >= area_[1] + area_[3])) return;   // (outside the editor's hole)
+    if (inspect_.active) {
+        if (scene_dirty_) refresh();
+        auto draw = opt_;
+        draw.traces = false;
+        draw.solo = -1;
+        const auto picked = let_go ? nico::Pick{} : nico::pick_at(camera_frame(), draw, layout(), float(x), float(y));
+        inspect_.pick(base_, picked.model);
+        scene_dirty_ = true;
+        return;
+    }
     // (on one of the gizmo's handles: a drag of it begins, and nothing is picked)
     if (editor_on() && gizmo_hover_ >= 0 && gizmo_held_ < 0) {   // (Ctrl as well: it is for steps)
         edits_.end_move();
@@ -1816,6 +1856,7 @@ void Viewer::poll(float dt) {
     if (editor_on() && !camera_.flying()) right = rise = ahead = 0;   // (in the editor the keys fly with the right button held: Q W E R are its tools)
     if (camera_.fly(right, rise, ahead, pace, dt)) scene_dirty_ = true;
 
+    if (inspect_.active) return;
     // The selected model, moved (a Mod's edit) for as long as an arrow is down
     right = float(down(VK_RIGHT)) - float(down(VK_LEFT)), rise = float(down(VK_PRIOR)) - float(down(VK_NEXT)),
     ahead = float(down(VK_UP)) - float(down(VK_DOWN));
@@ -2123,7 +2164,7 @@ int Viewer::run(const Args& args) {
             last = t;
         };
         mark(parts[0]);
-        if (session_.on_frame()) {
+        if (session_.on_frame() && (!inspect_.active || session_.playing())) {
             if (smoothing()) step_pace(dt);
             else pace_.stop(), take_live_frame();
         }
@@ -2150,7 +2191,8 @@ int Viewer::run(const Args& args) {
         else if (menu_.is_open() && editor_.ok()) draw_options();
         step_menu_music(dt);
         place_picture();   // the overlays and this frame share the new area
-        if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
+        if (inspect_.active && !in_menus() && editor_.ok()) draw_instances();
+        else if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
         const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
         // (nor where several mice have a mark each, on Gun test: the arrow is all of theirs at once)

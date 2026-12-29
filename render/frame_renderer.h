@@ -49,6 +49,8 @@ public:
     // Whether the graphics card can trace rays (what of the extras needs it
     // does nothing where it cannot)
     bool ray_queries() const { return r3d_.ray_tracing_available(); }
+    const R3DRenderer& inspection() const { return r3d_; }
+    void mute_instances(const std::vector<uint64_t>& hidden) { scene_.muted_instances = hidden; }
 
     // How wide the picture may get from now on (init's max_aspect)
     void set_max_aspect(float max_aspect) {

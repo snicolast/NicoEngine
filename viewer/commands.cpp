@@ -53,6 +53,8 @@ const Command COMMANDS[] = {
     {Cmd::Shot, "F12", {{VK_F12}}, F | G | P, "View", "a picture of the window", "takes a shot"},
     {Cmd::SmoothCheck, "F9", {{VK_F9}}, G, "View", "Motion Smooth's check: the game held, pictures between its last two frames and a report",
      "holds the game and checks Motion Smooth"},
+    {Cmd::LookBack, "Shift+F9", {{VK_F9, Shift}, {VK_F9}}, G | D, "View", "the game's last seconds told about: what went missing and came back (a report in out; F9 alone in a game's own program)",
+     "tells what went missing"},
 
     {Cmd::Play, "F5", {{VK_F5}}, F | G, "Program", "run the game, hold it, go on", "holds the game"},
     {Cmd::Hold, "Esc", {{VK_ESCAPE}}, G | P, "Program", "while the game plays: hold it", "holds the game"},

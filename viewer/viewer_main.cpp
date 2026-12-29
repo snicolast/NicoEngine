@@ -1230,6 +1230,7 @@ bool Viewer::take_live_frame() {
         took_now_ = true;
     }
     log_models();
+    if (keeps_back() && session_.playing()) back_.take(base_, wide_);
     if (!images.empty()) renderer_.add_images(std::move(images));
     nico::world_up(base_, up_);
     scene_dirty_ = true;
@@ -1551,6 +1552,27 @@ void Viewer::shot() {
     if (!session_.playing()) say("Screenshot saved to " + path);
 }
 
+// Something flickered: what the game's last seconds had missing, written
+// aside while it goes on (out/back_<frame>.txt, the numbers themselves in
+// .bin, and the picture of now), and the next look back begins from here
+void Viewer::look_back() {
+    if (!keeps_back()) return;
+    CreateDirectoryA("out", nullptr);
+    const std::string name = strf("out/back_%llu", (unsigned long long)base_.number);
+    presenter_.capture_next(name + ".bmp");
+    if (back_writer_.thread.joinable()) back_writer_.thread.join();
+    back_writer_.thread = std::thread([name, metre = look_.metre, kept = std::exchange(back_, viewer::LookBack())] {
+        for (const auto& [ending, what] : {std::pair(".txt", kept.text(metre)), std::pair(".bin", kept.raw())})
+            if (FILE* f = fopen((name + ending).c_str(), "wb")) {
+                fwrite(what.data(), 1, what.size(), f);
+                fclose(f);
+            }
+    });
+    note_ = "The last seconds are in " + name + ".txt";
+    note_until_ = ImGui::GetCurrentContext() ? ImGui::GetTime() + 3 : 0;
+    say(note_);
+}
+
 // F9 while the game plays: Motion Smooth's check. The game is held on the
 // frame in hand, which still knows where each vertex was in the frame before
 // it (Vertex::moved): a report of the two (out/smooth_<frame>.txt: which
@@ -1652,6 +1674,7 @@ bool Viewer::run(viewer::Cmd cmd) {
         case Cmd::Pack: toggle_pack(); break;
         case Cmd::Shot: shot(); break;
         case Cmd::SmoothCheck: smooth_check(); break;
+        case Cmd::LookBack: look_back(); break;
         case Cmd::ShadeNext: next_shading(); break;
         case Cmd::PlayPlace:
             if (!play_place()) return false;
@@ -2194,6 +2217,7 @@ int Viewer::run(const Args& args) {
         place_picture();   // the overlays and this frame share the new area
         if (inspect_.active && !in_menus() && editor_.ok()) draw_instances();
         else if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
+        if (editor_.ok() && ImGui::GetTime() < note_until_) draw_note();
         const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
         // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
         // (nor where several mice have a mark each, on Gun test: the arrow is all of theirs at once)

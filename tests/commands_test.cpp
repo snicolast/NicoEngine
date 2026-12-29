@@ -3,6 +3,7 @@
 // command it should. No window, no game.
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -31,7 +32,7 @@ static Cmd found(unsigned vk, bool ctrl, bool shift, bool playing) {
 // one command alone in each of the two ways the viewer is in
 static void test_table() {
     std::set<Cmd> seen;
-    std::set<std::tuple<int, unsigned, unsigned>> keys;   // (playing, vk, mods)
+    std::map<std::tuple<int, uint16_t, uint8_t>, const viewer::Command*> keys;
     for (const viewer::Command& c : viewer::commands()) {
         CHECK(c.keys && c.keys[0]);
         CHECK(c.help && c.help[0]);
@@ -47,7 +48,11 @@ static void test_table() {
         for (int playing = 0; playing < 2; playing++) {
             if (!(c.flags & (playing ? viewer::Game : viewer::Frame))) continue;
             for (const viewer::Binding& b : c.binding)
-                if (b.vk) CHECK(keys.insert({playing, b.vk, b.mods}).second);
+                if (b.vk) {
+                    // (one key twice: only the editor's and a game's own program's, which has not the editor's)
+                    const auto [other, first] = keys.insert({{playing, b.vk, b.mods}, &c});
+                    CHECK(first || (!(other->second->flags & viewer::Player) && (c.flags & viewer::Player)));
+                }
         }
     }
     CHECK(seen.size() == size_t(Cmd::None));   // (every command but None is in the table)
@@ -114,8 +119,15 @@ static void test_player() {
         const viewer::Command* c = viewer::find(vk, false, false, true, true, true);
         CHECK(c && c->cmd == cmd);
     }
-    // Even a debug player never needs the editor's per-vertex F9 history.
-    CHECK(!viewer::find(VK_F9, false, false, true, true, true));
+    // F9 is Motion Smooth's check in the editor and the look back with Shift; a
+    // debug player has only the look back, the players' own program neither
+    for (const bool shift : {false, true}) {
+        const viewer::Command* c = viewer::find(VK_F9, false, shift, true, true, true);
+        CHECK(c && c->cmd == Cmd::LookBack);
+        c = viewer::find(VK_F9, false, shift, true);
+        CHECK(c && c->cmd == (shift ? Cmd::LookBack : Cmd::SmoothCheck));
+        CHECK(!viewer::find(VK_F9, false, shift, true, true));
+    }
     CHECK(in_player(VK_F11) == Cmd::FullScreen);
     CHECK(in_player(VK_F12) == Cmd::Shot);
     for (const unsigned vk : {unsigned(VK_F5), unsigned(VK_F6), unsigned(VK_F9), unsigned('M'), unsigned('P'), unsigned('O')}) CHECK(in_player(vk) == Cmd::None);

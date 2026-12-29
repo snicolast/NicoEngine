@@ -47,6 +47,7 @@
 #include "game_session.h"
 #include "image_io.h"
 #include "living_picture.h"
+#include "look_back.h"
 #include "media_player.h"
 #include "mod.h"
 #include "mod_editing.h"
@@ -587,6 +588,19 @@ private:
     std::string check_name_;       // out/smooth_<frame>, without the ending
     float forced_between_ = -1;    // where the check's picture is drawn between the two frames (-1: as the clock says)
     void smooth_check();
+    // Shift+F9 (F9 in a game's own program built for us): what went missing
+    // from the picture in the last seconds and came back (look_back.h), told
+    // in out/back_<frame>.txt without the game stopping
+    static bool keeps_back() { return !viewer::PROGRAM.player || viewer::PROGRAM.debug; }
+    viewer::LookBack back_;
+    struct Writer {
+        std::thread thread;
+        ~Writer() { if (thread.joinable()) thread.join(); }
+    } back_writer_;
+    std::string note_;             // said over the picture while the game plays...
+    double note_until_ = 0;        // ... until then (ImGui's time)
+    void look_back();
+    void draw_note();
     void step_check();             // before each picture: the check's next one
     void set_quality(const std::string& id, int value);   // one of them, given to the renderer too
     float wide_ = 1;                // how much wider than the game's screen it is now: what the sources were told

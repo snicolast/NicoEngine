@@ -30,6 +30,19 @@ ImVec2 pointer_in_window() {
 
 }   // namespace
 
+// A line at the top of the picture for a moment (look_back's: the game goes on)
+void Viewer::draw_note() {
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    const bool hole = playing_in_editor() && area_[2] >= 1;
+    const float x = hole ? area_[0] + area_[2] / 2 : ImGui::GetMainViewport()->Size.x / 2, y = hole ? area_[1] : 0;
+    ImGui::SetNextWindowPos({origin.x + x, origin.y + y + ui::em(0.8f)}, ImGuiCond_Always, {0.5f, 0});
+    ImGui::SetNextWindowBgAlpha(0.78f);
+    if (ImGui::Begin("##note", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
+                                            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize))
+        ImGui::TextUnformatted(note_.c_str());
+    ImGui::End();
+}
+
 // While the game plays (Tab: on or off): a card in the corner with what its
 // keys are, the pads plugged in and the viewer's own keys. It takes nothing:
 // no click, no key and no wheel is ImGui's (the game reads the devices

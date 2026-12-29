@@ -102,6 +102,35 @@ static bool setting(const char* value, const char* name = "NICO_R3D_MOTION_TRIAN
 #endif
 }
 
+// Same key, moving from the back list to the main pass. The first two
+// corners move a little, the last is rejected. Capture must not alter motion.
+static int check_mesh_links() {
+    CHECK(setting("1"));
+    CHECK(setting("1", "NICO_R3D_LINK_TRIPLES"));
+    CHECK(setting("1", "NICO_R3D_FAST_LINKS"));
+    model3_motion::VertexMotion motion;
+    motion.keep_links = true;
+    const Instances instances{{straight}};
+    Scene s;
+    s.vertices = {{{1,0,-200}}, {{2,0,-200}}, {{3,0,-200}}};
+    s.backs = {{{4,0,-200}}, {{5,0,-200}}, {{6,0,-200}, {}, false}};
+    motion.rigid.begin_frame(1, true);
+    motion.link_vertices(s, instances, {8,9,10}, {16,17,18}, world);
+    s.vertices = {{{5,0,-200}}, {{6,0,-200}}, {{60,0,-200}, {}, false}};
+    s.backs.clear();
+    motion.rigid.begin_frame(2, true);
+    motion.link_vertices(s, instances, {16,17,18}, {}, world);
+    CHECK(motion.links.size() == 1 && motion.links[0] == ((1u << 3) | 3u));
+    CHECK(s.vertices[0].prev[0] == 4 && s.vertices[1].prev[0] == 5 && s.vertices[2].prev[0] == 60);
+    motion.link_vertices(s, instances, {16,17}, {}, world);
+    CHECK(motion.links.empty());
+    motion.keep_links = false;
+    motion.link_vertices(s, instances, {16,17,18}, {}, world);
+    CHECK(motion.links.empty());
+    CHECK(setting("") && setting("", "NICO_R3D_LINK_TRIPLES") && setting("", "NICO_R3D_FAST_LINKS"));
+    return 0;
+}
+
 static int check_triangles() {
     CHECK(setting("0"));
     model3_motion::VertexMotion direct;
@@ -253,6 +282,7 @@ static int changed_path(bool triples, bool indexed) {
 }
 
 int main() {
+    CHECK(!check_mesh_links());
     const char* key = "NICO_R3D_FAST_LINKS";
     CHECK(setting("", key));
     model3_motion::VertexMotion plain;

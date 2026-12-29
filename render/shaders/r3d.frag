@@ -192,9 +192,11 @@ float sun_ray(SunRays r, float a, float radius) {
     // nor the other cars)
     // (in space: what is near, not a planet far behind, atm.space.y)
     float range = atm.space.y > 0.0 ? atm.space.y : rt_sun_range();
-    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, range, RT_LOW);
-    if (!r.apart) return rt_light(r.origin, dir, range, RT_LOW | RT_ACTOR);
-    float light = rt_light(r.origin, dir, range, RT_LOW);
+    const uint RT_HISTORY = 16u;   // R3DRayTracer::RT_HISTORY
+    const uint casters = RT_LOW | RT_HISTORY;
+    if ((flags & CAR) != 0u) return rt_light(r.origin, dir, range, casters);
+    if (!r.apart) return rt_light(r.origin, dir, range, casters | RT_ACTOR);
+    float light = rt_light(r.origin, dir, range, casters);
     return light > 0.0 ? light * rt_light(r.near, dir, min(range, 60.0 * atm.world_look.x), RT_ACTOR) : 0.0;
 }
 // (A fractional part in rt.z: every pixel traces the four rim rays itself, as before, for comparing)

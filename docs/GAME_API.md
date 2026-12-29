@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 21: what a game gives, which game gives it today, and how each piece
+version 23: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,45 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## Version 23 adds an optional scenery catalogue
+
+A game may append a NicoInstanceView to a frame. A zero world means the
+catalogue is absent. A version 23 host still zero-initialises the view
+before calling older modules. A version 23 module requires a compatible host.
+
+Inside a live stream, (world, id) names one placement. Discard handles when
+the world changes or the stream ends. They do not identify saved data.
+A mesh may be drawn at several placements. Neither its address nor the
+display-list key identifies one copy. The columns of transform map the
+local model into the anchored world. Apply display to get the position
+in the current view's tracked world, including atmosphere compensation.
+
+A model_index of NICO_NO_INDEX retains the placement without attaching it to
+a draw. The other entries index this frame's original models. An observed
+gap followed by a match can set NICO_INSTANCE_RETURNED. This alone does
+not tell whether a game culled, removed or moved the model. The host copies
+the table before requesting another frame. It may ignore the table while
+continuing to draw the original frame.
+
+## Version 22 adds optional mesh data
+
+A game can append a NicoMeshView to a frame. A module built with the v22
+header requires a host that accepts version 22. A version 22 host still
+zero-initialises the view before calling an older module. A zero mesh serial
+selects the ordinary vertex stream.
+
+A serial names one append-only array of local corners. Its published prefix
+stays immutable. A reader copies only the new tail, even if it skipped a
+frame. Poses and triangle references belong to a single frame. Original
+vertices and material indices remain available for tools, ray tracing and
+fallback. The reader owns its copy after the module returns the next view.
+
+The experimental Model 3 path uses NICO_R3D_RESIDENT=1 with the engine's
+scene kit and mesh replay. The check setting reads back the expanded buffer
+after the existing presentation fence. A mismatch disables the path.
+Neither setting enables a game's own mesh decoder. Games with an independent
+builder continue to send the original vertex stream.
 
 ## What version 21 adds: the size of a world, and a sun for a painted one
 

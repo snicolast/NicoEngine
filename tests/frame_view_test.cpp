@@ -11,6 +11,8 @@
 
 #include "frame_tables.h"
 #include "frame_view.h"
+#include "mesh_frame.h"
+#include "frame_instances.h"
 #include "nico_frame.h"
 #include "nico_game_api.h"
 #include "source.h"
@@ -374,7 +376,106 @@ static void test_live_frames_table() {
     CHECK(g_log.gone == 1);   // (closed with the engine's side)
 }
 
+static void check_mesh_views() {
+    nico::FrameViewer viewer;
+    nico::FrameReader reader;
+    nico::Frame in, out, old;
+    NicoFrameView view{};
+    in.vertices.resize(3);
+    auto store = std::make_shared<nico::MeshStore>();
+    auto publish = [&](uint32_t count) {
+        auto m = std::make_shared<nico::MeshFrame>();
+        m->store = store;
+        m->count = count;
+        m->triangles.push_back({count - 4, 0, 7});
+        m->poses.emplace_back().current[2] = float(count);
+        in.mesh = m;
+        viewer.view(in, view);
+    };
+    store->corners[0].shade = 5;
+    publish(4);
+    reader.read(view, old);
+    const auto first = view.mesh.serial;
+    CHECK(first && old.mesh && old.mesh->count == 4 && old.mesh->store.get() != store.get());
+    CHECK(old.mesh && old.mesh->store->corners[0].shade == 5);
+    store->corners[4].shade = 7;
+    publish(8);   // skipped by the player
+    store->corners[8].shade = 9;
+    publish(12);
+    reader.read(view, out);
+    CHECK(view.mesh.serial == first && out.mesh && out.mesh->count == 12);
+    CHECK(old.mesh && out.mesh && old.mesh->store == out.mesh->store && old.mesh->count == 4);
+    CHECK(out.mesh && out.mesh->store->corners[4].shade == 7 && out.mesh->store->corners[8].shade == 9);
+    CHECK(out.mesh && out.mesh->triangles[0].corner == 8 && out.mesh->poses[0].current[2] == 12);
+    CHECK(old.mesh && old.mesh->poses[0].current[2] == 4);
+    view.mesh.triangle_count = 2;
+    reader.read(view, out);
+    CHECK(!out.mesh && out.vertices.size() == 3);
+    store = std::make_shared<nico::MeshStore>();
+    store->corners[0].shade = 11;
+    publish(4);
+    reader.read(view, out);
+    CHECK(view.mesh.serial != first && old.mesh && out.mesh && out.mesh->store != old.mesh->store);
+    CHECK(out.mesh && out.mesh->store->corners[0].shade == 11 && old.mesh->store->corners[0].shade == 5);
+    in.mesh.reset();
+    viewer.view(in, view);
+    reader.read(view, out);
+    CHECK(!view.mesh.serial && !out.mesh && out.vertices.size() == 3);
+}
+
+static void check_instances() {
+    nico::FrameViewer viewer;
+    nico::FrameReader reader;
+    auto in = test_frame(42);
+    nico::Frame out, old;
+    NicoFrameView view{};
+    auto data = std::make_shared<nico::FrameInstances>();
+    data->world = 5;
+    data->display[9] = 3;
+    NicoSceneryInstance live{};
+    live.id = 81;
+    live.first = 10;
+    live.last = 42;
+    live.model = in.models.front().id;
+    live.observations = 9;
+    live.transform[9] = 7;
+    auto absent = live;
+    absent.last = 41;
+    absent.id = 82;
+    absent.model_index = NICO_NO_INDEX;
+    data->entries = {live, absent};
+    in.instances = data;
+    viewer.view(in, view);
+    reader.read(view, old);
+    CHECK(old.instances && old.instances->world == 5 && old.instances->entries.size() == 2);
+    if (!old.instances) return;
+    CHECK(old.instances->at_model(0) == 81 && !old.instances->at_model(1));
+    CHECK(old.instances->at_source(0) == 81 && old.instances->at_source(5) == 81);
+    CHECK(!old.instances->at_source(6) && old.instances->find(82) && !old.instances->find(83));
+    CHECK(old.instances->position(old.instances->entries.front(), 0) == 10);
+    data->entries.front().id = 91;
+    data->world = 6;
+    viewer.view(in, view);
+    reader.read(view, out);
+    CHECK(out.instances && out.instances->world == 6 && out.instances->at_model(0) == 91);
+    CHECK(old.instances->world == 5 && old.instances->at_model(0) == 81 && old.instances->find(81));
+    // A malformed optional table may not take the original geometry with it.
+    data->entries.back().model_index = 99;
+    reader.read(view, out);
+    CHECK(!out.instances && out.vertices.size() == 6);
+    data->entries.back().model_index = 0;
+    data->entries.back().last = 42;
+    reader.read(view, out);
+    CHECK(!out.instances && out.models.size() == 1);
+    in.instances.reset();
+    viewer.view(in, view);
+    reader.read(view, old);
+    CHECK(!view.instances.world && !old.instances && old.models.size() == 1);
+}
+
 int main() {
+    check_instances();
+    check_mesh_views();
     test_view_and_read();
     test_images_look_objects();
     test_source_table();

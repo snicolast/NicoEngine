@@ -3,6 +3,7 @@
 // atmosphere's uniform every pass reads
 
 #include "r3d_renderer_internal.h"
+#include "shadow_history.h"
 
 // Scroll fog (spec 7.4): from the lowest priority that has any, the viewport
 // with the strongest scroll fog. It is drawn only when a viewport with the
@@ -290,6 +291,7 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     if (scene_)   // the sun direction is also used by the sky's sun
         for (const R3DViewport& v : scene_->viewports)
             if (v.world) w = &v;
+    if (history_ && (!w || !scene_->instances)) history_->clear();
     WorldPose pose = world_pose(w);
     if (w) {
         // Game time (about 57.5 frames per second), so a replay drifts the same way
@@ -399,6 +401,16 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
         // light that comes and goes)
         const float daylight = shadow_daylight_ > 0 ? std::clamp((w_ambient - shadow_daylight_) * 10.0f, 0.0f, 1.0f) : 1.0f;
         shadow_frame_ = shadow_strength_ > 0 && u.sun[3] > 0 && u.view[0] != 0 && u.view[1] != 0 && !indoors && daylight > 0;
+        if (history_ && !shadow_frame_) history_->clear();
+        if (shadow_frame_ && scene_->instances && nico::sun_history::mode()!=nico::sun_history::Mode::Off) {
+            try {
+                if (!history_) history_=std::make_shared<nico::sun_history::History>();
+                history_->update(*scene_, *w, scene_serial_, u.view, u.sun, shadow_range_, metre_, pose_cut_);
+                history_cast_ = nico::sun_history::mode()==nico::sun_history::Mode::Cast && !history_->vertices.empty();
+            } catch (const std::bad_alloc&) {
+                history_.reset();
+            }
+        }
         if (shadow_frame_) {
             const float* L = u.sun;   // towards the sun (view space)
             float sun_up[3] = {0, 1, 0};   // any axis not parallel to the sun

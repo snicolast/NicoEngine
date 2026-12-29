@@ -1,4 +1,5 @@
 #include "r3d_raytrace.h"
+#include "shadow_history.h"
 
 #include <algorithm>
 #include <chrono>
@@ -105,6 +106,13 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
     auto align = [&](VkDeviceSize v) { return (v + scratch_align_ - 1) / scratch_align_ * scratch_align_; };
     VkDeviceSize scratch = 0;
     for (Level& l : levels_) {
+        // The optional final level is bounded independently of the world.
+        if (level_count_==4 && &l==&levels_.back()) {
+            counts[0]=counts[1]=(std::min)(cap,uint32_t(nico::sun_history::History::max_vertices/3));
+            vkGetAccelerationStructureBuildSizesKHR(dev_,VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                                                    &info,counts,&sizes);
+            ci.size=sizes.accelerationStructureSize;
+        }
         if (!create_buffer(l.storage, sizes.accelerationStructureSize,
                            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, false))
             return false;
@@ -128,8 +136,8 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
     tinfo.geometryCount = 1;
     tinfo.pGeometries = &tgeo;
     // (one instance per level: sized for 2 when there were 2, it was built with
-    // LEVELS and came out short, VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-10126)
-    uint32_t instances = LEVELS + 1;   // (and the fixed casters')
+    // more levels and came out short, VUID-vkCmdBuildAccelerationStructuresKHR-pInfos-10126)
+    uint32_t instances = level_count_ + 1;   // (and the fixed casters')
     VkAccelerationStructureBuildSizesInfoKHR tsizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
     vkGetAccelerationStructureBuildSizesKHR(dev_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &tinfo, &instances,
                                             &tsizes);
@@ -153,6 +161,8 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
 
 bool R3DRayTracer::init(VkPresenter& vk) {
     if (!vk.ray_query()) return false;
+    level_count_ = nico::sun_history::mode()==nico::sun_history::Mode::Cast ? 4u : 3u;
+    levels_.resize(level_count_);
     vk_ = &vk;
     dev_ = vk.device();
     VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{
@@ -161,7 +171,7 @@ bool R3DRayTracer::init(VkPresenter& vk) {
     props.pNext = &asp;
     vkGetPhysicalDeviceProperties2(vk.gpu(), &props);
     scratch_align_ = std::max<VkDeviceSize>(asp.minAccelerationStructureScratchOffsetAlignment, 1);
-    if (!create_buffer(instances_, (LEVELS + 1) * sizeof(VkAccelerationStructureInstanceKHR),
+    if (!create_buffer(instances_, (level_count_ + 1) * sizeof(VkAccelerationStructureInstanceKHR),
                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true) ||
         !reserve(0)) {
         fprintf(stderr, "[raytrace] could not create the acceleration structures\n");
@@ -169,12 +179,12 @@ bool R3DRayTracer::init(VkPresenter& vk) {
         return false;
     }
     // Built once empty, so the shaders always see a valid structure
-    VkAccelerationStructureInstanceKHR inst[LEVELS] = {};
-    for (int i = 0; i < LEVELS; i++) {
-        inst[i].mask = i == 0 ? RT_LOW : i == 1 ? RT_HIGH : RT_ACTOR;
+    VkAccelerationStructureInstanceKHR inst[max_levels] = {};
+    for (uint32_t i = 0; i < level_count_; i++) {
+        inst[i].mask = masks[i];
         inst[i].accelerationStructureReference = levels_[i].address;
     }
-    memcpy(instances_.mapped, inst, sizeof(inst));
+    memcpy(instances_.mapped, inst, level_count_*sizeof(inst[0]));
     vk.run_once([&](VkCommandBuffer cmd) { record(cmd); });
     return true;
 }
@@ -276,8 +286,8 @@ bool R3DRayTracer::turn_card(float* p, const float sun[3], const float up[3]) {
 }
 
 void R3DRayTracer::place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3],
-                         float* p) const {
-    const R3DVertex* v = (s.how & BACKS) ? &scene.backs[s.index] : &scene.vertices[s.index];
+                         float* p, std::span<const R3DVertex> history) const {
+    const R3DVertex* v = (s.how & HISTORY) ? &history[s.index] : (s.how & BACKS) ? &scene.backs[s.index] : &scene.vertices[s.index];
     const bool moves = (s.how & MOVES) != 0;
     for (int k = 0; k < 3; k++)
         for (int c = 0; c < 3; c++) p[k * 3 + c] = moves ? v[k].prev[c] + (v[k].pos[c] - v[k].prev[c]) * interp : v[k].pos[c];
@@ -286,7 +296,7 @@ void R3DRayTracer::place(const R3DScene& scene, const R3DViewport& world, const 
 }
 
 void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
-                           float camera_height, float max_height, bool high, bool actors_solid) {
+                           float camera_height, float max_height, bool high, bool actors_solid, std::span<const R3DVertex> history) {
     const auto t0 = std::chrono::steady_clock::now();
     struct Timed {
         const std::chrono::steady_clock::time_point t0;
@@ -294,7 +304,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
     upload_bytes_ = 0;
-    const Key key{serial, &scene, &world, interp, max_height, high, actors_solid};
+    if (level_count_!=4 || history.size()>nico::sun_history::History::max_vertices) history={};
+    const Key key{serial, &scene, &world, interp, max_height, high, actors_solid, history.size()};
     // The same game frame as the structures hold: the same triangles, moved
     // to this image's place in it (a refit), or not at all when the image is
     // the last one again. NICO_RT_REBUILD: built anew for every image
@@ -313,11 +324,11 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         float p[9];
         for (const Level& l : levels_) {
             for (uint32_t j = 0; j < l.solid; j++) {
-                place(scene, world, l.solid_src[j], interp, up, p);
+                place(scene, world, l.solid_src[j], interp, up, p, history);
                 memcpy(pos + size_t(l.first + j) * 9, p, sizeof(p));
             }
             for (uint32_t j = 0; j < l.cut; j++) {
-                place(scene, world, l.cut_src[j], interp, up, p);
+                place(scene, world, l.cut_src[j], interp, up, p, history);
                 memcpy(pos + size_t(l.first + l.solid + j) * 9, p, sizeof(p));
             }
         }
@@ -348,9 +359,9 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
                    (scene.vertices[vp.opaque_first].flags & R3D_CAR);
         const bool casts = &vp == &world || vp.casts;
         if (!casts && !car) continue;
-        auto add = [&](size_t index, bool backs, bool moves) {
-            const R3DVertex* v = backs ? &scene.backs[index] : &scene.vertices[index];
-            Source src{uint32_t(index), uint8_t((backs ? BACKS : 0) | (moves ? MOVES : 0))};
+        auto add = [&](size_t index, bool backs, bool moves, bool held=false) {
+            const R3DVertex* v = held ? &history[index] : backs ? &scene.backs[index] : &scene.vertices[index];
+            Source src{uint32_t(index), uint8_t((held ? HISTORY : 0) | (backs ? BACKS : 0) | (moves ? MOVES : 0))};
             float p[9], lowest = 1e30f;
             for (int k = 0; k < 3; k++) {
                 for (int c = 0; c < 3; c++)
@@ -374,8 +385,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             bool whole = actor && actors_solid && !(flags & R3D_CASTS_NO_SHADOW);
             bool above = (lowest > max_height && v[0].surface != R3D_SURFACE_UNCLIPPED_CASTER) ||
                          (flags & R3D_CASTS_NO_SHADOW);
-            if (above && !high && !whole) return;
-            Level& l = levels_[whole ? 2 : above ? 1 : actor ? 2 : 0];
+            if (above && (held || (!high && !whole))) return;
+            Level& l = levels_[held ? 3 : whole ? 2 : above ? 1 : actor ? 2 : 0];
             // The flat figures that turn to face the camera (turn_card).
             // NICO_FLAT_SHADOWS: as before, to compare
             static const bool flat_shadows = nico::env("NICO_FLAT_SHADOWS") != nullptr;
@@ -411,6 +422,9 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
                 l.solid_src.push_back(src);
             }
         };
+        if (&vp==&world && level_count_==4) {
+            for (size_t i=0; i+2<history.size(); i+=3) add(i,false,true,true);
+        }
         // The solid polygons, the cars' see-through textured ones (their
         // glass), and what the game's LOD is fading in or out (R3D_LOD_FADE).
         // NICO_LOD_SHADOWS=0: not the last, as before (their shadows popped in)
@@ -460,8 +474,8 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
     uint32_t* header = static_cast<uint32_t*>(cutouts_.mapped);
     Cutout* cut = reinterpret_cast<Cutout*>(static_cast<uint8_t*>(cutouts_.mapped) + HEADER);
     uint32_t first = 0;
-    VkAccelerationStructureInstanceKHR inst[LEVELS] = {};
-    for (int i = 0; i < LEVELS; i++) {
+    VkAccelerationStructureInstanceKHR inst[max_levels] = {};
+    for (uint32_t i = 0; i < level_count_; i++) {
         Level& l = levels_[i];
         l.solid = uint32_t(l.solid_pos.size() / 9);
         l.cut = uint32_t(l.cut_data.size());
@@ -478,13 +492,13 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         // The world as it is: no transform; the custom index finds the level's triangles
         inst[i].transform.matrix[0][0] = inst[i].transform.matrix[1][1] = inst[i].transform.matrix[2][2] = 1.0f;
         inst[i].instanceCustomIndex = first;
-        inst[i].mask = i == 0 ? RT_LOW : i == 1 ? RT_HIGH : RT_ACTOR;
+        inst[i].mask = masks[i];
         inst[i].flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         inst[i].accelerationStructureReference = l.address;
         first += l.solid + l.cut;
     }
-    memcpy(instances_.mapped, inst, sizeof(inst));
-    upload_bytes_ = size_t(first) * (9 * sizeof(float) + sizeof(Cutout)) + LEVELS * sizeof(uint32_t) + sizeof(inst);
+    memcpy(instances_.mapped, inst, level_count_*sizeof(inst[0]));
+    upload_bytes_ = size_t(first) * (9 * sizeof(float) + sizeof(Cutout)) + level_count_ * sizeof(uint32_t) + level_count_*sizeof(inst[0]);
 }
 
 void R3DRayTracer::fixed_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
@@ -563,7 +577,7 @@ void R3DRayTracer::set_fixed(const std::shared_ptr<const std::vector<float>>& tr
     inst.mask = RT_FIXED;
     inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     inst.accelerationStructureReference = fixed_address_;
-    memcpy(static_cast<VkAccelerationStructureInstanceKHR*>(instances_.mapped) + LEVELS, &inst, sizeof(inst));
+    memcpy(static_cast<VkAccelerationStructureInstanceKHR*>(instances_.mapped) + level_count_, &inst, sizeof(inst));
     upload_bytes_ += sizeof(inst);
     fixed_on_ = true;
 }
@@ -586,11 +600,11 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
         vkCmdBuildAccelerationStructuresKHR(cmd, 1, &info, &pr);
         fixed_build_ = false;
     }
-    VkAccelerationStructureBuildGeometryInfoKHR infos[LEVELS];
-    VkAccelerationStructureGeometryKHR geos[LEVELS][2];
-    VkAccelerationStructureBuildRangeInfoKHR ranges[LEVELS][2];
-    const VkAccelerationStructureBuildRangeInfoKHR* pr[LEVELS];
-    for (int i = 0; i < LEVELS; i++) {
+    VkAccelerationStructureBuildGeometryInfoKHR infos[max_levels];
+    VkAccelerationStructureGeometryKHR geos[max_levels][2];
+    VkAccelerationStructureBuildRangeInfoKHR ranges[max_levels][2];
+    const VkAccelerationStructureBuildRangeInfoKHR* pr[max_levels];
+    for (uint32_t i = 0; i < level_count_; i++) {
         const Level& l = levels_[i];
         build_info(infos[i], geos[i], l);
         infos[i].dstAccelerationStructure = l.blas;
@@ -604,7 +618,7 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
         pr[i] = ranges[i];
     }
     if (levels) {
-        vkCmdBuildAccelerationStructuresKHR(cmd, LEVELS, infos, pr);
+        vkCmdBuildAccelerationStructuresKHR(cmd, level_count_, infos, pr);
         if (!refit) built_ = true, built_generation_ = generation_;
     }
 
@@ -626,7 +640,7 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
     tinfo.pGeometries = &tgeo;
     tinfo.dstAccelerationStructure = tlas_;
     tinfo.scratchData.deviceAddress = scratch + tlas_scratch_offset_;
-    VkAccelerationStructureBuildRangeInfoKHR trange{LEVELS + (fixed_on_ ? 1u : 0u), 0, 0, 0};
+    VkAccelerationStructureBuildRangeInfoKHR trange{level_count_ + (fixed_on_ ? 1u : 0u), 0, 0, 0};
     fixed_in_tlas_ = fixed_on_;
     const VkAccelerationStructureBuildRangeInfoKHR* ptr = &trange;
     vkCmdBuildAccelerationStructuresKHR(cmd, 1, &tinfo, &ptr);

@@ -687,6 +687,12 @@ if(NICO_TESTS)
     add_executable(vertex_motion_test tests/vertex_motion_test.cpp)
     target_include_directories(vertex_motion_test PRIVATE model3/motion)
     add_test(NAME vertex_motion COMMAND vertex_motion_test)
+    add_executable(placement_index_test tests/placement_index_test.cpp)
+    target_include_directories(placement_index_test PRIVATE model3/scene)
+    add_test(NAME placement_index COMMAND placement_index_test)
+    add_executable(shadow_history_test tests/shadow_history_test.cpp)
+    target_include_directories(shadow_history_test PRIVATE frame api render ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME shadow_history COMMAND shadow_history_test)
     # Real3D local meshes and instance lists, with synthetic memory and no image I/O.
     set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
     add_executable(model3_mesh_test tests/model3_mesh_test.cpp ${scene_kit}/r3d_mesh.cpp

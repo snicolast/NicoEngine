@@ -19,6 +19,10 @@ class VertexMotion {
 
 public:
     RigidMotion rigid;
+    // Optional triangle correspondence. UINT32_MAX requests literal history.
+    // A clear mask means still. The upper 29 bits name the previous triangle.
+    bool keep_links = false;
+    std::vector<uint32_t> links;
     struct Movement { size_t visible, total; };
 
     // Per builder. A launch override always wins, even on repeated setup.
@@ -31,6 +35,7 @@ public:
     Movement link_vertices(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
                            const std::vector<uint64_t>& backs, Scenery scenery, const History& history = {}) {
         const size_t drawn = scene.vertices.size();
+        links.clear();
         if (keys.size() != drawn || backs.size() != scene.backs.size()) return unpaired(scene);
         const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
         const size_t total = drawn + scene.backs.size();
@@ -38,9 +43,12 @@ public:
             index_.build_triangles(total, key_at);
             // A validated triple has one instance and three consecutive keys.
             // Keep the per-corner path for a split face or an irregular frame.
-            if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0)
+            if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0) {
+                if (keep_links && fast_links())
+                    return link_triangles<true, true>(scene, instances, keys, backs, scenery, history);
                 return fast_links() ? link_triangles<true>(scene, instances, keys, backs, scenery, history)
                                     : link_triangles<false>(scene, instances, keys, backs, scenery, history);
+            }
             return link<Layout::Triangles>(scene, instances, key_at, scenery, history);
         }
         index_.reset(total);
@@ -209,12 +217,13 @@ private:
 
     // Both indices contain complete triangles. Share the history lookup,
     // but keep the scenery test, distance limit and movement count per corner.
-    template<bool fast, class Scene, class Instances, class Scenery, class History>
+    template<bool fast, bool collect = false, class Scene, class Instances, class Scenery, class History>
     Movement link_triangles(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
                             const std::vector<uint64_t>& backs, Scenery scenery, const History& history = {}) {
         check_turns(instances);
         const size_t drawn = keys.size();
         next_positions_.resize(drawn + backs.size());
+        if constexpr (collect) links.assign((drawn + backs.size()) / 3, ~0u);
         auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base) {
             size_t moved = 0;
             uint32_t last = 0;
@@ -255,6 +264,7 @@ private:
                     }
                 }
                 const auto was = spin ? Index::empty : previous_.find(key);
+                uint32_t mask = 0;
                 for (size_t c = 0; c < 3; ++c) {
                     auto& v = vertices[i + c];
                     // Keep next frame's history while the vertex is in cache.
@@ -264,7 +274,9 @@ private:
                         if (was == Index::empty) {
                             std::memcpy(v.prev, v.pos, sizeof(v.pos));
                         } else {
-                            moved += use_previous<true>(v, positions_[was + c].data(), scenery(v));
+                            const bool active = use_previous<true>(v, positions_[was + c].data(), scenery(v));
+                            moved += active;
+                            if constexpr (collect) mask |= uint32_t(active) << c;
                         }
                     } else {
                         std::memcpy(v.prev, v.pos, sizeof(v.pos));
@@ -278,6 +290,8 @@ private:
                         }
                     }
                 }
+                if constexpr (collect)
+                    links[(base + i) / 3] = mask ? (uint32_t(was / 3) << 3) | mask : 0;
             }
             return moved;
         };

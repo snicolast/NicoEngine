@@ -1,5 +1,6 @@
 // The complete kit builder on synthetic memory. No ROM, Vulkan, game or image I/O.
 #include "r3d_scene.h"
+#include "model3/placement_basis.h"
 #include "real3d_memory.h"
 
 #include <cstdio>
@@ -472,7 +473,44 @@ static int scenery_links() {
     return 0;
 }
 
+static int placement_basis() {
+    using model3_world::PlacementBasis;
+    model3_mesh::DrawList draws;
+    R3DViewport view{};
+    view.build_index = 0;
+    view.world_axes[0] = view.world_axes[4] = view.world_axes[8] = 1;
+    view.camera[0] = 12;
+    float camera[3] = {7, 0, 0};
+    model3_mesh::Draw aligned{};
+    aligned.mesh = aligned.viewport = 0;
+    aligned.matrix[0] = 0.9999f;
+    aligned.matrix[5] = aligned.matrix[10] = 1;
+    aligned.matrix[8] = 0.0001f;
+    draws.draws.assign(8, aligned);
+    draws.draws.back().viewport = 1;
+    CHECK(!PlacementBasis(draws, camera, view).calibrated);
+    draws.draws.back().viewport = 0;
+    auto other = aligned;
+    other.matrix[8] = -0.0001f;
+    draws.draws.push_back(other);
+    PlacementBasis basis(draws, camera, view);
+    CHECK(basis.calibrated);
+    R3DInstance item{};
+    item.origin[0] = 2.5f;
+    item.origin[2] = 25000;
+    model3_world::PlacementSample p{};
+    basis.measure(aligned, item, p);
+    CHECK(std::abs(p.xyz[0] - 7) < 0.001f && std::abs(p.xyz[2] - 25000) < 0.01f);
+    CHECK(std::abs(p.axes[6]) < 0.00001f && std::abs(p.scale[0] - 1) < 0.00001f);
+    const auto* m = basis.display;
+    CHECK(std::abs(m[0]*p.xyz[0] + m[6]*p.xyz[2] + m[9] - 14.5f) < 0.001f);
+    draws.draws.insert(draws.draws.end(), 7, other);
+    CHECK(!PlacementBasis(draws, camera, view).calibrated);
+    return 0;
+}
+
 int main() {
+    if (placement_basis()) return 1;
     if (scene_policy()) return 1;
     if (policy("off", Mode::Off, false) || policy("check", Mode::Check, true) ||
         policy("replay", Mode::Replay, true) || policy("unknown", Mode::Off, false) ||

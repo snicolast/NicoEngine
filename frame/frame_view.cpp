@@ -1,5 +1,7 @@
 // A Nico Frame across the game API (frame_view.h)
 #include "frame_view.h"
+#include "mesh_frame.h"
+#include "frame_instances.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -170,6 +172,16 @@ uint64_t FrameViewer::serial_of(Kept& kept, std::shared_ptr<const void> now) {
 
 void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out = NicoFrameView{};
+    if (f.instances) {
+        const auto& i = *f.instances;
+        out.instances = {i.world, i.entries.size(), i.entries.data(), {}};
+        std::copy_n(i.display, 12, out.instances.display);
+    }
+    if (f.mesh) {
+        const auto& m = *f.mesh;
+        out.mesh = {serial_of(mesh_, m.store), m.count, uint32_t(m.poses.size()), uint32_t(m.triangles.size()),
+                    m.store->corners.get(), m.poses.data(), m.triangles.data()};
+    }
     out.number = f.number;
     out.number_before = f.number_before;
     out.ready = f.ready;
@@ -250,6 +262,28 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
 }
 
 void FrameReader::read(const NicoFrameView& v, Frame& out) {
+    out.mesh.reset();
+    const auto& m = v.mesh;
+    if (m.serial && m.corner_count && m.corner_count <= MeshStore::capacity && m.corners &&
+        m.triangle_count && m.triangles && m.triangle_count == v.vertex_count / 3 && v.vertex_count % 3 == 0 &&
+        m.pose_count && m.pose_count <= (1u << 18) && m.poses) try {
+        if (m.serial != mesh_.serial || m.corner_count < copied_) {
+            mesh_ = {m.serial, std::make_shared<MeshStore>()};
+            copied_ = 0;
+        }
+        // Skipped game frames are safe. Every view includes the full prefix.
+        std::copy(m.corners + copied_, m.corners + m.corner_count, mesh_.it->corners.get() + copied_);
+        copied_ = m.corner_count;
+        auto frame = std::make_shared<MeshFrame>();
+        frame->store = mesh_.it;
+        frame->count = m.corner_count;
+        frame->poses.assign(m.poses, m.poses + m.pose_count);
+        frame->triangles.assign(m.triangles, m.triangles + m.triangle_count);
+        out.mesh = std::move(frame);
+    } catch (const std::bad_alloc&) {
+        mesh_ = {};
+        copied_ = 0;
+    }
     out.number = v.number;
     out.number_before = v.number_before;
     out.ready = v.ready;
@@ -259,6 +293,19 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     copy_list(v.materials, v.material_count, out.materials);
     copy_list(v.views, v.view_count, out.views);
     copy_list(v.models, v.model_count, out.models);
+    out.instances.reset();
+    const auto& placements = v.instances;
+    if (placements.world && placements.count && placements.count <= 65536 && placements.entries) {
+        try {
+            auto snapshot = std::make_shared<FrameInstances>();
+            snapshot->world = placements.world;
+            std::copy_n(placements.display, 12, snapshot->display);
+            snapshot->entries.assign(placements.entries, placements.entries + placements.count);
+            if (snapshot->bind(out)) out.instances = std::move(snapshot);
+        } catch (const std::bad_alloc&) {
+            // The frame can still be presented without the optional catalogue.
+        }
+    }
     copy_list(v.bands, v.band_count, out.bands);
     copy_values(v.band_right_down, v.band_right_down ? out.bands.size() : 0, out.band_right_down);
     copy_list(v.letters, v.letter_count, out.letters);

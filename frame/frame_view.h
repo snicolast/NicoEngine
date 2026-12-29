@@ -40,6 +40,7 @@ private:
     uint64_t serial_of(Kept& kept, std::shared_ptr<const void> now);
     uint64_t last_serial_ = 0;
     Kept behind_, over_, skies_, scroll_, texels_;
+    Kept mesh_;
     NicoPicture behind_view_{}, over_view_{};
     NicoSkies skies_view_{};
     NicoScroll scroll_view_{};
@@ -63,6 +64,8 @@ private:
     Kept<Skies> skies_;
     Kept<Scroll> scroll_;
     Kept<Texels> texels_;
+    Kept<struct MeshStore> mesh_;
+    size_t copied_ = 0;
 };
 
 // The pack's pictures: views of `images` (good while they stay as they are),

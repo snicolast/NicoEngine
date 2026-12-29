@@ -3,6 +3,7 @@
 // and their uploads to the graphics card
 
 #include "r3d_renderer_internal.h"
+#include "resident_draw.h"
 
 namespace {
 
@@ -203,12 +204,19 @@ void R3DRenderer::record_uploads(Frame& f) {
     }
     const size_t nbacks = vcount && shadowmap_backs() ? scene_->backs.size() : 0;
     const size_t total = vcount + nbacks + rain_vertices_.size();
+    if (resident_ && resident_->verify) resident_->inspect();
+    if (vcount && scene_->mesh && rain_vertices_.empty() &&
+        !(rain_.amount() > 0.f && !rain_.game_streaks().empty()) && record_resident(f, nbacks)) {
+        backs_uploaded_ = nbacks;
+        return;
+    }
     if (!vertices_.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload_)) {
         backs_uploaded_ = 0;
         // Keep the 2D layers, but never draw this scene from a smaller buffer.
         f.vcount = 0;
         return;
     }
+    f.vertex_buffer = vertices_.buffer;
     static const bool reuse = [] {
         const char* value = nico::env("NICO_R3D_REUSE_UPLOADS");
         return value && std::strcmp(value, "1") == 0;

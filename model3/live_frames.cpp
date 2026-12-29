@@ -54,6 +54,10 @@
 
 #include "r3d_scene.h"
 #include "r3d_state.h"
+#ifdef NICO_MODEL3_MESH_LINKS
+#include "mesh_stream.h"
+#include "instance_stream.h"
+#endif
 #include "runtime.h"
 #include "game_packs.h"
 #include "tilegen.h"
@@ -99,6 +103,14 @@ public:
         game::setup_builder(builder_);
         builder_.set_vrom(g_vrom.data(), g_vrom.size());
         game::live_builder(builder_, pack_);
+#ifdef NICO_MODEL3_MESH_LINKS
+        if (model3_world::InstanceStream::requested())
+            placements_ = std::make_unique<model3_world::InstanceStream>(builder_.instance_metres());
+        if (model3_mesh::MeshStream::requested()) {
+            builder_.capture_mesh_links(true);
+            meshes_ = std::make_unique<model3_mesh::MeshStream>();
+        }
+#endif
     }
 
     void stop() override {
@@ -402,6 +414,10 @@ private:
         if (state && built_) {
             real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide);
             frame_game_space(*built_, scene_, out);
+#ifdef NICO_MODEL3_MESH_LINKS
+            if (meshes_) meshes_->attach(builder_, scene_, out, rebuild);
+            if (placements_) placements_->attach(builder_, scene_, out, rebuild);
+#endif
         }
         out.number_before = number_before_;
         out.texels = texels_;
@@ -456,6 +472,10 @@ private:
     uint64_t built_vblank_ = 0, built_before_ = 0;    // ... the vblanks they were finished in
     uint64_t layers_vblank_ = 0, layers_before_ = 0;  // the vblanks of the 2D layers composed last, and of the ones before
     TexturePack pack_;
+#ifdef NICO_MODEL3_MESH_LINKS
+    std::unique_ptr<model3_mesh::MeshStream> meshes_;
+    std::unique_ptr<model3_world::InstanceStream> placements_;
+#endif
     R3DSceneBuilder builder_;   // (one for the whole run: it knows the frame before)
     R3DScene scene_;
     std::shared_ptr<const R3DFrameState> built_;   // what scene_ was built from (the whole course's, with it)

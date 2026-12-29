@@ -107,6 +107,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     uploads_.flush(dev_, cmd);
     record_uploads(f);
     if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
+    history_cast_ = false;
     update_atmosphere(f.lay, f.out_w, f.out_h);
 
     const auto sample = sampling_.advance(scene_serial_, interp_, dlaa_.ready());
@@ -174,6 +175,7 @@ void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExten
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
+    end_resident();
     if (profile_.enabled()) gpu_time_report(drawn_w_, drawn_h_, true);
     destroy_pipelines();
     texture_rows_ = {};
@@ -187,5 +189,5 @@ void R3DRenderer::shutdown() {
         destroy_image(*img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
     for (auto& [slot, img] : sight_images_) destroy_image(img);
-    for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &atmosphere_uniform_}) destroy_buffer(*b);
+    for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &history_buffer_, &atmosphere_uniform_}) destroy_buffer(*b);
 }

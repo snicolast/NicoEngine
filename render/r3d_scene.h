@@ -159,6 +159,8 @@ inline float r3d_sun_gains(const R3DViewport& w, float strength, float& sun_gain
     return k;
 }
 
+namespace nico { struct MeshFrame; struct FrameInstances; }
+
 struct R3DScene {
     std::vector<R3DVertex> vertices;
     std::vector<R3DViewport> viewports;   // sorted by priority, then list order
@@ -214,4 +216,9 @@ struct R3DScene {
     // the horizon, and of the haze below it
     bool open_sky = false;
     float open_sky_colours[9] = {};
+    std::shared_ptr<const nico::MeshFrame> mesh;
+    std::shared_ptr<const nico::FrameInstances> instances;
+    // A vertex of the actual draw, including the appended shadow backs.
+    uint64_t instance_at(size_t vertex) const;
+    std::vector<uint32_t> mesh_order;  // source triangle per rendered triangle, then shadow backs
 };

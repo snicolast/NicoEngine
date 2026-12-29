@@ -117,6 +117,25 @@ int main() {
         x.step(101, false);
         CHECK(x.history.vertices.empty());
     }
+    Example muted;
+    muted.step(100, true);
+    CHECK(muted.history.decision(1).reason == Reason::Ordinary);
+    muted.step(101, false);
+    CHECK(muted.history.decision(1).reason == Reason::Candidate && muted.history.decision(1).submitted == 2);
+    muted.scene.muted_instances = {1};
+    muted.step(101, false);
+    CHECK(muted.history.decision(1).reason == Reason::Hidden && muted.history.vertices.empty());
+    muted.scene.muted_instances.clear();
+    muted.step(101, false);
+    CHECK(muted.history.decision(1).submitted == 2 && muted.history.vertices.size() == 6);
+
+    Example skip;
+    skip.scene.muted_instances = {1};
+    skip.step(100, true);
+    skip.scene.muted_instances.clear();
+    skip.step(101, false);
+    CHECK(skip.history.vertices.empty());
+
     Example low;
     low.confidence = 23;
     low.step(100, true);

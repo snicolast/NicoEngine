@@ -11,6 +11,10 @@ void Viewer::draw_inspector() {
     if (name_focus_) ImGui::SetNextWindowFocus();   // (its tab to the front: the name field takes the keys)
     if (!ImGui::Begin("Inspector", &show_inspector_)) return ImGui::End();
     if (panel_waits()) return ImGui::End();
+    if (session_.started() && base_.instances && ImGui::Button("Inspect geometry  F8")) {
+        toggle_inspection();
+        return ImGui::End();
+    }
     const nico::Model* m = selected();
     if (!m) {
         field_moving_ = naming_ = name_focus_ = false;

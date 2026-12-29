@@ -37,6 +37,7 @@
 #include "entities.h"
 #include "experience.h"
 #include "free_view.h"
+#include "instance_inspector.h"
 #include "frontend.h"
 #include "gizmo.h"
 #include "imgui.h"
@@ -255,6 +256,10 @@ private:
     bool take_live_frame();   // false: the game had none new
     void set_title();
     void refresh();
+    viewer::InstanceInspector inspect_;
+    void toggle_inspection();
+    void follow_inspection();
+    void draw_instances();
     nico::Layout layout() const;
     void select(const nico::Pick& pick);
     const nico::Model* selected() const;
@@ -377,7 +382,7 @@ private:
     // The editor is drawn: over a frame that is held or a snapshot's, and
     // around a game that plays where the player chose that (Play in the
     // editor); else a game that plays has the whole window
-    bool editor_on() const { return show_editor_ && editor_.ok() && (!session_.playing() || play_in_editor_); }
+    bool editor_on() const { return !inspect_.active && show_editor_ && editor_.ok() && (!session_.playing() || play_in_editor_); }
     // The game plays in the editor's picture: the panels around it answer nothing
     bool playing_in_editor() const { return session_.playing() && editor_on(); }
     // The mouse is on the picture (not on a panel or a window of the editor's):

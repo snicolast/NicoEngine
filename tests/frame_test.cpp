@@ -1391,6 +1391,20 @@ static void test_mod() {
         CHECK(count_drawn(shown, shown.views[WORLD].opaque) == 0 && count_drawn(shown, shown.views[WORLD].translucent) == 0);
         CHECK(count_drawn(shown, shown.views[HUD].opaque) == 1 && count_material(shown, Material::Mark) == 0);
         CHECK(!pick_at(f, opt, lay, x, y).hit());
+        // A hidden triangle keeps its own first corner, including motion.
+        // The GPU reconstructs it using that triangle's resident mesh address.
+        {
+            Frame moved = f, collapsed;
+            moved.vertices[A_QUAD + 3].pos[0] += 0.5f;
+            moved.vertices[A_QUAD + 3].moved[1] = 2.f;
+            to_show(moved, opt, lay, collapsed);
+            for (uint32_t i = A_QUAD; i < A_QUAD + 6; ++i) {
+                const auto& point = moved.vertices[i - i % 3];
+                CHECK(collapsed.vertices[i].source == i);
+                CHECK(memcmp(collapsed.vertices[i].pos, point.pos, sizeof(point.pos)) == 0);
+                CHECK(memcmp(collapsed.vertices[i].moved, point.moved, sizeof(point.moved)) == 0);
+            }
+        }
         // The trace: the edges of all its triangles (two quads of 4, the pane and the two culled ones of 3)
         opt.traces = true;
         to_show(f, opt, lay, shown);

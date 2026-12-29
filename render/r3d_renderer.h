@@ -24,6 +24,7 @@
 #include "r3d_shelter.h"
 #include "r3d_vertex_upload.h"
 namespace nico::sun_history { class History; }
+namespace nico { struct MeshStore; }
 #include "r3d_weather.h"
 #include "image_io.h"
 #include "lamp_turns.h"
@@ -96,6 +97,10 @@ public:
 
     // Thread-safe sources are read by the caller; these just stage data
     // Called once per new game frame
+    const nico::sun_history::History* shadow_history() const { return history_.get(); }
+    bool ran_history_map() const { return history_map_; }
+    bool ran_history_rt() const { return history_ray_; }
+    uint32_t uploaded_prefix(const std::shared_ptr<const nico::MeshStore>& bank) const;
     void set_scene(const R3DScene* scene) {
         scene_ = scene;
         scene_serial_++;
@@ -623,6 +628,7 @@ private:
     std::shared_ptr<nico::sun_history::History> history_;
     Buffer history_buffer_;
     bool history_cast_ = false;
+    bool history_map_ = false, history_ray_ = false;
     R3DVertexUpload vertex_upload_;
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;

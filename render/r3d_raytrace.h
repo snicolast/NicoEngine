@@ -104,6 +104,9 @@ public:
     VkBuffer cutouts() const { return cutouts_.buffer; }
     // Changes when the cut-out buffer was replaced (descriptors to update)
     uint32_t generation() const { return generation_; }
+    uint32_t history_triangles() const {
+        return levels_.size()==4 ? levels_[3].solid + levels_[3].cut : 0;
+    }
     size_t triangles() const {
         size_t n = 0;
         for (const Level& l : levels_) n += l.solid + l.cut;

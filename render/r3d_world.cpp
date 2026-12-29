@@ -69,6 +69,7 @@ void R3DRenderer::record_ray_tracing(const Frame& f) {
     }
     if (f.profile) f.profile->rt = rt_.upload_bytes();
     rt_.record(f.cmd);
+    history_ray_ = history_cast_ && rt_.history_triangles() != 0;
 }
 
 void R3DRenderer::record_shadows(const Frame& f) {
@@ -135,6 +136,7 @@ void R3DRenderer::record_shadows(const Frame& f) {
                 memcpy(history_buffer_.mapped,held.data(),held.size()*sizeof(R3DVertex));
                 vkCmdBindVertexBuffers(cmd,0,1,&history_buffer_.buffer,&zero);
                 f.draw(nico::profile::Pass::Shadow,uint32_t(held.size()));
+                history_map_ = true;
                 vkCmdBindVertexBuffers(cmd,0,1,&f.vertex_buffer,&zero);
             }
         }

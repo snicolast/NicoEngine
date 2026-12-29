@@ -112,6 +112,29 @@ not tell whether a game culled, removed or moved the model. The host copies
 the table before requesting another frame. It may ignore the table while
 continuing to draw the original frame.
 
+### Inspect a live placement
+
+Set `NICO_R3D_INSTANCES=1` before starting a compatible Model 3 adapter.
+Press F8 during play or use Inspect geometry in the editor. Click a model
+or filter the list by instance number or hexadecimal mesh address. H toggles
+one placement and R restores all. Ctrl+click clears the selection. Shift+F8
+alternates between following the placement while playing and holding the
+current frame. F8 closes the panel and clears the overrides. An untracked
+model can only be selected and hidden for the current hold. Nothing is saved
+to a Mod.
+
+- In scene means the game submitted a model. It may be occluded. Retained
+  means only the placement remains in the catalogue.
+- With `NICO_R3D_RESIDENT=1`, GPU compares the last observed triangle links
+  with the uploaded prefix of that exact mesh bank. A full match is Resident.
+  Unobserved meshes have no GPU status. The GPU filter lists fully linked
+  current instances only.
+- With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
+  retained triangles qualify. Value `1` also submits them. The panel names the
+  last recorded frame and the passes that consumed history. The picture may
+  already be on the next frame. The counts describe eligibility for that
+  pass and cannot tell whether a particular pixel was shaded.
+
 ## Version 22 adds optional mesh data
 
 A game can append a NicoMeshView to a frame. A module built with the v22

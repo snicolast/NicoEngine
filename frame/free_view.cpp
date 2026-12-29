@@ -507,9 +507,15 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         auto list = [&](Range all, Range Model::* part, const std::vector<Range>& hidden) {
             size_t at = append(out.vertices, seen.vertices, all);
             for (Range r : hidden)
-                for (size_t k = at + (r.first - all.first), from = k, end = std::min(out.vertices.size(), k + r.count); k < end; k++) {
-                    memcpy(out.vertices[k].pos, out.vertices[from].pos, sizeof(out.vertices[k].pos));
-                    memcpy(out.vertices[k].moved, out.vertices[from].moved, sizeof(out.vertices[k].moved));   // (a point between frames too)
+                // The resident shader collapses each triangle onto its own first corner.
+                // Preserve the source mapping and collapse motion in exactly the same way.
+                for (size_t first = at + (r.first - all.first), end = std::min(out.vertices.size(), first + r.count);
+                     first < end; first += 3) {
+                    const auto& point = out.vertices[first];
+                    for (size_t k = first + 1; k < end && k < first + 3; ++k) {
+                        memcpy(out.vertices[k].pos, point.pos, sizeof(point.pos));
+                        memcpy(out.vertices[k].moved, point.moved, sizeof(point.moved));
+                    }
                 }
             auto tint = [&](const Model& m, uint32_t color) {
                 Range r = clip(m.*part, all);

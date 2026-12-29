@@ -15,7 +15,9 @@
 
 #include "extras.h"
 #include "frame_scene.h"
+#include "free_view.h"
 #include "mesh_frame.h"
+#include "frame_instances.h"
 #include "lamp_turns.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
@@ -96,6 +98,60 @@ static Frame test_frame() {
     gauge.opaque = {9, 6};
     f.views = {world, gauge};
     return f;
+}
+
+static void test_play_scene() {
+    Frame f = test_frame();
+    Options opt;
+    opt.world_backs = true;
+    R3DScene direct, regular;
+    for (uint32_t i = 0; i < f.vertices.size(); ++i) {
+        f.vertices[i].source = i;
+        f.vertices[i].moved[0] = 0.25f * float(i);
+    }
+    Frame shown;
+    // Test all four combinations. Placements alone still need source
+    // order, but only the mesh path supplies a GPU shadow reference.
+    for (bool mesh : {false, true}) for (bool instances : {false, true}) {
+        f.mesh = mesh ? std::make_shared<MeshFrame>() : nullptr;
+        f.instances = instances ? std::make_shared<FrameInstances>() : nullptr;
+        to_show(f, opt, {}, shown);
+        shown.mesh = f.mesh;
+        for (bool shadows : {false, true}) {
+            frame_to_scene(shown, regular, !shadows, shadows);
+            CHECK(play_to_scene(f, opt, direct, !shadows, shadows));
+            CHECK(same_play_geometry(regular, direct));
+            CHECK(direct.mesh_order.size() == (mesh || instances ? 7u : 0u));
+            CHECK(!direct.viewports.empty() && direct.viewports[0].back_source == (mesh ? 9u : ~0u));
+        }
+    }
+    // The visible copy collapses position and motion, never UVs. The
+    // corresponding shadow copy still has all its original corners.
+    CHECK(direct.vertices.size() == 18 && direct.backs.size() == 3);
+    if (direct.vertices.size() != 18 || direct.backs.size() != 3) return;
+    CHECK(direct.vertices[4].pos[0] == direct.vertices[3].pos[0]);
+    CHECK(direct.vertices[4].prev[0] == direct.vertices[3].prev[0]);
+    CHECK(direct.vertices[4].uv[0] == f.vertices[7].uv[0] && direct.backs[1].pos[0] == f.vertices[7].pos[0]);
+    direct.backs[1].pos[0] += 1;
+    CHECK(!same_play_geometry(regular, direct));
+    auto refused = [&] { return !play_to_scene(f, opt, direct, false, false); };
+    opt.solo = 1;
+    CHECK(refused());
+    opt.solo = -1;
+    opt.mode = Shading::Flat;
+    CHECK(refused());
+    opt.mode = Shading::Normal;
+    f.models.emplace_back().hidden = true;
+    CHECK(refused());
+    f.models.clear();
+    f.views[0].game_eye[2] = 1;
+    CHECK(refused());
+    f.views[0].game_eye[2] = 0;
+    f.views[0].culled.first = 7;
+    CHECK(refused());
+    f.views[0].culled.first = 6;
+    f.views[0].culled.count = 99;
+    CHECK(refused());
 }
 
 static void test_scene() {
@@ -1567,6 +1623,7 @@ int main() {
     test_painted_sun();
     test_empty();
     test_scene();
+    test_play_scene();
     test_shadows();
     test_particles();
     test_extras();

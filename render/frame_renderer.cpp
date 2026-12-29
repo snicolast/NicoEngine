@@ -1,5 +1,7 @@
 #include "frame_renderer.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <utility>
@@ -136,6 +138,9 @@ void Renderer::add_images(std::vector<Image>&& images) {
 }
 
 void Renderer::shutdown() {
+    if (play_checked_)
+        std::fprintf(stderr, "[direct scene] checked %llu scenes, mismatches %u\n",
+                     static_cast<unsigned long long>(play_checked_), unsigned(play_failed_));
     texels_.reset();
     r3d_.shutdown();
 }
@@ -143,6 +148,36 @@ void Renderer::shutdown() {
 void Renderer::show(const Frame& frame) {
     // (a game's drawn shadows: not under the ones the renderer traces)
     frame_to_scene(frame, scene_, !traces_shadows(extras_, ray_queries()), look_.shadow_daylight > 0);
+    submit_scene(frame);
+}
+
+bool Renderer::show_game(const Frame& base, const Options& options, const Layout& layout) {
+    static const int mode = [] {
+        const char* value = std::getenv("NICO_R3D_DIRECT_SCENE");
+        return value && !std::strcmp(value, "check") ? 2 : value && !std::strcmp(value, "1") ? 1 : 0;
+    }();
+    if (!mode || play_failed_) return false;
+    const bool drawn = !traces_shadows(extras_, ray_queries()), daylight = look_.shadow_daylight > 0;
+    if (!play_to_scene(base, options, scene_, drawn, daylight)) return false;
+    if (mode == 2) {
+        Frame shown;
+        to_show(base, options, layout, shown);
+        shown.mesh = base.mesh;
+        R3DScene reference;
+        frame_to_scene(shown, reference, drawn, daylight);
+        ++play_checked_;
+        if (!same_play_geometry(scene_, reference)) {
+            play_failed_ = true;
+            std::fprintf(stderr, "[direct scene] mismatch at %llu, disabled\n",
+                         static_cast<unsigned long long>(base.number));
+            return false;
+        }
+    }
+    submit_scene(base);
+    return true;
+}
+
+void Renderer::submit_scene(const Frame& frame) {
     stand_sun(scene_, look_, stands_sun(extras_, look_));
     r3d_.set_scene(&scene_);
     int splits[3], rows[3];

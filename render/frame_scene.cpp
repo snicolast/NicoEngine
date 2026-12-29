@@ -1,4 +1,5 @@
 #include "frame_scene.h"
+#include "free_view.h"
 #include "../frame/frame_instances.h"
 #include "switches.h"
 
@@ -111,7 +112,63 @@ bool bands_to_splits(const Frame& frame, int splits[3], int rows[3]) {
     return true;
 }
 
-void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_without_sun) {
+namespace {
+
+// The ranges to_show would append, in exactly that order. At the original
+// eye every culled triangle in the visible list collapses to its first
+// corner. Its separate copy for shadows must keep all three positions.
+struct PlayLists {
+    struct Part {
+        Range source;
+        bool collapse;
+    };
+    struct Lists {
+        Range opaque, translucent, culled;
+    };
+    std::vector<Part> parts;
+    std::vector<Lists> views;
+    size_t count = 0;
+
+    bool append(Range r, size_t size, bool collapse = false) {
+        if (!r.count) return true;
+        if (r.first % 3 || r.count % 3 || r.first > size || r.count > size - r.first ||
+            r.count > UINT32_MAX - count)
+            return false;
+        parts.push_back({r, collapse});
+        count += r.count;
+        return true;
+    }
+
+    bool prepare(const Frame& f, const Options& opt) {
+        if (f.vertices.size() % 3 || opt.mode != Shading::Normal || !opt.culled ||
+            !opt.overlays || !opt.behind || !opt.world_backs || opt.solo >= 0 || opt.selected >= 0)
+            return false;
+        for (const Model& m : f.models)
+            if (m.hidden || m.moved[0] != 0 || m.moved[1] != 0 || m.moved[2] != 0) return false;
+        const size_t size = f.vertices.size();
+        views.reserve(f.views.size());
+        parts.reserve(4 * f.views.size());
+        for (const View& v : f.views) {
+            if (v.game_eye[0] != 0 || v.game_eye[1] != 0 || v.game_eye[2] != 0) return false;
+            // The first opaque material identifies a vehicle and whether a
+            // neighbouring view casts shadows. Don't change that decision.
+            if (!v.opaque.count && v.follows() && v.culled.count) return false;
+            Lists& dst = views.emplace_back();
+            dst.opaque.first = uint32_t(count);
+            if (!append(v.opaque, size) || (v.follows() && !append(v.culled, size, true))) return false;
+            dst.opaque.count = uint32_t(count) - dst.opaque.first;
+            dst.translucent = {uint32_t(count), v.translucent.count};
+            if (!append(v.translucent, size)) return false;
+            if (f.vehicle(v) || v.role == View::Role::World) {
+                dst.culled = {uint32_t(count), v.culled.count};
+                if (!append(v.culled, size)) return false;
+            }
+        }
+        return true;
+    }
+};
+
+void convert(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_without_sun, const PlayLists* play) {
     out.frame = frame.number;
     out.polygons = frame.polygons;
     out.moving = 0;
@@ -139,10 +196,10 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
     std::vector<uint32_t> flags(frame.materials.size());
     for (size_t i = 0; i < flags.size(); i++) flags[i] = r3d_flags(frame.materials[i]);
     static const Material none;
-    auto put = [&](const Vertex& v, R3DVertex& x) {
+    auto put = [&](const Vertex& v, const Vertex& position, R3DVertex& x) {
         const bool known = v.material < frame.materials.size();
         const Material& m = known ? frame.materials[v.material] : none;
-        memcpy(x.pos, v.pos, sizeof(x.pos));
+        memcpy(x.pos, position.pos, sizeof(x.pos));
         memcpy(x.nrm, v.normal, sizeof(x.nrm));
         memcpy(x.uv, v.uv, sizeof(x.uv));
         x.color = v.color;
@@ -155,24 +212,42 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
         x.fog = m.fog;
         x.spec = m.specular;
         x.replace = m.replacement;
-        for (int k = 0; k < 3; k++) x.prev[k] = v.pos[k] - v.moved[k];
+        for (int k = 0; k < 3; k++) x.prev[k] = position.pos[k] - position.moved[k];
         x.surface = patch && beside ? uint32_t(R3D_SURFACE_DRAWN_SHADOW) : uint32_t(m.surface());   // (a particle's kind, in the same bits)
     };
     out.mesh = frame.vertices.size() % 3 == 0 ? frame.mesh : nullptr;
     out.instances = frame.vertices.size() % 3 == 0 ? frame.instances : nullptr;
     const bool keep_order = out.mesh || out.instances;
     out.mesh_order.clear();
-    if (keep_order) out.mesh_order.reserve(frame.vertices.size() / 3 + frame.vertices.size() / 9);
-    out.vertices.resize(frame.vertices.size());
-    for (size_t i = 0; i < frame.vertices.size(); i++) {
-        put(frame.vertices[i], out.vertices[i]);
-        if (keep_order && i % 3 == 0) {
-            const auto* v = &frame.vertices[i];
-            const uint32_t src = v->source;
-            out.mesh_order.push_back(src % 3 == 0 && v[1].source == src + 1 && v[2].source == src + 2 ? src / 3 : ~0u);
-        }
-        const float* m = frame.vertices[i].moved;
+    const size_t count = play ? play->count : frame.vertices.size();
+    if (keep_order) out.mesh_order.reserve(count / 3 + count / 9);
+    out.vertices.resize(count);
+    auto source = [&](const Vertex* v) {
+        const uint32_t src = v->source;
+        out.mesh_order.push_back(src % 3 == 0 && v[1].source == src + 1 && v[2].source == src + 2 ? src / 3 : ~0u);
+    };
+    auto emit = [&](const Vertex& v, const Vertex& position, R3DVertex& x) {
+        put(v, position, x);
+        const float* m = position.moved;
         out.moving += m[0] != 0 || m[1] != 0 || m[2] != 0;
+    };
+    if (play) {
+        size_t dst = 0;
+        for (const auto& part : play->parts) {
+            const auto r = part.source;
+            for (size_t i = r.first; i < size_t(r.first) + r.count; i += 3) {
+                const auto* v = &frame.vertices[i];
+                if (keep_order) source(v);
+                for (int k = 0; k < 3; ++k)
+                    emit(v[k], v[part.collapse ? 0 : k], out.vertices[dst++]);
+            }
+        }
+    } else {
+        for (size_t i = 0; i < count; i++) {
+            const auto& v = frame.vertices[i];
+            emit(v, v, out.vertices[i]);
+            if (keep_order && i % 3 == 0) source(&v);
+        }
     }
 
     int splits[3], rows[3];
@@ -218,8 +293,8 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
             first = uint32_t(std::min<size_t>(r.first, n));
             count = uint32_t(std::min<size_t>(r.count, n - first));
         };
-        range(view.opaque, v.opaque_first, v.opaque_count);
-        range(view.translucent, v.trans_first, v.trans_count);
+        range(play ? play->views[i].opaque : view.opaque, v.opaque_first, v.opaque_count);
+        range(play ? play->views[i].translucent : view.translucent, v.trans_first, v.trans_count);
         v.world = view.role == View::Role::World;
         v.with_world = view.role == View::Role::WithWorld;
         v.casts = v.world || cast_beside_world(frame, view);
@@ -229,7 +304,7 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
         // and of what casts the world's shadows (the rays' and the shadow map's)
         if (frame.vehicle(view) || v.casts) {
             uint32_t first, count;
-            range(view.culled, first, count);
+            range(play ? play->views[i].culled : view.culled, first, count);
             v.back_first = uint32_t(out.backs.size());
             v.back_count = count - count % 3;
             out.backs.resize(out.backs.size() + v.back_count);
@@ -240,14 +315,14 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
                 else for (uint32_t k = 0; k < v.back_count; k += 3)
                     out.mesh_order.push_back(out.mesh_order[(first+k)/3]);
             }
-            if (out.mesh && v.back_count) {
-                // These are the final, reordered frame vertices. Keep the
-                // correspondence even if the viewer hid or moved a model.
-                v.back_source = first;
+            if ((play || out.mesh) && v.back_count) {
+                // A play range addresses the reordered output, not the input.
+                // Only a resident packet can refer to its source on the GPU.
+                if (out.mesh) v.back_source = first;
                 std::copy_n(out.vertices.data() + first, v.back_count, out.backs.data() + v.back_first);
             } else {
                 for (uint32_t k = 0; k < v.back_count; k++)
-                    put(frame.vertices[first + k], out.backs[v.back_first + k]);
+                    put(frame.vertices[first + k], frame.vertices[first + k], out.backs[v.back_first + k]);
             }
         }
         memcpy(v.world_axes, view.world_axes, sizeof(v.world_axes));
@@ -258,6 +333,37 @@ void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool 
         v.stars = frame.starfield == i + 1;
     }
 }
+}   // namespace
+
+void frame_to_scene(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_without_sun) {
+    convert(frame, out, drawn_shadows, some_without_sun, nullptr);
+}
+
+bool play_to_scene(const Frame& base, const Options& options, R3DScene& out, bool drawn_shadows, bool some_without_sun) {
+    PlayLists play;
+    if (!play.prepare(base, options)) return false;
+    convert(base, out, drawn_shadows, some_without_sun, &play);
+    return true;
+}
+
+bool same_play_geometry(const R3DScene& a, const R3DScene& b) {
+    auto same = [](const auto& x, const auto& y) {
+        return x.size() == y.size() && (x.empty() || !memcmp(x.data(), y.data(), x.size() * sizeof(R3DVertex)));
+    };
+    if (a.frame != b.frame || a.polygons != b.polygons || a.moving != b.moving || a.mesh != b.mesh ||
+        a.instances != b.instances || a.mesh_order != b.mesh_order || a.viewports.size() != b.viewports.size() ||
+        !same(a.vertices, b.vertices) || !same(a.backs, b.backs)) return false;
+    for (size_t i = 0; i < a.viewports.size(); ++i) {
+        const auto& x = a.viewports[i];
+        const auto& y = b.viewports[i];
+        if (x.opaque_first != y.opaque_first || x.opaque_count != y.opaque_count ||
+            x.trans_first != y.trans_first || x.trans_count != y.trans_count ||
+            x.back_first != y.back_first || x.back_count != y.back_count || x.back_source != y.back_source ||
+            x.casts != y.casts || x.world != y.world || x.with_world != y.with_world) return false;
+    }
+    return true;
+}
+
 
 bool stand_sun(R3DScene& scene, const Look& look, bool on) {
     const float* held = look.sun_held;

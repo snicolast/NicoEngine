@@ -32,6 +32,8 @@ public:
     // The frame that is drawn from now on. Its pictures and its texture
     // memory are sent again only when they are others than the last frame's
     void show(const Frame& frame);
+    // Original player camera only. False asks the viewer to take its usual path.
+    bool show_game(const Frame& base, const Options& options, const Layout& layout);
     // Pictures of a pack, kept for the frames that name them: the textures
     // in their slots (Material::replacement), the sheet of letters, and the
     // pictures placed on the screen, of which the graphics card has the ones
@@ -111,6 +113,9 @@ public:
 private:
     R3DRenderer r3d_;
     R3DScene scene_;
+    void submit_scene(const Frame& frame);
+    bool play_failed_ = false;
+    uint64_t play_checked_ = 0;
     float max_aspect_ = 4.0f / 3.0f;
     Extras extras_;
     Look look_;

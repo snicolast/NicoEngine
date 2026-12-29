@@ -20,7 +20,7 @@ enum class Cmd : uint8_t {
     // Models
     LetGo, ToolSelect, ToolMove, ToolTurn, ToolScale, Pivot, Hide, OneCopy, Restore, ClearMod, Undo, Redo, ModOn, SaveTextures,
     // View
-    ShadeNormal, ShadeFlat, ShadeWire, ShadeNext, Culled, Hud, Backdrop, Pack, Viewport, Whole, Objects, Width, FullScreen, Shot, SmoothCheck,
+    ShadeNormal, ShadeFlat, ShadeWire, ShadeNext, Culled, Hud, Backdrop, Pack, Viewport, Whole, Objects, Width, FullScreen, Shot, SmoothCheck, LookBack,
     // Program
     Play, Hold, Options, Editor, PlayPlace, Panel, Open, OpenProject,
     None,   // (a line of the help with no key of its own: the mouse's)

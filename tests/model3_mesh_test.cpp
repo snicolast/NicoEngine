@@ -195,8 +195,25 @@ static int resident_codes(bool two_sided) {
     CHECK(frame.mesh->triangles[1].corner == second && old->triangles[0].corner == 0);
     stream.attach(builder, scene, frame, true);
     CHECK(frame.mesh && frame.mesh->triangles[0].corner == ~0u && frame.mesh->triangles[5].corner == ~0u);
-    builder.capture_mesh_links(false);
+    // A non-finite translation must not be reconstructed on the GPU,
+    // even if the adapter made no edits. The second instance is valid.
+    memory.cull(NODE_A + 5, 0x7fffffffu);
     builder.build(*memory.state(2), scene);
+    CHECK(scene.vertices.size() + scene.backs.size() == frame.vertices.size());
+    changed.assign(6, 0);
+    stream.attach(builder, scene, frame, true, changed);
+    CHECK(frame.mesh && frame.mesh->triangles.size() == 6);
+    size_t literal = 0;
+    for (const auto& tri : frame.mesh->triangles) {
+        if (tri.corner == ~0u) ++literal;
+        else {
+            CHECK(tri.pose < frame.mesh->poses.size());
+            for (float x : frame.mesh->poses[tri.pose].current) CHECK(std::isfinite(x));
+        }
+    }
+    CHECK(literal == 3);
+    builder.capture_mesh_links(false);
+    builder.build(*memory.state(3), scene);
     CHECK(builder.face_codes().empty() && builder.back_codes().empty());
     return 0;
 }

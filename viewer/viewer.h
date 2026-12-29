@@ -52,6 +52,7 @@
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
+#include "idle.h"
 #include "player_pages.h"
 #include "program.h"
 #include "projects.h"

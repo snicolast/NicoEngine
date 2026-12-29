@@ -31,7 +31,7 @@ struct Switch {
 };
 constexpr Switch SWITCHES[] = {
     {"fx_haze", &Extras::haze, "Distance haze", "Far scenery fades into the sky instead of appearing suddenly", false},
-    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners and under things (ray traced occlusion takes its place)", false},
+    {"fx_occlusion", &Extras::occlusion, "Ambient occlusion", "Soft shadows in corners, under things and on the ground around them", false},
     {"fx_sun", &Extras::sun, "Sun", "Stronger, warmer sunlight and deeper shade, as calibrated for the game", false},
     {"fx_shadows", &Extras::shadows, "Sun shadows", "The scenery and what moves in it cast shadows away from the sun", false},
     {"fx_car_probes", &Extras::car_probes, "Car light probes", "The cars darken in the shade of trees and stands and under roofs (with Sun shadows on)", false},
@@ -91,9 +91,13 @@ std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, b
             add(id, "Bloom", Setting::Kind::Choice, now.bloom, initial.bloom, "Soft glow around the sun, lights and bright reflections", false).choices = {
                 "Off", "Low", "Medium", "High"};
         } else if (name == "fx_ray_tracing") {
-            add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
-                "Traced shadows (with Sun shadows on); with occlusion, corners and contacts darken too", true)
-                .choices = {"Off", "Shadows", "Shadows + occlusion"};
+            Setting& s = add(id, "Ray tracing", Setting::Kind::Choice, now.ray_tracing, initial.ray_tracing,
+                             "Shadows, occlusion and bounced light found with rays instead of from the picture", true);
+            s.choices = {"Off", "Shadows", "Shadows + occlusion"};
+            if (!s.fixed)
+                s.hints = {"Sun shadows from a shadow map, and Ambient occlusion from the picture's depth",
+                           "The sun's shadows traced, exact and soft (with Sun shadows on)",
+                           "The occlusion traced too, even off screen: it takes Ambient occlusion's place"};
         } else if (name == "fx_weather") {
             Setting& s = add(id, "Weather", Setting::Kind::Choice, now.weather, initial.weather,
                              "Clouds, fog, rain or a storm over the game's own light, outdoors in daylight", false);

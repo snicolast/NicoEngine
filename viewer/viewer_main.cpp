@@ -779,6 +779,7 @@ void Viewer::fill_menu() {
     if (viewer::PROGRAM.player) viewer::player_pages(settings);
     nico::Live* live = session_.live();
     menu_.pad_resets_pages(front_.is_open());
+    menu_.idle_rule(viewer::tell_idle);
     menu_.lists(front_.is_open());   // (the engine's own window has lists of its own)
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
 }

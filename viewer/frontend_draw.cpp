@@ -809,7 +809,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     };
     struct Line {
         int index;   // in the menu's settings, or in the page's rows
-        std::string group, label, value, about;
+        std::string group, label, value, about, idle;   // (idle: why it does nothing now, nico::Setting::idle)
         bool live = true, arrows = false, binds = false, opens = false;
         std::vector<Cell> cells;
         float bar = -1;   // 0..1: its value along a bar too (-1: none)
@@ -840,7 +840,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
                 continue;
             }
             Line l{i, s.section, capitals(s.label), value, s.about()};
-            l.live = !s.fixed, l.binds = binds, l.opens = s.kind == Kind::Page, l.arrows = !s.fixed && !binds && !l.opens;
+            l.live = !s.fixed || !s.idle.empty(), l.binds = binds, l.opens = s.kind == Kind::Page, l.idle = s.idle;
+            l.arrows = !s.fixed && !binds && !l.opens && l.idle.empty();
             if (binds) l.cells.push_back({i, value, !s.fixed});
             if (s.kind == Kind::Level && s.most > s.least) l.bar = float(s.value - s.least) / float(s.most - s.least);
             list.push_back(std::move(l));
@@ -895,8 +896,9 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         const float ry = row_y[size_t(i)], mid = ry + row_h / 2, right = rows_x1 - p.U(20);
         const bool is = i == chosen, over = !asks && p.on(rows_x0 - p.U(18), ry, rows_x1 + p.U(12), ry + row_h);
         if (over && !is && l.live) p.across(rows_x0 - p.U(18), ry, rows_x1, ry + row_h, 0xFFFFFF, 0.06f, 0.02f);
-        const uint32_t tone = l.live ? PAGE_TEXT : PAGE_FAINT;
-        p.text(a.row, 30, l.label, rows_x0, mid, 0, is ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{tone, tone, 0, 0, l.live ? 2.0f : 0.0f});
+        const bool acts = l.live && l.idle.empty();   // (greyed: it cannot be changed, or changes nothing now)
+        const uint32_t tone = acts ? PAGE_TEXT : is ? ABOUT : l.live ? PAGE_DIM : PAGE_FAINT;
+        p.text(a.row, 30, l.label, rows_x0, mid, 0, is && acts ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{tone, tone, 0, 0, acts ? 2.0f : 0.0f});
         if (!l.cells.empty()) {   // (its keys, each in a box; the chosen one's lit)
             const float cw = std::min(p.U(across > 2 ? 150 : 210), (right - rows_x0 - p.U(190)) / float(across));
             for (size_t c = 0; c < l.cells.size(); c++) {
@@ -928,8 +930,8 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         }
         const float most = value_right - rows_x0 - p.width(a.row, 30, l.label) - p.U(70);
         while (value_px > 18 && p.width(a.row, value_px, l.value) > most) value_px -= 1;
-        const uint32_t vc = l.live ? VALUE : PAGE_FAINT;
-        const Style vs = is ? gold : Style{vc, vc, 0, 0, l.live ? 2.0f : 0.0f};
+        const uint32_t vc = acts ? VALUE : tone;
+        const Style vs = is && acts ? gold : Style{vc, vc, 0, 0, acts ? 2.0f : 0.0f};
         const float value_w = p.text(a.row, value_px, l.value, value_right, mid, 2, vs);
         float value_x0 = value_right - value_w;
         if (l.bar >= 0) {
@@ -940,7 +942,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
             p.fill(bx0, mid - t, bx0 + (bx1 - bx0) * l.bar, mid - t / 2, BLADE, 0.35f);
             value_x0 = bx0;
             const nico::Setting& s = menu_.settings()[size_t(l.index)];
-            if (l.live && click && p.on(bx0 - p.U(6), ry, bx1 + p.U(6), ry + row_h)) a.dragged = l.index;
+            if (acts && click && p.on(bx0 - p.U(6), ry, bx1 + p.U(6), ry + row_h)) a.dragged = l.index;
             if (a.dragged == l.index) {
                 const int step = std::max(1, s.step);
                 const float part = std::clamp((ImGui::GetIO().MousePos.x - p.x - bx0) / (bx1 - bx0), 0.0f, 1.0f);
@@ -993,18 +995,22 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
         if (l && !l->value.empty()) {
             float vpx = 34;
             while (vpx > 18 && p.width(a.row, vpx, l->value) > inner) vpx -= 1;
-            p.text(a.row, vpx, l->value, x, py, 0, gold);
+            p.text(a.row, vpx, l->value, x, py, 0, l->idle.empty() ? gold : Style{PAGE_DIM, PAGE_DIM});
             py += p.U(40);
         }
         p.fill(x, py, x1 - pad, py + std::max(1.0f, p.U(1)), PAGE_LINE);
         py += p.U(38);
         std::string about = l ? l->about : std::string(about_page(page));
         if (about.empty() && l && l->binds) about = "Choose it, then press the button it is to have";
-        for (const std::string& line : p.wrap(a.prose, 24, about, inner)) {
-            if (py > bottom - p.U(20)) break;
-            p.text(a.prose, 24, line, x, py, 0, {ABOUT, ABOUT});
-            py += p.U(34);
-        }
+        auto say = [&](const std::string& what, uint32_t ink) {
+            for (const std::string& line : p.wrap(a.prose, 24, what, inner)) {
+                if (py > bottom - p.U(20)) break;
+                p.text(a.prose, 24, line, x, py, 0, {ink, ink});
+                py += p.U(34);
+            }
+        };
+        if (l && !l->idle.empty()) say(l->idle, GROUP), py += p.U(14);   // (why it is greyed, first)
+        if (!l || about != l->idle) say(about, ABOUT);
     }
 
     if (listing) changed |= draw_front_list(p, dt);

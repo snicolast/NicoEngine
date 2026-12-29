@@ -43,6 +43,9 @@ struct Setting {
     std::string opens;                   // (Page) the page it opens: a group's, or one the game keeps by itself
     bool beside = false;                 // listed on the row of the one before it: a control's second key beside its first
     bool fixed = false;   // listed and never changed: a key that is always that key, and so nothing else's
+    std::string idle;     // why it does nothing as the others are now ("Needs Ray tracing on"; none: it acts): listed greyed,
+                          // may be chosen to read this, and keeps its value, which is not changed meanwhile
+    std::string instead;  // (idle) what is written in the place of its value ("ray traced"; none: its value)
     std::string hint;     // a line about it, shown while it is the chosen one
     std::vector<std::string> hints;   // (Choice) a line about each choice, in the place of `hint` (none: `hint`)
 
@@ -318,6 +321,10 @@ public:
     // several at a time, Accept takes the one it is on and Back leaves the
     // setting as it was
     void lists(bool on) { lists_ = on; }
+    // Who says which settings do nothing as the others are (Setting::idle):
+    // asked as the menu opens and each time a value changes. One that is idle
+    // may be chosen and not changed (ResetPage gives it its first value too)
+    void idle_rule(std::function<void(std::vector<Setting>&)> rule) { rule_ = std::move(rule); }
     bool listing() const { return !values_.empty(); }
     struct Value {
         int value;
@@ -348,6 +355,7 @@ public:
 
 private:
     void change(int i, int value);
+    bool idle() const { return chosen_ >= 0 && !settings_[size_t(chosen_)].idle.empty(); }
     void step(int dir);
     void move(int dir);
     void turn(int dir);
@@ -357,6 +365,7 @@ private:
 
     bool open_ = false, listening_ = false;
     std::vector<Setting> settings_;
+    std::function<void(std::vector<Setting>&)> rule_;
     std::vector<std::pair<int, std::string>> taken_;
     std::vector<std::string> pages_;
     std::vector<int> parents_;   // of each page (parent())

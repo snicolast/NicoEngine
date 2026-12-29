@@ -5,6 +5,7 @@
 
 #include "frontend.h"
 #include "experience.h"
+#include "idle.h"
 #include "player_pages.h"
 
 static int g_failed = 0;
@@ -209,7 +210,62 @@ static void test_pages() {
     CHECK(viewer::left_out("fx_rainy fx_rain", "fx_rain"));
 }
 
+// What does nothing as the others are is greyed with its reason, and keeps its value
+static void test_idle() {
+    using nico::Setting;
+    using Key = nico::Menu::Key;
+    auto make = [](const char* id, Setting::Kind kind, int value, std::vector<std::string> choices = {}) {
+        Setting s;
+        s.id = s.label = id, s.group = "Graphics", s.kind = kind, s.value = value, s.initial = 1, s.choices = std::move(choices), s.hint = "What it is";
+        return s;
+    };
+    const std::vector<Setting> page = {
+        make("fx_occlusion", Setting::Kind::Switch, 0),       make("fx_shadows", Setting::Kind::Switch, 1),
+        make("shadow_map_quality", Setting::Kind::Choice, 1, {"High", "Performance"}),
+        make("fx_ray_tracing", Setting::Kind::Choice, 1, {"Off", "Shadows", "Shadows + occlusion"}),
+        make("fx_bounced_light", Setting::Kind::Switch, 1),   make("msaa", Setting::Kind::Choice, 0, {"MSAA 4x", "DLSS Quality"}),
+        make("dlss_model", Setting::Kind::Choice, 0, {"Auto", "K"}),
+    };
+    nico::Menu m;
+    m.idle_rule(viewer::tell_idle);
+    m.lists(true);
+    m.open(page);
+    auto idle = [&](int i) { return !m.settings()[size_t(i)].idle.empty(); };
+    // Shadows traced: the occlusion is still the picture's, the map is not used
+    CHECK(!idle(0) && !idle(1) && idle(2) && !idle(3) && !idle(4) && !idle(5) && idle(6));
+    CHECK(m.settings()[2].text() == "ray traced" && m.settings()[2].value == 1);
+    // The occlusion traced too: its own switch does nothing, and is as it was after
+    m.set(3, 2);
+    CHECK(idle(0) && m.settings()[0].text() == "ray traced" && m.settings()[0].value == 0);
+    m.take_changed();
+    m.choose(0);
+    CHECK(m.chosen() == 0);   // (to read why)
+    m.key(Key::Right), m.key(Key::Accept), m.key(Key::Reset), m.set(0, 1);
+    CHECK(!m.listing() && !m.open_list() && m.settings()[0].value == 0 && m.take_changed().empty());
+    m.set(3, 0);
+    CHECK(!idle(0) && m.settings()[0].text() == "off" && idle(4) && !idle(2));
+    m.set(0, 1);
+    CHECK(m.settings()[0].value == 1);
+    m.set(1, 0);
+    CHECK(idle(2) && m.settings()[2].text() == "Performance");   // (no shadows at all: its own value)
+    m.refresh("msaa", 1);   // (changed elsewhere)
+    CHECK(!idle(6));
+    // A graphics card that traces no rays: greyed for good, and may be read
+    std::vector<Setting> old = page;
+    old[3].fixed = old[4].fixed = true, old[3].value = old[4].value = 0;
+    m.open(old);
+    CHECK(idle(3) && idle(4) && m.settings()[3].idle == "What it is" && !idle(0));
+    m.choose(3);
+    CHECK(m.chosen() == 3);
+    m.key(Key::Accept), m.key(Key::ResetPage);
+    CHECK(m.settings()[3].value == 0 && m.settings()[4].value == 0);
+    // A game without ray tracing or shadows in its options: nothing is said on their account
+    m.open({page[0], page[2], page[4]});
+    CHECK(!idle(0) && !idle(1) && !idle(2));
+}
+
 int main() {
+    test_idle();
     test_splash_and_play();
     test_pause();
     test_game_over();

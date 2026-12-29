@@ -3,6 +3,7 @@
 #include "scene/r3d_scene.h"
 #include "nico_frame.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <span>
@@ -86,6 +87,12 @@ class MeshStream {
             for (int k = 0; k < 4; ++k)
                 std::copy_n(d.matrix + 4 * k, 3, matrix.current + 3 * k);
             matrix.inv_scale = d.model_scale != 0.f ? 1.f / d.model_scale : 1.f;
+            // An invalid transform (seen in The Lost World) can yield different
+            // NaN bits on CPU and GPU. Keep this draw literal, including its
+            // motion links next frame. Other instances of the mesh stay usable.
+            if (!std::isfinite(d.model_scale) || !std::isfinite(matrix.inv_scale) ||
+                !std::all_of(matrix.current, matrix.current + 12, [](float x) { return std::isfinite(x); }))
+                continue;
             uint32_t prior = ~0u;
             const auto corners = b.meshes()[d.mesh].polygons.size() * 4;
             auto submit = [&](const uint32_t* range, uint32_t offset, const auto& codes, size_t base) {

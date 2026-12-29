@@ -115,6 +115,8 @@ struct R3DViewport {
     // drawn (R3DScene::backs): the traced sun shadows need the whole car, and
     // the world's far side casts shadow too (the rays' and the shadow map's)
     uint32_t back_first = 0, back_count = 0;
+    // If present, this range was copied verbatim from the main vertex list.
+    uint32_t back_source = ~0u;
     // Atmosphere: the viewport showing the game world gets its orientation
     // and a camera position tracked from the scenery
     bool world = false;

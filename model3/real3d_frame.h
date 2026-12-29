@@ -31,7 +31,7 @@
 // ammunition, 3D in a view that takes the whole screen) is moved across by as
 // much as the sides go out (nico::sides_out), the frame's vertices themselves
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
-                     nico::Frame& out, float wide = 1);
+                     nico::Frame& out, float wide = 1, std::vector<uint8_t>* changed = nullptr);
 
 // The frame's 2D, once it has its triangles: the pictures behind and over
 // them and what the pack draws sharp in their place (screen_pack.h), and

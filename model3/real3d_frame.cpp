@@ -235,7 +235,7 @@ nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
 }   // namespace
 
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
-                     nico::Frame& out, float wide) {
+                     nico::Frame& out, float wide, std::vector<uint8_t>* changed) {
     out.number = scene.frame;
     out.screen_w = SCREEN_W, out.screen_h = SCREEN_H;
     out.polygons = scene.polygons;
@@ -244,7 +244,18 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     out.models.clear();
 
     const uint32_t drawn = uint32_t(scene.vertices.size());
-    out.vertices.resize(scene.vertices.size() + backs.vertices.size());
+#ifdef NICO_MODEL3_MESH_LINKS
+    const auto& hidden = backs.direct ? scene.backs : backs.vertices;
+#else
+    const auto& hidden = backs.vertices;
+#endif
+    out.vertices.resize(scene.vertices.size() + hidden.size());
+    // The initial copy below preserves position and motion. Other back lists
+    // and edits by the HUD and ground passes still need the full comparison.
+    if (changed) {
+        changed->assign((out.vertices.size() + 2) / 3, 0);
+        if (!backs.direct) std::fill(changed->begin() + drawn / 3, changed->end(), 1);
+    }
     Materials materials(out.materials);
     auto take = [&](const std::vector<R3DVertex>& list, uint32_t at) {
         for (size_t i = 0; i < list.size(); i++) {
@@ -261,7 +272,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         }
     };
     take(scene.vertices, 0);
-    take(backs.vertices, drawn);
+    take(hidden, drawn);
     mark_model_shadows(scene, instances, materials, out, 0);
 
     // What goes out with a side of a wider picture, in a view that takes the
@@ -275,6 +286,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         const float row = lens_y != 0 ? 2.0f / (lens_y * float(SCREEN_H)) : 0.0f;
         for (size_t i = first; i < size_t(first) + count && i < list.size(); i++)
             if (const int side = game::side(list[i])) {
+                if (changed) (*changed)[(at + i) / 3] = 1;
                 nico::Vertex& v = out.vertices[at + i];
                 v.pos[0] += float(side) * sides * pixel * -v.pos[2];
                 v.moved[0] += float(side) * sides * pixel * -v.moved[2];   // (where it was went out by its own depth)
@@ -339,7 +351,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         if (full && sides > 0 && v.proj[0] != 0) {
             to_sides(scene.vertices, v.opaque_first, v.opaque_count, 0, v.proj[0], v.proj[5]);
             to_sides(scene.vertices, v.trans_first, v.trans_count, 0, v.proj[0], v.proj[5]);
-            to_sides(backs.vertices, backs.viewport(i).first, backs.viewport(i).count, drawn, v.proj[0], v.proj[5]);
+            to_sides(hidden, backs.viewport(i).first, backs.viewport(i).count, drawn, v.proj[0], v.proj[5]);
         }
         // Its role: the game's word first, then the rule for every game of the board
         int follows = game::follows(v);
@@ -376,7 +388,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         }
     }
     static nico::GroundSnap ground;   // (one game to a program, its frames made one at a time)
-    ground.apply(out, ground_snap_of(scene, 0));
+    ground.apply(out, ground_snap_of(scene, 0), changed ? std::span(*changed) : std::span<uint8_t>{});
 }
 
 // The bands of the screen that go out to its sides, for a game whose

@@ -57,6 +57,9 @@ public:
     void capture_mesh_links(bool on) { motion_.keep_links = on; }
     const auto& emitted_keys() const { return keys_; }
     const auto& emitted_backs() const { return back_keys_; }
+    // One local corner code per triangle, in the same two streams as the motion keys.
+    const auto& face_codes() const { return face_codes_; }
+    const auto& back_codes() const { return back_codes_; }
     const auto& mesh_links() const { return motion_.links; }
     void set_instance_metres(float units_per_metre) { units_per_metre_ = units_per_metre; }
     float instance_metres() const { return units_per_metre_; }
@@ -130,6 +133,7 @@ private:
     bool remove_letterbox_ = false;
     // Interpolation: every vertex gets a key (scene path + model instance +
     // polygon + corner) to find where it was in the previous frame
+    std::vector<uint32_t> face_codes_, trans_codes_, back_codes_;
     std::vector<uint64_t> keys_, opaque_keys_, trans_keys_;
     // ... and every kept back face's (R3DScene::backs), the same keys: a
     // polygon that turns round between frames is found where it was

@@ -15,6 +15,7 @@
 
 #include "extras.h"
 #include "frame_scene.h"
+#include "mesh_frame.h"
 #include "lamp_turns.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
@@ -106,6 +107,21 @@ static void test_scene() {
     CHECK(s.frame == 77 && s.polygons == 5 && s.moving == 0 && s.backs.size() == 3);   // (the world's culled face, for its shadow)
     CHECK(s.vertices.size() == 15 && s.viewports.size() == 2);
     if (s.vertices.size() != 15 || s.viewports.size() != 2) return;
+    {
+        Frame resident = f;
+        resident.mesh = std::make_shared<MeshFrame>();
+        for (uint32_t i = 0; i < resident.vertices.size(); ++i) resident.vertices[i].source = i;
+        R3DScene copy;
+        frame_to_scene(resident, copy);
+        CHECK(copy.mesh && copy.viewports[0].back_source == 6 && copy.backs.size() == 3);
+        CHECK(!std::memcmp(copy.backs.data(), s.backs.data(), 3 * sizeof(R3DVertex)));
+        CHECK(!std::memcmp(copy.backs.data(), copy.vertices.data() + 6, 3 * sizeof(R3DVertex)));
+        resident.views[0].culled.first = 5;
+        frame_to_scene(resident, copy);
+        CHECK(!copy.mesh && copy.viewports[0].back_source == ~0u);
+        frame_to_scene(f, copy);
+        CHECK(!copy.mesh && copy.viewports[0].back_source == ~0u);
+    }
     // Every vertex where it is in the frame, with its material's all
     for (size_t i = 0; i < 15; i++) {
         const Vertex& v = f.vertices[i];
@@ -1486,7 +1502,9 @@ static void test_ground_snap() {
     };
     GroundSnap snap;
     Frame f = make(10, 3, 3, 0);
-    snap.apply(f, 10);
+    std::array<uint8_t, 4> changed{};
+    snap.apply(f, 10, changed);
+    CHECK(!changed[0] && changed[1] && changed[2] && !changed[3]);
     CHECK(snap.things().size() == 1 && close_to(f.vertices[3].pos[1], -20) && close_to(f.vertices[6].pos[1], -11) && close_to(f.vertices[3].moved[1], 0));
     CHECK(close_to(f.vertices[9].pos[1], -20) && close_to(f.vertices[0].pos[1], -20));
     // It goes up from there in its leap: it stays, now and where it was

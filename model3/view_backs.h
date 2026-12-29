@@ -17,6 +17,16 @@
 #include "game_packs.h"
 
 struct ViewBacks {
+    // A live resident frame already owns the scene. Adapters with exactly its
+    // sequence of back faces may skip the copy. Never store a borrowed pointer.
+    bool allow_direct = false, direct = false;
+#ifdef NICO_MODEL3_MESH_LINKS
+#define NICO_MODEL3_DIRECT_BACKS 1
+    void keep_scene(const R3DScene& scene) {
+        direct = allow_direct;
+        if (!direct) vertices = scene.backs;
+    }
+#endif
     std::vector<R3DVertex> vertices;   // viewport by viewport, model by model, as the scene's own lists
     struct Range {
         uint32_t first = 0, count = 0;
@@ -38,6 +48,7 @@ struct ViewBacks {
         return build_index < models.size() && instance < models[build_index].size() ? models[build_index][instance].data() : none;
     }
     void clear() {
+        direct = false;
         vertices.clear();
         viewports.clear();
         models.clear();

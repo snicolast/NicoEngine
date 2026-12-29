@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vector>
 
 #include "nico_frame.h"
@@ -28,7 +29,8 @@ namespace nico {
 class GroundSnap {
 public:
     // `metre`: the world's units in one. Called with every frame, in order
-    void apply(Frame& f, float metre) {
+    // Optionally flag triangles whose positions or motion need rechecking.
+    void apply(Frame& f, float metre, std::span<uint8_t> changed = {}) {
         const View* world = nullptr;
         for (const View& v : f.views)
             if (v.role == View::Role::World) world = &v;
@@ -71,6 +73,7 @@ public:
                 for (uint32_t i = r->first; i < r->first + r->count && i < f.vertices.size(); i++) {
                     Vertex& v = f.vertices[i];
                     if (is(f, v, Material::DrawnShadow)) continue;   // (it is on the ground)
+                    if (i / 3 < changed.size()) changed[i / 3] = 1;
                     for (int k = 0; k < 3; k++) {
                         const float now = now_[3 + k] * t.down[0];
                         v.pos[k] -= now;

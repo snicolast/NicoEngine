@@ -69,7 +69,25 @@ struct Packet {
         };
         for (size_t i = 0; i < n; ++i)
             emit(i, scene.vertices.data() + 3 * i);
-        for (size_t i = 0; i < nbacks / 3; ++i)
+        // Reuse commands for the shadow copy. Their material and literal
+        // offsets still refer to this packet, including the raw fallback.
+        size_t copied = 0;
+        for (const auto& v : scene.viewports) {
+            if (copied == nbacks) break;
+            if (!v.back_count) continue;
+            if (v.back_first != copied || v.back_count % 3 || v.back_source % 3 ||
+                v.back_count > nbacks - copied || size_t(v.back_source) + v.back_count > scene.vertices.size())
+                break;
+            for (size_t j = 0; j < v.back_count / 3; ++j) {
+                const auto& cmd = commands[v.back_source / 3 + j];
+                commands[n + copied / 3 + j] = cmd;
+                raw += cmd.corner == ~0u;
+                literal += cmd.corner != ~0u && !(cmd.history & 0x80000000u);
+                collapsed += cmd.material >> 31;
+            }
+            copied += v.back_count;
+        }
+        for (size_t i = copied / 3; i < nbacks / 3; ++i)
             emit(n + i, scene.backs.data() + 3 * i);
     }
     size_t write(void* dst, size_t limit, const MeshFrame& m) const {

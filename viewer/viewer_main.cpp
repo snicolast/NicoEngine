@@ -1497,7 +1497,8 @@ void Viewer::export_textures() {
 bool Viewer::key(WPARAM vk, bool repeat) {
     if (menu_has_keys()) return menu_key(vk, repeat);
     if (front_.is_open()) return front_key(vk, repeat);
-    if (vk == VK_F8 && (inspect_.active || (editor_.ok() && session_.started() && base_.instances))) {
+    // (not in a game's own program as the players have it: the catalogue may be on there one day)
+    if (vk == VK_F8 && (!viewer::PROGRAM.player || viewer::PROGRAM.debug) && (inspect_.active || (editor_.ok() && session_.started() && base_.instances))) {
         if (!repeat) {
             if (inspect_.active && GetKeyState(VK_SHIFT) < 0) follow_inspection();
             else toggle_inspection();

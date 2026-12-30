@@ -668,6 +668,24 @@ if(NICO_TESTS)
         COMMAND $<TARGET_FILE:nico_m68kmake> ${musashi_gen} ${musashi}/m68k_in.c
         DEPENDS nico_m68kmake ${musashi}/m68k_in.c
         COMMENT "Musashi opcode tables")
+    # The Model 2 tools (tools/model2/: ROM tool, analyser, the three recompilers) on a made-up game, no ROM. The
+    # sound program's needs two programs made with Musashi, as a game's build makes them
+    add_executable(nico_m68k_dasm tools/model2/m68k_dasm.c ${musashi}/m68kdasm.c)
+    add_executable(nico_m68k_ops tools/model2/m68k_ops.c ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c
+        ${musashi_gen}/m68kops.h)
+    set_source_files_properties(tools/model2/m68k_ops.c PROPERTIES OBJECT_DEPENDS ${musashi_gen}/m68kops.c)
+    foreach(t nico_m68k_dasm nico_m68k_ops)
+        target_include_directories(${t} PRIVATE ${musashi} ${musashi_gen})
+        target_compile_definitions(${t} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(${t} PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/Od,-O0>)   # run once: quicker to build so
+        if(NOT WIN32)
+            target_link_libraries(${t} PRIVATE m)
+        endif()
+    endforeach()
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME model2_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model2_tools_test.py
+            $<TARGET_FILE:nico_m68k_dasm> $<TARGET_FILE:nico_m68k_ops> ${musashi_gen}/m68kops.c)
+    endif()
     add_executable(model3_sound_test tests/model3_sound_test.cpp model3/sound/scsp.cpp model3/sound/sound_board.cpp
         model3/sound/audio_stream.cpp model3/sound/audio_out.cpp
         ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)

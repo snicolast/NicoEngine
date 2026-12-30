@@ -48,6 +48,9 @@ set(NICO_RENDER_SHADER_VARIANTS
     r3d.frag:RAY_TRACING:rt
     ao.frag:RAY_TRACING:rt
     r3d.vert:RAY_TRACING:rt
+    resident.comp:RIGID:rigid
+    r3d.vert:RIGID:rigid
+    r3d.vert:RIGID_RT:rigid_rt
     car_probe.frag:RAY_TRACING:rt)
 
 # A target named `target` that compiles every shader of render/shaders, and

@@ -705,7 +705,14 @@ private:
     VkDescriptorSet compose_fx_set_ = VK_NULL_HANDLE, compose_fx_inner_set_ = VK_NULL_HANDLE,
                     compose_fx_measure_set_ = VK_NULL_HANDLE;
     void bind_compose_sets(VkCommandBuffer cmd, VkDescriptorSet fx);
-    void bind_r3d_sets(VkCommandBuffer cmd, VkDescriptorSet aux);
+    void bind_r3d_sets(VkCommandBuffer cmd, VkDescriptorSet aux, VkDescriptorSet rigid = VK_NULL_HANDLE);
+    // The optional variants have no fixed vertex input. A frame switches as
+    // a whole, so every pass uses the same vertex positions and thresholds.
+    struct RigidPipelines {
+        VkPipeline opaque{}, prepass{}, shaded{}, translucent{}, depth{}, blob{}, shadow{};
+        bool ready = false;
+    } rigid_;
+    VkDescriptorSetLayout rigid_layout_{};
     VkPipelineLayout r3d_layout_ = VK_NULL_HANDLE, compose_layout_ = VK_NULL_HANDLE;
     VkPipeline opaque_ = VK_NULL_HANDLE, translucent_ = VK_NULL_HANDLE, blob_ = VK_NULL_HANDLE, compose_ = VK_NULL_HANDLE;
     VkPipeline trans_depth_ = VK_NULL_HANDLE;   // nearest translucent surface, depth only (spec 7.2)

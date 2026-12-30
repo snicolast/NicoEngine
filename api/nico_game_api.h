@@ -569,6 +569,7 @@ typedef struct NicoSceneryInstance {
     float transform[12];
 } NicoSceneryInstance;
 #define NICO_INSTANCE_RETURNED 1u /* missed an observed scene, now present */
+#define NICO_INSTANCE_RIGID   2u /* all this draw's triangles have one exact mesh pose in this view */
 typedef struct NicoInstanceView {
     uint64_t world;
     size_t count;

@@ -164,6 +164,53 @@ mixed poses and incomplete links rule out a mesh for that observation.
 A missing newer observation, an expired placement, a rewind, a different
 world or a replaced bank invalidates the corresponding geometry.
 
+### Experimental rigid input (Model 3)
+
+Set `NICO_R3D_RIGID=1` before starting a matching player and game library
+to try the mixed vertex shader. It requires resident meshes and placements.
+It is off by default. A version 23 library without the new flag keeps
+the original input. `NICO_R3D_RESIDENT=check` still verifies the complete
+compute output and bypasses the experimental input.
+
+The builder joins a placement to its mesh after MeshStream, before
+publication. `NICO_INSTANCE_RIGID` applies to that entry in that frame
+alone. Every submitted triangle of the model must refer to one valid
+mesh pose. Only its exact view matrices and the original motion links
+are used for drawing. A skipped presentation cannot detach a later draw.
+An absent entry never generates a draw. The host's inspection catalogue
+and the anchor transform have no part in the decision.
+
+The packet follows the original triangle order through every pass.
+`direct_triangles` in the mesh profile includes repeats and shadow copies.
+The vertex shader reads those triangles directly from the bank and packet.
+It reads the remaining vertices from the compute output. A device-local
+copy of the packet (up to 16 MiB) keeps repeated images independent of
+the staging slots. Scenes without usable links, modified views without
+a mesh and devices without the optional pipelines keep the original path.
+
+#### CPU vertices still in use
+
+The experiment retains the full CPU stream. Before omitting it, account
+for the following readers and writers.
+
+- Model 3 builds current positions, tracks world geometry and ground in
+  `scene/r3d_world.cpp`, and matches previous corners in `motion/vertex_motion.h`.
+  Games can also read the result, for example LAM's `helipad_ground`.
+- `view_backs.cpp`, `real3d_frame.cpp`, `model_shadows.h` and `ground_snap.h`
+  handle hidden faces, baked shadows, HUD offsets and actor contact with
+  the ground. Edited triangles can require literal input.
+- The frame API and `FrameReader` still transport the vertices.
+  `frame_scene.cpp` converts materials, reorders passes and copies backs.
+  `resident_draw.h` reads materials, collapsed faces, literal motion and
+  fallback vertices even when most of the model is eligible.
+- `r3d_raytrace.cpp` gathers geometry, interpolated positions and cutouts.
+  Sun maps draw on the GPU but still require caster ranges and backs.
+  Optional `shadow_history.h` reads CPU triangles separately. Car probes,
+  blob shadows, rain streaks and shelter use scene data when enabled.
+- `free_view.cpp` uses positions for camera changes and mouse picking.
+  Mods, gizmos and held inspector frames need editable geometry. The
+  editor's additional position snapshot in `take_live_frame` is editor-only.
+
 ## Version 22 adds optional mesh data
 
 A game can append a NicoMeshView to a frame. A module built with the v22

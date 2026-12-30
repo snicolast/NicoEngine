@@ -1,14 +1,22 @@
 #version 460
+#ifdef RIGID_RT
+#define RIGID
+#define RAY_TRACING
+#endif
 #extension GL_GOOGLE_include_directive : require
 #ifdef RAY_TRACING
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
 #endif
-// Real3D polygons. Vertices arrive already in view space (GL convention);
-// this only projects them with the viewport's reverse-Z frustum. Built with
+// Real3D polygons. The normal input is in view space (GL convention).
+// RIGID reconstructs that same input from the mixed mesh packet. Both
+// project with the viewport's reverse-Z frustum. Built with
 // RAY_TRACING it also traces the light of the dust (dust_light), once for
 // each corner of a puff, not for each of its pixels.
 #include "r3d_texture.glsl"   // (the polygon flags)
+#ifdef RIGID
+#include "rigid.glsl"
+#else
 layout(location = 0) in vec3 in_pos;
 layout(location = 1) in vec3 in_nrm;
 layout(location = 2) in vec2 in_uv;
@@ -19,6 +27,7 @@ layout(location = 6) in vec3 in_params;  // fixed shade, fog intensity, specular
 layout(location = 7) in uint in_replace; // texture pack slot (0 = original texture)
 layout(location = 8) in vec3 in_prev;    // position in the previous game frame
 layout(location = 9) in uint in_surface; // the renderer's own rule for the surface (R3DVertex::surface)
+#endif
 
 layout(push_constant) uniform Viewport {
     mat4 proj;
@@ -110,6 +119,9 @@ bool never_drawn() {
 }
 
 void main() {
+#ifdef RIGID
+    rigidInput(uint(gl_VertexIndex));
+#endif
     // Displays faster than the game: positions in between its frames
     vec3 pos = mix(in_prev, in_pos, vp.quality.w);
     view_pos = pos;

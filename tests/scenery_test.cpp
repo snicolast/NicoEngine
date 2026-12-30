@@ -1,4 +1,5 @@
 #include "frame/scenery.h"
+#include "frame/rigid_mesh.h"
 #include <cstdio>
 #include <limits>
 
@@ -61,6 +62,48 @@ int main() {
     auto bank = std::make_shared<MeshStore>();
     for (int i = 0; i < 12; ++i) bank->corners[i] = {};
     bank->corners[3].pos[1] = 12;
+    // Join the original scene, before the host receives it. The second
+    // copy is independent even if the first needs literal vertices.
+    Sample live(bank, 10);
+    live.add(7);
+    live.add(9);
+    live.add(11, false);
+    live.f.mesh = live.mesh;
+    auto& entries = live.ids->entries;
+    entries[0].flags = NICO_INSTANCE_RETURNED;
+    auto linked = [&] {
+        link_rigid(live.f, *live.ids);
+        return entries[0].flags;
+    };
+    CHECK(linked() == (NICO_INSTANCE_RETURNED | NICO_INSTANCE_RIGID));
+    CHECK(entries[1].flags == NICO_INSTANCE_RIGID && !entries[2].flags);
+    CHECK(entries[0].transform[9] == 7 && live.mesh->poses[0].current[9] == 17);
+    CHECK(live.ids->bind(live.f));
+    unsigned parts = 0;
+    live.ids->for_each_part([&](const NicoSceneryInstance& e, Range o, Range t, Range b) {
+        if ((e.flags & NICO_INSTANCE_RIGID) && o.count == 6 && t.count == 3 && b.count == 3) ++parts;
+    });
+    CHECK(parts == 2);
+    for (const auto& bad : {NicoMeshTriangle{NO_INDEX, 0, 0}, {12, 0, 0}, {1, 0, 0}, {8, 1, 0},
+                            {8, 2, 0}, {8, 0, 8}}) {
+        live.mesh->triangles[3] = bad;
+        CHECK(linked() == NICO_INSTANCE_RETURNED && entries[1].flags == NICO_INSTANCE_RIGID);
+    }
+    live.mesh->triangles[3] = {8 | flip, 0, 0};
+    live.mesh->poses[0].current[9] = std::numeric_limits<float>::infinity();
+    CHECK(linked() == NICO_INSTANCE_RETURNED);
+    live.mesh->poses[0].current[9] = 17;
+    live.f.models[0].opaque.first = NO_INDEX - 2;
+    CHECK(linked() == NICO_INSTANCE_RETURNED);
+    live.f.models[0].opaque.first = 0;
+    CHECK(linked() & NICO_INSTANCE_RIGID);
+    ++live.f.number;
+    CHECK(linked() == NICO_INSTANCE_RETURNED && !entries[1].flags);
+    --live.f.number;
+    CHECK(linked() & NICO_INSTANCE_RIGID);
+    live.f.mesh.reset();
+    CHECK(linked() == NICO_INSTANCE_RETURNED && !entries[1].flags);
+
     Scenery s;
     Sample a(bank, 10);
     a.add(7);

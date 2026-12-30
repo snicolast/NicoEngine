@@ -142,6 +142,7 @@ inline bool vertices_in_gpu() {
 // What every pass of a frame needs
 struct R3DRenderer::Frame {
     VkBuffer vertex_buffer = VK_NULL_HANDLE;
+    VkDescriptorSet rigid_set = VK_NULL_HANDLE;
     VkCommandBuffer cmd;
     nico::profile::Image* profile = nullptr;
     bool repeat = false;

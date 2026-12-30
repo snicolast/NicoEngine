@@ -187,6 +187,8 @@ void R3DRenderer::shutdown() {
     if (profile_.enabled())   // (the older image first)
         for (int i = 0; i < IN_FLIGHT; i++) gpu_time_report((vk_->slot() + i) % IN_FLIGHT, true);
     destroy_pipelines();
+    if (rigid_layout_) vkDestroyDescriptorSetLayout(dev_, rigid_layout_, nullptr);
+    rigid_layout_ = VK_NULL_HANDLE;
     texture_rows_ = {};
     uploads_.destroy(dev_);
     dlaa_.shutdown();

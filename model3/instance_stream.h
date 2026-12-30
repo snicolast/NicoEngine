@@ -2,7 +2,7 @@
 #include "scene/placement_index.h"
 #include "placement_basis.h"
 #include "scene/r3d_scene.h"
-#include "../frame/frame_instances.h"
+#include "../frame/rigid_mesh.h"
 #include "../frame/profile_csv.h"
 #include <cmath>
 
@@ -12,6 +12,7 @@ namespace model3_world {
 // renderer consuming every frame or on GPU mesh expansion being enabled.
 class InstanceStream {
     PlacementIndex index_;
+    const bool rigid_ = nico::rigid_requested();
     std::vector<PlacementSample> samples_;
     std::shared_ptr<const nico::FrameInstances> last_;
     uint64_t binding_ = 0, reference_ = 0;
@@ -87,6 +88,7 @@ class InstanceStream {
         };
         index_.update(s.frame, reset, measured, samples_, out->entries, fits);
         out->world = index_.world();
+        if (rigid_) nico::link_rigid(frame, *out);
         if (!out->entries.empty()) last_ = std::move(out);
         if (csv_) {
             const auto& stats = index_.stats;

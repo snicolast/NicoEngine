@@ -19,6 +19,9 @@
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
 #include "r3d_rt.vert.h"
+#include "r3d_rigid.vert.h"
+#include "r3d_rigid_rt.vert.h"
+#include "../frame/rigid_mesh.h"
 #include "rays.frag.h"
 #include "sky_fields.frag.h"
 
@@ -443,12 +446,29 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
 
     VkPushConstantRange pr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ViewportPush)};
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    VkDescriptorSetLayout r3d_sets[2] = {r3d_set_layout_, r3d_aux_layout_};
-    pli.setLayoutCount = 2;
+    if (nico::rigid_requested()) {
+        VkDescriptorSetLayoutBinding bindings[3]{};
+        for (uint32_t i = 0; i < 3; ++i)
+            bindings[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        info.bindingCount = 3;
+        info.pBindings = bindings;
+        if (vkCreateDescriptorSetLayout(dev_, &info, nullptr, &rigid_layout_) != VK_SUCCESS)
+            rigid_layout_ = VK_NULL_HANDLE;
+    }
+    VkDescriptorSetLayout r3d_sets[] = {r3d_set_layout_, r3d_aux_layout_, rigid_layout_};
+    pli.setLayoutCount = rigid_layout_ ? 3 : 2;
     pli.pSetLayouts = r3d_sets;
     pli.pushConstantRangeCount = 1;
     pli.pPushConstantRanges = &pr;
-    vkCreatePipelineLayout(dev_, &pli, nullptr, &r3d_layout_);
+    auto layout_result = vkCreatePipelineLayout(dev_, &pli, nullptr, &r3d_layout_);
+    pli.setLayoutCount = 2;
+    if (layout_result != VK_SUCCESS && rigid_layout_) {
+        vkDestroyDescriptorSetLayout(dev_, rigid_layout_, nullptr);
+        rigid_layout_ = VK_NULL_HANDLE;
+        layout_result = vkCreatePipelineLayout(dev_, &pli, nullptr, &r3d_layout_);
+    }
+    if (layout_result != VK_SUCCESS) return false;
     VkPushConstantRange cpr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ComposePush)};
     VkDescriptorSetLayout compose_sets[2] = {compose_set_layout_, compose_fx_layout_};
     pli.pSetLayouts = compose_sets;
@@ -487,9 +507,9 @@ void R3DRenderer::bind_compose_sets(VkCommandBuffer cmd, VkDescriptorSet fx) {
 
 // The 3D pass's sets: the main one and, as set 1, the shadow map and the world
 // depth (or stand-ins where they are being drawn or not readable yet)
-void R3DRenderer::bind_r3d_sets(VkCommandBuffer cmd, VkDescriptorSet aux) {
-    VkDescriptorSet sets[2] = {r3d_set_, aux};
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r3d_layout_, 0, 2, sets, 0, nullptr);
+void R3DRenderer::bind_r3d_sets(VkCommandBuffer cmd, VkDescriptorSet aux, VkDescriptorSet rigid) {
+    VkDescriptorSet sets[] = {r3d_set_, aux, rigid};
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r3d_layout_, 0, rigid ? 3 : 2, sets, 0, nullptr);
 }
 
 VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
@@ -656,6 +676,10 @@ bool R3DRenderer::create_pipelines(bool startup) {
     };
     VkShaderModule r3d_vs = rt_.ready() ? load(spv_r3d_rt_vert, sizeof(spv_r3d_rt_vert))
                                         : load(spv_r3d_vert, sizeof(spv_r3d_vert));
+    VkShaderModule rigid_vs{};
+    if (rigid_layout_)
+        rigid_vs = rt_.ready() ? load(spv_r3d_rigid_rt_vert, sizeof(spv_r3d_rigid_rt_vert))
+                               : load(spv_r3d_rigid_vert, sizeof(spv_r3d_rigid_vert));
     // With ray queries the 3D pass can also trace the sun shadows
     VkShaderModule r3d_fs = rt_.ready() ? load(spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
                                         : load(spv_r3d_frag, sizeof(spv_r3d_frag));
@@ -720,16 +744,17 @@ bool R3DRenderer::create_pipelines(bool startup) {
         VkPipeline* out;
         const char* name;
         PipelineDesc desc;
+        VkPipeline* rigid = nullptr;
     };
     const Job jobs[] = {
-        {&opaque_, "opaque", world},
-        {&opaque_prepass_, "opaque_prepass", prepass},
-        {&opaque_shaded_, "opaque_shaded", shaded},
-        {&translucent_, "translucent", translucent},
-        {&trans_depth_, "trans_depth", trans_depth},
-        {&blob_, "blob", blob},
+        {&opaque_, "opaque", world, &rigid_.opaque},
+        {&opaque_prepass_, "opaque_prepass", prepass, &rigid_.prepass},
+        {&opaque_shaded_, "opaque_shaded", shaded, &rigid_.shaded},
+        {&translucent_, "translucent", translucent, &rigid_.translucent},
+        {&trans_depth_, "trans_depth", trans_depth, &rigid_.depth},
+        {&blob_, "blob", blob, &rigid_.blob},
         {&shadow_, "shadow", {.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
-                              .depth = true, .depth_write = true, .vertex_input = true}},
+                              .depth = true, .depth_write = true, .vertex_input = true}, &rigid_.shadow},
         {&compose_, "compose", compose},
         {&bloom_, "bloom", blur},
         {&rays_, "rays", rays},
@@ -752,7 +777,16 @@ bool R3DRenderer::create_pipelines(bool startup) {
     constexpr size_t count = std::size(jobs);
     // Each job writes a different handle. The presenter creates a normal
     // Vulkan pipeline cache (the driver synchronizes its shared use).
-    auto build = [&](size_t i) { *jobs[i].out = make_pipeline(jobs[i].desc); };
+    auto build = [&](size_t i) {
+        const auto& job = jobs[i];
+        *job.out = make_pipeline(job.desc);
+        if (rigid_vs && job.rigid) {
+            auto variant = job.desc;
+            variant.vs = rigid_vs;
+            variant.vertex_input = false;
+            *job.rigid = make_pipeline(variant);
+        }
+    };
     if (startup) {
         const char* setting = nico::env("NICO_PIPELINE_THREADS");
         const unsigned limit = setting ? unsigned(std::max(0, atoi(setting))) : 0;
@@ -776,6 +810,11 @@ bool R3DRenderer::create_pipelines(bool startup) {
         for (size_t i = 0; i < count; ++i) build(i);
     }
     for (auto m : {r3d_vs, r3d_fs, c_vs, c_fs, b_fs, rays_fs, ao_fs, aoa_fs, aoh_fs, alpha_fs, sky_fs, probe_fs}) vkDestroyShaderModule(dev_, m, nullptr);
+    if (rigid_vs) vkDestroyShaderModule(dev_, rigid_vs, nullptr);
+    rigid_.ready = rigid_vs && std::all_of(std::begin(jobs), std::end(jobs),
+        [](const Job& job) { return !job.rigid || *job.rigid; });
+    if (rigid_layout_ && !rigid_.ready)
+        std::fprintf(stderr, "[rigid] optional pipeline unavailable, using original input\n");
     // Name the ones missing, so a report says which pass this GPU could not build
     bool ok = true;
     for (const auto& job : jobs)
@@ -787,7 +826,9 @@ bool R3DRenderer::create_pipelines(bool startup) {
 }
 
 void R3DRenderer::destroy_pipelines() {
-    for (VkPipeline* p : {&opaque_, &opaque_prepass_, &opaque_shaded_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
+    rigid_.ready = false;
+    for (VkPipeline* p : {&rigid_.opaque, &rigid_.prepass, &rigid_.shaded, &rigid_.translucent,
+                          &rigid_.depth, &rigid_.blob, &rigid_.shadow, &opaque_, &opaque_prepass_, &opaque_shaded_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_, &bloom_,
                           &rays_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &ao_history_, &alpha_taa_,
                           &sky_fields_pipe_, &car_probe_pass_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;

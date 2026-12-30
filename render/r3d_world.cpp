@@ -95,8 +95,8 @@ void R3DRenderer::record_shadows(const Frame& f) {
         vkCmdBeginRendering(cmd, &sr);
         VkDeviceSize zero = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
-        bind_r3d_sets(cmd, r3d_aux_shadow_set_);   // (the shadow map being drawn: a stand-in for it)
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_);
+        bind_r3d_sets(cmd, r3d_aux_shadow_set_, f.rigid_set);   // (the shadow map being drawn: a stand-in for it)
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, f.rigid_set ? rigid_.shadow : shadow_);
         VkViewport sv{0, 0, float(shadow_map_.w), float(shadow_map_.h), 0, 1};
         vkCmdSetViewport(cmd, 0, 1, &sv);
         VkRect2D ss{{0, 0}, {shadow_map_.w, shadow_map_.h}};
@@ -135,9 +135,11 @@ void R3DRenderer::record_shadows(const Frame& f) {
                      sizeof(R3DVertex)*nico::sun_history::History::max_vertices,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))) {
                 const auto& held=history_->vertices;
                 memcpy(history_buffer.mapped,held.data(),held.size()*sizeof(R3DVertex));
+                if (f.rigid_set) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_);
                 vkCmdBindVertexBuffers(cmd,0,1,&history_buffer.buffer,&zero);
                 f.draw(nico::profile::Pass::Shadow,uint32_t(held.size()));
                 history_map_ = true;
+                if (f.rigid_set) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rigid_.shadow);
                 vkCmdBindVertexBuffers(cmd,0,1,&f.vertex_buffer,&zero);
             }
         }
@@ -372,21 +374,27 @@ void R3DRenderer::record_world(const Frame& f) {
     ri.colorAttachmentCount = 3;
     ri.pColorAttachments = cas;
     ri.pDepthAttachment = &da;
-    ri.pStencilAttachment = &da;   // the same image (the cars' patch: blob_)
+    ri.pStencilAttachment = &da;   // the same image (the cars' patch: blob_pipe)
     vkCmdBeginRendering(cmd, &ri);
 
     if (vcount) {
+        const auto opaque_pipe = f.rigid_set ? rigid_.opaque : opaque_;
+        const auto prepass_pipe = f.rigid_set ? rigid_.prepass : opaque_prepass_;
+        const auto shaded_pipe = f.rigid_set ? rigid_.shaded : opaque_shaded_;
+        const auto translucent_pipe = f.rigid_set ? rigid_.translucent : translucent_;
+        const auto depth_pipe = f.rigid_set ? rigid_.depth : trans_depth_;
+        const auto blob_pipe = f.rigid_set ? rigid_.blob : blob_;
         VkDeviceSize zero = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
-        bind_r3d_sets(cmd, r3d_aux_opaque_set_);   // (the world depth is not readable yet: a stand-in)
+        bind_r3d_sets(cmd, r3d_aux_opaque_set_, f.rigid_set);   // (the world depth is not readable yet: a stand-in)
         float sx = float(out_w) / lay.view_w, sy = float(out_h) / SCREEN_H;
         float widen = lay.view_w / SCREEN_W;
         const auto& vps = scene_->viewports;
-        // The opaque surfaces' depth drawn first (opaque_prepass_), unless
+        // The opaque surfaces' depth drawn first (prepass_pipe), unless
         // NICO_DEPTH_PREPASS=0 (debugging aid: every surface shaded as it
         // comes, as before)
         static const char* prepass_env = nico::env("NICO_DEPTH_PREPASS");
-        const bool prepass = opaque_prepass_ && opaque_shaded_ && !(prepass_env && atoi(prepass_env) == 0);
+        const bool prepass = prepass_pipe && shaded_pipe && !(prepass_env && atoi(prepass_env) == 0);
         size_t i = 0;
         bool first_priority = true;
         while (i < vps.size()) {
@@ -440,10 +448,10 @@ void R3DRenderer::record_world(const Frame& f) {
                     rag.pStencilAttachment = &dagain;
                     vkCmdBeginRendering(cmd, &rag);
                     vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
-                    bind_r3d_sets(cmd, r3d_aux_set_);   // now with the world depth
+                    bind_r3d_sets(cmd, r3d_aux_set_, f.rigid_set);   // now with the world depth
                 }
                 if (step == 1 && !any_deferred) continue;
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_ : translucent_);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_pipe : translucent_pipe);
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
                     if (step < 2 && (step == 1) != deferred(v)) continue;
@@ -500,7 +508,7 @@ void R3DRenderer::record_world(const Frame& f) {
                     // or luminous effects keep blending in list order.
                     // The world's see-through surfaces go in runs: the game's
                     // dark patch under each car (its shadow) with pipelines of
-                    // its own (blob_: blended once at each pixel, no depth first)
+                    // its own (blob_pipe: blended once at each pixel, no depth first)
                     const std::vector<R3DVertex>& vs = scene_->vertices;
                     auto is_blob = [&](uint32_t i) {
                         const R3DVertex& x = vs[i];
@@ -531,22 +539,22 @@ void R3DRenderer::record_world(const Frame& f) {
                         pd.quality[0] = -1000.0f;
                         vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                            0, sizeof(pd), &pd);
-                        draw_runs(trans_depth_, VK_NULL_HANDLE, nico::profile::Pass::TransDepth);
-                        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_);
+                        draw_runs(depth_pipe, VK_NULL_HANDLE, nico::profile::Pass::TransDepth);
+                        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_pipe);
                     }
                     vkCmdPushConstants(cmd, r3d_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                        sizeof(pc), &pc);
                     if (pass == 0) {
                         if (prepass) {   // its depth, then its colour where that depth is its own
-                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_prepass_);
+                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, prepass_pipe);
                             f.draw(nico::profile::Pass::OpaqueDepth, count, v.opaque_first);
-                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, opaque_shaded_);
+                            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shaded_pipe);
                         }
                         f.draw(nico::profile::Pass::Opaque, count, v.opaque_first);
                         continue;
                     }
-                    draw_runs(translucent_, blob_, nico::profile::Pass::Trans);
-                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_);
+                    draw_runs(translucent_pipe, blob_pipe, nico::profile::Pass::Trans);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, translucent_pipe);
                     // Our rain falls among the world's see-through surfaces
                     if (rain_here)
                         f.draw(nico::profile::Pass::Rain, uint32_t(rain_vertices_.size()), uint32_t(f.vcount + backs_uploaded_));

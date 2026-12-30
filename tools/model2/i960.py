@@ -313,9 +313,13 @@ def _scaled(reg, scale):
 
 
 class Decoder:
+    """Decodes `image`, which starts at address `base`. Each address is decoded once: who
+    changes an instruction it was given changes a copy (dataclasses.replace)."""
+
     def __init__(self, image, base=0):
         self.img = image
         self.base = base
+        self.decoded = {}
 
     def r32(self, a):
         o = a - self.base
@@ -324,6 +328,12 @@ class Decoder:
         return struct.unpack_from("<I", self.img, o)[0]
 
     def decode(self, ip):
+        i = self.decoded.get(ip)
+        if i is None:
+            i = self.decoded[ip] = self._decode(ip)
+        return i
+
+    def _decode(self, ip):
         w = self.r32(ip)
         if w is None:
             return Insn(ip, 0, None)

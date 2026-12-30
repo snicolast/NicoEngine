@@ -686,6 +686,49 @@ if(NICO_TESTS)
         add_test(NAME model2_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model2_tools_test.py
             $<TARGET_FILE:nico_m68k_dasm> $<TARGET_FILE:nico_m68k_ops> ${musashi_gen}/m68kops.c)
     endif()
+    # The Model 2 board kit (model2/): the board alone, and a made-up game (tests/model2_board/program.py) that those
+    # tools recompile here, as a game's build does, against MAME's i960 interpreter on the same board
+    include(model2/kit.cmake)
+    find_package(Threads REQUIRED)
+    add_executable(model2_board_test tests/model2_board_test.cpp ${NICO_MODEL2_BOARD_SOURCES})
+    set(model2_targets model2_board_test)
+    add_test(NAME model2_board COMMAND model2_board_test)
+    if(Python3_Interpreter_FOUND)
+        set(made_up ${CMAKE_CURRENT_BINARY_DIR}/model2_made_up)
+        set(made_up_code ${made_up}/gen/gen_00000.cpp ${made_up}/gen/gen_02000.cpp ${made_up}/gen/gen_04000.cpp
+            ${made_up}/gen/gen_table.cpp ${made_up}/gen/tgp_gen.cpp)
+        set(made_up_sound ${made_up}/gen/m68k_gen.c ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)
+        set(model2_tools ${CMAKE_CURRENT_SOURCE_DIR}/tools/model2)
+        set(made_up_file ${made_up}/model2_game.py)
+        file(GLOB model2_tool_files CONFIGURE_DEPENDS ${model2_tools}/*.py)
+        add_custom_command(OUTPUT ${made_up_code} ${made_up}/gen/m68k_gen.c
+            COMMAND ${CMAKE_COMMAND} -E rm -rf ${made_up}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model2_board/program.py ${made_up}
+            COMMAND ${Python3_EXECUTABLE} ${model2_tools}/recomp.py ${made_up_file} ${made_up}/program.bin ${made_up}/gen
+            COMMAND ${Python3_EXECUTABLE} ${model2_tools}/recomp_tgp.py ${made_up_file} ${made_up}/program.bin ${made_up}/gen
+            COMMAND ${Python3_EXECUTABLE} ${model2_tools}/recomp_m68k.py ${made_up_file} ${made_up}/sound_program.bin
+                ${made_up}/gen $<TARGET_FILE:nico_m68k_dasm> $<TARGET_FILE:nico_m68k_ops> ${musashi_gen}/m68kops.c
+            DEPENDS tests/model2_board/program.py ${model2_tool_files} nico_m68k_dasm nico_m68k_ops ${musashi_gen}/m68kops.c
+            COMMENT "Recompiling the made-up Model 2 game")
+        add_executable(model2_board_check model2/board/board_check.cpp ${NICO_MODEL2_BOARD_SOURCES} ${made_up_code}
+            ${NICO_MODEL2_SOUND_SOURCES} ${made_up_sound})
+        target_compile_definitions(model2_board_check PRIVATE NICO_MODEL2_SOUND)
+        add_executable(model2_i960_reference ${NICO_MODEL2_REFERENCE_SOURCES})
+        add_executable(model2_sound_test tests/model2_sound_test.cpp model2/board/bus.cpp model2/board/mb86233.cpp
+            model2/board/model2_board.cpp model2/board/model2_tgp.cpp ${NICO_MODEL2_SOUND_SOURCES} ${made_up_sound})
+        foreach(t model2_board_check model2_sound_test)
+            target_include_directories(${t} PRIVATE ${musashi} ${musashi_gen})
+        endforeach()
+        list(APPEND model2_targets model2_board_check model2_i960_reference model2_sound_test)
+        add_test(NAME model2_program COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/model2_board/compare.py
+            $<TARGET_FILE:model2_board_check> $<TARGET_FILE:model2_i960_reference> ${made_up})
+        add_test(NAME model2_sound COMMAND model2_sound_test ${made_up})
+    endif()
+    foreach(t ${model2_targets})
+        target_include_directories(${t} PRIVATE ${NICO_MODEL2_INCLUDE})
+        target_compile_definitions(${t} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_link_libraries(${t} PRIVATE Threads::Threads)
+    endforeach()
     add_executable(model3_sound_test tests/model3_sound_test.cpp model3/sound/scsp.cpp model3/sound/sound_board.cpp
         model3/sound/audio_stream.cpp model3/sound/audio_out.cpp
         ${musashi}/m68kcpu.c ${musashi}/softfloat/softfloat.c ${musashi_gen}/m68kops.c)

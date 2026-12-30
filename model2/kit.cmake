@@ -1,0 +1,32 @@
+# The Model 2 kit's files (docs/MODEL2_BOARD.md), for a game's own program,
+# which compiles them from the engine it pins:
+#
+#   include(${NICO_ENGINE_DIR}/model2/kit.cmake)
+#
+# gives NICO_MODEL2_BOARD_SOURCES (the board and what runs the recompiled
+# program on it), NICO_MODEL2_SOUND_SOURCES (the 2A-CRX's sound board; it needs
+# Musashi, which the engine has in third_party/musashi), NICO_MODEL2_INCLUDE
+# (their folders) and NICO_MODEL2_REFERENCE_SOURCES (MAME's i960 interpreter on
+# the same board, a program of its own to compare with).
+get_filename_component(nico_model2_dir "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
+set(NICO_MODEL2_BOARD_SOURCES
+    ${nico_model2_dir}/board/bus.cpp
+    ${nico_model2_dir}/board/i960_rt.cpp
+    ${nico_model2_dir}/board/mb86233.cpp
+    ${nico_model2_dir}/board/model2_board.cpp
+    ${nico_model2_dir}/board/model2_tgp.cpp
+    ${nico_model2_dir}/board/nvram.cpp
+    ${nico_model2_dir}/board/program.cpp)
+set(NICO_MODEL2_SOUND_SOURCES
+    ${nico_model2_dir}/sound/scsp.cpp
+    ${nico_model2_dir}/sound/scspdsp.cpp
+    ${nico_model2_dir}/sound/sound_board.cpp
+    ${nico_model2_dir}/sound/sound_host.cpp)
+set(NICO_MODEL2_INCLUDE ${nico_model2_dir}/board ${nico_model2_dir}/sound)
+set(NICO_MODEL2_REFERENCE_SOURCES
+    ${nico_model2_dir}/board/bus.cpp
+    ${nico_model2_dir}/board/mb86233.cpp
+    ${nico_model2_dir}/board/model2_board.cpp
+    ${nico_model2_dir}/board/model2_tgp.cpp
+    ${nico_model2_dir}/reference/i960_core.cpp
+    ${nico_model2_dir}/reference/i960_reference.cpp)

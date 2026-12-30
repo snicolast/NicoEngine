@@ -24,6 +24,12 @@ bool glow_sprite(uint flags) {
     return (flags & CASTS_NO_SHADOW) != 0u || (flags & (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA | SPECULAR)) == (TEXTURED | ALPHA_TEST | LUMINOUS | TEX_ALPHA);
 }
 
+// A self-lit see-through sprite of the world (fire, an explosion, a lamp's
+// halo): whole in the translucent pass, its solid texels too (r3d.frag)
+bool whole_effect(uint flags) {
+    return (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
+}
+
 vec4 decode(uint t, uint fmt) {
     switch (fmt) {
     case 0u: return vec4(float((t >> 10) & 31u), float((t >> 5) & 31u), float(t & 31u), 0.0) / 31.0

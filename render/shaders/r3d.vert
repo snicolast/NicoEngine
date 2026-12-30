@@ -93,6 +93,22 @@ vec4 traced_dust_light(vec3 pos) {
 // The translucent pass must land exactly on the depth its pre-pass wrote
 invariant gl_Position;
 
+// Polygons r3d.frag throws away whole in this pass, whatever their texture
+// says (its own rules, by the flags alone, the same at the three corners):
+// not drawn at all. An explosion in the camera's face is dozens of them, each
+// over the whole picture, and every pixel of each read its texture to be
+// discarded
+bool never_drawn() {
+    if (vp.fog_color.w < 0.0) return false;   // (the sun shadows' pass: rules of its own)
+    // The see-through surfaces' depth: effects stay out of it, but not what may
+    // be the game's black patch under a car (untextured, self-lit)
+    if (vp.quality.x <= -1000.0)
+        return (in_flags & DUST) != 0u || ((in_flags & (TEX_ALPHA | ALPHA_TEST | LUMINOUS)) != 0u &&
+                                           (in_flags & (WORLD | LUMINOUS | TEXTURED)) != (WORLD | LUMINOUS));
+    // The opaque surfaces: the world's self-lit see-through sprites go whole to the translucent pass
+    return vp.quality.x > 0.0 && whole_effect(in_flags);
+}
+
 void main() {
     // Displays faster than the game: positions in between its frames
     vec3 pos = mix(in_prev, in_pos, vp.quality.w);
@@ -115,6 +131,7 @@ void main() {
     // be a 128th of a unit off that surface, which at a grazing angle is
     // about 0.1% of the depth; 0.2% covers it (as Supermodel draws them)
     if ((in_flags & LAYERED) != 0u) gl_Position.z *= 1.0 + 1.0 / 512.0;
+    if (never_drawn()) gl_Position = vec4(-2.0, 0.0, 0.0, 1.0);   // (the three corners at one point, out of the picture)
     dust_light = vec4(0.0, 0.0, 0.0, 1.0);
 #ifdef RAY_TRACING
     // (in the translucent pass, where it is drawn: not in its depth pre-pass)

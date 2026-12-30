@@ -377,11 +377,14 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
         sum = bilinear(base, size, st, 0, fmt);   // original look: base level only
     } else {
         // Footprint of the pixel in level-0 texels: the long axis gets several
-        // taps, the short one picks the mip level
+        // taps, the short one picks the mip level. No more than eight to a
+        // texel: near the eye a pixel is a small part of one, and the taps
+        // all read the same four texels (two for a picture facing the eye,
+        // up to max_aniso on the ground at one's feet)
         vec2 dx = duv_dx * vec2(size), dy = duv_dy * vec2(size);
         float lx = length(dx), ly = length(dy);
         float pmax = max(lx, ly), pmin = max(min(lx, ly), 1e-6);
-        float taps = clamp(ceil(pmax / pmin), 1.0, max_aniso);
+        float taps = clamp(ceil(min(pmax / pmin, pmax * 8.0)), 1.0, max_aniso);
         // Levels are stored while both sides are >= 4 before halving
         int max_level = max(findMSB(min(size.x, size.y)) - 1, 0);
         float lod = clamp(log2(max(pmax / taps, 1e-6)), 0.0, float(max_level));
@@ -905,8 +908,7 @@ void main() {
     // vehicle's lamp came out a grey grain in the middle of the light. Not
     // the layers of the player's car (CAR), nor what shines (SPECULAR). Not
     // in the sun shadows' pass (fog_color.w < 0), which keeps its rules
-    bool effect = vp.fog_color.w >= 0.0 &&
-                  (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
+    bool effect = vp.fog_color.w >= 0.0 && whole_effect(flags);
     if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
     if (DEPTH_PREPASS) {
         opaque_coverage(t.a);

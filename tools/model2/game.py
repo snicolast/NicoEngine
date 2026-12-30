@@ -44,6 +44,12 @@ The i960 program (analyze.py, recomp.py)
                  next word
   INLINE_TEXT_TAIL  an address inside them that other entries of theirs run
                  into: those are recognised by it
+  COMPILED       True when the program is a C compiler's (default False): its
+                 functions start at multiples of 16, with zeros after the one
+                 before, and it keeps pointers to them in the data ROM too.
+                 Every such address that is not inside another function is
+                 taken as one, so those reached only through a pointer are
+                 found without running the game
   TASK_STEP      where in a task's record its next step (a code address) is
                  stored: `lda HANDLER, rN; st rN, TASK_STEP(task)` makes
                  HANDLER a function (default 0xC; None: no such records)
@@ -72,6 +78,7 @@ DEFAULTS = dict(
     OTHER_SETS={},
     CODE_START=0x1000,
     CODE_END=None,
+    COMPILED=False,
     INLINE_TEXT=set(),
     INLINE_TEXT_TAIL=None,
     TASK_STEP=0xC,

@@ -4,7 +4,9 @@
   adds the CPU board's own tables to what the game's file asks for;
 - analyze and recomp find a small i960 program's functions (calls, a task's
   next step, a pointer table, a pointer in the data area, code after a text
-  placed behind its call) and put the game's hooks where its file says;
+  placed behind its call; in a compiler's program, those only a pointer in the
+  data ROM reaches, without taking a block of a function for one) and put the
+  game's hooks where its file says;
 - recomp_tgp translates a geometry program from where the file says it is;
 - recomp_m68k translates a sound program, if it is given the two programs and
   the source that a build makes with Musashi;
@@ -42,7 +44,7 @@ def check(ok, what):
 
 
 # ---- A made-up i960 program ----
-R4, R14, G0, G1, G13 = 4, 14, 16, 17, 29
+R4, R14, G0, G1, G13, G14 = 4, 14, 16, 17, 29, 30
 RET = 0x0A000000
 
 
@@ -64,6 +66,9 @@ def addo(a, b, dst):
 
 BOOT, CALLED, STEP, TEXT_ROUTINE, FROM_TABLE, FROM_TABLE_2, FROM_DATA, STEP_FN = (
     0x1000, 0x1100, 0x1204, 0x1300, 0x1400, 0x1480, 0x1504, 0x1580)
+NEXT_FN, BEHIND_TEXT = 0x1110, 0x1130        # reached by nothing but a pointer in the data ROM
+IN_ROM_TABLE, OVERWRITTEN = 0x1540, 0x1550   # in a table of the data ROM; loaded, and then written over
+BLOCKS, BLOCK, BACK_HERE, LEAF = 0x1600, 0x1610, 0x1620, 0x1630     # a function nothing reaches, two of its blocks
 CODE_END, TABLE, TGP_AT = 0x2000, 0x2000, 0x2200
 TEXT = b"SCORE\0\0\0"
 TGP_WORDS = [0x00000000, 0x7C000000, 0x7C000000, 0xFC000001]
@@ -89,10 +94,21 @@ def program():
     code += [ctrl(0x08, a + 4 * len(code), after_text)]                  # b after_text
     put(a, *code)
     put(CALLED, addo(3, 4, 5), RET)
+    put(NEXT_FN, addo(8, 8, 8), RET)                                     # after CALLED's end, and zeros
+    rom[NEXT_FN + 16:NEXT_FN + 32] = b"GAME OVER".ljust(16, b"\0")
+    put(BEHIND_TEXT, addo(9, 9, 9), RET)
     put(STEP - 4, 0x00000001, addo(4, 4, 4), RET)                        # behind a word that is no code
     put(TEXT_ROUTINE, mem_reg(0x90, G0, R14), addo(R14, R14, R14), mem_reg(0x84, 0, R14))
-    put(FROM_TABLE, addo(5, 5, 5), RET)
-    put(FROM_TABLE_2, addo(6, 6, 6), RET)
+    put(FROM_TABLE, 0x90 << 24 | G1 << 19 | 14 << 10 | 2 << 7 | G0, 0x02000010,      # ld 0x2000010[g0*4], g1
+        mem_reg(0x86, 0, G1), RET)                                       # callx (g1)
+    put(FROM_TABLE_2, *mem(0x8C, G1, OVERWRITTEN), *mem(0x98, G0, TABLE),    # lda OVERWRITTEN, g1; ldl TABLE, g0
+        mem_reg(0x86, 0, G1), RET)                                       # callx (g1): another g1
+    put(IN_ROM_TABLE, addo(1, 1, 1), RET)
+    put(OVERWRITTEN, addo(2, 2, 2), RET)
+    put(BLOCKS - 4, RET, ctrl(0x12, BLOCKS, BLOCK), addo(1, 1, 1), addo(1, 1, 1), RET)     # be BLOCK
+    put(BLOCK, addo(2, 2, 2), *mem(0x8C, G14, BACK_HERE), ctrl(0x08, BLOCK + 12, LEAF))   # lda BACK_HERE, g14; b LEAF
+    put(BACK_HERE, addo(3, 3, 3), RET)
+    put(LEAF, addo(4, 4, 4), mem_reg(0x84, 0, G14))                      # bx (g14)
     put(FROM_DATA - 4, RET, addo(7, 7, 7), RET)                          # behind another function's end
     put(TABLE, FROM_TABLE, FROM_TABLE_2, 0)
     put(TABLE + 0x100, FROM_DATA)
@@ -114,8 +130,8 @@ def game_source():
     return "".join(f"{k} = {v!r}\n" for k, v in GAME.items())
 
 
-def discovered(**changes):
-    d = analyze.Program(program()[0], game_file.from_values(dict(GAME, **changes)))
+def discovered(data=b"", **changes):
+    d = analyze.Program(program()[0], game_file.from_values(dict(GAME, **changes)), data)
     _, _, insns, funcs, _, _ = analyze.full_discovery(d)
     return insns, funcs, d
 
@@ -135,6 +151,18 @@ def test_analyze():
     check(after_text in insns and after_text - 4 not in insns and TEXT_ROUTINE in d.inline_text,
           "INLINE_TEXT_TAIL: a routine that runs into it is recognised")
     check(d.game.INLINE_TEXT == set(), "and what the search learns does not change what the game's file said")
+    check(not {NEXT_FN, BEHIND_TEXT} & funcs, "a function nothing reaches is not found")
+    funcs = discovered(COMPILED=True)[1]
+    check(NEXT_FN in funcs and BEHIND_TEXT not in funcs, "COMPILED: it is, at the next multiple of 16")
+    funcs = discovered(struct.pack("<2I", 0x12345678, BEHIND_TEXT), COMPILED=True)[1]
+    check({NEXT_FN, BEHIND_TEXT} <= funcs, "and one behind a text, through a pointer in the data ROM")
+    insns, funcs, _ = discovered(COMPILED=True)
+    check(BLOCKS in funcs and BLOCK in insns and BLOCK not in funcs,
+          "but not a block of a function that starts at one")
+    check(IN_ROM_TABLE not in discovered()[1] and
+          IN_ROM_TABLE in discovered(struct.pack("<6I", 0, 0, 0, 0, IN_ROM_TABLE, 0))[1],
+          "a table of code pointers in the data ROM")
+    check(OVERWRITTEN not in discovered()[1], "a register that a longer load wrote over is not the constant it was")
     check(analyze.region_of(0x230000, "2a") == "RAM (2A-CRX)" and
           analyze.region_of(0x230000, "original") == "program ROM (again)", "BOARD: each board's memory map")
 
@@ -165,6 +193,21 @@ def test_recomp():
         check(runs_again(), "but it is when the game's file changed")
         open(os.path.join(tmp, "seeds.txt"), "w").write("%x   # seen in a game\n" % STEP_FN)
         check(runs_again(), "and when its seeds.txt did")
+
+        def blocks(image):                  # BLOCKS' code, in a compiler's program
+            open(rom, "wb").write(image)
+            open(gamefile, "w").write(game_source() + "COMPILED = True\n")
+            recomp.main([gamefile, rom, out])
+            code = "".join(read(f) for f in sorted(os.listdir(out)) if f.endswith(".cpp"))
+            return code[code.index("void fn_%08x(Ctx& c) {" % BLOCKS):].split("\n}")[0]
+        image, label = bytearray(program()[0]), "L_%08x:" % BACK_HERE
+        body = blocks(image)
+        check(label in body and "case 0x%xu: goto L_%08x;" % (BACK_HERE, BACK_HERE) in body,
+              "a leaf entered by hand comes back into the function it left")
+        struct.pack_into("<I", image, NEXT_FN, ctrl(0x09, NEXT_FN, BACK_HERE))
+        body = blocks(image)
+        check(label not in body and "case 0x%xu: fn_%08x(c); return;" % (BACK_HERE, BACK_HERE) in body,
+              "or goes on in the one that starts there, if something calls it")
 
 
 def test_tgp():

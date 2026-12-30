@@ -22,11 +22,21 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game as game_file  # noqa: E402
-from analyze import Program, full_discovery, inline_data_end  # noqa: E402
+from analyze import data_rom, full_discovery, inline_data_end, load_program  # noqa: E402
 
 FILE_SHIFT = 13            # generated files group functions by address >> FILE_SHIFT
 
 COND_MASK = {"g": 1, "e": 2, "ge": 3, "l": 4, "ne": 5, "le": 6, "o": 7, "no": 0}
+
+# What each real instruction leaves, from its operands in double (t1, t2). The long reals'
+# ("addrl") do the same with a pair of registers
+REALS = {
+    "addr": "t2 + t1", "subr": "t2 - t1", "mulr": "t2 * t1", "divr": "t2 / t1", "remr": "std::fmod(t2, t1)",
+    "movr": "t1", "sqrtr": "std::sqrt(t1)", "roundr": "round_to_int(c, t1)",
+    "sinr": "std::sin(t1)", "cosr": "std::cos(t1)", "tanr": "std::tan(t1)", "atanr": "std::atan2(t2, t1)",
+    "expr": "std::pow(2.0, t1) - 1.0", "logr": "t2 * std::log2(t1)", "logepr": "t2 * std::log2(t1 + 1.0)",
+    "logbnr": "std::logb(t1)", "cpysre": "t2 >= 0.0 ? std::fabs(t1) : -std::fabs(t1)",
+}
 
 
 def cond_expr(suffix):
@@ -74,10 +84,11 @@ class Gen:
                     break
                 seen.add(ip)
                 if i.mnem == "lda" and i.f.get("srcdst") == 30 and i.f.get("mode") in (0, 12) \
-                        and i.f["disp"] in self.d.continuations and i.f["disp"] not in self.stop:
-                    labels.add(i.f["disp"])
+                        and i.f["disp"] in self.d.continuations:
                     conts.add(i.f["disp"])
-                    work.append(i.f["disp"])
+                    if i.f["disp"] not in self.stop:
+                        labels.add(i.f["disp"])
+                        work.append(i.f["disp"])
                 if i.target is not None and not i.call and i.target not in self.stop:
                     labels.add(i.target)
                     work.append(i.target)
@@ -197,11 +208,28 @@ class Gen:
             if i.target is not None:
                 return self.goto(i, i.target, labels, fn_entry)
             if self.conts:
-                cases = " ".join("case 0x%xu: goto L_%08x;" % (k, k) for k in sorted(self.conts))
+                cases = " ".join(("case 0x%xu: fn_%08x(c); return;" if k in self.stop and k != fn_entry else
+                                  "case 0x%xu: goto L_%08x;") % (k, k) for k in sorted(self.conts))
                 return "{ uint32_t t = %s; switch (t) { %s } c.ip = t; return; }" % (ea, cases)
             return "c.ip = %s; return;" % ea
         self.problems.append((a, "unsupported " + m))
         return "rt_missing(c, 0x%xu, 0x%xu); /* %s */" % (a, a, m)
+
+    def real(self, special, n, long):
+        """A floating point operand"""
+        if special:
+            return "fplit(c, %d)" % n
+        return "as_d(c.r[%d], c.r[%d])" % (n & 0x1E, (n & 0x1E) + 1) if long else "as_f(c.r[%d])" % n
+
+    def movre(self, i):
+        """An extended real: three registers, or fp0-fp3"""
+        f = i.f
+        source = "real_words(fplit(c, %d))" % f["src1"] if f["m1"] else \
+                 "RealWords{c.r[%d], c.r[%d], c.r[%d] & 0xffff}" % tuple((f["src1"] & 0x1C) + n for n in range(3))
+        if f["m3"]:
+            return "c.fp[%d] = real_value(%s);" % (f["srcdst"] & 3, source)
+        r = f["srcdst"] & 0x1C
+        return "{ RealWords w = %s; c.r[%d] = w[0]; c.r[%d] = w[1]; c.r[%d] = w[2]; }" % (source, r, r + 1, r + 2)
 
     def emit_reg(self, i):
         m, f, a = i.mnem, i.f, i.addr
@@ -218,7 +246,7 @@ class Gen:
                "shrdi": "t1 >= 32 ? 0u : (int32_t(t2) < 0 && (t2 & ((1u << t1) - 1))) ? "
                         "uint32_t((int32_t(t2) >> t1) + 1) : uint32_t(int32_t(t2) >> t1)",
                "rotate": "std::rotl(t2, int(t1 & 31))",
-               "mulo": "t2 * t1", "muli": "uint32_t(int32_t(t2) * int32_t(t1))",
+               "mulo": "t2 * t1", "muli": "t2 * t1",
                "divo": "t1 ? t2 / t1 : 0u", "remo": "t1 ? t2 % t1 : 0u",
                "divi": "t1 ? uint32_t(int32_t(t2) / int32_t(t1)) : 0u",
                "remi": "t1 ? uint32_t(int32_t(t2) % int32_t(t1)) : 0u"}
@@ -270,27 +298,43 @@ class Gen:
                   "(uint64_t(c.r[%d]) | (uint64_t(c.r[%d]) << 32))" % (f["src2"], (f["src2"] + 1) & 31)
             return ("{ uint64_t t1 = %s, t2 = %s; if (t1) { c.r[%d] = uint32_t(t2 %% t1); c.r[%d] = uint32_t(t2 / t1); } }"
                     % (s1, s2l, f["srcdst"], (f["srcdst"] + 1) & 31))
-        fp1 = "as_f(c.r[%d])" % f["src1"] if not f["m1"] else "fplit(c, %d)" % f["src1"]
-        fp2 = "as_f(c.r[%d])" % f["src2"] if not f["m2"] else "fplit(c, %d)" % f["src2"]
+        if m == "emul":
+            return "set_l(c, %d, uint64_t(%s) * %s);" % (f["srcdst"], s1, s2)
+        if m in ("addc", "subc"):
+            return "c.r[%d] = rt_%s(c, %s, %s);" % (f["srcdst"], m, s1, s2)
+        if m == "spanbit":
+            return "%s = rt_scanbit(c, ~%s);" % (self.dst(i), s1)
+        if m == "scanbyte":
+            return "rt_scanbyte(c, %s, %s);" % (s1, s2)
+        if m == "dmovt":
+            return "{ uint32_t t1 = %s; rt_dmovt(c, t1); %s = t1; }" % (s1, self.dst(i))
+        if m == "movre":
+            return self.movre(i)
+        # Floating point. An operand is a register (two for the long reals), or fp0-fp3, 0.0 and 1.0
+        long = m.endswith("rl") or m in ("cvtilr", "cpysre")
+        fp1, fp2 = self.real(f["m1"], f["src1"], long), self.real(f["m2"], f["src2"], long)
         if f["m3"]:
             setf = "c.fp[%d] = %%s;" % (f["srcdst"] & 3)
+        elif long:
+            setf = "set_d(c, %d, %%s);" % (f["srcdst"] & 0x1E)
         else:
             setf = "c.r[%d] = f_bits(%%s);" % f["srcdst"]
-        if m in ("addr", "subr", "mulr", "divr"):
-            op = {"addr": "t2 + t1", "subr": "t2 - t1", "mulr": "t2 * t1", "divr": "t2 / t1"}[m]
-            return "{ double t1 = %s, t2 = %s; %s }" % (fp1, fp2, setf % op)
-        if m == "cmpr":
+        if m in ("cmpr", "cmprl"):
             return "cmp_d(c, %s, %s);" % (fp1, fp2)
-        if m == "sqrtr":
-            return "{ double t1 = %s; %s }" % (fp1, setf % "std::sqrt(t1)")
-        if m == "movr":
-            return "{ double t1 = %s; %s }" % (fp1, setf % "t1")
-        if m == "cvtir":
+        if m in ("cvtir", "cvtilr"):
             return "{ uint32_t t1 = %s; %s }" % (s1, setf % "double(int32_t(t1))")
-        if m == "cvtri":
-            return "%s = uint32_t(int32_t(round_to_int(c, %s)));" % (self.dst(i), fp1)
-        if m == "cvtzri":
-            return "%s = uint32_t(int32_t(%s));" % (self.dst(i), fp1)
+        if m in ("scaler", "scalerl"):
+            return "{ uint32_t t1 = %s; double t2 = %s; %s }" % (s1, fp2, setf % "t2 * std::pow(2.0, double(int32_t(t1)))")
+        if m in ("cvtri", "cvtzri", "cvtril", "cvtzril"):       # from a real, or fp0-fp3; to one or two registers
+            whole = self.real(f["m1"], f["src1"], False)
+            whole = whole if "z" in m else "round_to_int(c, %s)" % whole
+            if m.endswith("l"):
+                return "set_l(c, %d, uint64_t(int64_t(%s)));" % (f["srcdst"], whole)
+            return "%s = uint32_t(int32_t(%s));" % (self.dst(i), whole)
+        what = REALS.get(m[:-1] if m.endswith("rl") else m)
+        if what is not None:
+            second = ", t2 = %s" % fp2 if "t2" in what else ""
+            return "{ double t1 = %s%s; %s }" % (fp1, second, setf % what)
         self.problems.append((a, "unsupported " + m))
         return "rt_missing(c, 0x%xu, 0x%xu); /* %s */" % (a, a, m)
 
@@ -339,7 +383,7 @@ def inputs_digest(path, game):
     """What the generated code depends on: the program, the game's file and its seeds, and these
     tools. The same digest as the last run: nothing to do (the discovery takes most of a minute)."""
     h = hashlib.sha256()
-    for f in (path, game.path, game.beside("seeds.txt")):
+    for f in filter(None, (path, game.path, game.beside("seeds.txt"), data_rom(path, game))):
         h.update(open(f, "rb").read() if os.path.exists(f) else b"")
         h.update(b"\0")
     # (through the loader: a game's build runs these files from inside the engine's archive)
@@ -362,7 +406,7 @@ def main(argv=None):
     if os.path.exists(os.path.join(outdir, "files.cmake")) and os.path.exists(stamp) and open(stamp).read().strip() == digest:
         print("recomp: %s is up to date (same program, game file and tools)" % outdir)
         return
-    d = Program(open(path, "rb").read(), game)
+    d = load_program(path, game)
     roots, _, insns, funcs, extra, tables = full_discovery(d)
     funcs = sorted(f for f in funcs if f < d.size and insns.get(f) and insns[f].mnem)
     # entries that only come from data pointers or run-time sightings are "soft": they get a

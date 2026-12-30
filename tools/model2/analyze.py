@@ -16,8 +16,10 @@ Usage: python analyze.py <the game's model2_game.py> [data/program.bin] [out]
 (a game runs it through its own tools/analyze.py, which names its file)
 """
 import os
+import struct
 import sys
 from collections import Counter
+from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game as game_file  # noqa: E402
@@ -49,17 +51,27 @@ REGIONS = [
 ]
 
 
+DATA_ROM = 0x02000000    # where the i960 sees it
+
+
 class Program(Decoder):
     """The i960's program with what its game's file says of it, and what the
     search learns on its way."""
 
-    def __init__(self, image, game):
+    def __init__(self, image, game, data=b""):
         super().__init__(image)
         self.game = game
+        self.data = data             # the data ROM, looked into for code pointers (game.py, COMPILED)
         self.size = len(image)
         self.code_end = self.size if game.CODE_END is None else game.CODE_END
         self.inline_text = set(game.INLINE_TEXT)
         self.continuations = set()   # code addresses loaded into g14 by hand (filled by discover)
+
+    def rom32(self, a):
+        """A word of the program or, where it is looked into, of the data ROM"""
+        if 0 <= a - DATA_ROM <= len(self.data) - 4:
+            return struct.unpack_from("<I", self.data, a - DATA_ROM)[0]
+        return self.r32(a)
 
 
 def region_of(a, board):
@@ -151,6 +163,16 @@ NO_DEST = {"st", "stob", "stos", "stl", "stt", "stq", "stib", "stis", "cmpo", "c
            "b", "call", "ret", "bx", "callx", "calls", "mark", "fmark", "flushreg", "syncf"}
 
 
+def written(mnem):
+    """How many registers an instruction with a destination writes: `lda X, g1` before an
+    `ldl ..., g0` says nothing of g1 any more."""
+    if mnem in ("movq", "ldq"):
+        return 4
+    if mnem in ("movt", "ldt", "movre"):
+        return 3
+    return 2 if mnem in ("movl", "ldl", "emul", "ediv", "cvtril", "cvtzril") or mnem.endswith("rl") else 1
+
+
 def discover(d, roots):
     """Recursive descent with constant tracking inside each straight run, so that
     `lda X, gN` followed by `callx (gN)` or an IAC reinit message is followed too.
@@ -177,8 +199,8 @@ def discover(d, roots):
                             funcs.add(e)
                         work.append(e)
                 elif not (i.mnem == "bx" and c in d.continuations):
-                    i.target = (c + i.f.get("disp", 0)) & 0xFFFFFFFF
-                    i.indirect = False
+                    i = replace(i, target=(c + i.f.get("disp", 0)) & 0xFFFFFFFF, indirect=False)
+                    insns[ip] = i
                 # else `bx (gN)` back to a return address set by hand (lda X, g14): a leaf can also
                 # be entered past that lda by a bal, so the target stays computed
                 # (the generator's switch, else back to the bal caller)
@@ -207,8 +229,9 @@ def discover(d, roots):
                 consts[dest] = i.f["src1"]
             elif i.mnem == "mov" and not i.f.get("s1") and i.f["src1"] in consts:
                 consts[dest] = consts[i.f["src1"]]
-            elif dest is not None and i.mnem not in NO_DEST:
-                consts.pop(dest, None)
+            elif dest is not None and i.mnem not in NO_DEST and not i.f.get("m3"):
+                for n in range(written(i.mnem)):
+                    consts.pop(dest + n, None)
             if i.ends:
                 break
             ip += i.size
@@ -218,11 +241,11 @@ def discover(d, roots):
 
 
 def table_entries(d, base, limit=512):
-    """Entries of a code pointer table: stops at the first word that is not an
-    aligned address inside the program whose first instruction decodes."""
+    """Entries of a code pointer table, in the program or in the data ROM: stops at the first
+    word that is not an aligned address inside the program whose first instruction decodes."""
     out = []
     for n in range(limit):
-        e = d.r32(base + 4 * n)
+        e = d.rom32(base + 4 * n)
         if e is None or e == 0 or e & 3 or e >= d.code_end or d.decode(e).mnem is None:
             break
         out.append(e)
@@ -305,6 +328,68 @@ def pointer_seeds(d, insns, roots, banned=()):
     return out
 
 
+FUNCTION_ALIGN = 16      # where the i960's C compilers start a function
+
+
+def free_starts(d, insns, roots):
+    """The multiples of 16 that no known instruction covers and that decode as code"""
+    covered = covered_words(insns)
+    start, end = d.game.CODE_START, d.code_end
+    return [a for a in range(-(-start // FUNCTION_ALIGN) * FUNCTION_ALIGN, end, FUNCTION_ALIGN)
+            if a not in covered and a not in roots and plausible_code(d, a)]
+
+
+def cover(d, start, covered):
+    """Adds to `covered` the words of the function at `start`: what it reaches without a call,
+    and where it comes back to when it goes into a leaf by hand (`lda X, g14`)"""
+    work = [start]
+    while work:
+        ip = work.pop()
+        while ip not in covered and 0 <= ip < d.size:
+            i = d.decode(ip)
+            if i.mnem is None:
+                break
+            covered.update(range(ip, ip + i.size, 4))
+            if i.target is not None and not i.call:
+                work.append(i.target)
+            if i.mnem == "lda" and i.f["srcdst"] == 30 and i.f["mode"] in (0, 12):
+                work.append(i.f["disp"])
+            if i.ends:
+                break
+            ip += i.size
+
+
+def compiled_functions(d, insns, roots):
+    """The functions of a C compiler's program that nothing known reaches (game.py, COMPILED):
+    the multiples of 16 that follow the end of another function, with or without zeros in
+    between. In the order of the program, so that the blocks of a function that happen to
+    start at one are known to be its own by then."""
+    covered, out = covered_words(insns), {}
+    for a in free_starts(d, insns, roots):
+        if a in covered:
+            continue
+        before = a
+        while before > a - FUNCTION_ALIGN + 4 and d.r32(before - 4) == 0:
+            before -= 4
+        if after_flow_end(d, before):
+            out[a] = "after a function's end"
+            cover(d, a, covered)
+    return out
+
+
+def pointed_functions(d, insns, roots):
+    """And of what is left, those that follow a text or a table and that a word of the program
+    or of the data ROM points at."""
+    left, out = set(free_starts(d, insns, roots)), {}
+    if not left:
+        return out
+    for name, image in (("program", d.img), ("data ROM", d.data)):
+        for n, (v,) in enumerate(struct.iter_unpack("<I", image[:len(image) & ~3])):
+            if v in left:
+                out.setdefault(v, "pointer in the %s @0x%x" % (name, 4 * n))
+    return out
+
+
 def file_seeds(game):
     """seeds.txt beside the game's file: entry points found by running the game (one hex
     address per line)."""
@@ -330,7 +415,11 @@ def full_discovery(d):
         roots = dict(base)
         while True:
             insns, funcs, extra, tables = discover(d, roots)
-            more = pointer_seeds(d, insns, roots, banned)
+            # A compiled program's functions first: they leave few words that could pass for pointers
+            more = compiled_functions(d, insns, roots) if d.game.COMPILED else {}
+            more = more or pointer_seeds(d, insns, roots, banned)
+            if not more and d.game.COMPILED:
+                more = pointed_functions(d, insns, roots)
             if not more:
                 break
             for a, why in more.items():
@@ -346,6 +435,18 @@ def full_discovery(d):
     return roots, hdr, insns, funcs, extra, tables
 
 
+def data_rom(path, game):
+    """The data ROM beside the program (romtool.py's data.bin), or None when the search does
+    not look into it (game.py, COMPILED)."""
+    data = os.path.join(os.path.dirname(path), "data.bin")
+    return data if game.COMPILED and os.path.exists(data) else None
+
+
+def load_program(path, game):
+    data = data_rom(path, game)
+    return Program(open(path, "rb").read(), game, open(data, "rb").read() if data else b"")
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
@@ -353,7 +454,7 @@ def main(argv=None):
     game = game_file.load(argv[0])
     path = argv[1] if len(argv) > 1 else "data/program.bin"
     outdir = argv[2] if len(argv) > 2 else "out"
-    d = Program(open(path, "rb").read(), game)
+    d = load_program(path, game)
     roots, hdr, insns, funcs, extra, tables = full_discovery(d)
     os.makedirs(outdir, exist_ok=True)
 

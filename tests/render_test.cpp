@@ -497,6 +497,17 @@ static void test_particles() {
 
 static void test_extras() {
     const Extras none, all = Extras::all();
+    // What a game starts with: each alone, and all but the global illumination together
+    {
+        CHECK(Extras::started(0) == none && Extras::started(ExtrasAll) == all);
+        const Extras traced = Extras::started(ExtrasRayTracing);
+        CHECK(traced.ray_tracing == 2 && !traced.shadows && !traced.occlusion && !traced.bounced);
+        CHECK(Extras::started(ExtrasSoft).soft && Extras::started(ExtrasRim).rim && Extras::started(ExtrasSharpen).sharpen);
+        const Extras most = Extras::started(ExtrasHaze | ExtrasBloom | ExtrasShadows | ExtrasOcclusion | ExtrasSun | ExtrasShafts | ExtrasHdr |
+                                            ExtrasRayTracing | ExtrasSoft | ExtrasRim | ExtrasSharpen);
+        CHECK(most.haze && most.bloom == 2 && most.shadows && most.occlusion && most.sun && most.shafts && most.hdr && most.ray_tracing == 2 &&
+              most.soft && most.rim && most.sharpen && !most.bounced && !most.night_sky && !most.weather);
+    }
     // A game's calibration: how strong Sun is when a player turns it on, kept in its folder
     {
         Extras sun;

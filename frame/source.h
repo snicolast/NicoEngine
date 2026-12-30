@@ -404,6 +404,10 @@ enum ExtrasOn : uint32_t {
     ExtrasOcclusion = 1u << 7,
     ExtrasSun = 1u << 8,
     ExtrasHdr = 1u << 9,
+    ExtrasRayTracing = 1u << 10,
+    ExtrasSoft = 1u << 11,
+    ExtrasRim = 1u << 12,
+    ExtrasSharpen = 1u << 13,
 };
 
 // A game the engine has an adapter for: one compiled into it, or one of a

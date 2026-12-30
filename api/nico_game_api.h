@@ -165,13 +165,17 @@ enum { NICO_TOUCH_RELIEF = 1u << 9 };
  * that starts with no other. Older hosts ignore those two bits. From version
  * 21, for such a game too, each alone: BLOOM (Medium), SHADOWS (the sun's),
  * OCCLUSION (ambient), SUN and HDR (HDR lighting; a host of before it
- * ignores the bit). */
+ * ignores the bit). From version 23, each alone too, and ignored by a host
+ * of before them: RAY_TRACING (the shadows and the occlusion, on a card that
+ * traces rays), SOFT (soft particles), RIM (rim light) and SHARPEN. */
 enum {
     NICO_EXTRAS_ALL = 1u << 0, NICO_EXTRAS_NIGHT_SKY = 1u << 1,
     NICO_EXTRAS_SHAFTS = 1u << 2, NICO_EXTRAS_FIXED_CLOUDS = 1u << 3,
     NICO_EXTRAS_HAZE = 1u << 4, NICO_EXTRAS_BLOOM = 1u << 5,
     NICO_EXTRAS_SHADOWS = 1u << 6, NICO_EXTRAS_OCCLUSION = 1u << 7,
-    NICO_EXTRAS_SUN = 1u << 8, NICO_EXTRAS_HDR = 1u << 9
+    NICO_EXTRAS_SUN = 1u << 8, NICO_EXTRAS_HDR = 1u << 9,
+    NICO_EXTRAS_RAY_TRACING = 1u << 10, NICO_EXTRAS_SOFT = 1u << 11,
+    NICO_EXTRAS_RIM = 1u << 12, NICO_EXTRAS_SHARPEN = 1u << 13
 };
 
 /* NicoFrameView::space, from version 9 */

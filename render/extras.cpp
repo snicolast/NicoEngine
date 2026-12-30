@@ -77,6 +77,25 @@ Extras Extras::all() {
     return e;
 }
 
+Extras Extras::started(uint32_t on) {
+    Extras e = (on & ExtrasAll) ? all() : Extras{};
+    // (and what not every game starts with: as the game's own program does)
+    if (on & ExtrasNightSky) e.night_sky = true;
+    if (on & ExtrasShafts) e.shafts = true;
+    if (on & ExtrasFixedClouds) e.fixed_clouds = true;
+    if (on & ExtrasHaze) e.haze = true;
+    if (on & ExtrasBloom) e.bloom = 2;
+    if (on & ExtrasShadows) e.shadows = true;
+    if (on & ExtrasOcclusion) e.occlusion = true;
+    if (on & ExtrasSun) e.sun = true;
+    if (on & ExtrasHdr) e.hdr = true;
+    if (on & ExtrasRayTracing) e.ray_tracing = 2;
+    if (on & ExtrasSoft) e.soft = true;
+    if (on & ExtrasRim) e.rim = true;
+    if (on & ExtrasSharpen) e.sharpen = true;
+    return e;
+}
+
 std::vector<Setting> extras_settings(const Extras& now, const Extras& initial, bool ray_queries, uint32_t touches) {
     std::vector<Setting> out;
     auto add = [&](const char* id, const char* label, Setting::Kind kind, int value, int first, const char* hint, bool rays) -> Setting& {

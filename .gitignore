@@ -24,3 +24,5 @@ NicoViewer-editor.ini
 NicoEngine-projects.txt
 NicoEngine-pipelines.bin
 NicoEngine-pipelines.bin.for
+# What Python leaves beside the tools when they are run from here
+__pycache__/

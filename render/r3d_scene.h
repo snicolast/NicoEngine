@@ -85,6 +85,11 @@ enum : uint32_t {
     R3D_LOD_FADE = 1 << 25,
     R3D_LOD_SHADOW_SHIFT = 26,
 };
+// A self-lit see-through sprite (fire, smoke) of a view beside the world, as r3d_texture.glsl's beside_effect()
+inline bool r3d_beside_effect(uint32_t flags) {
+    constexpr uint32_t IS = R3D_TEXTURED | R3D_LUMINOUS | R3D_TEX_ALPHA;
+    return (flags & (IS | R3D_SPECULAR | R3D_CAR)) == IS;
+}
 
 struct R3DViewport {
     int priority = 0;

@@ -24,7 +24,11 @@ inline bool left_out(const char* without, const std::string& id) {
     return false;
 }
 
-inline void player_pages(std::vector<nico::Setting>& settings) {
+// The rows by which a player picks a picture of their own for each crosshair
+constexpr const char* PICK_CROSSHAIR[2] = {"pick_crosshair_1", "pick_crosshair_2"};
+
+// `pads`: the gamepads connected, by name, for the row about their sticks
+inline void player_pages(std::vector<nico::Setting>& settings, const std::string& pads = {}) {
     using Kind = nico::Setting::Kind;
     // The rows that open a page, wherever that page is one of the menu's
     // (nico::Menu leaves out the others)
@@ -41,11 +45,38 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
     };
     const bool guns = std::any_of(settings.begin(), settings.end(), [](const nico::Setting& s) { return s.group == "Player 1 keys"; });
     for (const auto& o : OPENS) {
-        if (!guns && std::strcmp(o.id, "open_keyboard")) continue;   // (a game of no guns: its keys alone, under Controls)
+        if (guns == !std::strcmp(o.id, "open_keyboard")) continue;   // (a game of no guns: its keys alone, under Controls)
         nico::Setting& s = settings.emplace_back();
         s.id = o.id, s.label = o.label, s.kind = Kind::Page, s.opens = o.opens, s.unit = o.text, s.hint = o.hint;
         if (!guns) s.group = "Pad", s.hint = "The game's keys";
     }
+    // Two guns: the pages every light gun game has, with the same rows. What
+    // else the guns' module lets be changed (which of a pad's buttons does
+    // what, the mouse as no gun, how big the crosshair is...) keeps its
+    // value, in the settings' file, and is not listed
+    if (guns) {
+        for (int p = 0; p < 2; p++) {
+            nico::Setting& s = settings.emplace_back();
+            s.id = PICK_CROSSHAIR[p], s.kind = Kind::Action, s.unit = "Choose PNG...", s.label = p ? "Player 2 picture" : "Player 1 picture";
+            s.hint = p ? "Pick a PNG for player 2's crosshair (crosshair_p2.png). Without one, player 2 uses player 1's picture"
+                       : "Pick a PNG for player 1's crosshair. It is copied beside the game as crosshair.png, at its own size in pixels at 1080p";
+        }
+        for (nico::Setting& s : settings) {
+            if (s.id == "gun_outputs") {   // (kept by the page Gun test, where the engine's own options have it)
+                s.group = "Guns", s.kind = Kind::Switch;
+                s.hint = "Light gun recoil and rumble (GUN4IR, OpenFIRE, Sinden...) through Hook Of The Reaper or QMamehook (MAME network outputs, port 8000)";
+            }
+            if (s.id == "sight_style" && (s.value == 0 || s.value == 4) && s.choices.size() == 5) s.choices = {s.choices[0], s.choices[4]}, s.numbers = {0, 4};
+            if (s.id == "pad_stick_speed" && !s.hint.empty()) s.hint += pads.empty() ? ". No gamepad connected" : ". Connected: " + pads;
+        }
+    }
+    // (nor, in any game, the model that DLSS uses: for who looks for it)
+    static constexpr const char* NOT_LISTED[] = {"dlss_model", "mouse_aim", "edge_reload", "mouse_confine", "sight_size"};
+    auto listed = [&](const nico::Setting& s) {
+        return !(guns && (s.kind == Kind::PadInput || s.group == "Keyboard")) &&
+               std::none_of(std::begin(NOT_LISTED), std::end(NOT_LISTED), [&](const char* id) { return s.id == id; });
+    };
+    const bool outputs = std::any_of(settings.begin(), settings.end(), [](const nico::Setting& s) { return s.id == "gun_outputs"; });
     // A setting by its id, in the order shown (label: its name there, where it is another)...
     struct Place { const char* what; const char* page; const char* section; const char* label = nullptr; };
     static constexpr Place BY_ID[] = {
@@ -59,7 +90,6 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         {"max_fps", "Display", "Frame rate"},
         {"background_fps", "Display", "Frame rate"},
         {"msaa", "Display", "Smoothing", "Anti-aliasing"},
-        {"dlss_model", "Display", "Smoothing"},
         {"fx_fxaa", "Display", "Smoothing"},
         {"texture_filtering", "Display", "Smoothing", "Anisotropic filter"},
         {"fx_filter_2d", "Display", "Smoothing"},
@@ -89,6 +119,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         {"fx_rain", "Graphics", "Sky and weather"},
         {"fx_soft_particles", "Graphics", "Sky and weather"},
         {"volume", "Audio", "Volume", "Volume"},
+        {"menu_music", "Audio", "Volume"},
         {"pad_stick_speed", "Controls", "Gamepad"},
         {"pad_stick_dead_zone", "Controls", "Gamepad"},
         {"pad_stick_response", "Controls", "Gamepad"},
@@ -98,16 +129,19 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         {"pad_trigger_vibration", "Controls", "Gamepad", "Trigger rumble"},
         {"pad_aim_assist", "Controls", "Gamepad"},
         {"button_prompts", "Controls", "Gamepad"},
+        {"sight", "Controls", "Sight"},
+        {"sight_style", "Controls", "Sight"},
+        {PICK_CROSSHAIR[0], "Controls", "Sight"},
+        {PICK_CROSSHAIR[1], "Controls", "Sight"},
+        {"sight_hide", "Controls", "Sight"},
         {"second_mouse", "Guns", "Mice and guns"},
         {"open_gun_test", "Guns", "Mice and guns"},
-        {"mouse_aim", "Guns", "Mice and guns"},
-        {"edge_reload", "Guns", "Mice and guns", "Reload off the picture"},
-        {"mouse_confine", "Guns", "Mice and guns", "Pointer kept in the window"},
         {"open_keys_1", "Guns", "Keys and buttons"},
         {"open_keys_2", "Guns", "Keys and buttons"},
-        {"open_keyboard", "Guns", "Keys and buttons"},
+        {"gun_outputs", "Guns", "Recoil and border"},
         {"gun_border", "Guns", "Border"},
     };
+    const size_t LAST_OF_PAD = size_t(std::find_if(std::begin(BY_ID), std::end(BY_ID), [](const Place& p) { return !std::strcmp(p.what, "button_prompts"); }) - std::begin(BY_ID));
     // ...and the rest by the page they come with, after those (a section of
     // their own stays; a page that is not here stays as it is, at the end)
     static constexpr Place BY_PAGE[] = {
@@ -122,6 +156,11 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
     for (nico::Setting& s : settings) {
         size_t order = std::size(BY_ID) + std::size(BY_PAGE);
         bool found = false;
+        if (!listed(s)) {
+            s.unlisted = true;
+            all.push_back({order, std::move(s)});
+            continue;
+        }
         for (size_t i = 0; i < std::size(BY_ID) && !found; i++)
             if (s.id == BY_ID[i].what && (guns || s.kind != Kind::Page)) {
                 s.group = BY_ID[i].page, s.section = BY_ID[i].section, order = i, found = true;
@@ -131,6 +170,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         for (size_t i = 0; i < std::size(BY_PAGE) && !found; i++)
             if (page == BY_PAGE[i].what) {
                 s.group = BY_PAGE[i].page, order = std::size(BY_ID) + i, found = true;
+                if (page == "Pad") order = LAST_OF_PAD;   // (with the gamepad's, before the crosshair's)
                 if (s.section.empty()) s.section = BY_PAGE[i].section;
             }
         // (what a switch turns between, by its names)
@@ -138,8 +178,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
         if (s.id == "motion_smooth") between("Original", "Smooth");
         if (s.id == "second_mouse") between("Off", "Player 2");
         if (s.id == "fx_torch") between("Original", "Modern");
-        if (s.id == "sight_hide") s.label = "Hide idle crosshair";
-        if (s.id == "sight_size") s.label = "Crosshair size";
+        if (s.id == "gun_border" && outputs) s.section = "Recoil and border";
         all.push_back({order, std::move(s)});
     }
     // (a page's settings together, the pages in this order, others after them)
@@ -149,6 +188,7 @@ inline void player_pages(std::vector<nico::Setting>& settings) {
     };
     std::stable_sort(all.begin(), all.end(), [&](const At& a, const At& b) {
         const auto pa = place(a.s.group), pb = place(b.s.group);
+        if (a.s.unlisted != b.s.unlisted) return b.s.unlisted;
         return pa != pb ? pa < pb : a.order < b.order;
     });
     settings.clear();

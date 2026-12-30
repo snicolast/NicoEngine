@@ -397,7 +397,7 @@ bool Viewer::draw_setting_rows() {
             ImGui::SetItemTooltip("Click, then press the one it is to have");
             break;
         }
-        case nico::Setting::Kind::Kept: case nico::Setting::Kind::Page: break;   // (never listed; only the frontend's pages have them)
+        case nico::Setting::Kind::Kept: case nico::Setting::Kind::Page: case nico::Setting::Kind::Action: break;   // (never listed; only the frontend's pages have them)
         }
         if (!still && s.value != s.initial && !listens) {   // (back to its first value: an arrow before the control)
             const float bw = ImGui::GetFrameHeight();

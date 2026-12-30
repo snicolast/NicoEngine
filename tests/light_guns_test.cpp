@@ -767,7 +767,7 @@ void test_settings() {
             for (const char* also : {"", "_also"}) ids.push_back(std::string(p) + a + also);
     const size_t K = ids.size();   // (42: the keys; the rest as before)
     for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_stick_dead_zone", "pad_stick_response", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
-                           "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_size", "sight_hide",
+                           "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_style", "sight_size", "sight_hide",
                            "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"})
         ids.push_back(id);
     CHECK(all.size() == ids.size());
@@ -775,7 +775,7 @@ void test_settings() {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
         const size_t j = i < K ? 0 : i - K + 6;   // (as the list was before the players' keys)
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 24 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 25 ? "Crosshair" : "Mouse"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 24 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 26 ? "Crosshair" : "Mouse"));
         CHECK(a.fixed == (i < 6));
         if (i >= 6 && i < K) CHECK(a.kind == nico::Setting::Kind::Key && a.value == 0 && (a.label.find(", also") != std::string::npos) == (i % 2 == 1));
     }
@@ -792,13 +792,14 @@ void test_settings() {
     CHECK(at(14).value == Pad::RightTrigger && at(15).value == Pad::RightShoulder && at(16).value == Pad::South);
     CHECK(at(17).value == Pad::LeftTrigger && at(18).value == Pad::LeftShoulder && at(19).value == Pad::West);
     CHECK(at(20).value == Pad::Back && at(21).value == Pad::Start);
-    CHECK(at(22).kind == nico::Setting::Kind::Choice && at(22).value == nico::Sight::RingCross && at(22).choices.size() == nico::Sight::LOOKS);
-    CHECK(at(23).kind == nico::Setting::Kind::Level && at(23).value == 5 && at(23).least == 1 && at(23).most == 10);
-    CHECK(at(24).kind == nico::Setting::Kind::Choice && at(24).value == 0 && at(24).choices.size() == 4);
-    CHECK(at(25).kind == nico::Setting::Kind::Switch && at(25).value == 1);
-    CHECK(at(26).kind == nico::Setting::Kind::Switch && at(26).value == 0);
-    CHECK(at(27).kind == nico::Setting::Kind::Choice && at(27).value == 0 && at(27).choices.size() == 6);
-    CHECK(at(28).kind == nico::Setting::Kind::Kept && at(28).value == 0 && at(29).kind == nico::Setting::Kind::Kept && at(29).value == 0);
+    CHECK(at(22).kind == nico::Setting::Kind::Switch && at(22).value == 1);
+    CHECK(at(23).kind == nico::Setting::Kind::Choice && at(23).value == 0 && at(23).choices.size() == nico::Sight::LOOKS - 1);
+    CHECK(at(24).kind == nico::Setting::Kind::Level && at(24).value == 5 && at(24).least == 1 && at(24).most == 10);
+    CHECK(at(25).kind == nico::Setting::Kind::Choice && at(25).value == 0 && at(25).choices.size() == 4);
+    CHECK(at(26).kind == nico::Setting::Kind::Switch && at(26).value == 1);
+    CHECK(at(27).kind == nico::Setting::Kind::Switch && at(27).value == 0);
+    CHECK(at(28).kind == nico::Setting::Kind::Choice && at(28).value == 0 && at(28).choices.size() == 6);
+    CHECK(at(29).kind == nico::Setting::Kind::Kept && at(29).value == 0 && at(30).kind == nico::Setting::Kind::Kept && at(30).value == 0);
     // (the white border: none at first, then hundredths of the window's height, five at most)
     CHECK(s.border() == 0.0f);
     CHECK(s.set("gun_border", 3) && near(s.border(), 0.03f));
@@ -873,10 +874,11 @@ void test_sights() {
     v = b.shooters.sights();
     CHECK(v.size() == 2 && v[1].player == 1 && v[1].x > 0.5f);
     // As the players set them
-    CHECK(b.shooters.set("sight", nico::Sight::Dot) && b.shooters.set("sight_size", 9) && !b.shooters.set("sight_size", 11));
+    CHECK(b.shooters.set("sight_style", nico::Sight::Dot - 1) && b.shooters.set("sight_size", 9) && !b.shooters.set("sight_size", 11));
     v = b.shooters.sights();
     CHECK(v.size() == 2 && v[0].look == nico::Sight::Dot && v[1].size == 9);
-    CHECK(b.shooters.set("sight", nico::Sight::Off) && b.shooters.sights().empty());
+    CHECK(b.shooters.set("sight_style", nico::Sight::Picture - 1) && b.shooters.sights()[0].look == nico::Sight::Picture && !b.shooters.set("sight_style", 5));
+    CHECK(b.shooters.set("sight", 0) && b.shooters.sights().empty() && !b.shooters.set("sight", 2));
 }
 
 // A pad with a gyroscope: turning it moves its sight, once the players turn that on

@@ -183,12 +183,13 @@ public:
     }
     bool open() const { return thread_.joinable(); }
     // `start`: the folder it opens in ("": wherever Windows last was).
-    // `folder`: a folder is chosen, a project (a game's folder), not a snapshot
-    void ask(HWND owner, const std::string& start, bool folder = false) {
+    // `folder`: a folder is chosen, a project (a game's folder), not a snapshot.
+    // `picture`: a PNG picture is, for what it says ("Player 1 crosshair")
+    void ask(HWND owner, const std::string& start, bool folder = false, const std::string& picture = {}) {
         if (open()) return;
         finished_ = false;
         picked_.clear();
-        thread_ = std::thread([this, owner, start, folder] {
+        thread_ = std::thread([this, owner, start, folder, picture] {
             CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
             if (folder) {
                 picked_ = pick_folder(owner, start, "Open a project: a game's folder");
@@ -204,6 +205,7 @@ public:
             ofn.lpstrFile = file;
             ofn.nMaxFile = MAX_PATH;
             ofn.lpstrTitle = "Open a snapshot (a game saves them with F9 in its out\\snap)";
+            if (!picture.empty()) ofn.lpstrFilter = "PNG pictures (*.png)\0*.png\0", ofn.lpstrTitle = picture.c_str();
             if (!start.empty()) ofn.lpstrInitialDir = start.c_str();
             // (the current folder stays: the game's, where its files are looked for)
             ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
@@ -560,6 +562,7 @@ private:
     int text_size_drawn_ = TEXT_SIZE;   // ...and as they are drawn now (the size set, once the mouse's button is up)
     int editor_font_ = Editor::Inter;   // their typeface (Editor::Font)
     bool play_in_editor_ = false;   // a game plays in the editor's picture, not in the whole window
+    bool menu_music_ = true;   // the main menu has its music (Menu music)
     // Button prompts: a pad's buttons named and drawn as the pad in the
     // players' hands has them (0), as an Xbox pad's (1) or a PlayStation
     // pad's (2); and the pad that last did something (-1: none yet)
@@ -579,6 +582,11 @@ private:
     };
     SightPicture sight_pictures_[2];
     int sight_check_ = 0;
+    // The one a player picks from the options (Player 1 picture): asked for,
+    // whose (-1: nobody's), and the dialog while it is open
+    int pick_sight_ = -1, picking_sight_ = -1;
+    CaptureDialog sight_dialog_;
+    void take_sight_picture(int player, const std::string& file);
     void apply_antialiasing();
     std::string antialiasing_name() const;
     int repeat_count_ = 0;   // refreshes since the last picture drawn (Max FPS)

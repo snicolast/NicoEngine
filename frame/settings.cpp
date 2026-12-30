@@ -55,7 +55,7 @@ bool Setting::takes(int v) const {
     case Kind::Key: return (v >= 0 && v <= 255) || !input_device(v).empty();
     case Kind::PadInput: return v >= -1 && v < Pad::INPUTS;
     case Kind::Kept: return true;
-    case Kind::Page: return false;
+    case Kind::Page: case Kind::Action: return false;
     }
     return false;
 }
@@ -75,7 +75,7 @@ std::string Setting::text() const {
     case Kind::Key: return value == none() ? "none" : input_label(value);
     case Kind::PadInput: return value == none() ? "none" : pad_input_name(value);
     case Kind::Kept: return std::to_string(value);
-    case Kind::Page: return unit;
+    case Kind::Page: case Kind::Action: return unit;
     }
     return {};
 }
@@ -523,10 +523,10 @@ void Menu::open(std::vector<Setting> settings, std::vector<std::pair<int, std::s
     pages_.clear();
     std::erase_if(settings_, [&](const Setting& s) {
         return s.kind == Setting::Kind::Page && std::find(own.begin(), own.end(), s.opens) == own.end() &&
-               std::none_of(settings_.begin(), settings_.end(), [&](const Setting& o) { return o.group == s.opens && o.kind != Setting::Kind::Kept && o.kind != Setting::Kind::Page; });
+               std::none_of(settings_.begin(), settings_.end(), [&](const Setting& o) { return o.group == s.opens && !o.unlisted && o.kind != Setting::Kind::Kept && o.kind != Setting::Kind::Page; });
     });
     for (const Setting& s : settings_)
-        if (s.kind != Setting::Kind::Kept && std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
+        if (s.kind != Setting::Kind::Kept && !s.unlisted && std::find(pages_.begin(), pages_.end(), s.group) == pages_.end()) pages_.push_back(s.group);
     own_ = int(own.size());
     for (std::string& name : own) pages_.push_back(std::move(name));
     // Which page each is under: the one with the row that opens it
@@ -585,7 +585,7 @@ std::vector<int> Menu::listed() const {
     std::vector<int> out;
     if (pages_.empty()) return out;
     for (size_t i = 0; i < settings_.size(); i++)
-        if (settings_[i].group == pages_[size_t(page_)] && settings_[i].kind != Setting::Kind::Kept) out.push_back(int(i));
+        if (settings_[i].group == pages_[size_t(page_)] && !settings_[i].unlisted && settings_[i].kind != Setting::Kind::Kept) out.push_back(int(i));
     return out;
 }
 
@@ -699,7 +699,7 @@ void Menu::take_value(int at) {
 void Menu::reset() {
     if (chosen_ < 0) return;
     const Setting& s = settings_[size_t(chosen_)];
-    if (s.kind == Setting::Kind::Page) return;
+    if (s.kind == Setting::Kind::Page || s.kind == Setting::Kind::Action) return;
     if (s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) {
         listening_ = true;
         heard(s.initial);
@@ -774,6 +774,7 @@ void Menu::key(Key k) {
         else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, s.number((s.place() + 1) % int(s.choices.size())));
         else if (s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) listening_ = true, listened_ = 0;
         else if (s.kind == Setting::Kind::Page) show(int(std::find(pages_.begin(), pages_.end(), s.opens) - pages_.begin()));
+        else if (s.kind == Setting::Kind::Action) changed_.push_back(s.id);
         break;
     }
     case Key::Reset:
@@ -861,7 +862,7 @@ void Menu::heard(int code) {
             note_ = name + " is always " + o.label;
             return;
         }
-        note_ = o.label + (o.group != s.group ? " (" + o.group + ")" : "") + " had " + name + ": it has none now";
+        note_ = o.label + (o.group != s.group && !o.unlisted ? " (" + o.group + ")" : "") + " had " + name + ": it has none now";
         change(int(j), o.none());
     }
     change(chosen_, code);

@@ -142,6 +142,26 @@ void Viewer::load_sight_pictures() {
     }
 }
 
+// A picture a player picked for their crosshair: a copy beside the game, so it
+// is found the next time too, and shown from then on
+void Viewer::take_sight_picture(int player, const std::string& file) {
+    int w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    if (!png_load(file, w, h, rgba) || w <= 0 || h <= 0) return say("Cannot read " + file + " as a PNG picture", true);
+    const std::string to = (session_.dir().empty() ? exe_folder() : session_.dir() + "\\") + (player ? "crosshair_p2.png" : "crosshair.png");
+    if (_stricmp(file.c_str(), to.c_str()) != 0) {
+        const std::string fresh = to + ".new";   // (whole or not at all)
+        if (!CopyFileA(file.c_str(), fresh.c_str(), FALSE) || !MoveFileExA(fresh.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileA(fresh.c_str());
+            return say("Cannot write " + to, true);
+        }
+    }
+    sight_check_ = 0;
+    constexpr int CUSTOM = nico::Sight::Picture - 1;
+    if (nico::Live* live = session_.live(); live && live->set("sight_style", CUSTOM)) keep("sight_style", CUSTOM);
+    say(std::string(player ? "Player 2" : "Player 1") + "'s crosshair: " + file.substr(file.find_last_of("\\/") + 1));
+}
+
 bool Viewer::draw_sights() {
     if (!session_.started()) return false;
     const std::vector<nico::Sight> sights = session_.running()->sights();

@@ -115,7 +115,11 @@ bool never_drawn() {
         return (in_flags & DUST) != 0u || ((in_flags & (TEX_ALPHA | ALPHA_TEST | LUMINOUS)) != 0u &&
                                            (in_flags & (WORLD | LUMINOUS | TEXTURED)) != (WORLD | LUMINOUS));
     // The opaque surfaces: the world's self-lit see-through sprites go whole to the translucent pass
-    return vp.quality.x > 0.0 && whole_effect(in_flags);
+    if (vp.quality.x <= 0.0) return false;
+    if (whole_effect(in_flags)) return true;
+    // ... and those of a view beside the world go in after the ambient
+    // occlusion (quality.y: -1 and below, all but them; -1001 and below, only them)
+    return vp.quality.y < 0.0 && beside_effect(in_flags) != (vp.quality.y < -1000.0);
 }
 
 void main() {

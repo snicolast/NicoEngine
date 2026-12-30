@@ -30,6 +30,14 @@ bool whole_effect(uint flags) {
     return (flags & (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (WORLD | TEXTURED | LUMINOUS | TEX_ALPHA);
 }
 
+// The same of a view drawn with the world's camera beside it (L.A.
+// Machineguns' smoke and explosions). There they lie over each other in any
+// order, so they stay as the board draws them, the solid texels with their
+// depth; but with the ambient occlusion on, in after it (r3d_world.cpp)
+bool beside_effect(uint flags) {
+    return (flags & (TEXTURED | LUMINOUS | TEX_ALPHA | SPECULAR | CAR)) == (TEXTURED | LUMINOUS | TEX_ALPHA);
+}
+
 vec4 decode(uint t, uint fmt) {
     switch (fmt) {
     case 0u: return vec4(float((t >> 10) & 31u), float((t >> 5) & 31u), float(t & 31u), 0.0) / 31.0

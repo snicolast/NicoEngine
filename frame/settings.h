@@ -29,6 +29,9 @@ struct Setting {
                     // (a page of the game's own sets it: the guns picked on "Gun test")
         Page,       // no value: a row that opens another page of the menu (`opens`), which is then under this
                     // one's and not among the others (a player's keys, under Guns). Its text is `unit` ("Change...")
+        Action,     // no value: a row that has something done when it is accepted (a picture picked for the
+                    // crosshair). It is then among what changed, for whoever shows the menu to do it. Its text
+                    // is `unit` ("Choose PNG...")
     };
     std::string id;      // its name in the file and to whoever it is set through: small letters, digits and '_'
     std::string group;   // the page of the menu it is on
@@ -44,6 +47,7 @@ struct Setting {
                                          // size, a rate, what the file may keep though the list is another one tomorrow
     std::string opens;                   // (Page) the page it opens: a group's, or one the game keeps by itself
     bool beside = false;                 // listed on the row of the one before it: a control's second key beside its first
+    bool unlisted = false;   // on no page of this menu: it keeps its value, and a key it has is still no other's
     bool fixed = false;   // listed and never changed: a key that is always that key, and so nothing else's
     std::string idle;     // why it does nothing as the others are now ("Needs Ray tracing on"; none: it acts): listed greyed,
                           // may be chosen to read this, and keeps its value, which is not changed meanwhile

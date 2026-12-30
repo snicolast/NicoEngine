@@ -171,26 +171,32 @@ static void test_pages() {
     add("pad_new", "Pad", "");
     for (const char* id : {"p1_up", "p1_up_also"}) add(id, "Player 1 keys", ""), all.back().kind = nico::Setting::Kind::Key;
     add("key_test", "Keyboard", ""), all.back().kind = nico::Setting::Kind::Key;
-    add("second_mouse", "Mouse", "");
-    add("sight", "Crosshair", "");
-    viewer::player_pages(all);
+    for (const char* id : {"second_mouse", "mouse_aim", "edge_reload", "mouse_confine"}) add(id, "Mouse", "");
+    for (const char* id : {"sight", "sight_style", "sight_size", "sight_hide"}) add(id, "Crosshair", "");
+    add("gun_outputs", "Gun test", ""), all.back().kind = nico::Setting::Kind::Kept, all.back().value = 1;
+    viewer::player_pages(all, "A pad");
     const char* const expected[][3] = {
         {"widest_picture", "Display", "Screen"}, {"fx_gamma", "Display", "Picture"}, {"fx_sun", "Graphics", "Lighting"},
         {"shadow_map_quality", "Graphics", "Lighting"}, {"fx_bloom", "Graphics", "Lighting"}, {"fx_new", "Graphics", "For this game"},
         {"volume", "Audio", "Volume"}, {"button_prompts", "Controls", "Gamepad"}, {"pad_new", "Controls", "Gamepad"},
-        {"sight", "Controls", "Sight"}, {"pad_fire", "Controls", "Gamepad buttons"}, {"pad_fire_2", "Controls", "Gamepad buttons"}, {"pad_coin", "Controls", "Gamepad buttons"},
+        {"sight", "Controls", "Sight"}, {"sight_style", "Controls", "Sight"}, {"pick_crosshair_1", "Controls", "Sight"}, {"pick_crosshair_2", "Controls", "Sight"},
+        {"sight_hide", "Controls", "Sight"},
         {"second_mouse", "Guns", "Mice and guns"}, {"open_gun_test", "Guns", "Mice and guns"}, {"open_keys_1", "Guns", "Keys and buttons"},
-        {"open_keys_2", "Guns", "Keys and buttons"}, {"open_keyboard", "Guns", "Keys and buttons"}, {"gun_border", "Guns", "Border"},
-        {"p1_up", "Player 1 keys", ""}, {"p1_up_also", "Player 1 keys", ""}, {"key_test", "Keyboard", ""}, {"telemetry", "Game", ""}};
+        {"open_keys_2", "Guns", "Keys and buttons"}, {"gun_outputs", "Guns", "Recoil and border"}, {"gun_border", "Guns", "Recoil and border"},
+        {"p1_up", "Player 1 keys", ""}, {"p1_up_also", "Player 1 keys", ""}, {"telemetry", "Game", ""},
+        // (what a light gun game's pages do not list, where it came)
+        {"key_test", "Keyboard", ""}, {"pad_fire", "Pad", ""}, {"pad_fire_2", "Pad", ""}, {"pad_coin", "Pad", ""}, {"mouse_aim", "Mouse", ""},
+        {"edge_reload", "Mouse", ""}, {"mouse_confine", "Mouse", ""}, {"sight_size", "Crosshair", ""}};
     CHECK(all.size() == std::size(expected));
     for (size_t i = 0; i < all.size() && i < std::size(expected); i++)
-        CHECK(all[i].id == expected[i][0] && all[i].group == expected[i][1] && all[i].section == expected[i][2]);
+        CHECK(all[i].id == expected[i][0] && all[i].unlisted == (i + 8 >= all.size()) && all[i].group == expected[i][1] && all[i].section == expected[i][2]);
 
     // A control's second key on the row of its first; a switch by what it turns between
     for (const nico::Setting& s : all) {
         CHECK(s.beside == (s.id == "p1_up_also" || s.id == "pad_fire_2"));
         if (s.id == "second_mouse") CHECK(s.text() == "Off" && s.choices.size() == 2);
         if (s.id == "widest_picture") CHECK(s.label == "Widescreen");
+        if (s.id == "gun_outputs") CHECK(s.kind == nico::Setting::Kind::Switch && s.value == 1);
     }
     // In the menu: Player 2 keys and Gun test, which nobody has here, have no row
     nico::Menu m;
@@ -198,7 +204,28 @@ static void test_pages() {
     int top = 0, opens = 0;
     for (int i = 0; i < int(m.pages().size()); i++) top += m.parent(i) < 0;
     for (const nico::Setting& s : m.settings()) opens += s.kind == nico::Setting::Kind::Page;
-    CHECK(top == 6 && opens == 2);
+    CHECK(top == 6 && opens == 1);
+    // A picture for a crosshair: asked for each time its row is accepted, and nothing to set or reset
+    for (int i = 0; i < int(m.pages().size()); i++)
+        if (m.pages()[size_t(i)] == "Controls") m.go_to(i);
+    for (const int i : m.listed())
+        if (m.settings()[size_t(i)].id == "pick_crosshair_2") m.choose(i);
+    using Key = nico::Menu::Key;
+    CHECK(m.settings()[size_t(m.chosen())].text() == "Choose PNG...");
+    m.key(Key::Left), m.key(Key::Right), m.key(Key::Reset);
+    CHECK(m.take_changed().empty() && !m.open_list());
+    m.key(Key::Accept);
+    CHECK(m.take_changed() == std::vector<std::string>{"pick_crosshair_2"} && m.is_open());
+    // A key of the board's, listed nowhere, is still no player's
+    for (nico::Setting& s : all)
+        if (s.id == "key_test") s.value = 'T', s.fixed = true, s.label = "TEST";
+    m.open(all);
+    for (int i = 0; i < int(m.pages().size()); i++) {
+        CHECK(m.pages()[size_t(i)] != "Keyboard");
+        if (m.pages()[size_t(i)] == "Player 1 keys") m.go_to(i);
+    }
+    m.key(Key::Accept), m.heard('T');
+    CHECK(m.note() == "T is always TEST" && m.take_changed().empty());
     // A game of no guns: its keys opened from Controls
     std::vector<nico::Setting> lever;
     lever.emplace_back().id = "key_fire", lever.back().group = "Keyboard", lever.back().kind = nico::Setting::Kind::Key;

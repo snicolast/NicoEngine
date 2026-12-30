@@ -103,7 +103,7 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    (`NicoGame::weather_heard`: `own_rain`, `strikes`, `last_strike`); The Lost World plays its rain loop
    and thunder with it (its Weather sound setting).
 7. **The crosshairs** drawn by the renderer: the engine's light gun module gives the sights; the game's
-   own program gives its own. *Done:* the Crosshair page's **Own picture** draws each player's own picture
+   own program gives its own. *Done:* the Crosshair page's **Custom** style draws each player's own picture
    centred on the gun, as The Lost World does: `crosshair.png` (player 1, and player 2 without one of
    their own) and `crosshair_p2.png`, in the game's folder or beside `NicoEngine.exe`, its pixels those of
    a 1080-line screen. A picture dropped there while the game plays is taken within a second; without one

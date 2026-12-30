@@ -516,6 +516,14 @@ from the engine the game keeps. So its frames cross the API too, in plain C:
   and be at most 25 ms old. Refreshing the 2D layers does not extend that
   deadline. Otherwise the newest scene wins. The default and the editor
   still use 0 (on demand) or 1 (prepare ahead).
+  `PRESENT_QUEUE 3` and `REFRESH_CLOCK`, in the same call, have that program
+  keep pace with the screen while Motion Smooth runs: at most three pictures
+  wait for it, limited before the controls are read, and the motion goes on
+  by whole refreshes, evened out, instead of by the time between two wake-ups
+  (`viewer/refresh_clock.h`). They need a card that can wait for a present
+  (`VK_KHR_present_wait`); without it the program runs as before.
+  `NICO_R3D_QUEUE` (2, 3, or 0 for off) and `NICO_R3D_REFRESH_CLOCK` (1 or 0),
+  set before a start, win over what the game asks for. NicoEngine.exe uses neither.
 - Three members at the end of `NicoGame`, read only from a game whose
   `NicoGameInfo::api_version` is 6 or more: `new_source` and
   `new_live_frames`, which give those tables, and `extras` (the renderer's

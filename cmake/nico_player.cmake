@@ -5,7 +5,8 @@
 # compiles, links and starts.)
 #
 #   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">] [YEAR <year>]
-#               [CREDIT <"line">] [OUTPUT <folder>] [SMOOTH_DELIVERY] [WITHOUT <setting>...])
+#               [CREDIT <"line">] [OUTPUT <folder>] [SMOOTH_DELIVERY] [PRESENT_QUEUE <2|3>]
+#               [REFRESH_CLOCK] [WITHOUT <setting>...])
 #
 # makes <target>.exe: the game alone, from the start, with a splash, a main
 # menu, its options and its pause menu (viewer/frontend_draw.cpp), drawn and
@@ -29,6 +30,11 @@
 # SMOOTH_DELIVERY: ask the game's module for one pending 3D predecessor
 # during Motion Smooth. Use with a module built with the same engine.
 #
+# PRESENT_QUEUE, REFRESH_CLOCK: with Motion Smooth, how many pictures may wait
+# for the screen (3 is the even one, 2 answers the guns sooner), and the motion
+# counted in the screen's refreshes (viewer/refresh_clock.h). NICO_R3D_QUEUE and
+# NICO_R3D_REFRESH_CLOCK, set to 0 before a start, turn them off.
+#
 # NICO_PLAYER_DEBUG (an option of the build, OFF): the program with the engine's
 # own options (F1), the card of its keys (Tab) and T and F7 too, for who
 # develops the game. A game's players get it OFF.
@@ -41,7 +47,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/nico_viewer.cmake")
 option(NICO_PLAYER_DEBUG "A game's own program with the engine's own options (F1) and keys, for its developers" OFF)
 
 function(nico_player target)
-    cmake_parse_arguments(P "SMOOTH_DELIVERY" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT" "WITHOUT" ${ARGN})
+    cmake_parse_arguments(P "SMOOTH_DELIVERY;REFRESH_CLOCK" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT;PRESENT_QUEUE" "WITHOUT" ${ARGN})
     if(NOT P_NAME OR NOT P_RC)
         message(FATAL_ERROR "nico_player: ${target} needs a NAME and its resources (RC)")
     endif()
@@ -51,6 +57,17 @@ function(nico_player target)
     set(delivery false)
     if(P_SMOOTH_DELIVERY)
         set(delivery true)
+    endif()
+    set(queue 0)
+    if(P_PRESENT_QUEUE)
+        if(NOT P_PRESENT_QUEUE MATCHES "^[23]$")
+            message(FATAL_ERROR "nico_player: ${target}: PRESENT_QUEUE is 2 or 3")
+        endif()
+        set(queue ${P_PRESENT_QUEUE})
+    endif()
+    set(refreshes false)
+    if(P_REFRESH_CLOCK)
+        set(refreshes true)
     endif()
     set(debug false)
     if(NICO_PLAYER_DEBUG)
@@ -67,7 +84,8 @@ function(nico_player target)
 #include \"program.h\"
 
 const viewer::Program viewer::PROGRAM = {\"@P_NAME@\", \"@target@\", \"save\", \"save/pipeline_cache.bin\", true,
-                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\", @delivery@};
+                                         \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\", @delivery@,
+                                         @queue@, @refreshes@};
 ")
     # (its game is a module: none is compiled in)
     file(CONFIGURE OUTPUT ${work}/nico_games.h @ONLY CONTENT

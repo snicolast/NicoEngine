@@ -3,12 +3,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <array>
 #include <vector>
 
 #include "../model3/frame_delivery.h"
 #include "smooth_check.h"
 #include "smooth_pace.h"
+#include "refresh_clock.h"
 
 static int g_failed = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
@@ -336,7 +338,71 @@ static void test_delivery() {
     CHECK(!delivery.take(out, 0.268));
 }
 
+// Motion Smooth's clock follows the refreshes, not the moments the program
+// wakes up at: on a fixed refresh, and where the pictures come at another rate
+static void test_refresh_clock() {
+    for (double hz : {59.94, 60., 75., 120., 144., 240.}) {
+        viewer::RefreshClock c;
+        const double tick = 1.0 / hz;
+        CHECK(c.step(tick, hz) == tick);
+        // Woken up early and late by a third of a refresh: even steps
+        double expected = 0, actual = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const double dt = tick * (i % 2 ? 1.35 : 0.65);
+            const double d = c.step(dt, hz);
+            CHECK(c.locked && std::abs(d - tick) < 0.06 * tick);
+            expected += dt;
+            actual += d;
+            CHECK(std::abs(expected - actual) < tick);
+        }
+        // One picture late, the next ones early (the queue filled again): no
+        // step of two refreshes, none that stands still, and the time is right after
+        for (const double dt : {2.25, 0.4, 0.4, 0.95}) {
+            const double d = c.step(dt * tick, hz);
+            CHECK(d > 0.7 * tick && d < 1.3 * tick);
+        }
+        for (int i = 0; i < 40; ++i) c.step(tick, hz);
+        CHECK(std::abs(c.error) < 0.01 * tick);
+        // A long stop is given back at once, all but a refresh and a half
+        CHECK(c.step(std::min(8 * tick, 0.099), hz) > std::min(8 * tick, 0.099) - 1.51 * tick);
+        CHECK(c.step(0.1, hz) == 0.1 && !c.locked);
+        CHECK(c.step(tick, 0) == tick && !c.locked);
+        c.step(tick, hz);
+        CHECK(c.step(tick * 1.1, hz * 0.8) == tick * 1.1);
+        c.reset();
+        CHECK(c.error == 0 && !c.locked);
+    }
+    // The screen a little slower or faster than Windows says, for ten
+    // minutes: no jump, and the clock does not drift from the time
+    for (const auto& [screen, said] : {std::pair{119.88, 120.}, {59.94, 60.}, {143.86, 144.}, {120.012, 120.}, {60., 59.}}) {
+        viewer::RefreshClock c;
+        c.step(1 / screen, said);
+        double shown = 0, elapsed = 0;
+        for (int i = 0; i < int(screen * 600); ++i) {
+            const double dt = (1.0 + (i % 2 ? 0.2 : -0.2)) / screen;
+            const double d = c.step(dt, said);
+            elapsed += dt, shown += d;
+            CHECK(c.locked && std::abs(d * screen - 1.0) < 0.1);
+            CHECK(std::abs(elapsed - shown) < 0.5 / screen);
+        }
+    }
+    // Slower than the screen, then back at its rate, with a picture late now and then
+    viewer::RefreshClock c;
+    double shown = 0, elapsed = 0;
+    for (int i = 0; i < 10000; ++i) {
+        const double dt = i % 50 == 0 ? 0.023 : i < 5000 ? 0.012 : 0.008;
+        double d = c.step(dt, 120);
+        elapsed += dt;
+        shown += d;
+        CHECK(d >= 0 && std::abs(elapsed - shown) < 0.025);
+        if (i == 4999) CHECK(!c.locked);
+    }
+    for (int i = 0; i < 1000; ++i) c.step(1.0/120, 120);
+    CHECK(c.locked);
+}
+
 int main() {
+    test_refresh_clock();
     test_tiles();
     test_delivery();
     test_basics();

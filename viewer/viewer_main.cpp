@@ -42,6 +42,9 @@
 // the options and a pause menu.
 #include "viewer.h"
 #include "smooth_check.h"
+#include "refresh_clock.h"
+#include <cstdlib>
+#include <cstring>
 
 #include <shobjidl.h>
 
@@ -2034,11 +2037,38 @@ int Viewer::run(const Args& args) {
         return false;
     };
 
+    // The pictures that may wait for the screen, and Motion Smooth's time in
+    // refreshes (program.h): as the program asks, or as a variable set before the start says
+    const int queue_depth = [] {
+        const char* value = std::getenv("NICO_R3D_QUEUE");
+        if (!value || !*value) return viewer::PROGRAM.present_queue;
+        return !std::strcmp(value, "2") ? 2 : !std::strcmp(value, "3") ? 3 : 0;
+    }();
+    const bool refresh_motion = [] {
+        const char* value = std::getenv("NICO_R3D_REFRESH_CLOCK");
+        return value && *value ? !std::strcmp(value, "1") : viewer::PROGRAM.refresh_clock;
+    }();
+    viewer::RefreshClock refresh_clock;
+    bool paced = false, waited = false;
+    // Before the window's messages (the mice are among them), the clock and
+    // the controls, so what the player does while it waits is in this picture.
+    // Not in the menus, the editor, a limited rate, nor on a card that cannot wait for a present
+    const auto wait_for_screen = [&] {
+        paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() && !in_menus() && session_.on_frame() &&
+                !max_fps_ && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
+        waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
+    };
     auto before = std::chrono::steady_clock::now();
-    while (presenter_.pump()) {
+    while (wait_for_screen(), presenter_.pump()) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
         before = now;
+        // (only Motion Smooth's clock: the timers and the controls keep the real time)
+        float motion_dt = dt;
+        if (refresh_motion && paced && (!queue_depth || waited))
+            motion_dt = float(refresh_clock.step(dt, screen_hz_));
+        else
+            refresh_clock.reset();
 
         // (started outside the window procedure; the window is drawn and
         // answers Windows while the dialog is open, and takes no key or click:
@@ -2191,7 +2221,7 @@ int Viewer::run(const Args& args) {
         };
         mark(parts[0]);
         if (session_.on_frame() && (!inspect_.active || session_.playing())) {
-            if (smoothing()) step_pace(dt);
+            if (smoothing()) step_pace(motion_dt);
             else pace_.stop(), take_live_frame();
         }
         mark(parts[1]);

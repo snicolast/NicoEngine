@@ -43,11 +43,13 @@ public:
     void prefer_direct_emit() { direct_emit_.prefer_enabled(); }
     void prefer_batch_triangles() { motion_.prefer_batch_triangles(); }
     void prefer_fast_links() { motion_.prefer_fast_links(); }
+    void prefer_face_pages() { motion_.prefer_face_pages(); }
     void prefer_fast_copy_pairing() { copies_.prefer_fast(); }
     bool fast_copy_pairing() const { return copies_.fast(); }
     bool direct_emit() const { return direct_emit_.enabled(); }
     bool batch_triangles() const { return motion_.batch_triangles(); }
     bool fast_links() const { return motion_.fast_links(); }
+    bool face_pages() const { return motion_.face_pages(); }
     bool indexed_triangles() const { return motion_.indexed_triangles(); }
     void prefer_scenery_links() { recover_.prefer_enabled(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }

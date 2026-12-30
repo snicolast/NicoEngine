@@ -336,6 +336,14 @@ static int check_face_pages() {
                 CHECK(!std::memcmp(reference.backs[i].prev, scene.backs[i].prev, sizeof(Vertex::prev)));
         }
     }
+    // A game's own choice, and the launch setting over it.
+    for (const char* value : {"", "0", "1"}) {
+        CHECK(setting(value, option));
+        model3_motion::VertexMotion chosen;
+        CHECK(chosen.face_pages() == (*value == '1'));
+        chosen.prefer_face_pages();
+        CHECK(chosen.face_pages() == (*value != '0'));
+    }
     CHECK(setting("", option));
     return 0;
 }

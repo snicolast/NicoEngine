@@ -29,6 +29,7 @@ public:
     void prefer_triangle_index() { triangle_index_.prefer_enabled(); }
     void prefer_batch_triangles() { batch_triangles_.prefer_enabled(); }
     void prefer_fast_links() { fast_links_.prefer_enabled(); }
+    void prefer_face_pages() { face_pages_.prefer_enabled(); }   // (it needs the triangle index)
 
     // Keep back faces in the same index so a face can turn into view.
     template<class Scene, class Instances, class Scenery, class History = SameInstance>
@@ -74,6 +75,7 @@ public:
     // Opt in only when scenery is a pure classification of current vertex
     // data. The fast path writes prev after classification, once per corner.
     bool fast_links() const { return fast_links_.enabled(); }
+    bool face_pages() const { return face_pages_.enabled(); }
 
     // Which index the last successful link_vertices call built for the next frame.
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }

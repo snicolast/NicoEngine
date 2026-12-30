@@ -230,8 +230,8 @@ Repeating setup leaves launch overrides and motion history intact.
   key still wins. A frame with fewer than four triangles for each group, or
   with keys out of order, is indexed as before. It needs the triangle index.
   A game asks for it with `b.prefer_face_pages()` (or
-  `VertexMotion::prefer_face_pages()`), and `0` turns it off again. No game
-  asks for it yet.
+  `VertexMotion::prefer_face_pages()`), and `0` turns it off again. LAM
+  asks for it.
 
 For timing, compare `walk_ns`, `link_vertices_ns` and `build_ns` on the
 same frames with mesh, tracker, copy pairing and upload settings fixed.
@@ -262,8 +262,9 @@ its `NICO_R3D_*` switch.
   output, triangle linking and fast links (TLW #323) on in its constructor.
   Its compact world tracker is TLW's own (TLW #313).
 - **LAM**: `nico_lam.dll` asks for all of them in `game::setup_builder`
-  (LAM #21 and #23), after mesh replay. LAM is still in development, and how
-  its scenes reach the viewer still has to improve.
+  (LAM #21 and #23), after mesh replay. LAM is still in development. Since
+  phase 6 it also asks for the faces by groups, for resident meshes and for
+  its placements (`docs/GAME_API.md`).
 - **SWT**: both `StarWarsTrilogy.exe` and `nico_swt.dll` (SWT #213,
   update 45; engine #238 since SWT #228, update 46). SWT keeps its own scene builder and camera tracking: mesh
   replay, the triangle index, compact world history (its own tracker on the

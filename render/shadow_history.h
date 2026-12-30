@@ -17,7 +17,8 @@ inline Mode mode() {
     static const Mode m = [] {
         const auto* v = std::getenv("NICO_R3D_SHADOW_HISTORY");
         const auto* ids = std::getenv("NICO_R3D_INSTANCES");
-        if (!v || !ids || std::strcmp(ids, "1")) return Mode::Off;
+        // (the placements it needs come with the frame, when the game sends them)
+        if (!v || (ids && *ids && std::strcmp(ids, "1"))) return Mode::Off;
         if (!std::strcmp(v, "measure")) return Mode::Measure;
         return !std::strcmp(v, "1") ? Mode::Cast : Mode::Off;
     }();

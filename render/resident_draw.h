@@ -377,9 +377,10 @@ void R3DRenderer::end_resident() {
 bool R3DRenderer::record_resident(Frame& f, size_t nbacks) {
     if (!resident_) {
         resident_ = new ResidentDraw();
+        // (a frame has meshes only when its game sends them: no variable, they are used)
         const char* mode = nico::env("NICO_R3D_RESIDENT");
-        if (!mode || (std::strcmp(mode, "1") && std::strcmp(mode, "check"))) return false;
-        resident_->verify = std::strcmp(mode, "check") == 0;
+        resident_->verify = mode && !std::strcmp(mode, "check");
+        if (mode && *mode && std::strcmp(mode, "1") && !resident_->verify) return false;
         try {
             auto gpu = std::make_unique<ResidentDraw::Resources>();
             gpu->init(dev_, vk_->gpu(), vk_->queue_family(), resident_->verify);

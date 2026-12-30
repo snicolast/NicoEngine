@@ -281,7 +281,67 @@ static int changed_path(bool triples, bool indexed) {
     return 0;
 }
 
+// Page hits, page misses, sparse fallback, malformed keys and transitions
+// must all retain the same corners, including the resident triangle links.
+static int check_face_pages() {
+    const char* option = "NICO_R3D_FACE_PAGES";
+    CHECK(setting("", "NICO_R3D_MOTION_TRIANGLES"));
+    CHECK(setting("", "NICO_R3D_LINK_TRIPLES"));
+    CHECK(setting("", "NICO_R3D_FAST_LINKS"));
+    for (bool batch : {false, true}) {
+        CHECK(setting("0", option));
+        model3_motion::VertexMotion ordinary;
+        CHECK(setting("1", option));
+        model3_motion::VertexMotion paged;
+        for (auto m : {&ordinary, &paged}) {
+            m->prefer_triangle_index();
+            if (batch) m->prefer_batch_triangles();
+            m->prefer_fast_links();
+            m->keep_links = true;
+        }
+        for (unsigned frame = 1; frame < 22; ++frame) {
+            Scene scene;
+            std::vector<uint64_t> keys, backs;
+            auto tri = [&](uint64_t key, bool hidden, float x) {
+                for (unsigned c = 0; c < 3; ++c) {
+                    (hidden ? backs : keys).push_back(key + c);
+                    (hidden ? scene.backs : scene.vertices).push_back(Vertex{{x, float(c), -400}});
+                }
+            };
+            for (unsigned i = 0; i < 256; ++i) {
+                uint32_t hi = frame % 7 == 0 ? i : (i < 128 ? 0u : ~0u);
+                const uint64_t key = (uint64_t(hi) << 32) | ((i & 1) << 31) | (i << 3);
+                bool hidden = (i + frame) % 4 == 1;
+                if ((frame + i) % 13 == 0) continue;
+                tri(key, hidden, float(frame));
+                if ((frame + i) % 3) tri(key + 3, hidden, 5.f + frame);
+                if (i % 5 == 0) tri(key, !hidden, 30.f);
+            }
+            tri(~uint64_t(7), false, 4.f);
+            tri(~uint64_t(7) + 3, false, 6.f);
+            if (frame == 5) keys[12] ^= 1;
+            if (frame == 13) keys.pop_back();
+            if (frame == 16) { scene = {}; keys.clear(); backs.clear(); }
+            Scene reference = scene;
+            ordinary.rigid.begin_frame(frame, true);
+            paged.rigid.begin_frame(frame, true);
+            auto a = ordinary.link_vertices(reference, Instances{}, keys, backs, world);
+            auto b = paged.link_vertices(scene, Instances{}, keys, backs, world);
+            CHECK(a.total == b.total && a.visible == b.visible);
+            CHECK(ordinary.indexed_triangles() == paged.indexed_triangles());
+            CHECK(ordinary.links == paged.links);
+            for (size_t i = 0; i < scene.vertices.size(); ++i)
+                CHECK(!std::memcmp(reference.vertices[i].prev, scene.vertices[i].prev, sizeof(Vertex::prev)));
+            for (size_t i = 0; i < scene.backs.size(); ++i)
+                CHECK(!std::memcmp(reference.backs[i].prev, scene.backs[i].prev, sizeof(Vertex::prev)));
+        }
+    }
+    CHECK(setting("", option));
+    return 0;
+}
+
 int main() {
+    CHECK(!check_face_pages());
     CHECK(!check_mesh_links());
     const char* key = "NICO_R3D_FAST_LINKS";
     CHECK(setting("", key));

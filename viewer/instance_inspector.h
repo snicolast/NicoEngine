@@ -18,6 +18,7 @@ struct InstanceInspector {
     char search[32]{};
     int tab = 0;
     bool reveal = false;
+    float yaw = -0.55f, pitch = 0.32f;
 
     // A weak reference to the last observation. A retained placement is not
     // itself proof that its geometry was uploaded or that its bank is current.

@@ -697,6 +697,10 @@ if(NICO_TESTS)
     add_executable(instance_inspector_test tests/instance_inspector_test.cpp)
     target_include_directories(instance_inspector_test PRIVATE frame api ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME instance_inspector COMMAND instance_inspector_test)
+
+    add_executable(scenery_test tests/scenery_test.cpp)
+    target_include_directories(scenery_test PRIVATE frame api ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME scenery COMMAND scenery_test)
     # Real3D local meshes and instance lists, with synthetic memory and no image I/O.
     set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
     add_executable(model3_mesh_test tests/model3_mesh_test.cpp ${scene_kit}/r3d_mesh.cpp

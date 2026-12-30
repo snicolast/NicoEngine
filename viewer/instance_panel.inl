@@ -2,10 +2,53 @@
 // This file is included only by viewer_main.cpp.
 #include "../render/shadow_history.h"
 
+// Separate wireframe of one object. It may be off camera or no longer in
+// the game's draw list. Use its scaled axes, leaving out the translation.
+static void draw_mesh_preview(const nico::Scenery::Object& object, float& yaw, float& pitch, ImU32 colour) {
+    const ImVec2 size{(std::max)(1.f, ImGui::GetContentRegionAvail().x), ui::em(8)};
+    ImGui::InvisibleButton("##orbit", size);
+    if (!ImGui::IsItemVisible()) return;
+    if (ImGui::IsItemActive()) {
+        const auto delta = ImGui::GetIO().MouseDelta;
+        yaw += delta.x * 0.012f;
+        pitch = std::clamp(pitch + delta.y * 0.012f, -1.57f, 1.57f);
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        if (ImGui::IsMouseDoubleClicked(0)) yaw = -0.55f, pitch = 0.32f;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("Drag to rotate. Double-click to reset.\nLocal faces from the last observation, without materials.");
+    }
+
+    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    auto* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_FrameBg), ui::em(0.2f));
+    const auto* m = object.world;
+    auto axis = [&](const float* p, int k) {
+        return double(m[k])*p[0] + double(m[3+k])*p[1] + double(m[6+k])*p[2];
+    };
+    const auto box = object.bounds();
+    const double diameter = 2 * std::hypot(box.half[0], box.half[1], box.half[2]);
+    if (!(diameter > 0)) return;
+    const double scale = 0.94 * (std::min)(size.x, size.y) / diameter;
+    const double cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+    object.mesh->for_each_polygon([&](const NicoMeshCorner* p, int n) {
+        ImVec2 points[4];
+        for (int i = 0; i < n; ++i) {
+            auto at = [&](int k) { return axis(p[i].pos, k) - (box.centre[k] - m[9+k]); };
+            const double x = at(0), y = at(1), z = at(2);
+            points[i] = {(a.x+b.x)*0.5f + float(scale * (cy*x + sy*z)),
+                         (a.y+b.y)*0.5f - float(scale * (cp*y - sp*(cy*z - sy*x)))};
+        }
+        list->AddPolyline(points, n, colour, ImDrawFlags_Closed, 1.f);
+    });
+}
+
 void Viewer::toggle_inspection() {
     if (inspect_.active) {
         const bool resume = inspect_.resume;
         inspect_ = {};
+        if (viewer::PROGRAM.player) scenery_.clear();
         renderer_.mute_instances({});
         if (session_.started() && session_.playing() != resume) play();
         front_let_go_ = true;
@@ -14,6 +57,7 @@ void Viewer::toggle_inspection() {
         inspect_.active = true;
         hold_game();
         pace_.stop();
+        if (viewer::PROGRAM.player) scenery_.update(base_);
         inspect_.sync(base_);
         if (opt_.selected >= 0) inspect_.pick(base_, opt_.selected);
     }
@@ -70,6 +114,7 @@ void Viewer::draw_instances() {
         }
         ImGui::Separator();
         const auto* e = state.current(base_);
+        const auto* object = e && state.world == scenery_.world() ? scenery_.find(e->id) : nullptr;
         const auto* m = state.index >= 0 && size_t(state.index) < base_.models.size() ? &base_.models[state.index] : nullptr;
         if (e || m) {
             if (e) ImGui::TextColored(accent, "#%llu", num(e->id));
@@ -83,7 +128,14 @@ void Viewer::draw_instances() {
                 ImGui::Text("XYZ   %.1f   %.1f   %.1f m", ids->position(*e, 0) / scale,
                             ids->position(*e, 1) / scale, ids->position(*e, 2) / scale);
             }
-            const auto& b = state.backing;
+            auto b = state.backing;
+            if (e && !m) {
+                b = {};
+                if (object) {
+                    const auto& mesh = *object->mesh;
+                    b = {mesh.bank, mesh.end(), object->submitted, object->submitted};
+                }
+            }
             if (b.triangles) {
                 const bool resident = b.resident(gpu.uploaded_prefix(b.bank.lock()));
                 ImGui::Text("GPU   %s   %u/%u tris", resident ? (b.linked == b.triangles ? "Resident" : "Partial") : b.linked ? "Unverified" : "Unlinked",
@@ -120,6 +172,14 @@ void Viewer::draw_instances() {
                 if (ImGui::Checkbox("Highlight", &state.highlight)) scene_dirty_ = true;
                 ImGui::SameLine();
                 if (ImGui::Button("Clear")) state.clear_selection(), scene_dirty_ = true;
+                if (object && state.id) {
+                    if (object->ambiguous) ImGui::TextWrapped("Untracked copy present. Showing the last known mesh.");
+                    if (ImGui::TreeNodeEx("##mesh", ImGuiTreeNodeFlags_DefaultOpen, "Mesh   %u unique tris",
+                                          object->mesh->triangles)) {
+                        draw_mesh_preview(*object, state.yaw, state.pitch, ImGui::GetColorU32(accent));
+                        ImGui::TreePop();
+                    }
+                }
             }
         } else if (state.lost) ImGui::TextWrapped("Selection expired or world changed.");
         else if (!live) ImGui::TextWrapped("Click a model in the picture or choose an instance below. Ctrl+click clears the selection.");
@@ -133,7 +193,7 @@ void Viewer::draw_instances() {
             ImGui::Separator();
             if (state.reveal) state.tab = 0, state.search[0] = 0;
             ImGui::SetNextItemWidth(-1);
-            ImGui::Combo("##show", &state.tab, "All instances\0In scene\0Retained\0Sun history candidates\0Hidden\0GPU resident in scene\0");
+            ImGui::Combo("##show", &state.tab, "All instances\0In scene\0Retained\0Sun history candidates\0Hidden\0GPU resident in scene\0Retained with mesh\0");
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint("##filter", "Instance # or mesh (hex)", state.search, sizeof(state.search));
             auto row = [](const NicoSceneryInstance& item, bool hidden, char (&label)[80]) {
@@ -150,7 +210,8 @@ void Viewer::draw_instances() {
                     const bool retained = item.model_index == nico::NO_INDEX;
                     if ((state.tab == 1 && retained) || (state.tab == 2 && !retained) ||
                         (state.tab == 3 && (!sun || sun->decision(item.id).reason != Reason::Candidate)) ||
-                        (state.tab == 4 && !state.muted(item.id))) continue;
+                        (state.tab == 4 && !state.muted(item.id)) ||
+                        (state.tab == 6 && (!retained || !scenery_.find(item.id)))) continue;
                     if (state.tab == 5) {
                         if (retained || !prefix) continue;
                         const auto mesh = state.mesh_of(base_, item.model_index);

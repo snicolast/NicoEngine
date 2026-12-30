@@ -117,7 +117,7 @@ continuing to draw the original frame.
 A Model 3 game on the kit's live adapter sends its placements when it asks
 for them with `b.prefer_placements()` in `game::setup_builder`. Without that,
 set `NICO_R3D_INSTANCES=1` before starting. `0` turns them off in any game.
-Press F8 during play or use Inspect geometry in the editor. Click a model
+Press F8 in a debug player or use Inspect geometry in the editor. Click a model
 or filter the list by instance number or hexadecimal mesh address. H toggles
 one placement and R restores all. Ctrl+click clears the selection. Shift+F8
 alternates between following the placement while playing and holding the
@@ -126,17 +126,43 @@ model can only be selected and hidden for the current hold. Nothing is saved
 to a Mod.
 
 - In scene means the game submitted a model. It may be occluded. Retained
-  means only the placement remains in the catalogue.
+  means the placement has no current draw. A retained object can still
+  have a last observed mesh.
 - With resident meshes (`NICO_R3D_RESIDENT`, below), GPU compares the last
   observed triangle links with the uploaded prefix of that exact mesh bank. A full match is Resident.
   Unobserved meshes have no GPU status. The GPU filter lists fully linked
   current instances only.
+- In a held frame, expand Mesh and drag to rotate the wireframe. Double-click
+  to reset it. The Retained with mesh filter lists absent copies that can be
+  inspected. An untracked copy of the same model makes the current location
+  uncertain. The preview always uses the last verified geometry.
 - With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
   retained triangles qualify. Value `1` also submits them. No game asks for
   it: a retained caster can outlive the model it came from. The panel names the
   last recorded frame and the passes that consumed history. The picture may
   already be on the next frame. The counts describe eligibility for that
   pass and cannot tell whether a particular pixel was shaded.
+
+### Scenery geometry in the host
+
+`frame/scenery.h` joins placements to the resident bank from the original
+frame, before camera changes, edits or sorting. NicoEngine follows live
+frames from the start. A debug player collects only while inspecting.
+An object already absent when inspection starts needs to return once.
+
+The object key is (world, id). Each copy has its own transform. The exact
+view matrix exists only for a submitted copy. The world matrix composes
+the stable anchor with the frame's display transform, so it can be used
+for bounds and inspection between draws. It is an estimate. The game
+remains authoritative for drawing, visibility, materials and shadows.
+
+The mesh references the bank's immutable corners. It records observed
+polygons, including back faces supplied by the game. Repeated passes
+and flipped normals share the same geometry. GPU status counts submitted
+triangles, while the preview counts each triangle once. Literal triangles,
+mixed poses and incomplete links rule out a mesh for that observation.
+A missing newer observation, an expired placement, a rewind, a different
+world or a replaced bank invalidates the corresponding geometry.
 
 ## Version 22 adds optional mesh data
 

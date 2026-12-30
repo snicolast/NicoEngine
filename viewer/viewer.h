@@ -38,6 +38,7 @@
 #include "experience.h"
 #include "free_view.h"
 #include "instance_inspector.h"
+#include "scenery.h"
 #include "frontend.h"
 #include "gizmo.h"
 #include "imgui.h"
@@ -258,6 +259,7 @@ private:
     void set_title();
     void refresh();
     viewer::InstanceInspector inspect_;
+    nico::Scenery scenery_;
     void toggle_inspection();
     void follow_inspection();
     void draw_instances();

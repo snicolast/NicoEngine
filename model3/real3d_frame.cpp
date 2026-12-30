@@ -1,6 +1,5 @@
 #include "real3d_frame.h"
 
-#include "builder_option.h"
 #include "free_view.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
@@ -166,6 +165,15 @@ void glows_of(const S&, std::vector<nico::Frame::Glow>& out, long) {
 class Materials {
 public:
     explicit Materials(std::vector<Material>& list) : list_(list) {}
+    uint32_t of(const R3DVertex& x) {
+        // Only the flag translation is shared. Even within one face the
+        // game can mark corners differently. Zero flags map to zero.
+        if (x.flags != flags_) {
+            flags_ = x.flags;
+            mapped_ = face_flags(flags_);
+        }
+        return of(material_of(x, mapped_));
+    }
     uint32_t of(const Material& m) {
         // (a polygon's vertices come one after the other: mostly the one before)
         if (last_ != nico::NO_INDEX && list_[last_] == m) return last_;
@@ -189,6 +197,7 @@ private:
     std::vector<Material>& list_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> index_;
     uint32_t last_ = nico::NO_INDEX;
+    uint32_t flags_ = 0, mapped_ = 0;
 };
 
 // The shadows a game draws as a part of its models (model_shadows.h), for one
@@ -263,7 +272,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         if (!backs.direct) std::fill(changed->begin() + drawn / 3, changed->end(), 1);
     }
     Materials materials(out.materials);
-    auto take = [&](const std::vector<R3DVertex>& list, uint32_t at, auto material) {
+    auto take = [&](const std::vector<R3DVertex>& list, uint32_t at) {
         for (size_t i = 0; i < list.size(); i++) {
             const R3DVertex& x = list[i];
             nico::Vertex& v = out.vertices[at + i];
@@ -273,29 +282,12 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
             memcpy(v.uv, x.uv, sizeof(v.uv));
             v.color = x.color;
             v.shade = x.shade;
-            v.material = material(x);
+            v.material = materials.of(x);
             v.source = at + uint32_t(i);
         }
     };
-    static const model3::BuilderOption reuse("NICO_R3D_FACE_MATERIAL");
-    if (reuse.enabled()) {
-        // Only the flag translation is common. Ask the game about each
-        // corner, including corners within one face. Zero flags map to zero.
-        uint32_t flags = 0, mapped = 0;
-        auto run = [&](const R3DVertex& x) {
-            if (x.flags != flags) {
-                flags = x.flags;
-                mapped = face_flags(flags);
-            }
-            return materials.of(material_of(x, mapped));
-        };
-        take(scene.vertices, 0, run);
-        take(hidden, drawn, run);
-    } else {
-        auto each = [&](const R3DVertex& x) { return materials.of(material_of(x, face_flags(x.flags))); };
-        take(scene.vertices, 0, each);
-        take(hidden, drawn, each);
-    }
+    take(scene.vertices, 0);
+    take(hidden, drawn);
     mark_model_shadows(scene, instances, materials, out, 0);
 
     // What goes out with a side of a wider picture, in a view that takes the

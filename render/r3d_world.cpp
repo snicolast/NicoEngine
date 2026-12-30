@@ -418,8 +418,21 @@ void R3DRenderer::record_world(const Frame& f) {
             auto deferred = [&](const R3DViewport& v) {
                 return !ao_with_world_ && split && world_here && !in_space && v.with_world;
             };
+            // The smoke and the explosions of a view beside the world go in
+            // after the occlusion too: it took each of their solid texels for
+            // a thing of its own, and their middle came out full of black dots
+            auto has_effects = [&](const R3DViewport& v) {
+                const size_t end = std::min<size_t>(size_t(v.trans_first) + v.trans_count, scene_->vertices.size());
+                for (size_t a = v.trans_first; a < end; a += 3)   // (they are in both lists: this one draws their see-through texels)
+                    if (r3d_beside_effect(scene_->vertices[a].flags)) return true;
+                return false;
+            };
+            uint64_t effects_after = 0;   // a bit for each of these views
             bool any_deferred = false;
-            for (size_t k = i; k < j; k++) any_deferred |= deferred(vps[k]);
+            for (size_t k = i; k < j; k++) {
+                any_deferred |= deferred(vps[k]);
+                if (ao_on && world_here && k - i < 64 && vps[k].with_world && !deferred(vps[k]) && has_effects(vps[k])) effects_after |= 1ull << (k - i);
+            }
             // Steps: opaque, the occlusion (then the opaque surfaces deferred), translucent
             for (int step = 0; step < 3; step++) {
                 int pass = step == 2 ? 1 : 0;
@@ -450,11 +463,12 @@ void R3DRenderer::record_world(const Frame& f) {
                     vkCmdBindVertexBuffers(cmd, 0, 1, &f.vertex_buffer, &zero);
                     bind_r3d_sets(cmd, r3d_aux_set_, f.rigid_set);   // now with the world depth
                 }
-                if (step == 1 && !any_deferred) continue;
+                if (step == 1 && !any_deferred && !effects_after) continue;
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? opaque_pipe : translucent_pipe);
                 for (size_t k = i; k < j; k++) {
                     const R3DViewport& v = vps[k];
-                    if (step < 2 && (step == 1) != deferred(v)) continue;
+                    const bool after = step < 2 && k - i < 64 && (effects_after >> (k - i) & 1);
+                    if (step < 2 && !after && (step == 1) != deferred(v)) continue;
                     if (v.stars && space_backdrop_) continue;   // the renderer's own space instead (compose.frag)
                     uint32_t count = pass == 0 ? v.opaque_count : v.trans_count;
                     const bool rain_here = pass == 1 && v.world && !rain_vertices_.empty();
@@ -497,7 +511,7 @@ void R3DRenderer::record_world(const Frame& f) {
                     pc.params[2] = v.fog_start;
                     pc.params[3] = before;
                     pc.quality[0] = pass == 0 ? float(samples_) + alpha_seed : -float(samples_);
-                    pc.quality[1] = aniso_;
+                    pc.quality[1] = !after ? aniso_ : step == 0 ? -1.0f - aniso_ : -1001.0f - aniso_;   // (r3d.vert's never_drawn)
                     // DLSS upscaling (and dynamic resolution): textures as sharp as the picture shown needs
                     pc.quality[2] = float(out_w) / float(std::max(f.up_w, 1u));
                     pc.quality[3] = interp_;

@@ -372,7 +372,8 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
     uint fmt = (tex >> 28) & 15u;
     vec2 st = uv * vec2(size);
     vec4 sum;
-    float max_aniso = vp.quality.y;
+    // (below 0: a pass that leaves something out, r3d.vert's never_drawn)
+    float max_aniso = vp.quality.y >= 0.0 ? vp.quality.y : vp.quality.y > -1000.0 ? -1.0 - vp.quality.y : -1001.0 - vp.quality.y;
     if (max_aniso < 1.0) {
         sum = bilinear(base, size, st, 0, fmt);   // original look: base level only
     } else {

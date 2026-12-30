@@ -1,5 +1,6 @@
-// Upload RGBA textures on the next draw. Both presenters wait for the
-// previous frame's fence before recording, with one frame in flight.
+// Upload RGBA textures on the next draw. Whoever draws has waited for every
+// frame before it when there is something to upload (pending(): a set in use
+// may be written, an image in use replaced).
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -50,9 +51,13 @@ public:
         return true;
     }
 
-    // Once per draw, after the previous fence and before using the sets.
-    void flush(VkDevice dev, VkCommandBuffer cmd) {
-        retire(dev);
+    bool pending() const { return !pending_.empty(); }
+
+    // Once per draw, before using the sets. What an earlier draw copied from
+    // or took the place of goes once that draw is done: at the next one, or
+    // with several frames in flight as many draws later.
+    void flush(VkDevice dev, VkCommandBuffer cmd, int in_flight = 1) {
+        if (!pending_.empty() || ++draws_ >= in_flight) retire(dev);
         if (pending_.empty()) return;
         record(cmd);
         bind(dev);
@@ -83,6 +88,7 @@ private:
     };
     static constexpr std::size_t batch_bytes = 64u << 20;
     std::size_t bytes_ = 0;
+    int draws_ = 0;   // since the last upload
     std::vector<Upload> pending_;
     std::vector<RenderImage> retained_, spent_;
     std::vector<MappedBuffer> staging_;
@@ -150,6 +156,7 @@ private:
         }
         pending_.clear();
         bytes_ = 0;
+        draws_ = 0;
     }
 
     void retire(VkDevice dev) {

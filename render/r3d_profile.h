@@ -53,27 +53,30 @@ class RenderProfile {
         return csv ? &csv : nullptr;
     }
     Csv* csv_ = output();
-    Image image_;
+    static constexpr int slots = 2;   // the images the GPU may have on its hands (VkPresenter::set_in_flight)
+    Image images_[slots];
+    bool pending_[slots] = {};
     uint64_t start_ = 0;
-    bool pending_ = false;
+    int slot_ = 0;                    // the one being recorded
 public:
     unsigned timestamp_bits = 0;
     bool enabled() const { return csv_ != nullptr; }
-    Image* begin(uint64_t frame, uint64_t serial, uint32_t width, uint32_t height) {
+    Image* begin(int slot, uint64_t frame, uint64_t serial, uint32_t width, uint32_t height) {
         if (!csv_) return nullptr;
-        image_ = {frame, serial, width, height};
+        slot_ = slot;
+        images_[slot] = {frame, serial, width, height};
         start_ = now();
-        return &image_;
+        return &images_[slot];
     }
     void end() {
         if (!csv_) return;
-        image_.record_ns = now() - start_;
-        pending_ = true;
+        images_[slot_].record_ns = now() - start_;
+        pending_[slot_] = true;
     }
-    // Only the next record (or shutdown) can resolve the GPU timestamps.
-    void resolve(const GpuTimes& times = {}) {
-        if (pending_) image_.write(*csv_, times);
-        pending_ = false;
+    // Only the slot's next record (or shutdown) can resolve the GPU timestamps.
+    void resolve(int slot, const GpuTimes& times = {}) {
+        if (pending_[slot]) images_[slot].write(*csv_, times);
+        pending_[slot] = false;
     }
 };
 

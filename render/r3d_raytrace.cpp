@@ -9,6 +9,8 @@
 #include <cstring>
 #include "switches.h"
 
+static constexpr VkBufferUsageFlags BUILD_INPUT = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+
 bool R3DRayTracer::create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
@@ -53,6 +55,21 @@ void R3DRayTracer::destroy_buffer(Buffer& b) {
     b = Buffer{};
 }
 
+// The one of `each` this image may write. Without room for a second one, the
+// only one there is, once no image reads it (from then on every image waits)
+// (none at all: mapped stays null)
+R3DRayTracer::Buffer& R3DRayTracer::writable(Buffer (&each)[IN_FLIGHT], VkDeviceSize size, VkBufferUsageFlags usage) {
+    if (one_only_) vk_->wait_others();
+    Buffer& mine = each[vk_->slot()];
+    if (mine.mapped || create_buffer(mine, size, usage, true)) return mine;
+    destroy_buffer(mine);
+    one_only_ = true;
+    vk_->wait_others();
+    for (Buffer& b : each)
+        if (b.mapped) return b;
+    return mine;
+}
+
 // A bottom level: its solid triangles, then its cut-outs right after them in
 // the position buffer
 void R3DRayTracer::build_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
@@ -67,7 +84,7 @@ void R3DRayTracer::build_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
         t.indexType = VK_INDEX_TYPE_NONE_KHR;
         uint32_t count = i == 0 ? level.solid : level.cut;
         t.maxVertex = std::max(count * 3, 1u) - 1;
-        t.vertexData.deviceAddress = positions_.address + VkDeviceSize(level.first + (i == 0 ? 0 : level.solid)) * 36;
+        t.vertexData.deviceAddress = positions_at_ + VkDeviceSize(level.first + (i == 0 ? 0 : level.solid)) * 36;
     }
     geo[0].flags = VK_GEOMETRY_OPAQUE_BIT_KHR;   // a hit is a hit
     // the shader looks at the texture first, once per triangle (the sun's rays
@@ -98,12 +115,15 @@ bool R3DRayTracer::reserve(uint32_t triangles) {
         l.blas = VK_NULL_HANDLE;
         destroy_buffer(l.storage);
     }
-    for (Buffer* b : {&positions_, &cutouts_, &scratch_}) destroy_buffer(*b);
+    for (Buffer* b : {&cutouts_, &scratch_}) destroy_buffer(*b);
+    for (Buffer& b : positions_) destroy_buffer(b);
+    for (Buffer& b : cutouts_new_) destroy_buffer(b);
     capacity_ = 0;
-    if (!create_buffer(positions_, VkDeviceSize(cap) * 36,
-                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true) ||
-        !create_buffer(cutouts_, HEADER + VkDeviceSize(cap) * sizeof(Cutout), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true))
+    if (!create_buffer(positions_[vk_->slot()], VkDeviceSize(cap) * 36, BUILD_INPUT, true) ||
+        !create_buffer(cutouts_, HEADER + VkDeviceSize(cap) * sizeof(Cutout),
+                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true))
         return false;
+    positions_at_ = positions_[vk_->slot()].address;
     // Each level sized for all of them (either may hold most of the world)
     Level sizing;
     sizing.solid = sizing.cut = cap;
@@ -184,20 +204,17 @@ bool R3DRayTracer::init(VkPresenter& vk) {
     props.pNext = &asp;
     vkGetPhysicalDeviceProperties2(vk.gpu(), &props);
     scratch_align_ = std::max<VkDeviceSize>(asp.minAccelerationStructureScratchOffsetAlignment, 1);
-    if (!create_buffer(instances_, (level_count_ + 1) * sizeof(VkAccelerationStructureInstanceKHR),
-                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true) ||
-        !reserve(0)) {
+    if (!create_buffer(instances_[vk.slot()], sizeof(inst_), BUILD_INPUT, true) || !reserve(0)) {
         fprintf(stderr, "[raytrace] could not create the acceleration structures\n");
         shutdown();
         return false;
     }
     // Built once empty, so the shaders always see a valid structure
-    VkAccelerationStructureInstanceKHR inst[max_levels] = {};
     for (uint32_t i = 0; i < level_count_; i++) {
-        inst[i].mask = masks[i];
-        inst[i].accelerationStructureReference = levels_[i].address;
+        inst_[i] = {};
+        inst_[i].mask = masks[i];
+        inst_[i].accelerationStructureReference = levels_[i].address;
     }
-    memcpy(instances_.mapped, inst, level_count_*sizeof(inst[0]));
     vk.run_once([&](VkCommandBuffer cmd) { record(cmd); });
     printf("[raytrace] what the rays read is in %s memory\n", cutouts_.local ? "the GPU's own" : "system");
     return true;
@@ -214,7 +231,10 @@ void R3DRayTracer::shutdown() {
     if (tlas_) vkDestroyAccelerationStructureKHR(dev_, tlas_, nullptr);
     tlas_ = VK_NULL_HANDLE;
     drop_fixed();
-    for (Buffer* b : {&positions_, &cutouts_, &tlas_buffer_, &scratch_, &instances_}) destroy_buffer(*b);
+    for (Buffer* b : {&cutouts_, &tlas_buffer_, &scratch_}) destroy_buffer(*b);
+    for (auto* each : {&positions_, &instances_, &cutouts_new_})
+        for (Buffer& b : *each) destroy_buffer(b);
+    cutouts_from_ = VK_NULL_HANDLE;
     capacity_ = 0;
     dev_ = VK_NULL_HANDLE;
 }
@@ -334,7 +354,9 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         // card's memory, written fast and read back very slowly, and
         // widening or turning a triangle reads it. Placed in the buffer
         // itself, a refit took a tenth of a second)
-        float* pos = static_cast<float*>(positions_.mapped);
+        const Buffer& moved = writable(positions_, VkDeviceSize(capacity_) * 36, BUILD_INPUT);
+        positions_at_ = moved.address;
+        float* pos = static_cast<float*>(moved.mapped);
         float p[9];
         for (const Level& l : levels_) {
             for (uint32_t j = 0; j < l.solid; j++) {
@@ -484,11 +506,19 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         key_.serial = ~0ull;   // (tried again at the next image)
         return;
     }
-    float* pos = static_cast<float*>(positions_.mapped);
-    uint32_t* header = static_cast<uint32_t*>(cutouts_.mapped);
-    Cutout* cut = reinterpret_cast<Cutout*>(static_cast<uint8_t*>(cutouts_.mapped) + HEADER);
+    const Buffer& placed = writable(positions_, VkDeviceSize(capacity_) * 36, BUILD_INPUT);
+    positions_at_ = placed.address;
+    float* pos = static_cast<float*>(placed.mapped);
+    const Buffer* list = &cutouts_;
+    cutouts_from_ = VK_NULL_HANDLE;
+    if (vk_->in_flight() > 1)
+        if (const Buffer& b = writable(cutouts_new_, cutouts_.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT); b.mapped) {
+            list = &b;
+            cutouts_from_ = b.buffer;
+        }
+    uint32_t* header = static_cast<uint32_t*>(list->mapped);
+    Cutout* cut = reinterpret_cast<Cutout*>(static_cast<uint8_t*>(list->mapped) + HEADER);
     uint32_t first = 0;
-    VkAccelerationStructureInstanceKHR inst[max_levels] = {};
     for (uint32_t i = 0; i < level_count_; i++) {
         Level& l = levels_[i];
         l.solid = uint32_t(l.solid_pos.size() / 9);
@@ -504,15 +534,17 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             memcpy(cut + first + l.solid, l.cut_data.data(), l.cut * sizeof(Cutout));
         }
         // The world as it is: no transform; the custom index finds the level's triangles
-        inst[i].transform.matrix[0][0] = inst[i].transform.matrix[1][1] = inst[i].transform.matrix[2][2] = 1.0f;
-        inst[i].instanceCustomIndex = first;
-        inst[i].mask = masks[i];
-        inst[i].flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-        inst[i].accelerationStructureReference = l.address;
+        VkAccelerationStructureInstanceKHR& inst = inst_[i];
+        inst = {};
+        inst.transform.matrix[0][0] = inst.transform.matrix[1][1] = inst.transform.matrix[2][2] = 1.0f;
+        inst.instanceCustomIndex = first;
+        inst.mask = masks[i];
+        inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        inst.accelerationStructureReference = l.address;
         first += l.solid + l.cut;
     }
-    memcpy(instances_.mapped, inst, level_count_*sizeof(inst[0]));
-    upload_bytes_ = size_t(first) * (9 * sizeof(float) + sizeof(Cutout)) + level_count_ * sizeof(uint32_t) + level_count_*sizeof(inst[0]);
+    cutouts_bytes_ = HEADER + VkDeviceSize(first) * sizeof(Cutout);
+    upload_bytes_ = size_t(first) * (9 * sizeof(float) + sizeof(Cutout)) + level_count_ * sizeof(uint32_t) + level_count_ * sizeof(inst_[0]);
 }
 
 void R3DRayTracer::fixed_info(VkAccelerationStructureBuildGeometryInfoKHR& info,
@@ -585,13 +617,13 @@ void R3DRayTracer::set_fixed(const std::shared_ptr<const std::vector<float>>& tr
         fixed_build_ = true;
     }
     if (!fixed_blas_) return;
-    VkAccelerationStructureInstanceKHR inst{};
+    VkAccelerationStructureInstanceKHR& inst = inst_[level_count_];
+    inst = {};
     for (int r = 0; r < 3; r++)
         for (int c = 0; c < 4; c++) inst.transform.matrix[r][c] = m[r * 4 + c];
     inst.mask = RT_FIXED;
     inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     inst.accelerationStructureReference = fixed_address_;
-    memcpy(static_cast<VkAccelerationStructureInstanceKHR*>(instances_.mapped) + level_count_, &inst, sizeof(inst));
     upload_bytes_ += sizeof(inst);
     fixed_on_ = true;
 }
@@ -602,6 +634,16 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
     if (!levels && !fixed_on_ && !fixed_in_tlas_) return;
     const bool refit = todo_ == Todo::Refit && built_ && built_generation_ == generation_;
     todo_ = Todo::Nothing;
+    if (cutouts_from_) {
+        const VkBufferCopy all{0, 0, cutouts_bytes_};
+        vkCmdCopyBuffer(cmd, cutouts_from_, cutouts_.buffer, 1, &all);
+        cutouts_from_ = VK_NULL_HANDLE;
+        VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
+    }
     VkDeviceAddress scratch = (scratch_.address + scratch_align_ - 1) / scratch_align_ * scratch_align_;
     if (fixed_on_ && fixed_build_) {   // the fixed casters' own structure, once
         VkAccelerationStructureBuildGeometryInfoKHR info;
@@ -645,7 +687,9 @@ void R3DRayTracer::record(VkCommandBuffer cmd) {
     VkAccelerationStructureGeometryKHR tgeo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
     tgeo.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
     tgeo.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-    tgeo.geometry.instances.data.deviceAddress = instances_.address;
+    const Buffer& instances = writable(instances_, sizeof(inst_), BUILD_INPUT);
+    memcpy(instances.mapped, inst_, (level_count_ + 1) * sizeof(inst_[0]));
+    tgeo.geometry.instances.data.deviceAddress = instances.address;
     VkAccelerationStructureBuildGeometryInfoKHR tinfo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
     tinfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
     tinfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;

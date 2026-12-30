@@ -123,14 +123,14 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_image(texture_ram_, 2048, 2048, VK_FORMAT_R16_UINT, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
     if (!create_image(back_, BACK_W, SCREEN_H, VK_FORMAT_B8G8R8A8_UNORM, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
     if (!create_image(front_, SCREEN_W, SCREEN_H, VK_FORMAT_B8G8R8A8_UNORM, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
-    if (!create_buffer(texture_staging_, 2048 * 2048 * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return false;
+    if (!create_buffer(texture_staging_.now(), 2048 * 2048 * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return false;
     if (!create_image(text_cells_, TEXT_ROW_TEXELS, TEXT_ROWS, VK_FORMAT_B8G8R8A8_UNORM,
                       sampled, VK_IMAGE_ASPECT_COLOR_BIT))
         return false;
     if (!create_image(sky_coords_, SKY_COORDS_W, SKY_COORDS_H, VK_FORMAT_B8G8R8A8_UNORM, sampled,
                       VK_IMAGE_ASPECT_COLOR_BIT))
         return false;
-    if (!create_buffer(layer_staging_, (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
+    if (!create_buffer(layer_staging_.now(), (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
         return false;
     // A new panorama needs a full draw even when the clouds are fixed.
@@ -141,9 +141,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     // What the GPU reads every image (the vertices, several times a frame)
     // goes to its own memory when there is some the host can write
     // (NICO_VERTICES_SYSTEM_MEMORY: the system's, to compare)
-    vertex_upload_.invalidate();
-    if (!create_buffer(vertices_, 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu())) return false;
-    if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true))
+    for (R3DVertexUpload& u : vertex_upload_) u.invalidate();
+    if (!create_buffer(vertices_[0], 8u << 20, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices_in_gpu())) return false;
+    if (!create_buffer(atmosphere_uniform_, sizeof(AtmosphereUniform),
+                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true))
         return false;
     memset(atmosphere_uniform_.mapped, 0, sizeof(AtmosphereUniform));
     {   // (and how much of the GPU's memory the CPU can write: 256 MB without resizable BAR)
@@ -155,7 +156,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
             if ((mp.memoryTypes[i].propertyFlags & writable) == writable)
                 bar = std::max(bar, mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size);
         printf("[vulkan] vertices in %s memory (the CPU can write %llu MB of the GPU's)\n",
-               vertices_.device_local ? "the GPU's own" : "system", (unsigned long long)(bar >> 20));
+               vertices_[0].device_local ? "the GPU's own" : "system", (unsigned long long)(bar >> 20));
     }
 
     shadow_quality_ = nico::shadow_map_default(nico::env("NICO_SHADOW_MAP_SIZE"));

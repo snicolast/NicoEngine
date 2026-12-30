@@ -109,5 +109,32 @@ int main() {
     b.destroy(nullptr);
     b.destroy(nullptr);
     CHECK(empty());
+
+    // The staging ring: a frame that took the buffer moves what comes next
+    // to another one, one more than the frames in flight.
+    waits = 0;
+    nico::StagingRing<3> ring;
+    CHECK(ring.now().create(nullptr, nullptr, 64, VK_BUFFER_USAGE_TRANSFER_SRC_BIT));
+    const VkBuffer first = ring.now().buffer;
+    auto open = [&](int in_flight, bool took = true) {
+        ring.taken = took;
+        const VkBuffer b = ring.open(nullptr, nullptr, in_flight).buffer;
+        return ring.taken ? VkBuffer(VK_NULL_HANDLE) : b;
+    };
+    CHECK(open(1, false) == first && buffers == 1);   // (nobody took it)
+    const VkBuffer second = open(1);
+    CHECK(second && second != first && buffers == 2 && ring.now().size == 64);
+    CHECK(open(1, false) == second);   // (a second write before the frame)
+    CHECK(open(1) == first && open(1) == second && buffers == 2);
+    fail_create = true;   // no room for a third: the same one, with the device idle
+    CHECK(open(2) == second && waits == 1 && buffers == 2);
+    fail_create = false;
+    const VkBuffer third = open(2);
+    CHECK(third && third != first && third != second && buffers == 3);
+    CHECK(open(2) == first && open(2) == second && open(2) == third);
+    CHECK(open(1) == second && open(1) == first);   // (all were done when it went back to one)
+    CHECK(buffers == 3 && waits == 1);
+    ring.destroy(nullptr);
+    CHECK(!buffers && !allocations && !maps && !ring.at && !ring.taken);
     return 0;
 }

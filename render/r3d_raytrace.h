@@ -168,9 +168,22 @@ private:
     VkDevice dev_ = VK_NULL_HANDLE;
     VkDeviceSize scratch_align_ = 256;
     uint32_t capacity_ = 0;   // triangles
-    Buffer positions_;        // 3 corners per triangle: per level, solid ones then the cut-outs
+    // What the CPU writes for an image is in one of two, the GPU may still be
+    // reading the other (VkPresenter::set_in_flight; one in flight: always the same)
+    static constexpr int IN_FLIGHT = VkPresenter::MAX_IN_FLIGHT;
+    Buffer positions_[IN_FLIGHT];     // 3 corners per triangle: per level, solid ones then the cut-outs
+    Buffer instances_[IN_FLIGHT];
+    VkDeviceAddress positions_at_ = 0;   // the ones written last
+    VkAccelerationStructureInstanceKHR inst_[max_levels + 1] = {};   // the levels', and the fixed casters'
     Buffer cutouts_;          // header, then a Cutout per triangle, low level first
-    Buffer tlas_buffer_, scratch_, instances_;
+    // Several in flight: written here and copied by the GPU (record) into the
+    // one the descriptors name, which an image in flight may be reading
+    Buffer cutouts_new_[IN_FLIGHT];
+    VkBuffer cutouts_from_ = VK_NULL_HANDLE;   // to be copied, so many bytes
+    VkDeviceSize cutouts_bytes_ = 0;
+    bool one_only_ = false;
+    Buffer& writable(Buffer (&each)[IN_FLIGHT], VkDeviceSize size, VkBufferUsageFlags usage);
+    Buffer tlas_buffer_, scratch_;
     VkDeviceSize tlas_scratch_offset_ = 0;
     uint32_t level_count_ = 3;
     std::vector<Level> levels_;

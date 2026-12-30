@@ -26,6 +26,10 @@ struct Program {
     // motion goes on by the screen's refreshes (refresh_clock.h)
     int present_queue = 0;
     bool refresh_clock = false;
+    // ... and, where either of those is on, whether the next picture is
+    // recorded while the graphics card still draws the one before
+    // (VkPresenter::set_in_flight)
+    bool two_in_flight = false;
 };
 
 extern const Program PROGRAM;

@@ -63,11 +63,12 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     }
     // Always timed: out/slow.log notes the slowest image of a slow second
     // (worst_gpu_frame); NICO_GPU_TIME also prints the averages
-    if (!gpu_times_) {
+    GpuTimed& timed = gpu_timed_[vk_->slot()];
+    if (!timed.marks) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
         qi.queryCount = GPU_MARKS;
-        vkCreateQueryPool(dev_, &qi, nullptr, &gpu_times_);
+        vkCreateQueryPool(dev_, &qi, nullptr, &timed.marks);
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(vk_->gpu(), &props);
         timestamp_period_ = props.limits.timestampPeriod;
@@ -80,15 +81,19 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                 profile_.timestamp_bits = queues[vk_->queue_family()].timestampValidBits;
         }
     }
-    // (the image before: its time decides the size of this one)
-    gpu_time_report(drawn_w_ ? drawn_w_ : f.full_w, drawn_h_ ? drawn_h_ : f.full_h);
+    // (the last image that is done, the one before this or with two in flight
+    // the one before that: its time decides the size of this one)
+    if (vk_->in_flight() == 1)
+        for (int i = 1; i < IN_FLIGHT; i++) gpu_time_report((vk_->slot() + i) % IN_FLIGHT);
+    gpu_time_report(vk_->slot());
+    gpu_times_ = timed.marks;
     // A fixed share also works for captures without a frame budget.
     static const float forced = nico::env("NICO_DYNRES_SCALE") ? float(atof(nico::env("NICO_DYNRES_SCALE"))) : 0.0f;
     const auto draw = resolution_.extent({f.full_w, f.full_h}, {f.up_w, f.up_h}, dynamic_resolution(), forced);
     f.out_w = draw.width;
     f.out_h = draw.height;
-    drawn_w_ = f.out_w, drawn_h_ = f.out_h;
-    f.profile = profile_.begin(scene_ ? scene_->frame : 0, scene_serial_, f.out_w, f.out_h);
+    timed.w = f.out_w, timed.h = f.out_h;
+    f.profile = profile_.begin(vk_->slot(), scene_ ? scene_->frame : 0, scene_serial_, f.out_w, f.out_h);
     gpu_ao_marked_ = false;
     if (gpu_times_) {
         vkCmdResetQueryPool(cmd, gpu_times_, 0, GPU_MARKS);
@@ -104,12 +109,13 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
                 rain_.build(v, time, 2.0f / (std::fabs(v.proj[5]) * float(f.out_h)), rain_vertices_);
             }
     const auto upload_start = f.profile ? nico::profile::now() : 0;
-    uploads_.flush(dev_, cmd);
+    if (uploads_.pending()) vk_->wait_others();
+    uploads_.flush(dev_, cmd, vk_->in_flight());
     record_uploads(f);
     if (f.profile) f.profile->upload_ns = nico::profile::now() - upload_start;
     history_cast_ = false;
     history_map_ = history_ray_ = false;
-    update_atmosphere(f.lay, f.out_w, f.out_h);
+    update_atmosphere(cmd, f.lay, f.out_w, f.out_h);
 
     const auto sample = sampling_.advance(scene_serial_, interp_, dlaa_.ready());
     f.before = sample.before;
@@ -148,7 +154,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     record_compose(f, pc, target);
     if (gpu_times_) {
         gpu_time_mark(cmd, GPU_COMPOSE);
-        gpu_pending_ = true;
+        timed.pending = true;
     }
     repeat_frame_ = std::make_shared<Frame>(f);
     repeat_push_ = std::make_shared<ComposePush>(pc);
@@ -163,7 +169,8 @@ void R3DRenderer::record_repeat(VkCommandBuffer cmd, VkImageView target, VkExten
     // Everything the composition reads is as the last record() left it,
     // with the pictures uploaded since
     const auto start = repeat_frame_->profile ? nico::profile::now() : 0;
-    uploads_.flush(dev_, cmd);
+    if (uploads_.pending()) vk_->wait_others();
+    uploads_.flush(dev_, cmd, vk_->in_flight());
     Frame f = *repeat_frame_;
     f.repeat = true;
     f.cmd = cmd;
@@ -177,13 +184,15 @@ void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
     end_resident();
-    if (profile_.enabled()) gpu_time_report(drawn_w_, drawn_h_, true);
+    if (profile_.enabled())   // (the older image first)
+        for (int i = 0; i < IN_FLIGHT; i++) gpu_time_report((vk_->slot() + i) % IN_FLIGHT, true);
     destroy_pipelines();
     texture_rows_ = {};
     uploads_.destroy(dev_);
     dlaa_.shutdown();
     rt_.shutdown();
-    if (gpu_times_) vkDestroyQueryPool(dev_, gpu_times_, nullptr);
+    for (GpuTimed& t : gpu_timed_)
+        if (t.marks) vkDestroyQueryPool(dev_, t.marks, nullptr);
     destroy_targets(dev_);
     for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &shadow_map_,
                        &exposure_, &blank_color_, &blank_depth_, &car_probe_})
@@ -191,5 +200,9 @@ void R3DRenderer::shutdown() {
     for (auto& [slot, img] : overlay_images_) destroy_image(img);
     for (auto& [slot, img] : sight_images_) destroy_image(img);
     history_.reset();
-    for (Buffer* b : {&texture_staging_, &layer_staging_, &vertices_, &history_buffer_, &atmosphere_uniform_}) destroy_buffer(*b);
+    texture_staging_.destroy(dev_);
+    layer_staging_.destroy(dev_);
+    for (Buffer& b : vertices_) destroy_buffer(b);
+    for (Buffer& b : history_buffer_) destroy_buffer(b);
+    destroy_buffer(atmosphere_uniform_);
 }

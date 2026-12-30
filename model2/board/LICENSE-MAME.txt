@@ -16,6 +16,12 @@ BSD-3-Clause licence:
   Copyright (c) ElSemi, R. Belmont (src/devices/sound/)
 - model2/reference/i960*           the i960's interpreter
   Copyright (c) Farfetch'd, R. Belmont (src/devices/cpu/i960/)
+- model2/reference/board_video.*, model2/scene/display_list.*, mesh.*,
+  board_words.*                    the geometry engine and the 3D rasterizer
+  Copyright (c) R. Belmont, Olivier Galibert, ElSemi, Angelo Salese and
+  Matthew Daniels (src/mame/sega/model2_v.cpp, src/mame/sega/model2rd.ipp)
+- model2/scene/tile_planes.*       the System 24 tile chip
+  Copyright (c) Olivier Galibert (src/mame/sega/segaic24.cpp)
 
 All rights reserved.
 

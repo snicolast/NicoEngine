@@ -59,7 +59,11 @@ def main():
     said, _ = run(check, folder, "2a", "recompiled.bin", steps, "--wav", os.path.join(folder, "sound.wav"))
     expect(re.search(r"68000 recompiled .*, 0 instructions handed to the interpreter", said) is not None
            and int(re.search(r"peak level (\d+)", said).group(1)) > 1000, "2a: with its sound board, which sounds")
-    for name in ("recompiled.bin", "reference.bin", "sound.wav"):
+    said, _ = run(check, folder, "2a", "recompiled.bin", steps, "--scene", "--pictures", folder, "5", "0")
+    picture = os.path.join(folder, "frame_000005.bmp")
+    expect("0 objects and 0 lists differ" in said and os.path.getsize(picture) == 54 + 496 * 384 * 3,
+           "2a: its display lists read as the board does, and a picture")
+    for name in ("recompiled.bin", "reference.bin", "sound.wav", "frame_000005.bmp"):
         os.remove(os.path.join(folder, name))
     if failures:
         raise SystemExit(f"{failures} failed")

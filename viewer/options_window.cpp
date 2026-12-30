@@ -331,13 +331,13 @@ bool Viewer::draw_setting_rows() {
             if (s.choices.size() <= 4 && letters <= 24) {   // (side by side)
                 std::vector<const char*> names;
                 for (const std::string& name : s.choices) names.push_back(name.c_str());
-                int v = s.value;
-                if (ui::segmented("##choice", names.data(), int(names.size()), &v, control_w) && v != s.value) menu_.set(i, v), changed = true;
+                int v = s.place();
+                if (ui::segmented("##choice", names.data(), int(names.size()), &v, control_w) && v != s.place()) menu_.set(i, s.number(v)), changed = true;
                 break;
             }
             // (one at a time, with arrows; a click on it lists them all under it)
-            const int step = ui::stepper("##choice", s.text().c_str(), s.value > 0, s.value + 1 < int(s.choices.size()), control_w);
-            if (step == -1 || step == 1) menu_.set(i, s.value + step), changed = true;
+            const int step = ui::stepper("##choice", s.text().c_str(), s.place() > 0, s.place() + 1 < int(s.choices.size()), control_w);
+            if (step == -1 || step == 1) menu_.set(i, s.number(std::max(0, s.place() + step))), changed = true;
             if (step == 2) menu_.choose(i), options_seen_ = menu_.chosen(), changed = true, ImGui::OpenPopup("choices");
             ImGui::SetNextWindowPos({cx, cy + control_h + 4});
             ImGui::SetNextWindowSize({control_w, 0});
@@ -350,10 +350,10 @@ bool Viewer::draw_setting_rows() {
                 if (options_list_close_) ImGui::CloseCurrentPopup();
                 options_list_open_ = true;
                 for (int v = 0; v < int(s.choices.size()); v++) {
-                    const bool on = v == s.value;
+                    const bool on = v == s.place();
                     const ImVec2 p = ImGui::GetCursorScreenPos();
                     ImGui::PushStyleColor(ImGuiCol_Text, on ? IM_COL32_WHITE : c.mid);
-                    if (ImGui::Selectable(("     " + s.choices[size_t(v)]).c_str(), on, 0, {0, fs + 8}) && !on) menu_.set(i, v), changed = true;
+                    if (ImGui::Selectable(("     " + s.choices[size_t(v)]).c_str(), on, 0, {0, fs + 8}) && !on) menu_.set(i, s.number(v)), changed = true;
                     ImGui::PopStyleColor();
                     if (on) ImGui::GetWindowDrawList()->AddCircleFilled({p.x + fs * 0.6f, p.y + (fs + 8) / 2}, 3, c.accent);
                 }

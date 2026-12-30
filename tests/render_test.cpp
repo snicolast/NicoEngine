@@ -20,6 +20,7 @@
 #include "frame_instances.h"
 #include "lamp_turns.h"
 #include "ground_snap.h"
+#include "steady_casters.h"
 #include "model_shadows.h"
 #include "nico_frame.h"
 #include "pipeline_build.h"
@@ -1611,6 +1612,100 @@ static void test_ground_snap() {
     }
 }
 
+// What casts the sun's shadow, told once for each thing (steady_casters.h)
+static void test_steady_casters() {
+    struct Thing {
+        uint32_t id;
+        float x, low, tall, wide;
+        bool moves = false;
+    };
+    // (ten units to the metre; the camera at `x`, 40 m over the street, its axes the view's turned a quarter round)
+    auto make = [](uint64_t number, float ground, float x, const std::vector<Thing>& things) {
+        Frame f;
+        f.number = number;
+        f.materials.resize(4);
+        f.materials[1].flags = Material::InWorld | Material::Actor;
+        f.materials[2].flags = Material::with(Material::Surface::Sand);
+        f.materials[3].flags = Material::InWorld | Material::Actor | Material::CastsNoShadow;
+        View world;
+        world.role = View::Role::World;
+        world.ground = ground;
+        const float axes[9] = {0, 0, 1, 0, 1, 0, -1, 0, 0}, eye[3] = {x, 400, 0};
+        memcpy(world.world_axes, axes, sizeof(axes)), memcpy(world.eye, eye, sizeof(eye));
+        f.views = {world};
+        for (const Thing& t : things) {
+            Model m;
+            m.id = t.id;
+            m.opaque = {uint32_t(f.vertices.size()), 6};
+            const float at[3] = {t.x - x, t.low - 400, 0};   // the world's
+            for (int k = 0; k < 3; k++) m.origin[k] = axes[k] * at[0] + axes[3 + k] * at[1] + axes[6 + k] * at[2];
+            for (int i = 0; i < 6; i++) {   // (one triangle at its foot, one at its top)
+                const float p[3] = {at[0] + (i % 3 == 1 ? t.wide : 0), at[1] + (i < 3 ? 0 : t.tall), i % 3 == 2 ? t.wide : 0};
+                Vertex v{};
+                for (int k = 0; k < 3; k++) v.pos[k] = axes[k] * p[0] + axes[3 + k] * p[1] + axes[6 + k] * p[2];
+                v.material = t.moves ? 1 : 0;
+                f.vertices.push_back(v);
+            }
+            f.models.push_back(m);
+        }
+        return f;
+    };
+    // What the renderer does with each thing's two triangles then: '#' both cast, '.' none, '/' one of them
+    auto cast = [](const Frame& f) {
+        std::string s;
+        for (const Model& m : f.models) {
+            int n = 0;
+            for (uint32_t t = 0; t < 2; t++) {
+                const Vertex& v = f.vertices[m.opaque.first + t * 3];
+                const Material& of = f.materials[v.material];
+                const float over = v.pos[1] + f.views[0].eye[1] - f.views[0].ground;
+                n += !of.is(Material::CastsNoShadow) && of.surface() != Material::Surface::Overhead &&
+                     (over <= 350 || of.surface() == Material::Surface::UnclippedCaster);
+            }
+            s += ".#/"[n == 2 ? 1 : n ? 2 : 0];
+        }
+        return s;
+    };
+    const std::vector<Thing> city = {{1, 0, 0, 340, 400}, {2, 0, 340, 600, 400}, {3, 0, 940, 400, 400}, {4, 500, 900, 20, 10, true}};
+    CasterRule rule;
+    rule.metre = 10, rule.under = 42;
+    SteadyCasters steady;
+    // By the height alone the upper part of the tower comes and goes with the ground the camera is judged to be over
+    CHECK(cast(make(1, 0, 0, city)) == "#/.." && cast(make(1, -20, 0, city)) == "/..." && cast(make(1, 640, 0, city)) == "##/#");
+    uint64_t n = 1;
+    auto next = [&](float ground, const std::vector<Thing>& things, float x = 0) { n++; return make(n, ground, x, things); };
+    for (float ground : {0.f, -20.f, 190.f, 640.f, 0.f, -60.f, 0.f}) {
+        Frame f = next(ground, city);
+        steady.apply(f, rule);
+        CHECK(cast(f) == "##.#");
+    }
+    CHECK(steady.size() == 4);
+    // One that comes while the camera is over a roof is judged by the street of a moment ago
+    std::vector<Thing> more = city;
+    more.push_back({3, 2000, 600, 400, 400});
+    Frame f = next(190, more);
+    steady.apply(f, rule);
+    CHECK(cast(f) == "##.#." && close_to(steady.ground(), -60));
+    // What stands on the roof the player comes to casts its shadow on it, seen from afar too
+    rule.roof = 5;
+    more.push_back({5, 2000, 800, 100, 300}), more.push_back({6, 2100, 900, 60, 300}), more.push_back({7, 2100, 1500, 400, 300});
+    steady.apply(f = next(0, more), rule);
+    CHECK(cast(f) == "##.####.");
+    // A game's own rule for a surface stays, and light casts nothing
+    f = next(640, {{8, 0, 1200, 40, 400}, {9, 0, 1200, 40, 40}});
+    for (int i = 0; i < 6; i++) f.vertices[i].material = 2, f.vertices[6 + i].material = 3;
+    steady.apply(f, rule);
+    CHECK(f.vertices[0].material == 2 && f.vertices[6].material == 3 && f.materials.size() == 4);
+    // Another place: judged anew. What has not been there for long is forgotten
+    steady.apply(f = next(640, {{3, 90000, 940, 400, 400}}, 90000), rule);
+    CHECK(cast(f) == "#" && steady.size() > 1);
+    for (int i = 0; i < 700; i++) steady.apply(f = next(640, {{3, 90000, 940, 400, 400}}, 90000), rule);
+    CHECK(steady.size() == 1 && cast(f) == "#");
+    // A game that does not ask: as it was
+    steady.apply(f = next(0, city), {});
+    CHECK(cast(f) == "#/.." && f.materials.size() == 4 && steady.size() == 0);
+}
+
 // The sunlight of a game that painted its world's (r3d_sun_gains)
 static void test_painted_sun() {
     R3DViewport w;
@@ -1631,6 +1726,7 @@ int main() {
     test_sharp();
     test_model_shadows();
     test_ground_snap();
+    test_steady_casters();
     test_painted_sun();
     test_empty();
     test_scene();

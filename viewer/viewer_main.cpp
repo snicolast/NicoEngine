@@ -42,7 +42,9 @@
 // the options and a pause menu.
 #include "viewer.h"
 #include "smooth_check.h"
+#include "picture_timer.h"
 #include "refresh_clock.h"
+#include "screen_options.h"
 #include <cstdlib>
 #include <cstring>
 
@@ -52,7 +54,7 @@ std::string usage() {
     if (viewer::PROGRAM.player)
         return std::string(viewer::PROGRAM.id) + " [--msaa N] [--aspect A:B] [--size WxH] [--set ID=VALUE]...\n"
                "\n"
-               "  Opens full screen, at its main menu. F11 or Alt+Enter switches to a window. Esc: the pause menu.\n" +
+               "  Opens at its main menu, full screen or in a window as its options have it (F11 or Alt+Enter: the other). Esc: the pause menu.\n" +
                (viewer::PROGRAM.debug ? "  F1: the engine's own options. Tab: the card of the controls.\n" : "") +
                "\n"
                "  --msaa N        samples per pixel: 1, 2, 4 or 8 (default: the options' Antialiasing)\n"
@@ -426,19 +428,58 @@ std::vector<nico::Setting> Viewer::own_settings() const {
         if (std::fabs(WIDTHS[i].aspect - aspect_) < std::fabs(WIDTHS[width].aspect - aspect_)) width = i;
     Setting& widest = add("widest_picture", "Widest picture", Setting::Kind::Choice, width, 1, "How wide the picture may get in a wide window. 4:3 is the game's own screen");
     for (const auto& w : WIDTHS) widest.choices.push_back(w.name);
+    if (viewer::PROGRAM.player) {
+        widest.choices[0] += " (original)";
+        widest.hints = {"The arcade's own 4:3 picture: black bars at the sides of a wider screen",
+                        "The 3D view at most 16:9 wide: black bars at the sides of a wider screen",
+                        "The 3D view at most 21:9 wide: fills ultrawide monitors (2560 x 1080, 3440 x 1440)",
+                        "The 3D view at most 32:9 wide: fills any screen, super ultrawide monitors too (5120 x 1440, 3840 x 1080)"};
+        Setting& mode = add("display_mode", "Mode", Setting::Kind::Choice, display_mode_, 1, "");
+        mode.choices = {"Window", "Borderless", "Fullscreen"};
+        mode.hints = {"A window you can move (F11 or Alt+Enter: full screen)",
+                      "Full screen at the desktop's resolution, the monitor left as it is: quick to switch to other windows",
+                      "Exclusive full screen: the monitor switches to the Resolution below while the game runs"};
+        Setting& size = out.emplace_back(screen_size());
+        size.group = page, size.section = section;
+        Setting& vsync = add("vsync", "Vsync", Setting::Kind::Choice, vsync_, 1, "");
+        vsync.choices = {"Off", "On", "Adaptive"};
+        vsync.hints = {"Each picture goes out as soon as it is drawn, without waiting for the monitor: the guns answer sooner, it may tear without G-SYNC or FreeSync",
+                       "Pictures in step with the monitor's refreshes: no tearing, and the most even motion",
+                       "In step with the refreshes while the game keeps up; a late picture goes out at once (less stutter, it may tear then)"};
+        add("background_fps", "Background FPS", Setting::Kind::Switch, background_fps_, 1,
+            "On: 30 pictures a second at most while another window is in front (less work for the graphics card)");
+    }
     add("motion_smooth", "Motion Smooth", Setting::Kind::Switch, smooth_, 1,
         "The pictures between the game's frames drawn as things move, at the screen's own rate (the picture a frame behind the game)");
     Setting& fps = add("max_fps", "Max FPS", Setting::Kind::Choice, max_fps_, 0,
-                       "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
-    for (const Step& m : MAX_FPS_STEPS) fps.choices.push_back(m.name);
+                       viewer::PROGRAM.player ? "Pictures a second at most with Motion Smooth. With Vsync, in whole refreshes (60 on a 120 Hz monitor: every other one). "
+                                                "Unlimited, without Vsync: as many as the graphics card can. Lower: less work for it"
+                                              : "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
+    for (const int m : viewer::MAX_FPS)
+        if (m >= 0 || viewer::PROGRAM.player) fps.choices.push_back(max_fps_name(m)), fps.numbers.push_back(m);   // (the editor always waits for the screen)
 
     section = "Quality";
-    Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, msaa_, MSAA_FIRST,
+    const bool fxaa = viewer::PROGRAM.player && msaa_ == 0 && extras_.fxaa;
+    Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, fxaa ? AA_FXAA : msaa_, MSAA_FIRST,
                         "The edges of the 3D smoothed. MSAA: the more samples the smoother and the slower. DLAA and DLSS: NVIDIA's "
                         "(an RTX card); DLSS draws the 3D smaller and upscales it, for more speed");
     for (const Step& m : MSAA_STEPS) msaa.choices.push_back(std::string("MSAA ") + m.name);
     msaa.choices[0] = "Off";
     for (const char* d : DLSS_STEPS) msaa.choices.push_back(d);
+    if (viewer::PROGRAM.player) {   // (FXAA among them, after Off)
+        for (int i = 0; i < AA_COUNT; i++) msaa.numbers.push_back(i);
+        msaa.choices.insert(msaa.choices.begin() + 1, "FXAA"), msaa.numbers.insert(msaa.numbers.begin() + 1, AA_FXAA);
+        msaa.hints = {"No edge smoothing: the fastest, with jagged edges",
+                      "Edge smoothing over the finished picture: nearly free, for older cards and integrated graphics; a little softer",
+                      "Classic edge smoothing, 2 samples a pixel: the lightest",
+                      "Classic edge smoothing, 4 samples a pixel",
+                      "Classic edge smoothing, 8 samples a pixel: smoother, and it costs more",
+                      "NVIDIA DLAA: the cleanest edges, at full size (an RTX card)",
+                      "NVIDIA DLSS: draws the 3D smaller and sharpens it back; much faster, nearly as sharp (an RTX card)",
+                      "NVIDIA DLSS: draws the 3D smaller still and sharpens it back; faster, slightly softer (an RTX card)",
+                      "NVIDIA DLSS: draws the 3D at half size and sharpens it back; for 4K or slower cards (an RTX card)",
+                      "NVIDIA DLSS: draws the 3D at a third of the size; the fastest, the softest (an RTX card)"};
+    }
     Setting& model = add("dlss_model", "DLSS model", Setting::Kind::Choice, dlss_model_, 0,
                          "The model DLAA and DLSS use. Auto: K for DLAA, Quality and Balanced, M for Performance, L for Ultra "
                          "Performance (K for all on an RTX 20 or 30)");
@@ -486,7 +527,7 @@ std::vector<nico::Setting> Viewer::own_settings() const {
     prompts.choices = {"Auto", "Xbox", "PlayStation"};
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries(), game_ ? game_->touches : 0u)) out.push_back(std::move(s));
-    std::erase_if(out, [](const Setting& s) { return viewer::left_out(viewer::PROGRAM.without, s.id); });
+    std::erase_if(out, [](const Setting& s) { return viewer::left_out(viewer::PROGRAM.without, s.id) || (viewer::PROGRAM.player && s.id == "fx_fxaa"); });
     if (experience_ == viewer::Experience::Arcade)
         for (Setting& s : out) viewer::of_the_look(s.id, &s.initial);
     return out;
@@ -530,8 +571,16 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "dlss_model" || id == "shadow_map_quality" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps") {
+    if (id == "msaa" || id == "dlss_model" || id == "shadow_map_quality" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps" || id == "vsync" ||
+        id == "background_fps") {
         set_quality(id, value);
+        return true;
+    }
+    if (id == "display_mode" || id == "resolution") {
+        // (in borderless only its first value can be given to it, with the page's: never said)
+        if (id == "resolution") size_ = display_mode_ == 1 && value == desktop_ ? 0 : value;
+        else if (value >= 0 && value <= 2) display_mode_ = value;
+        if (id == "display_mode" || display_mode_ != 1) set_screen();   // (borderless is as large as the desktop, whatever it says)
         return true;
     }
     if (id == "play_in_editor") {
@@ -592,8 +641,9 @@ void Viewer::set_experience(viewer::Experience e) {
 
 // The picture's quality (the Picture page), from the next picture on
 void Viewer::set_quality(const std::string& id, int value) {
-    if (id == "msaa" && value >= 0 && value < AA_COUNT) {
-        msaa_ = value;
+    if (id == "msaa" && value >= 0 && (value < AA_COUNT || (viewer::PROGRAM.player && value == AA_FXAA))) {
+        if (viewer::PROGRAM.player) extras_.fxaa = value == AA_FXAA, scene_dirty_ = true;
+        msaa_ = value == AA_FXAA ? 0 : value;
         apply_antialiasing();
     } else if (id == "dlss_model" && value >= 0 && value < int(std::size(DLSS_MODELS))) {
         dlss_model_ = value;
@@ -605,8 +655,13 @@ void Viewer::set_quality(const std::string& id, int value) {
         renderer_.set_filtering(FILTER_STEPS[value].value);
     } else if (id == "motion_smooth") {
         smooth_ = value != 0;
-    } else if (id == "max_fps" && value >= 0 && value < int(std::size(MAX_FPS_STEPS))) {
+    } else if (id == "max_fps") {
         max_fps_ = value;
+    } else if (id == "vsync" && value >= 0 && value <= 2) {
+        vsync_ = value;
+        presenter_.set_vsync(value);
+    } else if (id == "background_fps") {
+        background_fps_ = value != 0;
     } else if (id == "render_scale") {
         render_scale_ = std::clamp(value, SCALE_LEAST, SCALE_MOST);
         renderer_.set_render_scale(float(render_scale_) / 100.0f);
@@ -624,6 +679,93 @@ static float screen_hz(HWND window) {
     return float(dm.dmDisplayFrequency);
 }
 
+std::string Viewer::max_fps_name(int fps) const {
+    if (fps < 0) return "Unlimited";
+    if (fps > 0) return std::to_string(fps);
+    return screen_hz_ > 0 ? strf("Monitor (%.0f)", screen_hz_) : "Monitor";
+}
+
+// Resolution, as the options have it now: the monitor's sizes, and the one
+// the picture has where none of them was chosen
+nico::Setting Viewer::screen_size() const {
+    nico::Setting s;
+    s.id = "resolution", s.label = "Resolution", s.kind = nico::Setting::Kind::Choice;
+    const int inside = viewer::size_number(client_w_, client_h_);
+    s.value = size_ ? size_ : display_mode_ == 0 && inside ? inside : desktop_;
+    s.initial = desktop_;
+    s.numbers = sizes_;
+    for (const int n : {s.value, s.initial})
+        if (std::find(s.numbers.begin(), s.numbers.end(), n) == s.numbers.end()) s.numbers.push_back(n);
+    std::sort(s.numbers.begin(), s.numbers.end());
+    for (const int n : s.numbers) s.choices.push_back(viewer::size_name(n));
+    s.unit = viewer::size_name(desktop_);   // (what borderless shows in its place: viewer::tell_idle)
+    s.hint = display_mode_ == 2 ? "The size the monitor switches to while the game runs"
+             : size_ && inside && (std::abs(client_w_ - viewer::size_w(size_)) > 2 || std::abs(client_h_ - viewer::size_h(size_)) > 2)
+                 ? "The size of the window's picture: shown at " + viewer::size_name(inside) + ", to fit on the desktop"
+                 : "The size of the window's picture";
+    return s;
+}
+
+// The window's mode and size, before there is a window: as the settings'
+// file of this program has them, or as --set says for this run
+void Viewer::load_screen() {
+    nico::SettingValues kept;
+    nico::load_settings(exe_folder() + SETTINGS_FILE, kept);
+    for (const auto& [id, value] : args_.set) kept[id] = value;
+    auto of = [&](const char* id, int least, int most, int first) {
+        const auto it = kept.find(id);
+        return it != kept.end() && it->second >= least && it->second <= most ? it->second : first;
+    };
+    display_mode_ = of("display_mode", 0, 2, display_mode_);
+    size_ = of("resolution", viewer::size_number(320, 200), viewer::size_number(99999, 9999), 0);
+    vsync_ = of("vsync", 0, 2, vsync_);
+}
+
+// ...and the window put so, before anything is shown in it but the wait
+void Viewer::start_screen() {
+    look_at_monitor();
+    if (size_) size_ = viewer::nearest_size(sizes_, size_);
+    if (display_mode_ == 1 && size_ == desktop_) size_ = 0;
+    if (keeps_screen_ && (display_mode_ == 2 || (display_mode_ == 0 && size_))) set_screen();
+}
+
+void Viewer::set_screen() {
+    presenter_.set_mode(display_mode_, viewer::size_w(size_), viewer::size_h(size_));
+    if (display_mode_ == 0) sized_ = size_;
+}
+
+// The sizes the monitor has and the desktop's. true: not what they were
+bool Viewer::look_at_monitor() {
+    bool changed = false;
+    if (HMONITOR on = MonitorFromWindow(presenter_.hwnd(), MONITOR_DEFAULTTONEAREST); on != sizes_of_) {
+        sizes_of_ = on;
+        sizes_.clear();
+        for (const auto& [w, h] : presenter_.display_modes())
+            if (const int n = viewer::size_number(w, h)) sizes_.push_back(n);
+        changed = true;
+    }
+    if (presenter_.mode() != 2) {   // (the monitor as the desktop has it)
+        const RECT m = presenter_.monitor_rect();
+        if (const int n = viewer::size_number(m.right - m.left, m.bottom - m.top); n != desktop_) desktop_ = n, changed = true;
+    }
+    return changed;
+}
+
+// What changed the window from outside the options (F11, another monitor, a
+// full-screen mode the monitor did not take), taken by them and kept
+void Viewer::note_screen(bool resized) {
+    if (!viewer::PROGRAM.player) return;
+    bool changed = look_at_monitor() || resized;
+    if (presenter_.mode() != display_mode_) {
+        display_mode_ = presenter_.mode();
+        // (a window for the first time since a size was chosen: that large, where the desktop has the room)
+        if (keeps_screen_ && display_mode_ == 0 && size_ && sized_ != size_ && size_ < desktop_) set_screen();
+        if (keeps_screen_) keep("display_mode", display_mode_);
+        changed = true;
+    }
+    if (changed && menu_.is_open()) menu_.refresh("display_mode", display_mode_), menu_.refresh(screen_size());
+}
+
 // Antialiasing as chosen (msaa_, dlss_model_), from the next picture on.
 // DLAA or DLSS is looked at once the renderer has tried it (aa_check_)
 void Viewer::apply_antialiasing() {
@@ -636,7 +778,7 @@ std::string Viewer::antialiasing_name() const {
     if (msaa_ >= AA_DLSS_FIRST)
         return strf("%s (model %s, 3D drawn at %.0f%% each way)", DLSS_STEPS[msaa_ - AA_DLSS_FIRST], DLSS_MODELS[dlss_model_],
                     100.0f * renderer_.drawn_share());
-    return strf("MSAA %d", MSAA_STEPS[msaa_].value);
+    return msaa_ == 0 && extras_.fxaa ? "FXAA" : strf("MSAA %d", MSAA_STEPS[msaa_].value);
 }
 
 // The settings file of the game in hand: what it has is given to the program
@@ -663,6 +805,8 @@ void Viewer::load_settings() {
         if (!saved_.count(own) && old->second != (id[4] == 'c' ? '5' : '1')) saved_[own] = old->second;
         saved_.erase(old);
     }
+    // (Max FPS was the place in a list before it was the number itself)
+    if (const auto fps = saved_.find("max_fps"); fps != saved_.end()) fps->second = viewer::max_fps_from_file(fps->second);
     for (const nico::Setting& s : all) {
         const auto it = saved_.find(viewer::kept_as(s.id, experience_));
         if (it == saved_.end() || s.fixed || !s.takes(it->second)) continue;
@@ -700,10 +844,12 @@ bool Viewer::set_given() {
 void Viewer::set_kept(const nico::Setting& s, int value) {
     nico::Live* live = session_.live();
     if (s.id == "experience") set_experience(viewer::Experience(value != 0));
+    else if (s.id == "display_mode" || s.id == "resolution") return;   // (the window has been so from the start: load_screen)
     else if (s.id == "hd_textures") pack_.textures = value != 0;
     else if (s.id == "msaa") {
         if (!args_.msaa_given) set_quality(s.id, value);
-    } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps") set_quality(s.id, value);
+    } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps" || s.id == "vsync" ||
+               s.id == "background_fps") set_quality(s.id, value);
     else if (s.id == "hd_screen") pack_.screen = value != 0;
     else if (s.id == "play_in_editor") play_in_editor_ = value != 0;
     else if (s.id == "editor_text") editor_.set_text(text_look_ = value);
@@ -839,11 +985,10 @@ bool Viewer::front_key(WPARAM vk, bool repeat) {
 
 // The main menu from a game that goes: a game is started once in a run of
 // the program (game_session.h), so the program ends, what the game keeps
-// written, and starts again at its main menu, in a window if it was in one
+// written, and starts again at its main menu, its window as the options have it
 void Viewer::start_again() {
     again_ = true;
     args_.again.push_back("--menu");
-    if (!presenter_.fullscreen()) args_.again.insert(args_.again.end(), {"--size", strf("%dx%d", client_w_, client_h_)});
     presenter_.close();
 }
 
@@ -1590,7 +1735,7 @@ void Viewer::smooth_check() {
     fprintf(f, "Motion Smooth check: %s, frame %llu (moved from frame %llu; the one taken before it: %llu)\n", game_ ? game_->name : "?",
             (unsigned long long)base_.number, (unsigned long long)base_.number_before, (unsigned long long)before_number_);
     fprintf(f, "Motion Smooth %s; window %dx%d; %s; render scale %d%%; %.1f pictures a second; Max FPS %s\n", smooth_ ? "on" : "off",
-            client_w_, client_h_, antialiasing_name().c_str(), render_scale_, fps_, MAX_FPS_STEPS[max_fps_].name);
+            client_w_, client_h_, antialiasing_name().c_str(), render_scale_, fps_, max_fps_name(max_fps_).c_str());
     fprintf(f, "Clock: %.3f, from frame %llu to %llu, at %.3f between them%s; frames kept ready %.2f of a frame before the clock needs them\n\n",
             pace_.clock, (unsigned long long)pace_.from, (unsigned long long)pace_.to, pace_.between(),
             pace_.waited ? " (waited for a frame)" : "", pace_.aim());
@@ -1952,17 +2097,24 @@ int Viewer::run(const Args& args) {
     // DLSS may be chosen in the options while it runs)
     // (--size: that many pixels inside, whatever the screen's scale)
     const int width = args.width > 0 ? args.width : int(1280 * std::max(scale, 0.5f)), height = args.height > 0 ? args.height : int(720 * std::max(scale, 0.5f));
+    // (a game's own program: in the window or the full screen its options were left with)
+    // (not the window of a test, put behind the others or out of sight: vk_presenter.cpp's debugging aids)
+    const bool aside = std::getenv("NICO_BACKGROUND") || std::getenv("NICO_WINDOW_POS");
+    keeps_screen_ = player && args.width == 0 && args.height == 0 && !aside;
+    if (player) load_screen();
+    presenter_.set_vsync(vsync_);
     // (the pipelines the GPU's driver compiles, kept beside the exe for the next run)
     presenter_.set_pipeline_cache_file(exe_folder() + viewer::PROGRAM.pipelines);
     presenter_.set_window_class(viewer::PROGRAM.id);
     // Show the logo and the first snapshot at the same size. Scripted
     // screenshots and explicit window sizes keep their original dimensions.
-    const bool fullscreen = args.shot.empty() && args.width == 0 && args.height == 0;
+    const bool fullscreen = args.shot.empty() && args.width == 0 && args.height == 0 && display_mode_ != 0;
     if (!presenter_.init(viewer::PROGRAM.name, width, height, true, fullscreen)) {
         report("Could not start Vulkan. Update the graphics driver: the engine needs Vulkan 1.3, or 1.2 with VK_KHR_dynamic_rendering.", true);
         return 1;
     }
     printf("GPU: %s\n", presenter_.device_name().c_str());
+    if (player) start_screen();
     g_window_proc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrA(presenter_.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(alt_filter)));
     aspect_ = args.aspect;
@@ -2048,14 +2200,21 @@ int Viewer::run(const Args& args) {
     if (two_in_flight) printf("[video] two pictures in flight with Motion Smooth\n");
     viewer::RefreshClock refresh_clock;
     bool paced = false, waited = false;
+    viewer::PictureTimer timer;
+    // How often a picture is drawn, as the options have it (Vsync, Max FPS, Background FPS)
+    const auto rate = [&] {
+        return viewer::PictureRate{vsync_ != 0, smoothing() && !in_menus(), max_fps_, screen_hz_, in_background_};
+    };
     // Before the window's messages (the mice are among them), the clock and
     // the controls, so what the player does while it waits is in this picture.
-    // Not in the menus, the editor, a limited rate, nor on a card that cannot wait for a present
+    // Not in the menus, the editor, a limited rate, without Vsync, nor on a card that cannot wait for a present
     const auto wait_for_screen = [&] {
+        in_background_ = viewer::PROGRAM.player && background_fps_ && !aside && GetForegroundWindow() != presenter_.hwnd();
         paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() && !in_menus() && session_.on_frame() &&
-                !max_fps_ && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
+                vsync_ && !in_background_ && rate().refreshes(screen_hz_) == 1 && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
         presenter_.set_in_flight(paced && two_in_flight ? 2 : 1);
         waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
+        timer.wait(rate().interval());
     };
     auto before = std::chrono::steady_clock::now();
     while (wait_for_screen(), presenter_.pump()) {
@@ -2109,11 +2268,13 @@ int Viewer::run(const Args& args) {
         presenter_.set_resizable(editor_on());
         RECT rc;
         GetClientRect(presenter_.hwnd(), &rc);
-        if (rc.right != client_w_ || rc.bottom != client_h_) {
+        const bool resized = rc.right != client_w_ || rc.bottom != client_h_;
+        if (resized) {
             client_w_ = rc.right, client_h_ = rc.bottom;
             scene_dirty_ = true;   // (the wire frame's lines are a pixel wide at any size)
             tell_wide();
         }
+        note_screen(resized);
         // The game going: the keyboard, the pads and the wheel are its controls
         // while the window is in front (the devices are read all the time: one
         // may be plugged in at any moment), and each frame it makes takes the
@@ -2273,9 +2434,8 @@ int Viewer::run(const Args& args) {
         // Max FPS below the screen's rate, while Motion Smooth runs: in whole
         // refreshes, the ones in between show the picture before again (the
         // editor's windows and the sights drawn anew on it)
-        int every = 1;
-        if (MAX_FPS_STEPS[max_fps_].value > 0 && smoothing() && pace_.on && check_step_ < 0 && fps_ > 0)
-            every = std::max(1, int(std::lround(fps_ / float(MAX_FPS_STEPS[max_fps_].value))));
+        // (without Vsync, or in the background, the timer leaves the time between them)
+        const int every = pace_.on && check_step_ < 0 ? rate().refreshes(fps_) : 1;
         repeat_count_ = every > 1 ? (repeat_count_ + 1) % every : 0;
         const bool repeat = repeat_count_ != 0;
         if (!repeat) renderer_.set_between(between());
@@ -2283,7 +2443,7 @@ int Viewer::run(const Args& args) {
         // card is the refreshes until the next one is drawn. A frame held
         // (no game playing) is the same picture each time: always all of it
         if (--hz_check_ <= 0) screen_hz_ = screen_hz(presenter_.hwnd()), hz_check_ = 120;   // (the window may change screens)
-        renderer_.set_gpu_budget(session_.playing() && screen_hz_ > 0 ? 1000.0f * float(every) / screen_hz_ : 0.0f);
+        renderer_.set_gpu_budget(session_.playing() ? float(1000.0 * rate().budget(every)) : 0.0f);
         // The weather the game asks for (where the Effects page leaves it to
         // the game), and after the picture what the game hears of it: the
         // renderer's rain and lightning, for its own sound

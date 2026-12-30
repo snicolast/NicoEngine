@@ -21,7 +21,7 @@ namespace nico {
 struct Setting {
     enum class Kind : uint8_t {
         Switch,     // 0 off, 1 on
-        Choice,     // one of `choices`, by its place in them
+        Choice,     // one of `choices`, by its place in them (or by the number each has in `numbers`)
         Level,      // a number from `least` to `most`, `step` at a time
         Key,        // a key of the keyboard, by its Windows virtual-key code (as Live::controls has them); 0: none
         PadInput,   // a pad's button or trigger (Pad::Input); -1: none
@@ -40,6 +40,8 @@ struct Setting {
     int least = 0, most = 1, step = 1;   // (Level)
     std::string unit;                    // (Level) what follows the number: "%"
     std::vector<std::string> choices;    // (Choice)
+    std::vector<int> numbers;            // (Choice) the value of each of them, where that is not its place among them: a
+                                         // size, a rate, what the file may keep though the list is another one tomorrow
     std::string opens;                   // (Page) the page it opens: a group's, or one the game keeps by itself
     bool beside = false;                 // listed on the row of the one before it: a control's second key beside its first
     bool fixed = false;   // listed and never changed: a key that is always that key, and so nothing else's
@@ -53,10 +55,17 @@ struct Setting {
     int none() const { return kind == Kind::PadInput ? -1 : 0; }
     // Whether it may have this value
     bool takes(int v) const;
+    // (Choice) Which of `choices` a value is (-1: none of them), and the value of one of them
+    int place(int v) const;
+    int place() const { return place(value); }
+    int number(int place) const { return numbers.empty() ? place : numbers[size_t(place)]; }
     // Its value as a menu writes it: "on", "Medium", "70%", "Space", "RT"
     std::string text() const;
     // The line about it as it is set now
-    const std::string& about() const { return value >= 0 && size_t(value) < hints.size() ? hints[size_t(value)] : hint; }
+    const std::string& about() const {
+        const int at = kind == Kind::Choice ? place() : value;
+        return at >= 0 && size_t(at) < hints.size() ? hints[size_t(at)] : hint;
+    }
 };
 
 // A key's name by its code ("Space", "A", "Left", "F2"; one with no name: "key 255")
@@ -296,6 +305,9 @@ public:
     // program's, the editor): its value shown as it is now, not a change of
     // the menu's (take_changed does not list it)
     void refresh(const std::string& id, int value);
+    // ...and one whose choices are others now too (the sizes of another
+    // screen): its value, its choices and the lines about them
+    void refresh(const Setting& now);
     // Whether the chosen setting waits for a key or for a pad's input
     bool listening() const { return listening_; }
     // What was pressed while it listened: a key's code or a pad's input. One

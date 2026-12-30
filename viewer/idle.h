@@ -40,6 +40,8 @@ inline void tell_idle(std::vector<nico::Setting>& settings) {
     idle("fx_car_probes", shadows == 0, "Needs Sun shadows on");
     idle("fx_car_shadows", shadows == 0, "Needs Sun shadows on");
     idle("max_fps", value("motion_smooth") == 0, "Needs Motion Smooth on");
+    if (const nico::Setting* size = find("resolution"))   // (its unit: the desktop's own)
+        idle("resolution", value("display_mode") == 1, "Borderless always uses the desktop's resolution", size->unit.c_str());
     if (const nico::Setting* edges = find("msaa"))
         idle("dlss_model", edges->text().rfind("DL", 0) != 0, "Needs DLAA or DLSS as the antialiasing");
 }

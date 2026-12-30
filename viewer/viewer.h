@@ -96,13 +96,11 @@ inline constexpr int MSAA_FIRST = 2, FILTER_FIRST = 3;   // 4x, 8x where nothing
 // 3D smaller and upscales it (R3DRenderer::set_antialiasing's dlss 0 to 4)
 inline constexpr const char* DLSS_STEPS[] = {"DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance", "DLSS Ultra Performance"};
 inline constexpr int AA_DLSS_FIRST = int(std::size(MSAA_STEPS)), AA_COUNT = AA_DLSS_FIRST + int(std::size(DLSS_STEPS));
+// ...and in a game's own program FXAA too, one of them there as in The Lost World (Extras::fxaa, without MSAA)
+inline constexpr int AA_FXAA = AA_COUNT;
 // DLSS's model (dlss::preset_for): Auto picks it by the mode and the card
 inline constexpr const char* DLSS_MODELS[] = {"Auto", "K", "M", "L"};
 inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %
-// Max FPS: pictures drawn a second at most while Motion Smooth runs (0: one
-// every refresh of the screen); the refreshes in between show the picture
-// before again (Renderer::record_repeat), less work for the graphics card
-inline constexpr Step MAX_FPS_STEPS[] = {{0, "Screen"}, {120, "120"}, {90, "90"}, {60, "60"}};
 // How long a game's frame takes: the Model 3's, 57.524 a second (every game
 // the engine runs so far; its program keeps to it by the clock)
 inline constexpr double GAME_FRAME_SECONDS = 1.0 / 57.524;
@@ -529,7 +527,30 @@ private:
     int client_w_ = 0, client_h_ = 0;
     float aspect_ = 16.0f / 9.0f;   // how wide the picture may get (F7, --aspect)
     int msaa_ = MSAA_FIRST, filtering_ = FILTER_FIRST, render_scale_ = 100;   // the picture's quality (MSAA_STEPS, FILTER_STEPS, %)
-    int max_fps_ = 0;     // MAX_FPS_STEPS
+    // Max FPS (viewer::MAX_FPS): the pictures drawn a second at most while
+    // Motion Smooth runs. With Vsync the refreshes in between show the
+    // picture before again (Renderer::record_repeat), less work for the card
+    int max_fps_ = 0;
+    std::string max_fps_name(int fps) const;
+    // The screen of a game's own program (the Display page: screen_options.h).
+    // The window is as the settings' file has it from the start, before the
+    // game is there (load_screen), unless the command line says its size;
+    // F11 is one more way of changing the mode, and is kept (note_screen)
+    int display_mode_ = 1;   // VkPresenter::set_mode: 0 a window, 1 borderless, 2 the monitor in the mode of `size_`
+    int size_ = 0;           // Resolution, as viewer::size_number (0: never said)
+    int sized_ = 0;          // ...and the one the window was last given
+    int vsync_ = 1;          // VkPresenter::set_vsync: 0 off, 1 on, 2 adaptive
+    bool background_fps_ = true, in_background_ = false;
+    bool keeps_screen_ = false;   // a mode the window is put in is kept in the file
+    std::vector<int> sizes_;      // the monitor's own
+    HMONITOR sizes_of_ = nullptr;
+    int desktop_ = 0;             // the desktop's
+    void load_screen();
+    void start_screen();
+    void set_screen();
+    bool look_at_monitor();
+    void note_screen(bool resized);
+    nico::Setting screen_size() const;
     int dlss_model_ = 0;   // DLSS_MODELS
     bool aa_check_ = false;   // DLAA or DLSS asked for: whether it started, once the renderer has tried
     int text_look_ = Editor::Soft;   // how the editor's letters are fitted to the pixels (Editor::Text)

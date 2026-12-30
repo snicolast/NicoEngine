@@ -390,9 +390,11 @@ void VkPresenter::set_mode(int mode, int w, int h) {
         }
         if (w > 0 && h > 0) {   // RESOLUTION: the window's inside; smaller (same shape) where it does not fit, centred
             if (IsZoomed(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-            RECT frame{0, 0, 100, 100};
+            // The borders and the title bar, as this window has them (on a screen Windows scales they are larger than AdjustWindowRect says)
+            RECT frame{0, 0, 100, 100}, inside{0, 0, 100, 100};
             AdjustWindowRect(&frame, window_style(), FALSE);
-            int bw = frame.right - frame.left - 100, bh = frame.bottom - frame.top - 100;   // the borders and the title bar
+            if (RECT o, i; !IsIconic(hwnd_) && GetWindowRect(hwnd_, &o) && GetClientRect(hwnd_, &i) && i.right > 0 && i.bottom > 0) frame = o, inside = i;
+            int bw = (frame.right - frame.left) - inside.right, bh = (frame.bottom - frame.top) - inside.bottom;
             RECT work = mi.rcWork;
             int ww = work.right - work.left, wh = work.bottom - work.top;
             double k = std::min({1.0, double(ww - bw) / w, double(wh - bh) / h});

@@ -1,0 +1,156 @@
+#include "frame/scenery.h"
+#include <cstdio>
+#include <limits>
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d %s\n", __LINE__, #x); return 1; } } while (0)
+using namespace nico;
+
+static constexpr uint32_t quad = 1u << 30, flip = 1u << 31;
+static constexpr uint32_t model = 0x123456;
+
+struct Sample {
+    Frame f;
+    std::shared_ptr<FrameInstances> ids = std::make_shared<FrameInstances>();
+    std::shared_ptr<MeshFrame> mesh = std::make_shared<MeshFrame>();
+
+    Sample(std::shared_ptr<const MeshStore> bank, uint64_t number, uint64_t world = 1) {
+        f.number = number;
+        f.views.emplace_back().role = View::Role::World;
+        ids->world = world;
+        ids->display[0] = ids->display[4] = 0;
+        ids->display[1] = 1;
+        ids->display[3] = -1;
+        ids->display[9] = 10;
+        mesh->store = bank;
+        mesh->count = 12;
+    }
+
+    void add(uint64_t id, bool present = true) {
+        auto& e = ids->entries.emplace_back();
+        e.id = id;
+        e.last = f.number - !present;
+        e.model = model;
+        e.model_index = NO_INDEX;
+        e.transform[0] = 2;
+        e.transform[4] = e.transform[8] = 1;
+        e.transform[9] = float(id);
+        e.transform[10] = 3;
+        if (!present) return;
+        const auto slot = uint32_t(f.models.size());
+        e.model_index = slot;
+        auto& m = f.models.emplace_back();
+        m.id = model;
+        m.opaque = {slot*12, 6};
+        m.translucent = {slot*12+6, 3};
+        m.culled = {slot*12+9, 3};
+        f.vertices.resize(f.vertices.size() + 12);
+        mesh->poses.emplace_back().current[9] = float(id + f.number);
+        mesh->triangles.insert(mesh->triangles.end(), {
+            {0, slot, ~0u}, {quad, slot, 7}, {0, slot, 0}, {8 | flip, slot, 0}});
+    }
+    bool send(Scenery& scene) {
+        if (!ids->bind(f)) return false;
+        f.mesh = mesh;
+        f.instances = ids;
+        scene.update(f);
+        return true;
+    }
+};
+
+int main() {
+    auto bank = std::make_shared<MeshStore>();
+    for (int i = 0; i < 12; ++i) bank->corners[i] = {};
+    bank->corners[3].pos[1] = 12;
+    Scenery s;
+    Sample a(bank, 10);
+    a.add(7);
+    a.add(9);
+    CHECK(a.send(s));
+    CHECK(s.objects().size() == 2 && s.mesh_count() == 1);
+    CHECK(s.find(7) && s.find(9) && s.find(7)->mesh == s.find(9)->mesh);
+    CHECK(s.find(7)->world[0] == 0 && s.find(7)->world[1] == 2 && s.find(7)->world[3] == -1);
+    CHECK(s.find(7)->world[9] == 7 && s.find(7)->world[10] == 7 && s.find(9)->world[10] == 9);
+    const auto box = s.find(7)->bounds();
+    CHECK(box.centre[0] == 1 && box.half[0] == 6 && box.centre[1] == 7 && box.half[1] == 0);
+    CHECK(s.find(7)->view[9] == 17 && s.find(9)->view[9] == 19);
+    const auto* shape = s.find(7)->mesh.get();
+    CHECK(s.find(7)->submitted == 4 && shape->triangles == 3 && shape->end() == 12);
+    int count = 0;
+    shape->for_each_polygon([&](const NicoMeshCorner* p, int n) {
+        if (n == 4 && p[3].pos[1] == 12) ++count;
+        if (n == 3 && p == bank->corners.get()+8) ++count;
+    });
+    CHECK(count == 2);
+
+    Sample b(bank, 11);
+    b.add(9);
+    b.add(7, false);
+    b.ids->display[9] = 23;
+    std::swap(b.mesh->triangles.front(), b.mesh->triangles.back());
+    b.mesh->triangles.front().corner ^= flip;
+    CHECK(b.send(s) && s.mesh_count() == 1 && s.find(7) && s.find(9));
+    CHECK(!s.find(7)->in_scene() && s.find(7)->world[9] == 20 && s.find(7)->view[9] == 0);
+    CHECK(s.find(9)->slot == 0 && s.find(9)->view[9] == 20 && s.find(9)->mesh.get() == shape);
+    b.mesh->triangles.back().corner = 4;
+    CHECK(b.send(s) && s.mesh_count() == 2 && s.find(7)->mesh != s.find(9)->mesh);
+
+    Sample c(bank, 12);
+    c.add(7);
+    CHECK(c.send(s) && s.find(7) && s.find(7)->mesh.get() == shape && !s.find(9) && s.mesh_count() == 1);
+    Sample uncertain(bank, 13);
+    uncertain.add(7, false);
+    uncertain.f.models.emplace_back().id = model;
+    CHECK(uncertain.send(s) && s.find(7) && s.find(7)->ambiguous && !s.find(7)->in_scene());
+    Sample gap(bank, 15);
+    gap.add(7, false);
+    CHECK(gap.send(s) && !s.find(7) && !s.mesh_count());
+    Sample old(bank, 9);
+    old.add(7, false);
+    CHECK(c.send(s) && old.send(s) && !s.find(7));
+    Sample reset(bank, 13, 2);
+    reset.add(7, false);
+    CHECK(c.send(s) && reset.send(s) && !s.find(7));
+    Sample other(std::make_shared<MeshStore>(), 13);
+    other.add(7, false);
+    CHECK(c.send(s) && other.send(s) && !s.find(7));
+
+    Sample smaller(bank, 13);
+    smaller.add(7, false);
+    smaller.mesh->count = 8;
+    CHECK(c.send(s) && smaller.send(s) && !s.find(7));
+    Sample no_draw(bank, 13);
+    no_draw.add(7, false);
+    no_draw.mesh.reset();
+    CHECK(c.send(s) && no_draw.send(s) && s.find(7) && !s.find(7)->in_scene());
+    Sample literal(bank, 14);
+    literal.add(7);
+    literal.mesh.reset();
+    CHECK(literal.send(s) && !s.find(7));
+    for (const auto& bad : {NicoMeshTriangle{NO_INDEX, 0, 0}, {12, 0, 0}, {1, 0, 0}, {8 | quad, 0, 0},
+                            {8, 1, 0}, {8, 0, 8}}) {
+        CHECK(a.send(s) && s.find(7));
+        Sample invalid(bank, 11);
+        invalid.add(7);
+        invalid.add(9);
+        invalid.mesh->triangles[3] = bad;
+        CHECK(invalid.send(s) && !s.find(7) && s.find(9) && s.find(9)->mesh->triangles == 3);
+    }
+    c.mesh->poses[0].current[0] = std::numeric_limits<float>::infinity();
+    CHECK(c.send(s) && !s.find(7));
+    c.mesh->poses[0].current[0] = 1;
+    c.f.models[0].opaque.first = NO_INDEX - 2;
+    CHECK(c.send(s) && !s.find(7));
+    Sample nan(bank, 13);
+    nan.add(7);
+    nan.ids->display[1] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(nan.send(s) && !s.find(7));
+    CHECK(a.send(s) && s.find(9));
+    Sample duplicate(bank, 11);
+    duplicate.add(7);
+    duplicate.add(7);
+    CHECK(duplicate.send(s) && !s.find(7) && s.objects().empty());
+    CHECK(a.send(s) && s.find(9));
+    s.update(Frame{});
+    CHECK(!s.world() && s.objects().empty() && !s.mesh_count());
+    std::puts("Scenery OK");
+}

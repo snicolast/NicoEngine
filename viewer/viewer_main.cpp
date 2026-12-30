@@ -460,7 +460,7 @@ std::vector<nico::Setting> Viewer::own_settings() const {
 
     section = "Quality";
     const bool fxaa = viewer::PROGRAM.player && msaa_ == 0 && extras_.fxaa;
-    Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, fxaa ? AA_FXAA : msaa_, MSAA_FIRST,
+    Setting& msaa = add("msaa", "Antialiasing", Setting::Kind::Choice, fxaa ? AA_FXAA : msaa_, first_antialiasing(),
                         "The edges of the 3D smoothed. MSAA: the more samples the smoother and the slower. DLAA and DLSS: NVIDIA's "
                         "(an RTX card); DLSS draws the 3D smaller and upscales it, for more speed");
     for (const Step& m : MSAA_STEPS) msaa.choices.push_back(std::string("MSAA ") + m.name);
@@ -542,6 +542,7 @@ nico::Extras Viewer::first_extras() const {
     // (and the 2D filter and the colour saturation the game is calibrated with: its look.h)
     if (game_) e.smooth_2d = look_saved_.smooth_2d;
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));
+    e.fxaa = first_antialiasing() == AA_FXAA && !args_.msaa_given;
     return e;
 }
 
@@ -719,6 +720,11 @@ void Viewer::load_screen() {
     display_mode_ = of("display_mode", 0, 2, display_mode_);
     size_ = of("resolution", viewer::size_number(320, 200), viewer::size_number(99999, 9999), 0);
     vsync_ = of("vsync", 0, 2, vsync_);
+    // (and the samples a pixel has: the renderer's pipelines are compiled for them, once)
+    if (args_.msaa_given) return;
+    const bool arcade = of("experience", 0, 1, 0) != 0;
+    const int edges = of(viewer::kept_as("msaa", arcade ? viewer::Experience::Arcade : viewer::Experience::Pc).c_str(), 0, AA_FXAA, arcade ? 0 : first_antialiasing());
+    msaa_ = edges < AA_DLSS_FIRST ? edges : 0;   // (FXAA and NVIDIA's: one)
 }
 
 // ...and the window put so, before anything is shown in it but the wait
@@ -770,7 +776,8 @@ void Viewer::note_screen(bool resized) {
 // DLAA or DLSS is looked at once the renderer has tried it (aa_check_)
 void Viewer::apply_antialiasing() {
     const bool dlss = msaa_ >= AA_DLSS_FIRST;
-    renderer_.set_antialiasing(MSAA_STEPS[dlss ? MSAA_FIRST : msaa_].value, dlss ? msaa_ - AA_DLSS_FIRST : -1, dlss_model_);
+    const int without = first_antialiasing() == AA_FXAA ? 0 : MSAA_FIRST;   // (what is drawn where the card has no DLSS)
+    renderer_.set_antialiasing(MSAA_STEPS[dlss ? without : msaa_].value, dlss ? msaa_ - AA_DLSS_FIRST : -1, dlss_model_);
     aa_check_ = dlss;
 }
 
@@ -2119,7 +2126,7 @@ int Viewer::run(const Args& args) {
         SetWindowLongPtrA(presenter_.hwnd(), GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(alt_filter)));
     aspect_ = args.aspect;
     for (int i = 0; i < int(std::size(MSAA_STEPS)); i++)   // (--msaa 3 is 2x: the most samples not above it)
-        if (MSAA_STEPS[i].value <= args.msaa) msaa_ = i;
+        if (MSAA_STEPS[i].value <= args.msaa && (!player || args.msaa_given)) msaa_ = i;   // (a player's: load_screen)
     if (!renderer_.init(presenter_, MSAA_STEPS[msaa_].value, aspect_)) {
         report("Could not start the 3D renderer: the graphics card or its driver lacks something it needs.", true);
         return 1;
@@ -2469,10 +2476,10 @@ int Viewer::run(const Args& args) {
         if (aa_check_ && !renderer_.antialiasing_pending()) {
             aa_check_ = false;
             if (msaa_ >= AA_DLSS_FIRST && !renderer_.dlss_active()) {
-                say("DLAA and DLSS need an NVIDIA RTX card, and nvngx_dlss.dll next to the program: MSAA 4x instead", true);
-                msaa_ = MSAA_FIRST;
-                apply_antialiasing();
-                keep("msaa", msaa_);
+                const int instead = first_antialiasing();
+                say(std::string("DLAA and DLSS need an NVIDIA RTX card, and nvngx_dlss.dll next to the program: ") + (instead == AA_FXAA ? "FXAA" : "MSAA 4x") + " instead", true);
+                set_quality("msaa", instead);
+                keep("msaa", instead);
             }
         }
     }

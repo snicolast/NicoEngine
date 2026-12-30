@@ -320,7 +320,12 @@ world in space, which has the films' look of its own. The new members end
   shafts on too, where a player never said. `NICO_EXTRAS_FIXED_CLOUDS`
   keeps the procedural clouds fixed to the horizon. The game still controls
   the panorama's scroll. `NICO_EXTRAS_HAZE` starts the distance haze on, for
-  a game that starts with no other extra. Hosts without these flags ignore them.
+  a game that starts with no other extra. `NICO_EXTRAS_RAY_TRACING` (the
+  sun's shadows and the occlusion traced, on a card that can),
+  `NICO_EXTRAS_SOFT` (soft particles), `NICO_EXTRAS_RIM` (rim light) and
+  `NICO_EXTRAS_SHARPEN` start each of those on, for a game that wants most of
+  them and not the global illumination, which costs the most. Hosts without
+  these flags ignore them.
 
 `open_sky` ends `NicoFrameView`: a game of an older version leaves none.
 

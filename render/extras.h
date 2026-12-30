@@ -96,6 +96,8 @@ struct Extras {
 
     // All of them, as the game's own program starts with
     static Extras all();
+    // Those a game starts with, where a player never said (Game::extras: ExtrasOn)
+    static Extras started(uint32_t on);
     bool operator==(const Extras&) const = default;
 };
 

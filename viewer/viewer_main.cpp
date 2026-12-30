@@ -497,18 +497,7 @@ std::vector<nico::Setting> Viewer::own_settings() const {
 // square pixels the board drew)
 nico::Extras Viewer::first_extras() const {
     if (experience_ == viewer::Experience::Arcade) return {.smooth_2d = false};
-    const uint32_t on = game_ ? game_->extras : 0u;
-    nico::Extras e = (on & nico::ExtrasAll) ? nico::Extras::all() : nico::Extras{};
-    // (and what not every game starts with: as the game's own program does)
-    if (on & nico::ExtrasNightSky) e.night_sky = true;
-    if (on & nico::ExtrasShafts) e.shafts = true;
-    if (on & nico::ExtrasFixedClouds) e.fixed_clouds = true;
-    if (on & nico::ExtrasHaze) e.haze = true;
-    if (on & nico::ExtrasBloom) e.bloom = 2;
-    if (on & nico::ExtrasShadows) e.shadows = true;
-    if (on & nico::ExtrasOcclusion) e.occlusion = true;
-    if (on & nico::ExtrasSun) e.sun = true;
-    if (on & nico::ExtrasHdr) e.hdr = true;
+    nico::Extras e = nico::Extras::started(game_ ? game_->extras : 0u);
     // (and the 2D filter and the colour saturation the game is calibrated with: its look.h)
     if (game_) e.smooth_2d = look_saved_.smooth_2d;
     if (game_) e.saturation = int(std::lround(std::clamp(look_saved_.saturation, 0.0f, 2.0f) * 100.0f));

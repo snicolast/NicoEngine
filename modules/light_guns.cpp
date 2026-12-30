@@ -44,7 +44,7 @@ constexpr const char* KEY_PAGE[2] = {"Player 1 keys", "Player 2 keys"};
 constexpr const char* ASSIST[] = {"Off", "Low", "Medium", "High"};
 constexpr const char* RESPONSE[] = {"Curve", "Linear"};
 constexpr const char* HIDE[] = {"Never", "After 3 s", "After 5 s", "After 10 s"};
-constexpr const char* LOOKS[nico::Sight::LOOKS] = {"Off", "Ring and cross", "Cross", "Dot", "Ring", "Own picture"};
+constexpr const char* STYLES[nico::Sight::LOOKS - 1] = {"Default", "Cross", "Dot", "Ring", "Custom"};   // (nico::Sight::Look, but for Off)
 constexpr const char* BORDER[] = {"Off", "1%", "2%", "3%", "4%", "5%"};
 constexpr const char* ALSO_ID[Controls::ALSO] = {"", "_2", "_3"};
 
@@ -118,16 +118,18 @@ void each_setting(C& c, const Controls& first, F&& f) {
           &c.pad_reload[i]);
     f(setting("pad_coin", "Pad", "Coin", Setting::Kind::PadInput, c.pad_coin, first.pad_coin), &c.pad_coin);
     f(setting("pad_start", "Pad", "Join the game", Setting::Kind::PadInput, c.pad_start, first.pad_start), &c.pad_start);
-    Setting sight = setting("sight", "Crosshair", "Crosshair", Setting::Kind::Choice, c.sight, first.sight);
-    sight.choices.assign(std::begin(LOOKS), std::end(LOOKS));
-    sight.hint = "The sight drawn where each gun points: player 1's yellow, player 2's cyan. Own picture: "
-                 "crosshair.png (player 2: crosshair_p2.png) in the game's folder or beside the program";
+    Setting sight = setting("sight", "Crosshair", "Crosshair", Setting::Kind::Switch, c.sight, first.sight);
+    sight.hint = "Extra crosshair where each gun points: player 1's yellow, player 2's cyan";
     f(std::move(sight), &c.sight);
-    Setting size = setting("sight_size", "Crosshair", "Size", Setting::Kind::Level, c.sight_size, first.sight_size);
+    Setting style = setting("sight_style", "Crosshair", "Crosshair style", Setting::Kind::Choice, c.sight_style, first.sight_style);
+    style.choices.assign(std::begin(STYLES), std::end(STYLES));
+    style.hint = "The drawn rings, or your own pictures (Custom: crosshair.png and crosshair_p2.png beside the game)";
+    f(std::move(style), &c.sight_style);
+    Setting size = setting("sight_size", "Crosshair", "Crosshair size", Setting::Kind::Level, c.sight_size, first.sight_size);
     size.least = 1, size.most = 10, size.step = 1;
     size.hint = "How big the sights are drawn";
     f(std::move(size), &c.sight_size);
-    Setting hide = setting("sight_hide", "Crosshair", "Hide when still", Setting::Kind::Choice, c.sight_hide, first.sight_hide);
+    Setting hide = setting("sight_hide", "Crosshair", "Hide idle crosshair", Setting::Kind::Choice, c.sight_hide, first.sight_hide);
     hide.choices.assign(std::begin(HIDE), std::end(HIDE));
     hide.hint = "A sight that has not moved, fired or reloaded for so long is hidden until its gun moves again";
     f(std::move(hide), &c.sight_hide);
@@ -632,7 +634,7 @@ const Guns& Shooters::step(const std::function<bool(int)>* keys, const nico::Dev
 
 std::vector<nico::Sight> Shooters::sights() const {
     std::vector<nico::Sight> out;
-    if (controls.sight <= nico::Sight::Off || controls.sight >= nico::Sight::LOOKS) return out;
+    if (!controls.sight) return out;
     const double hide = SIGHT_HIDE[std::clamp(controls.sight_hide, 0, 3)];
     for (int p = 0; p < 2; p++) {
         if (!aimed_[p] || (p == 1 && !in_hand_[1])) continue;
@@ -641,7 +643,7 @@ std::vector<nico::Sight> Shooters::sights() const {
         if (x <= -reach_ || x >= 1 + reach_ || y <= 0 || y >= 1) continue;   // off the picture, or on its very edge
         nico::Sight s;
         s.x = x, s.y = y, s.player = p;
-        s.look = nico::Sight::Look(controls.sight);
+        s.look = nico::Sight::Look(std::clamp(controls.sight_style + 1, int(nico::Sight::RingCross), int(nico::Sight::Picture)));
         s.size = std::clamp(controls.sight_size, 1, 10);
         out.push_back(s);
     }

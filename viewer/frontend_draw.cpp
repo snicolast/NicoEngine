@@ -403,7 +403,7 @@ float Viewer::menu_volume() {
 void Viewer::step_menu_music(float dt) {
     FrontArt& a = art_;
     if (!a.music.is_open()) return;
-    const bool want = front_.screen() == Frontend::Screen::Main;
+    const bool want = menu_music_ && front_.screen() == Frontend::Screen::Main;
     if (!want && a.music_level <= 0) return;
     if (want && !a.music_on) a.music.play(), a.music_on = true;
     a.music_level = want ? std::min(1.0f, a.music_level + dt) : std::max(0.0f, a.music_level - 2 * dt);
@@ -840,7 +840,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
                 continue;
             }
             Line l{i, s.section, capitals(s.label), value, s.about()};
-            l.live = !s.fixed || !s.idle.empty(), l.binds = binds, l.opens = s.kind == Kind::Page, l.idle = s.idle;
+            l.live = !s.fixed || !s.idle.empty(), l.binds = binds, l.opens = s.kind == Kind::Page || s.kind == Kind::Action, l.idle = s.idle;
             l.arrows = !s.fixed && !binds && !l.opens && l.idle.empty();
             if (binds) l.cells.push_back({i, value, !s.fixed});
             if (s.kind == Kind::Level && s.most > s.least) l.bar = float(s.value - s.least) / float(s.most - s.least);

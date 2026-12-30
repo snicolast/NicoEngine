@@ -525,6 +525,10 @@ std::vector<nico::Setting> Viewer::own_settings() const {
                            "How a pad's buttons are named and drawn in the menus and the help. Auto: as the pad in hand has them "
                            "(cross, circle, square and triangle on a DualShock or a DualSense; A, B, X and Y on any other)");
     prompts.choices = {"Auto", "Xbox", "PlayStation"};
+    if (player) {
+        page = "Sound";
+        add("menu_music", "Menu music", Setting::Kind::Switch, menu_music_, 1, "Music in the main menu, at the sound's volume");
+    }
     // The renderer's extras, a page of their own
     for (Setting& s : nico::extras_settings(extras_, first_extras(), renderer_.ray_queries(), game_ ? game_->touches : 0u)) out.push_back(std::move(s));
     std::erase_if(out, [](const Setting& s) { return viewer::left_out(viewer::PROGRAM.without, s.id) || (viewer::PROGRAM.player && s.id == "fx_fxaa"); });
@@ -582,6 +586,10 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (id == "resolution") size_ = display_mode_ == 1 && value == desktop_ ? 0 : value;
         else if (value >= 0 && value <= 2) display_mode_ = value;
         if (id == "display_mode" || display_mode_ != 1) set_screen();   // (borderless is as large as the desktop, whatever it says)
+        return true;
+    }
+    if (id == "menu_music") {
+        menu_music_ = value != 0;
         return true;
     }
     if (id == "play_in_editor") {
@@ -802,6 +810,11 @@ void Viewer::load_settings() {
     for (const auto& [id, value] : controls) saved_[id] = value;
     // (the experience first: it says which picture is read, and how it is where none was kept)
     if (const auto it = saved_.find("experience"); viewer::PROGRAM.player && it != saved_.end()) set_experience(viewer::Experience(it->second != 0));
+    // (Crosshair was one list with Off in it before its style was a row of its own)
+    if (const auto look = saved_.find("sight"); look != saved_.end() && look->second > 1) {
+        if (!saved_.count("sight_style")) saved_["sight_style"] = look->second - 1;
+        look->second = 1;
+    }
     const std::vector<nico::Setting> all = all_settings();
     // (a key that is always the same now, which the players had changed before: their own key's row has it)
     for (const char* id : {"key_coin", "key_start"}) {
@@ -858,6 +871,7 @@ void Viewer::set_kept(const nico::Setting& s, int value) {
     } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps" || s.id == "vsync" ||
                s.id == "background_fps") set_quality(s.id, value);
     else if (s.id == "hd_screen") pack_.screen = value != 0;
+    else if (s.id == "menu_music") menu_music_ = value != 0;
     else if (s.id == "play_in_editor") play_in_editor_ = value != 0;
     else if (s.id == "editor_text") editor_.set_text(text_look_ = value);
     else if (s.id == "editor_font") editor_.set_font(editor_font_ = value);
@@ -921,7 +935,13 @@ void Viewer::fill_menu() {
     std::vector<nico::Setting> settings = all_settings();
     // (over the frontend, whose letters are as tall as the window makes them)
     if (front_.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "editor_size"; });
-    if (viewer::PROGRAM.player) viewer::player_pages(settings);
+    if (!art_.music.is_open()) std::erase_if(settings, [](const nico::Setting& s) { return s.id == "menu_music"; });
+    if (viewer::PROGRAM.player) {
+        std::string pads;
+        for (int i = 0; i < nico::Devices::PADS; i++)
+            if (const nico::Pad& p = devices_.pad(i); p.connected) pads += (pads.empty() ? "" : ", ") + (p.name.empty() ? std::string("a gamepad") : p.name);
+        viewer::player_pages(settings, pads);
+    }
     nico::Live* live = session_.live();
     menu_.pad_resets_pages(front_.is_open());
     menu_.idle_rule(viewer::tell_idle);
@@ -1050,6 +1070,11 @@ void Viewer::menu_done() {
     for (const std::string& id : menu_.take_changed())
         for (const nico::Setting& s : menu_.settings()) {
             if (s.id != id) continue;
+            if (s.kind == nico::Setting::Kind::Action) {
+                for (int p = 0; p < 2; p++)
+                    if (id == viewer::PICK_CROSSHAIR[p]) pick_sight_ = p;
+                continue;
+            }
             if (!set_own(id, s.value) && session_.live() && session_.live()->set(id, s.value) && !session_.playing() && source_ && !capture_path_.empty() &&
                 !session_.on_frame())
                 build_scene();   // (what the game sets may be of the picture: the snapshot's sky)
@@ -2251,6 +2276,11 @@ int Viewer::run(const Args& args) {
             else if (ask.then == AfterEnd::Project) open_project(ask.path);
             else if (ask.then == AfterEnd::Snapshot) open(ask.path);
         }
+        // (a crosshair of a player's own)
+        if (pick_sight_ >= 0 && !sight_dialog_.open())
+            sight_dialog_.ask(presenter_.hwnd(), "", false, pick_sight_ ? "Player 2 crosshair" : "Player 1 crosshair"), picking_sight_ = pick_sight_;
+        pick_sight_ = -1;
+        if (std::string picked; sight_dialog_.done(picked) && !picked.empty()) take_sight_picture(picking_sight_, picked);
         if (std::string picked; dialog_.done(picked)) pending_open_ = picked;
         if (!pending_open_.empty()) {
             std::string next;

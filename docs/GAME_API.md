@@ -698,6 +698,14 @@ aside for that run, and so do `NICO_BACKGROUND` and `NICO_WINDOW_POS`, whose
 window is never held to 30. A program that measures the pictures of a window
 that is not in front asks for `--set background_fps=0`.
 
+A game of two light guns has the Controls and Guns pages of The Lost World,
+row by row, and nothing else: the crosshair On or Off, its style (the engine's
+own or a picture) and a row for each player that opens a PNG, copied beside
+the game as `crosshair.png` and `crosshair_p2.png`; Gun outputs and White
+border under Guns. What those pages leave out (the mouse as a gun, reload at
+the edge, the crosshair's size, the pads' buttons, the DLSS model) keeps its
+value in `save/settings.ini` and its row in the engine's own options.
+
 Anti-aliasing starts as FXAA in a game's own program, which every graphics card
 can afford (MSAA 4x in NicoEngine.exe, and none in the arcade original).
 
@@ -820,8 +828,7 @@ game runs.
   read from the jump). The pulses are timed in those frames, as in the
   games' own windows.
 
-No game gives it yet: The Lost World's comes with its controls' move into
-the engine.
+The Lost World and L.A. Machineguns give it.
 
 ## What version 3 adds: the weather
 

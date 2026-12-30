@@ -126,7 +126,8 @@ struct Controls {
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
     int gyro = 0;          // 1: turning a pad with a gyroscope moves its sight too (off at first: it surprises stick players)
     int gyro_speed = 5;    // 1..10: how far a turn of the pad moves the sight
-    int sight = nico::Sight::RingCross;   // how the sights are drawn (nico::Sight::Look; Off: not at all)
+    int sight = 1;         // 1: a sight is drawn where each gun points
+    int sight_style = 0;   // how: 0 the default ring and cross, 1 a cross, 2 a dot, 3 a ring, 4 the players' own pictures (nico::Sight::Look, but for Off)
     int sight_size = 5;                   // 1..10
     int sight_hide = 0;    // a sight left still is hidden after: 0 never, 1 three seconds, 2 five, 3 ten
     int second_mouse = 1;  // 1: a second mouse (or a light gun seen as one) can be player 2's gun; 0: every mouse is player 1's

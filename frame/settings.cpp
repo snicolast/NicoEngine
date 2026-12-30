@@ -50,7 +50,7 @@ bool is_id(const std::string& s) {
 bool Setting::takes(int v) const {
     switch (kind) {
     case Kind::Switch: return v == 0 || v == 1;
-    case Kind::Choice: return v >= 0 && size_t(v) < choices.size();
+    case Kind::Choice: return place(v) >= 0;
     case Kind::Level: return v >= least && v <= most && step > 0 && (v - least) % step == 0;
     case Kind::Key: return (v >= 0 && v <= 255) || !input_device(v).empty();
     case Kind::PadInput: return v >= -1 && v < Pad::INPUTS;
@@ -60,11 +60,17 @@ bool Setting::takes(int v) const {
     return false;
 }
 
+int Setting::place(int v) const {
+    if (numbers.empty()) return v >= 0 && size_t(v) < choices.size() ? v : -1;
+    const auto at = std::find(numbers.begin(), numbers.end(), v);
+    return at != numbers.end() && size_t(at - numbers.begin()) < choices.size() ? int(at - numbers.begin()) : -1;
+}
+
 std::string Setting::text() const {
     if (!idle.empty() && !instead.empty()) return instead;
     switch (kind) {
     case Kind::Switch: return value ? "on" : "off";
-    case Kind::Choice: return value >= 0 && size_t(value) < choices.size() ? choices[size_t(value)] : "?";
+    case Kind::Choice: return place() >= 0 ? choices[size_t(place())] : "?";
     case Kind::Level: return std::to_string(value) + unit;
     case Kind::Key: return value == none() ? "none" : input_label(value);
     case Kind::PadInput: return value == none() ? "none" : pad_input_name(value);
@@ -649,7 +655,9 @@ void Menu::step(int dir) {
     const Setting& s = settings_[size_t(chosen_)];
     switch (s.kind) {
     case Setting::Kind::Switch: change(chosen_, dir > 0 ? 1 : 0); break;
-    case Setting::Kind::Choice: change(chosen_, std::clamp(s.value + dir, 0, std::max(0, int(s.choices.size()) - 1))); break;
+    case Setting::Kind::Choice:
+        if (!s.choices.empty()) change(chosen_, s.number(std::clamp(s.place() + dir, 0, int(s.choices.size()) - 1)));
+        break;
     case Setting::Kind::Level: change(chosen_, std::clamp(s.value + dir * s.step, s.least, s.most)); break;
     case Setting::Kind::Key: case Setting::Kind::PadInput:   // (the row's other one)
         for (const std::vector<int>& row : grid())
@@ -675,7 +683,7 @@ bool Menu::open_list() {
     const int now = s.value;
     value_at_ = 0;
     for (int i = 0; i < count; i++) {
-        s.value = first + i * step;
+        s.value = s.kind == Setting::Kind::Choice ? s.number(i) : first + i * step;
         if (s.value == now) value_at_ = i;
         values_.push_back({s.value, s.text()});
     }
@@ -763,7 +771,7 @@ void Menu::key(Key k) {
         if (chosen_ < 0 || idle() || open_list()) break;
         const Setting& s = settings_[size_t(chosen_)];
         if (s.kind == Setting::Kind::Switch) change(chosen_, s.value ? 0 : 1);
-        else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, (s.value + 1) % int(s.choices.size()));
+        else if (s.kind == Setting::Kind::Choice && !s.choices.empty()) change(chosen_, s.number((s.place() + 1) % int(s.choices.size())));
         else if (s.kind == Setting::Kind::Key || s.kind == Setting::Kind::PadInput) listening_ = true, listened_ = 0;
         else if (s.kind == Setting::Kind::Page) show(int(std::find(pages_.begin(), pages_.end(), s.opens) - pages_.begin()));
         break;
@@ -811,6 +819,16 @@ void Menu::set(int setting, int value) {
 void Menu::refresh(const std::string& id, int value) {
     for (Setting& s : settings_)
         if (s.id == id && s.takes(value)) s.value = value;
+    if (rule_) rule_(settings_);
+}
+
+void Menu::refresh(const Setting& now) {
+    for (Setting& s : settings_) {
+        if (s.id != now.id) continue;
+        s.value = now.value, s.initial = now.initial, s.unit = now.unit;
+        s.choices = now.choices, s.numbers = now.numbers, s.hint = now.hint, s.hints = now.hints;
+        if (chosen_ >= 0 && &s == &settings_[size_t(chosen_)]) values_.clear();   // (its open list was of the ones before)
+    }
     if (rule_) rule_(settings_);
 }
 

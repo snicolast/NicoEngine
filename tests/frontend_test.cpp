@@ -7,6 +7,7 @@
 #include "experience.h"
 #include "idle.h"
 #include "player_pages.h"
+#include "screen_options.h"
 
 static int g_failed = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
@@ -116,7 +117,7 @@ static void test_arcade() {
     first = 7;
     CHECK(viewer::of_the_look("fx_haze", &first) && first == 7);
     CHECK(viewer::kept_as("fx_haze", Experience::Arcade) == "arcade_fx_haze" && viewer::kept_as("fx_haze", Experience::Pc) == "fx_haze");
-    for (const char* id : {"experience", "volume", "motion_smooth", "render_scale", "sight", "gun_border"})
+    for (const char* id : {"experience", "volume", "motion_smooth", "render_scale", "sight", "gun_border", "display_mode", "resolution", "vsync", "max_fps", "background_fps"})
         CHECK(viewer::kept_as(id, Experience::Arcade) == id);
 }
 
@@ -264,7 +265,75 @@ static void test_idle() {
     CHECK(!idle(0) && !idle(1) && !idle(2));
 }
 
+// Display, as The Lost World has it: its rows in its order, the sizes and the pictures a second
+static void test_screen() {
+    using nico::Setting;
+    std::vector<Setting> all;
+    for (const char* id : {"fx_filter_2d", "max_fps", "hd_screen", "msaa", "background_fps", "resolution", "motion_smooth", "fx_sharpen", "render_scale", "texture_filtering",
+                           "fx_gamma", "vsync", "widest_picture", "display_mode", "fx_saturation"})
+        all.emplace_back().id = id, all.back().group = std::string(id).rfind("fx_", 0) == 0 ? "Effects" : "Picture";
+    all.emplace_back().id = "p1_up", all.back().group = "Player 1 keys", all.back().kind = Setting::Kind::Key;
+    viewer::player_pages(all);
+    const char* const rows[][2] = {{"display_mode", "Screen"}, {"resolution", "Screen"}, {"widest_picture", "Screen"}, {"render_scale", "Screen"}, {"motion_smooth", "Screen"},
+                                   {"vsync", "Frame rate"}, {"max_fps", "Frame rate"}, {"background_fps", "Frame rate"},
+                                   {"msaa", "Smoothing"}, {"texture_filtering", "Smoothing"}, {"fx_filter_2d", "Smoothing"}, {"hd_screen", "Smoothing"},
+                                   {"fx_saturation", "Picture"}, {"fx_gamma", "Picture"}, {"fx_sharpen", "Picture"}};
+    for (size_t i = 0; i < std::size(rows); i++) CHECK(all[i].group == "Display" && all[i].id == rows[i][0] && all[i].section == rows[i][1]);
+
+    // A size is one number, and the larger the size the larger it is
+    const int full = viewer::size_number(1920, 1080);
+    CHECK(full == 19201080 && viewer::size_w(full) == 1920 && viewer::size_h(full) == 1080 && viewer::size_name(full) == "1920 x 1080");
+    CHECK(viewer::size_number(0, 5) == 0 && viewer::size_number(5, -1) == 0 && viewer::size_number(5, 10000) == 0 && viewer::size_number(15360, 8640) == 153608640);
+    CHECK(viewer::size_number(1280, 1024) > viewer::size_number(1280, 720) && viewer::size_number(1360, 768) > viewer::size_number(1280, 1024));
+    const std::vector<int> sizes = {viewer::size_number(640, 480), viewer::size_number(1280, 720), full};
+    CHECK(viewer::nearest_size(sizes, full) == full && viewer::nearest_size(sizes, viewer::size_number(3840, 2160)) == full);
+    CHECK(viewer::nearest_size(sizes, viewer::size_number(1366, 768)) == sizes[1] && viewer::nearest_size({}, 77) == 77);
+
+    // Borderless is as large as the desktop, whatever the size says; it is there again in a window
+    Setting mode, size;
+    mode.id = "display_mode", mode.kind = Setting::Kind::Choice, mode.choices = {"Window", "Borderless", "Fullscreen"}, mode.value = 1;
+    size.id = "resolution", size.kind = Setting::Kind::Choice, size.numbers = sizes, size.choices = {"640 x 480", "1280 x 720", "1920 x 1080"};
+    size.value = sizes[1], size.unit = "2560 x 1440";
+    nico::Menu m;
+    m.idle_rule(viewer::tell_idle);
+    m.open({mode, size});
+    CHECK(!m.settings()[1].idle.empty() && m.settings()[1].text() == "2560 x 1440");
+    m.set(1, full);
+    CHECK(m.settings()[1].value == sizes[1]);
+    m.set(0, 0);
+    CHECK(m.settings()[1].idle.empty() && m.settings()[1].text() == "1280 x 720");
+    m.refresh("display_mode", 1);   // (F11)
+    CHECK(!m.settings()[1].idle.empty());
+
+    // An older file's Max FPS was a place in a list; the numbers of now are as they are
+    CHECK(viewer::max_fps_from_file(0) == 0 && viewer::max_fps_from_file(1) == 120 && viewer::max_fps_from_file(2) == 90 && viewer::max_fps_from_file(3) == 60);
+    for (const int n : viewer::MAX_FPS) CHECK(viewer::max_fps_from_file(n) == n);
+
+    using Rate = viewer::PictureRate;
+    auto near = [](double a, double b) { return std::fabs(a - b) < 1e-9; };
+    // With Vsync the refreshes keep the time, and Max FPS is in whole ones
+    CHECK(Rate({true, true, 0, 120, false}).interval() == 0 && Rate({true, true, 0, 120, false}).refreshes(120) == 1);
+    CHECK(Rate({true, true, 60, 120, false}).interval() == 0 && Rate({true, true, 60, 120, false}).refreshes(119.9) == 2);
+    CHECK(Rate({true, true, 30, 144, false}).refreshes(144) == 5 && Rate({true, true, 240, 120, false}).refreshes(120) == 1);
+    CHECK(Rate({true, true, 120, 120, false}).refreshes(118) == 1 && Rate({true, true, -1, 120, false}).refreshes(120) == 1);
+    CHECK(Rate({true, false, 60, 120, false}).refreshes(120) == 1 && Rate({true, true, 60, 0, false}).refreshes(0) == 1);
+    CHECK(near(Rate({true, true, 60, 120, false}).budget(2), 2 / 120.0) && Rate({true, true, 0, 0, false}).budget(1) == 0);
+    // Without it the program does: the monitor's rate, a number, or none
+    CHECK(near(Rate({false, true, 0, 144, false}).interval(), 1 / 144.0) && near(Rate({false, true, 0, 0, false}).interval(), 1 / 60.0));
+    CHECK(near(Rate({false, true, 90, 144, false}).interval(), 1 / 90.0) && Rate({false, true, 90, 144, false}).refreshes(144) == 1);
+    CHECK(near(Rate({false, true, 240, 60, false}).interval(), 1 / 240.0) && near(Rate({false, true, 90, 144, false}).budget(1), 1 / 90.0));
+    CHECK(Rate({false, true, -1, 144, false}).interval() == 0 && Rate({false, true, -1, 144, false}).budget(1) == 0);
+    CHECK(near(Rate({false, false, -1, 144, false}).interval(), 1 / 144.0));   // (the menus, or no Motion Smooth: no more than the monitor shows)
+    // Behind another window: 30 at most, whatever the rest says, and no more than was asked
+    for (const bool vsync : {true, false})
+        for (const int fps : viewer::MAX_FPS) {
+            const Rate r{vsync, true, fps, 120, true};
+            CHECK(near(r.interval(), 1 / 30.0) && r.refreshes(30) == 1 && near(r.budget(1), 1 / 30.0));
+        }
+}
+
 int main() {
+    test_screen();
     test_idle();
     test_splash_and_play();
     test_pause();

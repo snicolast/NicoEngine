@@ -686,6 +686,18 @@ the names of The Lost World's. Each player's keys, the cabinet's own and Gun
 test are pages opened from rows of Guns. `WITHOUT`, optional, names the
 settings that do nothing in this game (`fx_car_probes`, where no car is marked
 as bodywork): they are not listed.
+
+Display has the program's screen, for every game (`viewer/screen_options.h`):
+Mode (a window of a fixed size, borderless, or full screen with the monitor in
+another mode), Resolution (the monitor's own; the desktop's in borderless),
+Vsync (off, on, adaptive), Max FPS (in whole refreshes with Vsync, by a timer
+without it) and Background FPS (30 pictures a second at most behind another
+window). F11 and Alt+Enter change Mode too. They are kept in
+`save/settings.ini` and the window opens so the next time. `--size` sets them
+aside for that run, and so do `NICO_BACKGROUND` and `NICO_WINDOW_POS`, whose
+window is never held to 30. A program that measures the pictures of a window
+that is not in front asks for `--set background_fps=0`.
+
 What does nothing as the other settings are (Ambient occlusion while Ray
 tracing draws it, Global illumination without Ray tracing) is greyed, there and
 in the engine's own options, and says why beside the list: `viewer/idle.h`, by

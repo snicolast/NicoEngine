@@ -1029,7 +1029,55 @@ void test_lists() {
     CHECK(!m.listing());
 }
 
+// A choice whose values are numbers of their own (a size, a rate), not places
+void test_numbers() {
+    using Key = Menu::Key;
+    using Kind = Setting::Kind;
+    Setting rate = make("rate", "Picture", "Rate", Kind::Choice, 60);
+    rate.choices = {"Monitor", "30", "60", "Unlimited"}, rate.numbers = {0, 30, 60, -1};
+    rate.hint = "all", rate.initial = 0;
+    CHECK(rate.takes(0) && rate.takes(-1) && rate.takes(60) && !rate.takes(1) && !rate.takes(2) && !rate.takes(61));
+    CHECK(rate.text() == "60" && rate.place() == 2 && rate.place(-1) == 3 && rate.place(7) == -1 && rate.number(3) == -1);
+    CHECK(rate.about() == "all");
+    rate.hints = {"a", "b", "c", "d"};
+    CHECK(rate.about() == "c");
+    // The menu goes from one to the next, and the file has the number
+    Menu m;
+    m.lists(true);
+    m.open({rate});
+    m.key(Key::Right);
+    CHECK(of(m, "rate").value == -1 && of(m, "rate").text() == "Unlimited");
+    m.key(Key::Right);
+    CHECK(of(m, "rate").value == -1);
+    m.key(Key::Left), m.key(Key::Left);
+    CHECK(of(m, "rate").value == 30 && of(m, "rate").about() == "b");
+    m.key(Key::Accept);
+    CHECK(m.listing() && m.values().size() == 4 && m.value_at() == 1 && m.values()[3].value == -1 && m.values()[3].text == "Unlimited");
+    m.key(Key::Down), m.key(Key::Accept);
+    CHECK(of(m, "rate").value == 60);
+    m.lists(false);
+    m.key(Key::Accept), m.key(Key::Accept);   // (round and round)
+    CHECK(of(m, "rate").value == 0);
+    m.set(0, 7);
+    CHECK(of(m, "rate").value == 0);
+    m.set(0, 30), m.key(Key::Reset);
+    CHECK(of(m, "rate").value == 0);
+    CHECK(m.take_changed() == std::vector<std::string>({"rate"}));
+    // Other choices while it is open (another screen): what it is now, its open list gone, not a change of the menu's
+    Setting now = rate;
+    now.value = 75, now.initial = 75, now.choices = {"60", "75"}, now.numbers = {60, 75}, now.hints.clear(), now.label = "Not this";
+    m.lists(true);
+    CHECK(m.open_list());
+    m.refresh(now);
+    CHECK(!m.listing() && of(m, "rate").text() == "75" && of(m, "rate").label == "Rate" && of(m, "rate").about() == "all" && m.take_changed().empty());
+    m.key(Key::Left);
+    CHECK(of(m, "rate").value == 60);
+    const std::string file = nico::write_settings({{"rate", -1}}, {rate});
+    CHECK(file.find("rate = -1") != std::string::npos && file.find("Unlimited") != std::string::npos && nico::read_settings(file).at("rate") == -1);
+}
+
 int main() {
+    test_numbers();
     test_lists();
     test_pages_under();
     test_inputs();

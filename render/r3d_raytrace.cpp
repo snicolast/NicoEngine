@@ -21,10 +21,23 @@ bool R3DRayTracer::create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlag
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.pNext = &fi;
     ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-                                                                   : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
+    // What the CPU writes for the rays goes in the GPU's own memory where it
+    // can write there, as the vertices do (256 MB without resizable BAR). A
+    // ray reads the cut-outs it crosses, here and there in the list: from
+    // the system's memory each of those reads went over the PCI Express bus.
+    // Only written, never read back: from there that is very slow.
+    // NICO_RT_SYSTEM_MEMORY: in the system's, as before, to compare
+    static const bool in_gpu = nico::env("NICO_RT_SYSTEM_MEMORY") == nullptr;
+    constexpr VkMemoryPropertyFlags written = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    b.local = !host;
+    if (host && in_gpu) {
+        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, written | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        b.local = ai.memoryTypeIndex != UINT32_MAX && vkAllocateMemory(dev_, &ai, nullptr, &b.memory) == VK_SUCCESS;
+    }
+    if (!b.memory) {
+        ai.memoryTypeIndex = vk_->find_memory(req.memoryTypeBits, host ? written : VkMemoryPropertyFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+        if (vkAllocateMemory(dev_, &ai, nullptr, &b.memory) != VK_SUCCESS) return false;
+    }
     vkBindBufferMemory(dev_, b.buffer, b.memory, 0);
     if (host) vkMapMemory(dev_, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped);
     VkBufferDeviceAddressInfo addr{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
@@ -186,6 +199,7 @@ bool R3DRayTracer::init(VkPresenter& vk) {
     }
     memcpy(instances_.mapped, inst, level_count_*sizeof(inst[0]));
     vk.run_once([&](VkCommandBuffer cmd) { record(cmd); });
+    printf("[raytrace] what the rays read is in %s memory\n", cutouts_.local ? "the GPU's own" : "system");
     return true;
 }
 

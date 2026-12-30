@@ -36,6 +36,22 @@ public:
     // COLOR_ATTACHMENT_OPTIMAL and must be left that way when done.
     void frame(const RecordFn& record);
 
+    // How many frames the GPU may have on its hands. 1: frame() waits for the
+    // last one to be done before it records the next, so whoever records
+    // finds everything free. 2: only for the one before the last, and the CPU
+    // prepares a frame while the GPU still draws the previous. What the CPU
+    // writes for a frame it then writes in one of two, the one of slot(),
+    // which no frame in flight reads; what only the GPU touches needs no
+    // second: a frame's work starts once the previous one's is over.
+    // Between frames; from 2 to 1 it waits until all of them are done
+    static constexpr int MAX_IN_FLIGHT = 2;
+    void set_in_flight(int frames);
+    int in_flight() const { return in_flight_; }
+    int slot() const { return slot_; }   // while a frame is recorded: 0 to MAX_IN_FLIGHT - 1
+    // While a frame is recorded: waits until every frame before it is done,
+    // for what is not worth keeping twice (a descriptor in use, a new image)
+    void wait_others();
+
     std::string device_name() const { return device_name_; }
     // The device has ray queries and acceleration structures (ray traced effects)
     bool ray_query() const { return ray_query_; }
@@ -144,7 +160,8 @@ public:
         return t;
     }
     // The last frame() alone, in seconds (debugging aid: a game's frame log): waits
-    // for the previous frame's GPU work (fence) and for a swapchain image
+    // for the previous frame's GPU work (fence; with two in flight, for that of
+    // the one before it) and for a swapchain image
     // (acquire), and the id its present was given (0 without VK_KHR_present_id)
     struct LastFrame {
         double fence = 0, acquire = 0, record = 0, present = 0;
@@ -197,10 +214,14 @@ private:
     std::vector<VkImageView> views_;
 
     VkCommandPool pool_ = VK_NULL_HANDLE;
-    VkCommandBuffer cmd_ = VK_NULL_HANDLE;
-    VkSemaphore acquired_ = VK_NULL_HANDLE;
+    struct Slot {   // what each frame in flight has of its own
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        VkSemaphore acquired = VK_NULL_HANDLE;
+        VkFence fence = VK_NULL_HANDLE;   // signalled: its last frame is done (or it had none)
+    };
+    Slot slots_[MAX_IN_FLIGHT];
+    int in_flight_ = 1, slot_ = 0;
     std::vector<VkSemaphore> rendered_;
-    VkFence fence_ = VK_NULL_HANDLE;
 
     std::string capture_path_;
     Timing timing_;

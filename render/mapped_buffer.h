@@ -114,4 +114,30 @@ private:
     }
 };
 
+// What the CPU writes before a frame is recorded, when the frames before may
+// not have copied theirs yet: what comes after a frame that took the buffer
+// goes to the next one, as many as the frames in flight
+// (VkPresenter::set_in_flight) and one more. Count: one more than their most.
+template<int Count>
+struct StagingRing {
+    MappedBuffer buffer[Count];
+    int at = 0;
+    bool taken = false;   // a frame was recorded with buffer[at]
+
+    MappedBuffer& now() { return buffer[at]; }
+    MappedBuffer& open(VkDevice dev, VkPhysicalDevice gpu, int in_flight) {
+        if (taken) {
+            const int next = (at + 1) % (in_flight + 1);
+            if (buffer[next].buffer || buffer[next].create(dev, gpu, now().size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) at = next;
+            else vkDeviceWaitIdle(dev);   // (no room for it: the same one, once nothing reads it)
+        }
+        taken = false;
+        return now();
+    }
+    void destroy(VkDevice dev) {
+        for (auto& b : buffer) b.destroy(dev);
+        *this = {};
+    }
+};
+
 } // namespace nico

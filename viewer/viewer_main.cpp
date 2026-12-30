@@ -2048,6 +2048,11 @@ int Viewer::run(const Args& args) {
         const char* value = std::getenv("NICO_R3D_REFRESH_CLOCK");
         return value && *value ? !std::strcmp(value, "1") : viewer::PROGRAM.refresh_clock;
     }();
+    const bool two_in_flight = [] {
+        const char* value = std::getenv("NICO_R3D_IN_FLIGHT");
+        return value && *value ? !std::strcmp(value, "2") : viewer::PROGRAM.two_in_flight;
+    }();
+    if (two_in_flight) printf("[video] two pictures in flight with Motion Smooth\n");
     viewer::RefreshClock refresh_clock;
     bool paced = false, waited = false;
     // Before the window's messages (the mice are among them), the clock and
@@ -2056,6 +2061,7 @@ int Viewer::run(const Args& args) {
     const auto wait_for_screen = [&] {
         paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() && !in_menus() && session_.on_frame() &&
                 !max_fps_ && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
+        presenter_.set_in_flight(paced && two_in_flight ? 2 : 1);
         waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
     };
     auto before = std::chrono::steady_clock::now();

@@ -522,8 +522,11 @@ from the engine the game keeps. So its frames cross the API too, in plain C:
   by whole refreshes, evened out, instead of by the time between two wake-ups
   (`viewer/refresh_clock.h`). They need a card that can wait for a present
   (`VK_KHR_present_wait`); without it the program runs as before.
-  `NICO_R3D_QUEUE` (2, 3, or 0 for off) and `NICO_R3D_REFRESH_CLOCK` (1 or 0),
-  set before a start, win over what the game asks for. NicoEngine.exe uses neither.
+  `TWO_IN_FLIGHT` adds that the next picture is recorded while the graphics
+  card still draws the one before, only while the program keeps that pace.
+  `NICO_R3D_QUEUE` (2, 3, or 0 for off), `NICO_R3D_REFRESH_CLOCK` (1 or 0) and
+  `NICO_R3D_IN_FLIGHT` (2 or 1), set before a start, win over what the game asks
+  for. NicoEngine.exe uses none of them.
 - Three members at the end of `NicoGame`, read only from a game whose
   `NicoGameInfo::api_version` is 6 or more: `new_source` and
   `new_live_frames`, which give those tables, and `extras` (the renderer's

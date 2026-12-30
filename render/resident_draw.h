@@ -122,9 +122,22 @@ struct Resources {
     VkShaderModule shader{};
     VkPipeline pipeline{};
     VkDescriptorPool descriptors{};
-    VkDescriptorSet set{};
-    Buffer mesh, packet, output, transfer;
+    Buffer mesh, output;
+    // Written and read by the CPU: one for each picture in flight, made when
+    // its slot is first used (VkPresenter::set_in_flight)
+    static constexpr int slots = VkPresenter::MAX_IN_FLIGHT;
+    struct PerPicture {
+        Buffer packet, transfer;
+        VkDescriptorSet set{};
+    } per_picture[slots];
+    bool verify = false;
     static constexpr size_t capacity = 64ull << 20, packetLimit = 16ull << 20, outputLimit = 32ull << 20;
+    void destroy(Buffer& b) {
+        if (b.cpu) vkUnmapMemory(dev, b.memory);
+        vkDestroyBuffer(dev, b.buffer, nullptr);
+        vkFreeMemory(dev, b.memory, nullptr);
+        b = {};
+    }
     void allocate(Buffer& buf, size_t bytes, VkBufferUsageFlags usage, bool host = false) {
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         info.size = buf.bytes = bytes;
@@ -143,7 +156,7 @@ struct Resources {
             if (!(req.memoryTypeBits & (1u << i)) || (f & required) != required) continue;
             if (idx == ~0u) idx = i;
             if (host &&
-                (f & (&buf == &transfer ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))) {
+                (f & (usage == VK_BUFFER_USAGE_TRANSFER_DST_BIT ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))) {
                 idx = i;
                 break;
             }
@@ -156,7 +169,8 @@ struct Resources {
         check(vkBindBufferMemory(dev, buf.buffer, buf.memory, 0));
         if (host) check(vkMapMemory(dev, buf.memory, 0, bytes, 0, &buf.cpu));
     }
-    void init(VkDevice device, VkPhysicalDevice physical, uint32_t family, bool verify) {
+    void init(VkDevice device, VkPhysicalDevice physical, uint32_t family, bool check_output) {
+        verify = check_output;
         gpu = physical;
         dev = device;
         uint32_t count = 0;
@@ -169,11 +183,9 @@ struct Resources {
         vkGetPhysicalDeviceProperties(gpu, &features);
         if (features.limits.maxStorageBufferRange < capacity) throw std::runtime_error("Insufficient buffer range");
         allocate(mesh, capacity, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-        allocate(packet, packetLimit, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
         allocate(output, outputLimit,
                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        if (verify) allocate(transfer, outputLimit, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
         VkDescriptorSetLayoutBinding bindings[3]{};
         for (uint32_t i = 0; i < 3; i++)
             bindings[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -199,19 +211,26 @@ struct Resources {
         compute.stage.module = shader;
         compute.stage.pName = "main";
         check(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &compute, nullptr, &pipeline));
-        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3};
+        VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * slots};
         VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         dpi.poolSizeCount = 1;
         dpi.pPoolSizes = &poolSize;
-        dpi.maxSets = 1;
+        dpi.maxSets = slots;
         check(vkCreateDescriptorPool(dev, &dpi, nullptr, &descriptors));
+    }
+    PerPicture& at(int slot) {
+        auto& p = per_picture[slot];
+        if (p.set) return p;
+        allocate(p.packet, packetLimit, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+        if (verify) allocate(p.transfer, outputLimit, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+        VkDescriptorSet set{};
         VkDescriptorSetAllocateInfo ds{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ds.descriptorPool = descriptors;
         ds.descriptorSetCount = 1;
         ds.pSetLayouts = &layout;
         check(vkAllocateDescriptorSets(dev, &ds, &set));
         VkDescriptorBufferInfo data[3] = {
-            {mesh.buffer, 0, capacity}, {packet.buffer, 0, packetLimit}, {output.buffer, 0, outputLimit}};
+            {mesh.buffer, 0, capacity}, {p.packet.buffer, 0, packetLimit}, {output.buffer, 0, outputLimit}};
         VkWriteDescriptorSet writes[3]{};
         for (uint32_t i = 0; i < 3; i++) {
             auto& w = writes[i];
@@ -223,6 +242,8 @@ struct Resources {
             w.pBufferInfo = data + i;
         }
         vkUpdateDescriptorSets(dev, 3, writes, 0, nullptr);
+        p.set = set;
+        return p;
     }
     static void barrier(VkCommandBuffer cmd, VkPipelineStageFlags a, VkAccessFlags before, VkPipelineStageFlags b,
                         VkAccessFlags after) {
@@ -238,11 +259,9 @@ struct Resources {
             vkDestroyDescriptorPool(dev, descriptors, nullptr);
             vkDestroyPipelineLayout(dev, pipeLayout, nullptr);
             vkDestroyDescriptorSetLayout(dev, layout, nullptr);
-            for (auto* b : {&mesh, &packet, &output, &transfer}) {
-                if (b->cpu) vkUnmapMemory(dev, b->memory);
-                vkDestroyBuffer(dev, b->buffer, nullptr);
-                vkFreeMemory(dev, b->memory, nullptr);
-            }
+            for (auto& p : per_picture)
+                for (auto* b : {&p.packet, &p.transfer}) destroy(*b);
+            for (auto* b : {&mesh, &output}) destroy(*b);
         }
     }
 };
@@ -259,16 +278,20 @@ struct R3DRenderer::ResidentDraw {
     nico::profile::Csv log{".mesh.csv", "frame,serial,triangles,raw,literal,reference_bytes,packet_bytes,added_bytes,"
                                         "resident_bytes,cpu_ns,reused,collapsed"};
     nico::profile::Csv checks{".verify.csv", "frame,serial,vertices,different_words,first_word"};
-    std::vector<uint32_t> expected;
-    uint64_t pending = 0, checked = 0, differences = 0;
+    struct Check {   // what a picture's copy of the output should hold
+        std::vector<uint32_t> expected;
+        uint64_t frame = 0, serial = 0;
+    } pending[Resources::slots];
+    uint64_t checked = 0, differences = 0;
     bool verify = false;
     bool failed = false;
 
-    // The presenter waits for this command buffer's fence before the next
-    // record(). The last pending check is made after device idle at shutdown.
-    void inspect() {
+    // The presenter waits for a slot's last picture before the next record()
+    // in it. The last pending checks are made after device idle at shutdown.
+    void inspect(int slot) {
+        auto& [expected, frame, id] = pending[slot];
         if (expected.empty()) return;
-        const auto* actual = static_cast<const uint32_t*>(gpu->transfer.cpu);
+        const auto* actual = static_cast<const uint32_t*>(gpu->per_picture[slot].transfer.cpu);
         size_t bad = 0, first = expected.size();
         if (std::memcmp(actual, expected.data(), expected.size() * 4)) {
             for (size_t i = 0; i < expected.size(); ++i) {
@@ -278,16 +301,16 @@ struct R3DRenderer::ResidentDraw {
             }
             if (!differences)
                 std::fprintf(stderr, "[resident] frame %llu first difference at vertex %zu word %zu, %08x != %08x\n",
-                             (unsigned long long)pending, first / 19, first % 19, actual[first], expected[first]);
+                             (unsigned long long)frame, first / 19, first % 19, actual[first], expected[first]);
             failed = true;
         }
         checked += expected.size() / 19;
         differences += bad;
-        if (checks) checks.row(pending, serial, expected.size() / 19, bad, first);
+        if (checks) checks.row(frame, id, expected.size() / 19, bad, first);
         expected.clear();
     }
 
-    bool record(Frame& f, const R3DScene& scene, uint64_t id, size_t nbacks) {
+    bool record(Frame& f, const R3DScene& scene, uint64_t id, size_t nbacks, int slot) {
         if (failed || !gpu) return false;
         auto& g = *gpu;
         const auto count = scene.vertices.size() + nbacks;
@@ -306,28 +329,31 @@ struct R3DRenderer::ResidentDraw {
             added = end - start;
             if (added >= Resources::packetLimit) return false;
             packet.encode(scene, nbacks);
-            dynamic = packet.write(g.packet.cpu, (std::min)(Resources::packetLimit - added, bytes - 1), m);
+            auto& p = g.at(slot);
+            dynamic = packet.write(p.packet.cpu, (std::min)(Resources::packetLimit - added, bytes - 1), m);
             if (!dynamic) return false;
             if (verify) {
+                auto& expected = pending[slot].expected;
                 expected.resize(bytes / 4);
                 std::memcpy(expected.data(), scene.vertices.data(), bytes - nbacks * sizeof(R3DVertex));
                 if (nbacks)
                     std::memcpy(expected.data() + scene.vertices.size() * 19, scene.backs.data(),
                                 nbacks * sizeof(R3DVertex));
-                pending = scene.frame;
+                pending[slot].frame = scene.frame;
+                pending[slot].serial = id;
             }
             VkCommandBuffer cmd = f.cmd;
             if (added) {
-                std::memcpy(static_cast<char*>(g.packet.cpu) + dynamic,
+                std::memcpy(static_cast<char*>(p.packet.cpu) + dynamic,
                             reinterpret_cast<const char*>(m.store->corners.get()) + start, added);
                 VkBufferCopy region{dynamic, start, added};
-                vkCmdCopyBuffer(cmd, g.packet.buffer, g.mesh.buffer, 1, &region);
+                vkCmdCopyBuffer(cmd, p.packet.buffer, g.mesh.buffer, 1, &region);
                 Resources::barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
             }
             const uint32_t vertices = uint32_t(count);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeline);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeLayout, 0, 1, &g.set, 0, nullptr);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeLayout, 0, 1, &p.set, 0, nullptr);
             vkCmdPushConstants(cmd, g.pipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(vertices), &vertices);
             vkCmdDispatch(cmd, (vertices + 127) / 128, 1, 1);
             Resources::barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
@@ -335,7 +361,7 @@ struct R3DRenderer::ResidentDraw {
                                VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | (verify ? VK_ACCESS_TRANSFER_READ_BIT : 0));
             if (verify) {
                 VkBufferCopy region{0, 0, bytes};
-                vkCmdCopyBuffer(cmd, g.output.buffer, g.transfer.buffer, 1, &region);
+                vkCmdCopyBuffer(cmd, g.output.buffer, p.transfer.buffer, 1, &region);
                 Resources::barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                                    VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
             }
@@ -366,7 +392,8 @@ uint32_t R3DRenderer::uploaded_prefix(const std::shared_ptr<const nico::MeshStor
 
 void R3DRenderer::end_resident() {
     if (!resident_) return;
-    resident_->inspect();
+    for (int i = 0; i < ResidentDraw::Resources::slots; i++)   // (the older picture first)
+        resident_->inspect((vk_->slot() + i) % ResidentDraw::Resources::slots);
     if (resident_->verify)
         std::fprintf(stderr, "[resident] verified %llu vertices, %llu different words\n",
                      (unsigned long long)resident_->checked, (unsigned long long)resident_->differences);
@@ -384,6 +411,7 @@ bool R3DRenderer::record_resident(Frame& f, size_t nbacks) {
         try {
             auto gpu = std::make_unique<ResidentDraw::Resources>();
             gpu->init(dev_, vk_->gpu(), vk_->queue_family(), resident_->verify);
+            gpu->at(vk_->slot());
             resident_->gpu = std::move(gpu);
             std::fprintf(stderr, "[resident] GPU vertex expansion active (check %d)\n", int(resident_->verify));
         } catch (const std::exception& error) {
@@ -391,10 +419,10 @@ bool R3DRenderer::record_resident(Frame& f, size_t nbacks) {
         }
     }
     try {
-        return resident_->record(f, *scene_, scene_serial_, nbacks);
-    } catch (const std::bad_alloc&) {
+        return resident_->record(f, *scene_, scene_serial_, nbacks, vk_->slot());
+    } catch (const std::exception&) {   // (no memory, or none for a second picture in flight)
         resident_->failed = true;
-        resident_->expected.clear();
+        resident_->pending[vk_->slot()].expected.clear();
         return false;
     }
 }

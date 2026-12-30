@@ -6,7 +6,7 @@
 #
 #   nico_player(<target> NAME <"its name"> RC <file> [TITLE <"title">] [YEAR <year>]
 #               [CREDIT <"line">] [OUTPUT <folder>] [SMOOTH_DELIVERY] [PRESENT_QUEUE <2|3>]
-#               [REFRESH_CLOCK] [WITHOUT <setting>...])
+#               [REFRESH_CLOCK] [TWO_IN_FLIGHT] [WITHOUT <setting>...])
 #
 # makes <target>.exe: the game alone, from the start, with a splash, a main
 # menu, its options and its pause menu (viewer/frontend_draw.cpp), drawn and
@@ -35,6 +35,10 @@
 # counted in the screen's refreshes (viewer/refresh_clock.h). NICO_R3D_QUEUE and
 # NICO_R3D_REFRESH_CLOCK, set to 0 before a start, turn them off.
 #
+# TWO_IN_FLIGHT: with either of those, the next picture is recorded while the
+# graphics card still draws the one before (render/vk_presenter.h,
+# set_in_flight). NICO_R3D_IN_FLIGHT, 1 or 2 before a start, says otherwise.
+#
 # NICO_PLAYER_DEBUG (an option of the build, OFF): the program with the engine's
 # own options (F1), the card of its keys (Tab) and T and F7 too, for who
 # develops the game. A game's players get it OFF.
@@ -47,7 +51,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/nico_viewer.cmake")
 option(NICO_PLAYER_DEBUG "A game's own program with the engine's own options (F1) and keys, for its developers" OFF)
 
 function(nico_player target)
-    cmake_parse_arguments(P "SMOOTH_DELIVERY;REFRESH_CLOCK" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT;PRESENT_QUEUE" "WITHOUT" ${ARGN})
+    cmake_parse_arguments(P "SMOOTH_DELIVERY;REFRESH_CLOCK;TWO_IN_FLIGHT" "NAME;RC;TITLE;YEAR;CREDIT;OUTPUT;PRESENT_QUEUE" "WITHOUT" ${ARGN})
     if(NOT P_NAME OR NOT P_RC)
         message(FATAL_ERROR "nico_player: ${target} needs a NAME and its resources (RC)")
     endif()
@@ -69,6 +73,10 @@ function(nico_player target)
     if(P_REFRESH_CLOCK)
         set(refreshes true)
     endif()
+    set(two false)
+    if(P_TWO_IN_FLIGHT)
+        set(two true)
+    endif()
     set(debug false)
     if(NICO_PLAYER_DEBUG)
         set(debug true)
@@ -85,7 +93,7 @@ function(nico_player target)
 
 const viewer::Program viewer::PROGRAM = {\"@P_NAME@\", \"@target@\", \"save\", \"save/pipeline_cache.bin\", true,
                                          \"@P_TITLE@\", \"@P_CREDIT@\", @debug@, \"@P_YEAR@\", \"@without@\", @delivery@,
-                                         @queue@, @refreshes@};
+                                         @queue@, @refreshes@, @two@};
 ")
     # (its game is a module: none is compiled in)
     file(CONFIGURE OUTPUT ${work}/nico_games.h @ONLY CONTENT

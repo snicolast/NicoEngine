@@ -181,7 +181,8 @@ void VkPresenter::draw_gun_border(VkCommandBuffer cmd) {
     if (!white_is_ones || w < 8 || h < 8) return;
     const uint32_t band = std::clamp(uint32_t(gun_border_ * float(h) + 0.5f), 1u, std::min(w, h) / 4);
     const VkDeviceSize bytes = VkDeviceSize(std::max(w, h)) * band * 4;
-    if (bytes > border_bytes_) {   // (the frame before is done with the old one: frame() waited for it)
+    if (bytes > border_bytes_) {
+        wait_others();   // (then no frame reads the old one)
         if (border_buffer_) vkDestroyBuffer(device_, border_buffer_, nullptr);
         if (border_memory_) vkFreeMemory(device_, border_memory_, nullptr);
         border_buffer_ = VK_NULL_HANDLE, border_memory_ = VK_NULL_HANDLE, border_bytes_ = 0;
@@ -813,12 +814,14 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     cai.commandPool = pool_;
     cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cai.commandBufferCount = 1;
-    vkAllocateCommandBuffers(device_, &cai, &cmd_);
     VkSemaphoreCreateInfo semi{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    vkCreateSemaphore(device_, &semi, nullptr, &acquired_);
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-    vkCreateFence(device_, &fi, nullptr, &fence_);
+    for (Slot& s : slots_) {
+        vkAllocateCommandBuffers(device_, &cai, &s.cmd);
+        vkCreateSemaphore(device_, &semi, nullptr, &s.acquired);
+        vkCreateFence(device_, &fi, nullptr, &s.fence);
+    }
 
     if (!create_swapchain()) return false;
     resized_ = false;   // the initial swapchain already has the start-up size
@@ -949,6 +952,20 @@ void VkPresenter::run_once(const std::function<void(VkCommandBuffer)>& fn) {
     vkFreeCommandBuffers(device_, pool_, 1, &cmd);
 }
 
+void VkPresenter::set_in_flight(int frames) {
+    frames = frames < 2 ? 1 : MAX_IN_FLIGHT;
+    if (frames < in_flight_)
+        for (Slot& s : slots_)
+            if (s.fence) vkWaitForFences(device_, 1, &s.fence, VK_TRUE, UINT64_MAX);
+    in_flight_ = frames;
+}
+
+void VkPresenter::wait_others() {
+    if (in_flight_ == 1) return;   // (none: set_in_flight, frame())
+    for (int i = 0; i < MAX_IN_FLIGHT; i++)
+        if (i != slot_) vkWaitForFences(device_, 1, &slots_[i].fence, VK_TRUE, UINT64_MAX);
+}
+
 void VkPresenter::frame(const RecordFn& record) {
     if (!device_) return;
     if (resized_) {
@@ -959,22 +976,33 @@ void VkPresenter::frame(const RecordFn& record) {
     if (!swapchain_) return;
 
     double t0 = seconds();
-    vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX);
+    Slot& slot = slots_[slot_];
+    vkWaitForFences(device_, 1, &slot.fence, VK_TRUE, UINT64_MAX);
     double t_fence = seconds();
     uint32_t index = 0;
-    VkResult r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, acquired_, VK_NULL_HANDLE, &index);
+    VkResult r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &index);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) { resized_ = true; return; }
-    vkResetFences(device_, 1, &fence_);
+    vkResetFences(device_, 1, &slot.fence);
     double t1 = seconds();
 
-    vkResetCommandBuffer(cmd_, 0);
+    const VkCommandBuffer cmd = slot.cmd;
+    vkResetCommandBuffer(cmd, 0);
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(cmd_, &bi);
-    vk_image_barrier(cmd_, images_[index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    vkBeginCommandBuffer(cmd, &bi);
+    if (in_flight_ > 1) {
+        // The previous frame may not be done yet, and both draw into the same
+        // images and buffers of the GPU's: this one starts when it is
+        VkMemoryBarrier all{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        all.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        all.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &all, 0,
+                             nullptr, 0, nullptr);
+    }
+    vk_image_barrier(cmd, images_[index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     current_image_ = images_[index];
-    record(cmd_, views_[index], extent_);
-    if (gun_border_ > 0 && !in_wait_) draw_gun_border(cmd_);
+    record(cmd, views_[index], extent_);
+    if (gun_border_ > 0 && !in_wait_) draw_gun_border(cmd);
     double t2 = seconds();
     bool capture = !capture_path_.empty();
     if (capture) {
@@ -995,29 +1023,29 @@ void VkPresenter::frame(const RecordFn& record) {
                                                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         vkAllocateMemory(device_, &mai, nullptr, &capture_memory_);
         vkBindBufferMemory(device_, capture_buffer_, capture_memory_, 0);
-        vk_image_barrier(cmd_, images_[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        vk_image_barrier(cmd, images_[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         VkBufferImageCopy c{};
         c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         c.imageExtent = {extent_.width, extent_.height, 1};
-        vkCmdCopyImageToBuffer(cmd_, images_[index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capture_buffer_, 1, &c);
-        vk_image_barrier(cmd_, images_[index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        vkCmdCopyImageToBuffer(cmd, images_[index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capture_buffer_, 1, &c);
+        vk_image_barrier(cmd, images_[index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     } else {
-        vk_image_barrier(cmd_, images_[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        vk_image_barrier(cmd, images_[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     }
-    vkEndCommandBuffer(cmd_);
+    vkEndCommandBuffer(cmd);
 
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = 1;
-    si.pWaitSemaphores = &acquired_;
+    si.pWaitSemaphores = &slot.acquired;
     si.pWaitDstStageMask = &wait_stage;
     si.commandBufferCount = 1;
-    si.pCommandBuffers = &cmd_;
+    si.pCommandBuffers = &cmd;
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &rendered_[index];
-    vkQueueSubmit(queue_, 1, &si, fence_);
+    vkQueueSubmit(queue_, 1, &si, slot.fence);
 
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -1047,13 +1075,14 @@ void VkPresenter::frame(const RecordFn& record) {
     timing_.frames++;
     last_ = {t_fence - t0, t1 - t_fence, t2 - t1, t3 - t2, id};
     if (capture) {
-        vkWaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX);
+        vkWaitForFences(device_, 1, &slot.fence, VK_TRUE, UINT64_MAX);
         void* data = nullptr;
         vkMapMemory(device_, capture_memory_, 0, VK_WHOLE_SIZE, 0, &data);
         bmp_save(capture_path_, int(extent_.width), int(extent_.height), data);   // BGRA swapchain = BMP order
         vkUnmapMemory(device_, capture_memory_);
         capture_path_.clear();
     }
+    if (in_flight_ > 1) slot_ = (slot_ + 1) % MAX_IN_FLIGHT;
 }
 
 bool VkPresenter::wait_present(uint64_t id, uint64_t timeout_ns) {
@@ -1078,9 +1107,11 @@ void VkPresenter::shutdown() {
         destroy_swapchain();
         for (VkSemaphore sem : rendered_)
             if (sem) vkDestroySemaphore(device_, sem, nullptr);
-        if (acquired_) vkDestroySemaphore(device_, acquired_, nullptr);
-        if (fence_) vkDestroyFence(device_, fence_, nullptr);
-        if (pool_) vkDestroyCommandPool(device_, pool_, nullptr);   // (and cmd_)
+        for (Slot& s : slots_) {
+            if (s.acquired) vkDestroySemaphore(device_, s.acquired, nullptr);
+            if (s.fence) vkDestroyFence(device_, s.fence, nullptr);
+        }
+        if (pool_) vkDestroyCommandPool(device_, pool_, nullptr);   // (and the slots' command buffers)
         if (capture_buffer_) vkDestroyBuffer(device_, capture_buffer_, nullptr);
         if (capture_memory_) vkFreeMemory(device_, capture_memory_, nullptr);
         if (border_buffer_) vkDestroyBuffer(device_, border_buffer_, nullptr);

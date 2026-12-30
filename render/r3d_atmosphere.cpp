@@ -268,7 +268,7 @@ void R3DRenderer::weather_light(const R3DViewport& v, float& sun, float& ambient
 }
 
 // Atmosphere parameters for this frame (atmosphere.glsl)
-void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h) {
+void R3DRenderer::update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay, uint32_t target_w, uint32_t target_h) {
     AtmosphereUniform u{};
     rt_frame_ = rt_ao_ = rt_gi_ = false;
     sun_light_ = 0;
@@ -760,7 +760,18 @@ void R3DRenderer::update_atmosphere(const ScreenLayout& lay, uint32_t target_w, 
     u.car_shadow[1] = std::clamp(shade_keep[0], 0.0f, 1.0f);
     u.car_shadow[2] = std::clamp(shade_keep[1], 0.0f, 1.0f);
     u.car_shadow[3] = std::clamp(shade_keep[2], 0.0f, 1.0f);
-    memcpy(atmosphere_uniform_.mapped, &u, sizeof(u));
+    if (vk_->in_flight() == 1) {
+        memcpy(atmosphere_uniform_.mapped, &u, sizeof(u));
+        return;
+    }
+    // The picture before may still be reading its own: in the GPU's order, then
+    static_assert(sizeof(u) <= 65536 && sizeof(u) % 4 == 0, "vkCmdUpdateBuffer");
+    vkCmdUpdateBuffer(cmd, atmosphere_uniform_.buffer, 0, sizeof(u), &u);
+    VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    b.dstAccessMask = VK_ACCESS_UNIFORM_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
 }
 
 // Global illumination: the rays for every pixel of the half-size image (16

@@ -3,21 +3,26 @@
 
 #include "r3d_renderer_internal.h"
 
-// The previous frame is done (one frame in flight): its times are added up
-void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
+// A slot's last frame is done (VkPresenter::frame() waited for it): its times
+// are added up, once
+void R3DRenderer::gpu_time_report(int slot, bool last) {
+    GpuTimed& timed = gpu_timed_[slot];
+    const bool pending = timed.pending;
+    timed.pending = false;
+    const uint32_t out_w = timed.w, out_h = timed.h;
     uint64_t t[GPU_MARKS];
-    if (!gpu_times_ || !gpu_pending_ ||
-        vkGetQueryPoolResults(dev_, gpu_times_, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
-        profile_.resolve();   // never block or carry this sample over to another image
+    if (!timed.marks || !pending ||
+        vkGetQueryPoolResults(dev_, timed.marks, 0, GPU_MARKS, sizeof(t), t, 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+        profile_.resolve(slot);   // never block or carry this sample over to another image
         return;
     }
     if (profile_.enabled()) {
         const auto ns = [&](GpuMark a, GpuMark b) {
             return uint64_t(double(nico::profile::elapsed_ticks(t[a], t[b], profile_.timestamp_bits)) * timestamp_period_);
         };
-        profile_.resolve({ns(GPU_START, GPU_COMPOSE), ns(GPU_START, GPU_UPLOADS), ns(GPU_UPLOADS, GPU_RT),
-                          ns(GPU_RT, GPU_SHADOWS), ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD),
-                          ns(GPU_AO_FROM, GPU_AO_TO), profile_.timestamp_bits != 0});
+        profile_.resolve(slot, {ns(GPU_START, GPU_COMPOSE), ns(GPU_START, GPU_UPLOADS), ns(GPU_UPLOADS, GPU_RT),
+                                ns(GPU_RT, GPU_SHADOWS), ns(GPU_SHADOWS, GPU_AO_FROM) + ns(GPU_AO_TO, GPU_WORLD),
+                                ns(GPU_AO_FROM, GPU_AO_TO), profile_.timestamp_bits != 0});
     }
     if (last) return;
     auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
@@ -35,7 +40,7 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h, bool last) {
         gpu_worst_ = text;
     }
     // Debugging aid: NICO_GPU_LOG=file, a line per image (the game frame being
-    // drawn when it is read, one image later; ms: whole, traced structure, 3D,
+    // drawn when it is read, one or two images later; ms: whole, traced structure, 3D,
     // occlusion, DLAA; polygons)
     static FILE* each = nico::env("NICO_GPU_LOG") ? fopen(nico::env("NICO_GPU_LOG"), "w") : nullptr;
     if (each)

@@ -236,8 +236,8 @@ void UiOverlay::upload(VkCommandBuffer cmd, Layer& l) {
         w.pImageInfo = &info;
         vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
     }
-    // The previous frame has finished (the presenter waits for it), so
-    // the staging buffer is free to rewrite
+    // No frame is left that copies from the staging buffer: free to rewrite
+    vk_->wait_others();
     uint32_t y0 = l.filled ? std::min(l.dirty_y0, l.h) : 0, y1 = l.filled ? std::min(l.dirty_y1, l.h) : l.h;
     if (y0 < y1) {
         const size_t row = size_t(l.w) * 4;

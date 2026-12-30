@@ -129,12 +129,13 @@ void R3DRenderer::record_shadows(const Frame& f) {
             if (v.casts && v.back_count && size_t(v.back_first) + v.back_count <= backs_uploaded_)
                 f.draw(nico::profile::Pass::Shadow, v.back_count, uint32_t(vcount + v.back_first));
             // Keep the camera stream, resident geometry and rain offsets intact.
+            Buffer& history_buffer = history_buffer_[vk_->slot()];
             if (v.world && history_cast_ &&
-                (history_buffer_.buffer || create_buffer(history_buffer_,
+                (history_buffer.buffer || create_buffer(history_buffer,
                      sizeof(R3DVertex)*nico::sun_history::History::max_vertices,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))) {
                 const auto& held=history_->vertices;
-                memcpy(history_buffer_.mapped,held.data(),held.size()*sizeof(R3DVertex));
-                vkCmdBindVertexBuffers(cmd,0,1,&history_buffer_.buffer,&zero);
+                memcpy(history_buffer.mapped,held.data(),held.size()*sizeof(R3DVertex));
+                vkCmdBindVertexBuffers(cmd,0,1,&history_buffer.buffer,&zero);
                 f.draw(nico::profile::Pass::Shadow,uint32_t(held.size()));
                 history_map_ = true;
                 vkCmdBindVertexBuffers(cmd,0,1,&f.vertex_buffer,&zero);

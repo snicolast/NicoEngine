@@ -20,11 +20,19 @@ bool shadowmap_backs() {
 
 }  // namespace
 
+// Where a part of the 2D layers goes for the next picture: only the parts
+// written since the last one are copied from there
+uint8_t* R3DRenderer::layer_part(LayerPart part) {
+    static constexpr size_t LAYERS = size_t(BACK_W + SCREEN_W) * SCREEN_H * 4;
+    uint8_t* to = static_cast<uint8_t*>(layer_staging_.open(dev_, vk_->gpu(), vk_->in_flight()).mapped);
+    layers_dirty_ |= part;
+    return part == PART_LAYERS ? to : part == PART_TEXT ? to + LAYERS : to + LAYERS + TEXT_CELLS_BYTES;
+}
+
 void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
-    uint8_t* dst = static_cast<uint8_t*>(layer_staging_.mapped);
+    uint8_t* dst = layer_part(PART_LAYERS);
     memcpy(dst, back, BACK_W * SCREEN_H * 4);
     memcpy(dst + BACK_W * SCREEN_H * 4, front, SCREEN_W * SCREEN_H * 4);
-    layers_dirty_ = true;
     // Average colour of each row of the back layer, for the horizon colour
     // (over the 200 columns past each side it always had, as before the
     // margin grew for ultrawide views)
@@ -64,13 +72,11 @@ void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
 }
 
 void R3DRenderer::set_text_cells(const uint32_t* cells) {
-    memcpy(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4, cells,
-           TEXT_CELLS_BYTES);
+    memcpy(layer_part(PART_TEXT), cells, TEXT_CELLS_BYTES);
 }
 
 void R3DRenderer::set_sky_coords(const uint32_t* coords) {
-    memcpy(static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES, coords,
-           SKY_COORDS_BYTES);
+    memcpy(layer_part(PART_SKY), coords, SKY_COORDS_BYTES);
     // Whether some pixel shows a drawn sky (compose.frag, sky_layer: one
     // that is taken, with blue's top bit): only then are its clouds drawn
     const size_t pixels = size_t(SKY_COORDS_W) * SCREEN_H;
@@ -109,14 +115,14 @@ void R3DRenderer::solve_sky_motion() {
     }
     sky_motion_.solve(camera, turn[0], turn[1]);
     sky_motion_serial_++;
-    layers_dirty_ = true;
+    layers_dirty_ |= PART_SKY_MOTION;
 }
 
 // x on the sky coordinates' row SCREEN_H + 1, y on the next (compose.frag)
 void R3DRenderer::update_sky_motion() {
     solve_sky_motion();
-    if (!layers_dirty_) return;
-    uint8_t* rows = static_cast<uint8_t*>(layer_staging_.mapped) + (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES;
+    if (!(layers_dirty_ & (PART_SKY | PART_SKY_MOTION))) return;
+    uint8_t* rows = layer_part(PART_SKY_MOTION);
     for (int axis = 0; axis < 2; axis++)
         memcpy(rows + size_t(SCREEN_H + 1 + axis) * SKY_COORDS_W * 4, sky_motion_.texels() + axis * SkyMotion::ROWS,
                size_t(SkyMotion::ROWS) * 4);
@@ -134,11 +140,11 @@ void R3DRenderer::set_sight_picture(int player, int w, int h, const std::vector<
 }
 
 void R3DRenderer::upload_texture_rows(const std::vector<uint16_t>& rows, int y0, int y1) {
-    texture_rows_.stage(texture_staging_, rows, y0, y1);
+    texture_rows_.stage(texture_staging_.open(dev_, vk_->gpu(), vk_->in_flight()), rows, y0, y1);
 }
 
 void R3DRenderer::upload_texture_snapshot(const std::vector<uint16_t>& now, const std::vector<uint16_t>* previous) {
-    texture_rows_.snapshot(texture_staging_, now, previous);
+    texture_rows_.snapshot(texture_staging_.open(dev_, vk_->gpu(), vk_->in_flight()), now, previous);
 }
 
 void R3DRenderer::add_replacements(const std::vector<RgbaImage>& images) {
@@ -173,59 +179,59 @@ void R3DRenderer::record_uploads(Frame& f) {
     // Uploads
     if (texture_rows_.pending()) {
         transition(cmd, texture_ram_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        texture_rows_.record(cmd, texture_staging_.buffer, texture_ram_.image);
+        texture_rows_.record(cmd, texture_staging_.now().buffer, texture_ram_.image);
+        texture_staging_.taken = true;
         transition(cmd, texture_ram_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
     update_sky_motion();
     if (layers_dirty_) {
-        Image* imgs[2] = {&back_, &front_};
-        for (int i = 0; i < 2; i++) {
-            transition(cmd, *imgs[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        // (rows of the image, from `y`, `w` pixels of each)
+        auto copy = [&](Image& img, VkDeviceSize offset, uint32_t w, uint32_t h, uint32_t y = 0) {
+            transition(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             VkBufferImageCopy c{};
-            c.bufferOffset = VkDeviceSize(i) * BACK_W * SCREEN_H * 4;
+            c.bufferOffset = offset + VkDeviceSize(y) * img.w * 4;
+            c.bufferRowLength = img.w;
             c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            c.imageExtent = {imgs[i]->w, SCREEN_H, 1};
-            vkCmdCopyBufferToImage(cmd, layer_staging_.buffer, imgs[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-            transition(cmd, *imgs[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
-        transition(cmd, text_cells_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkBufferImageCopy c{};
-        c.bufferOffset = VkDeviceSize(BACK_W + SCREEN_W) * SCREEN_H * 4;
-        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        c.imageExtent = {text_cells_.w, text_cells_.h, 1};
-        vkCmdCopyBufferToImage(cmd, layer_staging_.buffer, text_cells_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-        transition(cmd, text_cells_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        transition(cmd, sky_coords_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        c.bufferOffset += TEXT_CELLS_BYTES;
-        c.imageExtent = {sky_coords_.w, sky_coords_.h, 1};
-        vkCmdCopyBufferToImage(cmd, layer_staging_.buffer, sky_coords_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-        transition(cmd, sky_coords_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        layers_dirty_ = false;
+            c.imageOffset = {0, int32_t(y), 0};
+            c.imageExtent = {w, h, 1};
+            vkCmdCopyBufferToImage(cmd, layer_staging_.now().buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+            transition(cmd, img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        };
+        constexpr VkDeviceSize FRONT = VkDeviceSize(BACK_W) * SCREEN_H * 4, TEXT = FRONT + VkDeviceSize(SCREEN_W) * SCREEN_H * 4;
+        constexpr VkDeviceSize SKY = TEXT + TEXT_CELLS_BYTES;
+        if (layers_dirty_ & PART_LAYERS) copy(back_, 0, back_.w, SCREEN_H), copy(front_, FRONT, front_.w, SCREEN_H);
+        if (layers_dirty_ & PART_TEXT) copy(text_cells_, TEXT, text_cells_.w, text_cells_.h);
+        if (layers_dirty_ & PART_SKY) copy(sky_coords_, SKY, sky_coords_.w, sky_coords_.h);
+        else if (layers_dirty_ & PART_SKY_MOTION) copy(sky_coords_, SKY, SkyMotion::ROWS, 2, SCREEN_H + 1);
+        layers_dirty_ = 0;
+        layer_staging_.taken = true;
     }
     const size_t nbacks = vcount && shadowmap_backs() ? scene_->backs.size() : 0;
     const size_t total = vcount + nbacks + rain_vertices_.size();
-    if (resident_ && resident_->verify) resident_->inspect();
+    if (resident_ && resident_->verify) resident_->inspect(vk_->slot());
     if (vcount && scene_->mesh && rain_vertices_.empty() &&
         !(rain_.amount() > 0.f && !rain_.game_streaks().empty()) && record_resident(f, nbacks)) {
         backs_uploaded_ = nbacks;
         return;
     }
-    if (!vertices_.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload_)) {
+    Buffer& vertices = vertices_[vk_->slot()];
+    R3DVertexUpload& vertex_upload = vertex_upload_[vk_->slot()];
+    if (!vertices.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload)) {
         backs_uploaded_ = 0;
         // Keep the 2D layers, but never draw this scene from a smaller buffer.
         f.vcount = 0;
         return;
     }
-    f.vertex_buffer = vertices_.buffer;
+    f.vertex_buffer = vertices.buffer;
     static const bool reuse = [] {
         const char* value = nico::env("NICO_R3D_REUSE_UPLOADS");
         return value && std::strcmp(value, "1") == 0;
     }();
     const float keep = 1.0f - rain_.amount();
     const bool patch = vcount && keep < 1.0f && !rain_.game_streaks().empty();
-    R3DVertex* mapped = static_cast<R3DVertex*>(vertices_.mapped);
+    R3DVertex* mapped = static_cast<R3DVertex*>(vertices.mapped);
     const auto start = f.profile ? nico::profile::now() : 0;
-    const bool reused = vertex_upload_.write(mapped, scene_, scene_serial_, nbacks, reuse && !patch);
+    const bool reused = vertex_upload.write(mapped, scene_, scene_serial_, nbacks, reuse && !patch);
     backs_uploaded_ = nbacks;
     if (f.profile) {
         f.profile->vertex_copy_ns = nico::profile::now() - start;

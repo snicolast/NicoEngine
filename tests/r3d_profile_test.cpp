@@ -119,8 +119,8 @@ static int images() {
 
     RenderProfile log;
     CHECK(log.enabled());
-    log.resolve();   // no previous image
-    auto* image = log.begin(42, 7, 800, 600);
+    log.resolve(0);   // no previous image
+    auto* image = log.begin(0, 42, 7, 800, 600);
     image->vertices = 2048;
     image->vertex_copy_ns = 101;
     image->count(Pass::Opaque);
@@ -128,13 +128,17 @@ static int images() {
     image->count(Pass::Trans);
     log.end();
     ++image->repeats;
-    log.resolve({1234, 1, 2, 3, 4, 5, true});
-    log.resolve();
-    image = log.begin(42, 7, 640, 480);   // another image of the same game frame
+    // Another image of the same game frame, recorded before the first one is
+    // done (two in flight): each keeps its own row, written in their order
+    auto* first = image;
+    image = log.begin(1, 42, 7, 640, 480);
+    CHECK(image != first && first->vertices == 2048);
     image->reused_bytes = 2048;
     image->count(Pass::Compose);
     log.end();
-    log.resolve();   // no timestamps available
+    log.resolve(0, {1234, 1, 2, 3, 4, 5, true});
+    log.resolve(0);
+    log.resolve(1);   // no timestamps available
     std::ifstream input("r3d_profile_test.render.csv");
     std::string line;
     CHECK(std::getline(input, line));

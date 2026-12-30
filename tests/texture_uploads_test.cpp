@@ -118,10 +118,19 @@ int main() {
     uploads.flush(nullptr, nullptr);
     uploads.flush(nullptr, nullptr);
     CHECK(live.size() == 6 && writes == 3);
+    // Two frames in flight: what the upload used stays for one draw more
+    CHECK(!uploads.pending() && uploads.enqueue(vk, nullptr, 3, nullptr, 7, 1, 1, {1, 2, 3, 4}, &slots));
+    CHECK(uploads.pending());
+    uploads.flush(nullptr, nullptr, 2);
+    CHECK(!uploads.pending() && live.size() == 11 && writes == 4);
+    uploads.flush(nullptr, nullptr, 2);
+    CHECK(live.size() == 11);
+    uploads.flush(nullptr, nullptr, 2);
+    CHECK(live.size() == 6 && writes == 4 && slots.at(7).view == last);
     CHECK(add(1, 1, 4)); // shutdown with pending work
     uploads.destroy(nullptr);
     uploads.destroy(nullptr);
-    CHECK(live.size() == 3 && writes == 3);
+    CHECK(live.size() == 3 && writes == 4);
     slots.at(7).destroy(nullptr);
     CHECK(live.empty());
 }

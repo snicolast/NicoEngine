@@ -377,6 +377,7 @@ public:
     static constexpr int BOLT_SEGMENTS = 24;   // atmosphere.glsl: segments of a lightning channel
 
 private:
+    static constexpr int IN_FLIGHT = VkPresenter::MAX_IN_FLIGHT;
     using Buffer = nico::MappedBuffer;
     using Image = nico::RenderImage;
 
@@ -416,7 +417,7 @@ private:
     };
     VkPipeline make_pipeline(const PipelineDesc& d);
     void bind_scene_image(VkImageView view, VkImageView alpha);
-    void update_atmosphere(const ScreenLayout& lay, uint32_t target_w, uint32_t target_h);
+    void update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay, uint32_t target_w, uint32_t target_h);
     bool back_layer_extended() const;
     bool ensure_targets(uint32_t w, uint32_t h, uint32_t up_w, uint32_t up_h);
 
@@ -560,22 +561,26 @@ private:
         GPU_DIFFUSION, GPU_EXPOSURE, GPU_COMPOSE, GPU_MARKS
     };
     nico::profile::RenderProfile profile_;
-    VkQueryPool gpu_times_ = VK_NULL_HANDLE;
+    struct GpuTimed {   // a picture's marks, read once it is done
+        VkQueryPool marks = VK_NULL_HANDLE;
+        bool pending = false;
+        uint32_t w = 0, h = 0;   // the size it was drawn at
+    };
+    GpuTimed gpu_timed_[IN_FLIGHT];
+    VkQueryPool gpu_times_ = VK_NULL_HANDLE;   // this picture's
     float timestamp_period_ = 1;
     double gpu_recent_[GPU_MARKS] = {};
     uint32_t recent_w_ = 0, recent_h_ = 0;   // ms of the pass that ends at each mark ([0]: the whole image), eased
     double gpu_sum_[GPU_MARKS] = {};   // ms of the pass that ends at each mark, summed
     int gpu_frames_ = 0;
-    bool gpu_pending_ = false;
     double gpu_worst_ms_ = 0;
     std::string gpu_worst_;
     std::mutex gpu_worst_mutex_;
     bool gpu_ao_marked_ = false;       // this frame's ambient occlusion has its two marks
     void gpu_time_mark(VkCommandBuffer cmd, uint32_t index);
-    void gpu_time_report(uint32_t out_w, uint32_t out_h, bool last = false);
+    void gpu_time_report(int slot, bool last = false);
     bool dynamic_resolution() const;
     nico::DynamicResolution resolution_;
-    uint32_t drawn_w_ = 0, drawn_h_ = 0;   // the size the last image was drawn at (its time is read one image later)
     VkDescriptorSet diff_sets_[2] = {};   // sources: diff_a_, diff_b_
     bool soft_particles_ = false;
     bool hdr_ = false;
@@ -624,12 +629,16 @@ private:
     VkImageView composed_view_ = VK_NULL_HANDLE;   // 3D image the composition samples
     VkImageView composed_alpha_ = VK_NULL_HANDLE;  // ... and its alpha
     uint64_t scene_serial_ = 0;
-    Buffer texture_staging_, layer_staging_, vertices_;
+    // What the CPU writes for a picture, kept apart from what the GPU may
+    // still be reading for those before (VkPresenter::set_in_flight): written
+    // while it is recorded, one for each in flight (slot()); before that, a ring
+    nico::StagingRing<IN_FLIGHT + 1> texture_staging_, layer_staging_;
+    Buffer vertices_[IN_FLIGHT];
     std::shared_ptr<nico::sun_history::History> history_;
-    Buffer history_buffer_;
+    Buffer history_buffer_[IN_FLIGHT];
     bool history_cast_ = false;
     bool history_map_ = false, history_ray_ = false;
-    R3DVertexUpload vertex_upload_;
+    R3DVertexUpload vertex_upload_[IN_FLIGHT];
     Buffer atmosphere_uniform_;   // atmosphere.glsl parameters, rewritten every frame
     float haze_strength_ = 0;
     float haze_most_ = 0.4f, haze_start_ = 0.1f, haze_reach_ = 0.5f, haze_sky_ = 0.3f, haze_backdrop_ = 0, haze_low_ = 0;
@@ -655,7 +664,11 @@ public:
     bool hud_between_screens() const;
 private:
     bool hud_to_corners() const;   // the race HUD is on screen and goes to the corners
-    bool layers_dirty_ = false;
+    // The 2D layers as they go to the graphics card: the two layers, the
+    // text's cells, the sky's coordinates and those coordinates' last two rows
+    enum LayerPart : unsigned { PART_LAYERS = 1, PART_TEXT = 2, PART_SKY = 4, PART_SKY_MOTION = 8 };
+    unsigned layers_dirty_ = 0;   // the parts written since the last picture
+    uint8_t* layer_part(LayerPart part);
     nico::TextureRows texture_rows_;
 
     nico::TextureUploads uploads_;

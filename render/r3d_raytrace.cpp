@@ -419,7 +419,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             // (the models that move: whole, from any height, a game of cars;
             // or as the scenery, one whose doors and barriers are such models)
             bool whole = actor && actors_solid && !(flags & R3D_CASTS_NO_SHADOW);
-            bool above = (lowest > max_height && v[0].surface != R3D_SURFACE_UNCLIPPED_CASTER) ||
+            bool above = (lowest > max_height && v[0].surface != R3D_SURFACE_UNCLIPPED_CASTER) || v[0].surface == R3D_SURFACE_OVERHEAD ||
                          (flags & R3D_CASTS_NO_SHADOW);
             if (above && (held || (!high && !whole))) return;
             Level& l = levels_[held ? 3 : whole ? 2 : above ? 1 : actor ? 2 : 0];

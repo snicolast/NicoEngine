@@ -122,6 +122,11 @@ struct Material {
         // A local structure that casts a complete sun shadow even when
         // the ground under the camera is lower than the ground under it.
         UnclippedCaster = 5,
+        // (6 is the renderer's own: a drawn shadow)
+        // It casts no sun shadow, as what stands high over the ground casts
+        // none, however low it is. Solid for all else: the ambient occlusion
+        // and what is reflected (CastsNoShadow: light, which is in neither)
+        Overhead = 7,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     // What kind of particle a Particle is, in the same bits (0: dust, as

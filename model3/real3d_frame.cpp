@@ -3,6 +3,7 @@
 #include "free_view.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
+#include "steady_casters.h"
 
 #include <algorithm>
 #include <cstring>
@@ -11,7 +12,8 @@
 
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
-// The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow, ground_snap) are looked for
+// The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow,
+// ground_snap, steady_casters) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -22,6 +24,7 @@ float side_rows(AdapterNoHook);
 void open_sky(AdapterNoHook, AdapterNoHook);
 bool model_shadow(AdapterNoHook);
 float ground_snap(AdapterNoHook);
+nico::CasterRule steady_casters(AdapterNoHook);
 }   // namespace game
 
 namespace {
@@ -241,6 +244,18 @@ float ground_snap_of(const S&, long) {
     return 0.0f;
 }
 
+// What casts the sun's shadow told once for each thing (steady_casters.h), for
+// a game whose game_scene.h gives the rule for its world (steady_casters);
+// for one that does not, the renderer goes by each triangle's height
+template <class S>
+auto steady_casters_of(const S& scene, int) -> decltype(nico::CasterRule(game::steady_casters(scene))) {
+    return game::steady_casters(scene);
+}
+template <class S>
+nico::CasterRule steady_casters_of(const S&, long) {
+    return {};
+}
+
 // A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
 nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
     uint32_t from = std::min(r[0], count), to = std::min(r[1], count);
@@ -404,6 +419,8 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     }
     static nico::GroundSnap ground;   // (one game to a program, its frames made one at a time)
     ground.apply(out, ground_snap_of(scene, 0), changed ? std::span(*changed) : std::span<uint8_t>{});
+    static nico::SteadyCasters casters;
+    casters.apply(out, steady_casters_of(scene, 0));
 }
 
 // The bands of the screen that go out to its sides, for a game whose

@@ -45,6 +45,7 @@ enum : uint32_t {
     // The dark patch a game draws in the place of a shadow (Material::DrawnShadow)
     // of something that casts its own here: not drawn where the sun's shadows are
     R3D_SURFACE_DRAWN_SHADOW = 6,
+    R3D_SURFACE_OVERHEAD = 7,            // casts no sun shadow, as if it stood over their height limit
 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {

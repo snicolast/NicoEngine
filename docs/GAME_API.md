@@ -195,10 +195,10 @@ for the following readers and writers.
 
 - Model 3 builds current positions, tracks world geometry and ground in
   `scene/r3d_world.cpp`, and matches previous corners in `motion/vertex_motion.h`.
-  Games can also read the result, for example LAM's `helipad_ground`.
-- `view_backs.cpp`, `real3d_frame.cpp`, `model_shadows.h` and `ground_snap.h`
-  handle hidden faces, baked shadows, HUD offsets and actor contact with
-  the ground. Edited triangles can require literal input.
+  Games can also read the result (`live_after_build`).
+- `view_backs.cpp`, `real3d_frame.cpp`, `model_shadows.h`, `ground_snap.h` and
+  `steady_casters.h` handle hidden faces, baked shadows, HUD offsets, actor
+  contact with the ground and what casts the sun's shadow. Edited triangles can require literal input.
 - The frame API and `FrameReader` still transport the vertices.
   `frame_scene.cpp` converts materials, reorders passes and copies backs.
   `resident_draw.h` reads materials, collapsed faces, literal motion and

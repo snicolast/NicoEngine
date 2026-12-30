@@ -62,6 +62,18 @@ there to 1.2 m less and less, and past that it flies, until it has landed. A
 machine whose lowest point is a turning blade is left where it is
 (`frame/ground_snap.h`). The game's own hit tests do not move
 
+The renderer casts no sun shadow from what begins over 35 m above the ground
+round the camera (a canopy or a cloud would put the whole picture in the
+dark), and that ground is an estimate: under a camera that flies over a city
+it goes up and down with the roofs, and the shadows of towers came and went. A
+game that defines `steady_casters(const R3DScene&)` in its `game_scene.h` has
+each thing told once, when it is first seen, whether it casts one, and it
+keeps that (`frame/steady_casters.h`). It gives a `nico::CasterRule`: the
+world's units in a metre (0: off), the height, and, if it has one, the model
+of a roof the player comes to, whose own things cast their shadows on it.
+**LAM** asks for it with the sun's shadows on. `NICO_STEADY_CASTERS=0`, set
+before starting, goes by the height alone, to compare
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

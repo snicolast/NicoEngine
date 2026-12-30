@@ -698,6 +698,9 @@ aside for that run, and so do `NICO_BACKGROUND` and `NICO_WINDOW_POS`, whose
 window is never held to 30. A program that measures the pictures of a window
 that is not in front asks for `--set background_fps=0`.
 
+Anti-aliasing starts as FXAA in a game's own program, which every graphics card
+can afford (MSAA 4x in NicoEngine.exe, and none in the arcade original).
+
 What does nothing as the other settings are (Ambient occlusion while Ray
 tracing draws it, Global illumination without Ray tracing) is greyed, there and
 in the engine's own options, and says why beside the list: `viewer/idle.h`, by

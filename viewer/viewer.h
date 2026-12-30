@@ -98,6 +98,8 @@ inline constexpr const char* DLSS_STEPS[] = {"DLAA", "DLSS Quality", "DLSS Balan
 inline constexpr int AA_DLSS_FIRST = int(std::size(MSAA_STEPS)), AA_COUNT = AA_DLSS_FIRST + int(std::size(DLSS_STEPS));
 // ...and in a game's own program FXAA too, one of them there as in The Lost World (Extras::fxaa, without MSAA)
 inline constexpr int AA_FXAA = AA_COUNT;
+// What it is where nothing was ever set. A game's own program: FXAA, which every graphics card can afford
+inline int first_antialiasing() { return viewer::PROGRAM.player ? AA_FXAA : MSAA_FIRST; }
 // DLSS's model (dlss::preset_for): Auto picks it by the mode and the card
 inline constexpr const char* DLSS_MODELS[] = {"Auto", "K", "M", "L"};
 inline constexpr int SCALE_LEAST = 50, SCALE_MOST = 200, SCALE_STEP = 25;   // RENDER_SCALE, in %

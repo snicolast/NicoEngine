@@ -68,7 +68,7 @@ Trilogy's frames are drawn as before; with it on, The Lost World run with F5 loo
    MSAA's, and **DLSS model** (Auto, K, M, L): they change while the picture is drawn
    (`set_antialiasing`: NGX is started again in the new mode and the pipelines and targets made again).
    The presenter always asks for the extensions NGX needs, where the card has them. On a card without
-   DLSS the choice goes back to MSAA 4x and the viewer says why.
+   DLSS the choice goes back to MSAA 4x (a game's own program: to FXAA) and the viewer says why.
    *Dynamic resolution is done,* as The Lost World has it (`set_gpu_budget`, `update_dynamic_scale`): with
    DLAA or DLSS on and a game playing, the viewer gives the renderer a budget, the time between two drawn
    pictures (the screen's refresh rate and **Max FPS**). When the graphics card's time for a picture nears

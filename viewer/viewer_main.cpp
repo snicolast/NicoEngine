@@ -42,6 +42,9 @@
 // the options and a pause menu.
 #include "viewer.h"
 #include "smooth_check.h"
+#include "refresh_clock.h"
+#include <cstdlib>
+#include <cstring>
 
 #include <shobjidl.h>
 
@@ -2034,11 +2037,33 @@ int Viewer::run(const Args& args) {
         return false;
     };
 
+    // Experimental, set before launch. Zero or unset keeps the ordinary path.
+    const int queue_depth = [] {
+        const char* value = std::getenv("NICO_R3D_QUEUE");
+        if (value && !std::strcmp(value, "2")) return 2;
+        if (value && !std::strcmp(value, "3")) return 3;
+        return 0;
+    }();
+    const char* refresh_option = std::getenv("NICO_R3D_REFRESH_CLOCK");
+    const bool refresh_motion = refresh_option && !std::strcmp(refresh_option, "1");
+    viewer::RefreshClock refresh_clock;
     auto before = std::chrono::steady_clock::now();
     while (presenter_.pump()) {
+        // Limit outstanding presents before sampling the clock and the controls.
+        // Skip menus, editor, capped playback and devices without present wait.
+        const bool paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() &&
+                            !in_menus() && session_.on_frame() && !max_fps_ && check_step_ < 0 &&
+                            presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
+        const bool waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
         before = now;
+        // Only interpolation uses the presentation clock. Timers and input keep wall time.
+        float motion_dt = dt;
+        if (refresh_motion && paced && (!queue_depth || waited))
+            motion_dt = float(refresh_clock.step(dt, screen_hz_));
+        else
+            refresh_clock.reset();
 
         // (started outside the window procedure; the window is drawn and
         // answers Windows while the dialog is open, and takes no key or click:
@@ -2191,7 +2216,7 @@ int Viewer::run(const Args& args) {
         };
         mark(parts[0]);
         if (session_.on_frame() && (!inspect_.active || session_.playing())) {
-            if (smoothing()) step_pace(dt);
+            if (smoothing()) step_pace(motion_dt);
             else pace_.stop(), take_live_frame();
         }
         mark(parts[1]);

@@ -9,6 +9,7 @@
 #include "../model3/frame_delivery.h"
 #include "smooth_check.h"
 #include "smooth_pace.h"
+#include "refresh_clock.h"
 
 static int g_failed = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAILED line %d: %s\n", __LINE__, #cond); g_failed++; } } while (0)
@@ -336,7 +337,46 @@ static void test_delivery() {
     CHECK(!delivery.take(out, 0.268));
 }
 
+// The game clock has to follow the refreshes rather than the time the
+// presenter spends in a wait. Check both a fixed refresh and a variable rate.
+static void test_refresh_clock() {
+    for (double hz : {59.94, 60., 75., 120., 144., 240.}) {
+        viewer::RefreshClock c;
+        double tick = 1.0 / hz;
+        CHECK(c.step(tick, hz) == tick);
+        double expected = 0, actual = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const double dt = tick * (i % 2 ? 1.35 : 0.65);
+            const double d = c.step(dt, hz);
+            CHECK(c.locked && std::abs(d - tick) < 1e-9);
+            expected += dt;
+            actual += d;
+            CHECK(std::abs(expected - actual) < tick);
+        }
+        CHECK(std::abs(c.step(tick * 2.25, hz) - tick * 2) < 1e-9);
+        CHECK(c.step(0.1, hz) == 0.1 && !c.locked);
+        CHECK(c.step(tick, 0) == tick && !c.locked);
+        c.step(tick, hz);
+        CHECK(c.step(tick * 1.1, hz * 0.8) == tick * 1.1);
+        c.reset();
+        CHECK(c.error == 0 && !c.locked);
+    }
+    viewer::RefreshClock c;
+    double shown = 0, elapsed = 0;
+    for (int i = 0; i < 10000; ++i) {
+        const double dt = i % 50 == 0 ? 0.023 : i < 5000 ? 0.012 : 0.008;
+        double d = c.step(dt, 120);
+        elapsed += dt;
+        shown += d;
+        CHECK(d >= 0 && std::abs(elapsed - shown) < 0.025);
+        if (i == 4999) CHECK(!c.locked);
+    }
+    for (int i = 0; i < 1000; ++i) c.step(1.0/120, 120);
+    CHECK(c.locked);
+}
+
 int main() {
+    test_refresh_clock();
     test_tiles();
     test_delivery();
     test_basics();

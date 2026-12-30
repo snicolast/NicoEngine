@@ -85,11 +85,11 @@ int main(int argc, char **argv)
   const char *out = nullptr;
   bool interpret_tgp = false;
 #ifdef NICO_MODEL2_SOUND
-  SoundHost sound;
+  static SoundHost sound;   /* (over a megabyte, a whole stack on Windows) */
   const char *wav = nullptr;
 #endif
 #ifdef NICO_MODEL2_PICTURES
-  Pictures pictures;
+  static Pictures pictures;
 #endif
   for (int i = 1; i < argc; i++)
   {

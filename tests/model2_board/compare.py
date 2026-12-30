@@ -10,6 +10,14 @@ import re
 import subprocess
 import sys
 
+try:
+    import resource
+
+    def windows_stack():                                                     # the megabyte a program has there, here too
+        resource.setrlimit(resource.RLIMIT_STACK, (1 << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+except ImportError:
+    windows_stack = None
+
 INPUTS = ["--guns", "100", "600", "30", "430", "--press", "2", "3", "start1", "--press", "4", "3", "trigger2",
           "--aim", "2", "0.25", "0.75", "--aim2", "5", "1.5", "0.5"]
 
@@ -19,7 +27,7 @@ def run(program, folder, board, dump, steps, *more):
     if os.path.exists(path):
         os.remove(path)
     r = subprocess.run([program, "--image", os.path.join(folder, "program.bin"), "--board", board, "--steps", str(steps),
-                        "--dump", path, *INPUTS, *more], capture_output=True, text=True)
+                        "--dump", path, *INPUTS, *more], capture_output=True, text=True, preexec_fn=windows_stack)
     if r.returncode or not os.path.exists(path):
         raise SystemExit("FAIL %s (%d)\n%s%s" % (" ".join(r.args), r.returncode, r.stdout[-2000:], r.stderr[-2000:]))
     with open(path, "rb") as f:

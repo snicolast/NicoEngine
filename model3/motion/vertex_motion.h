@@ -29,6 +29,7 @@ public:
     void prefer_triangle_index() { triangle_index_.prefer_enabled(); }
     void prefer_batch_triangles() { batch_triangles_.prefer_enabled(); }
     void prefer_fast_links() { fast_links_.prefer_enabled(); }
+    void prefer_face_pages() { face_pages_.prefer_enabled(); }   // (it needs the triangle index)
 
     // Keep back faces in the same index so a face can turn into view.
     template<class Scene, class Instances, class Scenery, class History = SameInstance>
@@ -40,7 +41,8 @@ public:
         const auto key_at = [&](size_t i) { return i < drawn ? keys[i] : backs[i - drawn]; };
         const size_t total = drawn + scene.backs.size();
         if (triangle_index_.enabled()) {
-            index_.build_triangles(total, key_at);
+            if (!face_pages_.enabled() || !index_.build_pages(total, key_at))
+                index_.build_triangles(total, key_at);
             // A validated triple has one instance and three consecutive keys.
             // Keep the per-corner path for a split face or an irregular frame.
             if (batch_triangles() && index_.triangles && indexed_triangles() && drawn % 3 == 0) {
@@ -73,6 +75,7 @@ public:
     // Opt in only when scenery is a pure classification of current vertex
     // data. The fast path writes prev after classification, once per corner.
     bool fast_links() const { return fast_links_.enabled(); }
+    bool face_pages() const { return face_pages_.enabled(); }
 
     // Which index the last successful link_vertices call built for the next frame.
     bool indexed_triangles() const { return previous_.triangles && !previous_.vertices.empty(); }
@@ -80,6 +83,7 @@ public:
 private:
     model3::BuilderOption triangle_index_{"NICO_R3D_MOTION_TRIANGLES"};
     model3::BuilderOption batch_triangles_{"NICO_R3D_LINK_TRIPLES"};
+    model3::BuilderOption face_pages_{"NICO_R3D_FACE_PAGES"};
     model3::BuilderOption fast_links_{"NICO_R3D_FAST_LINKS"};
 
     // Open addressing, keeping both tables' storage between builds. A key
@@ -91,7 +95,20 @@ private:
         uint32_t mask = 0;
         bool triangles = false;
 
+        // Nearby faces of one instance normally arrive together. One table
+        // lookup covers a group of consecutive face numbers. Each face has
+        // two independent slots, even if its first occurrence was a triangle.
+        static constexpr unsigned shift = 7;
+        static constexpr unsigned width = 1u << (shift - 2);
+        using Page = std::array<uint32_t, width>;
+        std::vector<Page> pages;
+        bool paged = false;
+        static uint32_t offset(uint64_t key) {
+            return ((uint32_t(key) >> 2) & (width - 2)) | uint32_t((key & 7) == 3);
+        }
+
         void reset(size_t count) {
+            paged = false;
             triangles = false;
             size_t size = 1024;
             while (size < 2 * count) size *= 2;
@@ -112,6 +129,40 @@ private:
                 keys[at] = key;
                 vertices[at] = i;
             }
+        }
+
+        // Preserve the full instance, pass and face key. Invalid triples
+        // and sparse streams are rebuilt by the ordinary index.
+        template<class KeyAt>
+        bool build_pages(size_t count, KeyAt key_at) {
+            if (!count || count % 3) return false;
+            const size_t limit = count / 12 + 32;
+            reset(limit);
+            uint64_t last = ~uint64_t(0);
+            uint32_t page = empty;
+            size_t used = 0;
+            for (size_t i = 0; i < count; i += 3) {
+                const uint64_t key = key_at(i);
+                const auto corner = key & 7;
+                if ((corner != 0 && corner != 3) || key_at(i + 1) != key + 1 || key_at(i + 2) != key + 2)
+                    return false;
+                const uint64_t tag = key >> shift;
+                if (tag != last) {
+                    const auto at = slot(tag);
+                    page = vertices[at];
+                    if (page == empty) {
+                        if (used == limit) return false;
+                        if (used == pages.size()) pages.emplace_back();
+                        vertices[at] = page = uint32_t(used++);
+                        keys[at] = tag;
+                        pages[page].fill(empty);
+                    }
+                    last = tag;
+                }
+                auto& first = pages[page][offset(key)];
+                if (first == empty) first = uint32_t(i);
+            }
+            return paged = triangles = true;
         }
 
         // The kit emits 0,1,2 and optionally 3,4,5. Index each triple
@@ -140,8 +191,29 @@ private:
         }
 
         uint32_t find(uint64_t key) const {
-            return vertices.empty() ? empty : vertices[slot(key)];
+            if (vertices.empty()) return empty;
+            if (!paged) return vertices[slot(key)];
+            if ((key & 7) != 0 && (key & 7) != 3) return empty;
+            const uint32_t page = vertices[slot(key >> shift)];
+            return page == empty ? empty : pages[page][offset(key)];
         }
+
+        // The previous index is read-only during a pass. Cache misses too.
+        struct Cursor {
+            const Index& index;
+            uint64_t last = ~uint64_t(0);
+            const Page* page = nullptr;
+            uint32_t find(uint64_t key) {
+                if (!index.paged) return index.vertices[index.slot(key)];
+                const uint64_t tag = key >> shift;
+                if (tag != last) {
+                    last = tag;
+                    const uint32_t pos = index.vertices[index.slot(tag)];
+                    page = pos == empty ? nullptr : &index.pages[pos];
+                }
+                return page ? (*page)[offset(key)] : empty;
+            }
+        };
     };
 
     // Neighbouring corners usually share one lookup. Cache the actual
@@ -225,6 +297,7 @@ private:
         next_positions_.resize(drawn + backs.size());
         if constexpr (collect) links.assign((drawn + backs.size()) / 3, ~0u);
         auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base) {
+            Index::Cursor cursor{previous_};
             size_t moved = 0;
             uint32_t last = 0;
             uint64_t remap = 0;
@@ -247,7 +320,7 @@ private:
                         const bool world[] = {
                             scenery(vertices[i]), scenery(vertices[i + 1]), scenery(vertices[i + 2])
                         };
-                        const auto was = world[0] && world[1] && world[2] ? Index::empty : previous_.find(key);
+                        const auto was = world[0] && world[1] && world[2] ? Index::empty : cursor.find(key);
                         for (size_t c = 0; c < 3; ++c) {
                             auto& v = vertices[i + c];
                             std::memcpy(next_positions_[base + i + c].data(), v.pos, sizeof(v.pos));
@@ -263,7 +336,7 @@ private:
                         continue;
                     }
                 }
-                const auto was = spin ? Index::empty : previous_.find(key);
+                const auto was = spin ? Index::empty : cursor.find(key);
                 uint32_t mask = 0;
                 for (size_t c = 0; c < 3; ++c) {
                     auto& v = vertices[i + c];

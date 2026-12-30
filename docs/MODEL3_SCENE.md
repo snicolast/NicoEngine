@@ -224,6 +224,14 @@ Repeating setup leaves launch overrides and motion history intact.
   `NICO_R3D_FAST_LINKS=0` to force the original linker or clear the
   variable to follow the game's choice. Fast linking has no effect
   without triangle indexing and batch linking.
+* `NICO_R3D_FACE_PAGES=1` looks for the previous faces by groups (phase 6H).
+  One search covers 16 consecutive faces of an instance in one pass, and
+  the next faces of the group are read from it. The first use of a repeated
+  key still wins. A frame with fewer than four triangles for each group, or
+  with keys out of order, is indexed as before. It needs the triangle index.
+  A game asks for it with `b.prefer_face_pages()` (or
+  `VertexMotion::prefer_face_pages()`), and `0` turns it off again. No game
+  asks for it yet.
 
 For timing, compare `walk_ns`, `link_vertices_ns` and `build_ns` on the
 same frames with mesh, tracker, copy pairing and upload settings fixed.

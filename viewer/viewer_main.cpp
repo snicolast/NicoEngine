@@ -2037,28 +2037,33 @@ int Viewer::run(const Args& args) {
         return false;
     };
 
-    // Experimental, set before launch. Zero or unset keeps the ordinary path.
+    // The pictures that may wait for the screen, and Motion Smooth's time in
+    // refreshes (program.h): as the program asks, or as a variable set before the start says
     const int queue_depth = [] {
         const char* value = std::getenv("NICO_R3D_QUEUE");
-        if (value && !std::strcmp(value, "2")) return 2;
-        if (value && !std::strcmp(value, "3")) return 3;
-        return 0;
+        if (!value || !*value) return viewer::PROGRAM.present_queue;
+        return !std::strcmp(value, "2") ? 2 : !std::strcmp(value, "3") ? 3 : 0;
     }();
-    const char* refresh_option = std::getenv("NICO_R3D_REFRESH_CLOCK");
-    const bool refresh_motion = refresh_option && !std::strcmp(refresh_option, "1");
+    const bool refresh_motion = [] {
+        const char* value = std::getenv("NICO_R3D_REFRESH_CLOCK");
+        return value && *value ? !std::strcmp(value, "1") : viewer::PROGRAM.refresh_clock;
+    }();
     viewer::RefreshClock refresh_clock;
+    bool paced = false, waited = false;
+    // Before the window's messages (the mice are among them), the clock and
+    // the controls, so what the player does while it waits is in this picture.
+    // Not in the menus, the editor, a limited rate, nor on a card that cannot wait for a present
+    const auto wait_for_screen = [&] {
+        paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() && !in_menus() && session_.on_frame() &&
+                !max_fps_ && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
+        waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
+    };
     auto before = std::chrono::steady_clock::now();
-    while (presenter_.pump()) {
-        // Limit outstanding presents before sampling the clock and the controls.
-        // Skip menus, editor, capped playback and devices without present wait.
-        const bool paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() &&
-                            !in_menus() && session_.on_frame() && !max_fps_ && check_step_ < 0 &&
-                            presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
-        const bool waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
+    while (wait_for_screen(), presenter_.pump()) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
         before = now;
-        // Only interpolation uses the presentation clock. Timers and input keep wall time.
+        // (only Motion Smooth's clock: the timers and the controls keep the real time)
         float motion_dt = dt;
         if (refresh_motion && paced && (!queue_depth || waited))
             motion_dt = float(refresh_clock.step(dt, screen_hz_));

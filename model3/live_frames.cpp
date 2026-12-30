@@ -104,9 +104,9 @@ public:
         builder_.set_vrom(g_vrom.data(), g_vrom.size());
         game::live_builder(builder_, pack_);
 #ifdef NICO_MODEL3_MESH_LINKS
-        if (model3_world::InstanceStream::requested())
+        if (builder_.placements())
             placements_ = std::make_unique<model3_world::InstanceStream>(builder_.instance_metres());
-        if (model3_mesh::MeshStream::requested()) {
+        if (builder_.resident_meshes()) {
             builder_.capture_mesh_links(true);
             backs_.allow_direct = true;
             meshes_ = std::make_unique<model3_mesh::MeshStream>();

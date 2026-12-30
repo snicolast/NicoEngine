@@ -114,7 +114,9 @@ continuing to draw the original frame.
 
 ### Inspect a live placement
 
-Set `NICO_R3D_INSTANCES=1` before starting a compatible Model 3 adapter.
+A Model 3 game on the kit's live adapter sends its placements when it asks
+for them with `b.prefer_placements()` in `game::setup_builder`. Without that,
+set `NICO_R3D_INSTANCES=1` before starting. `0` turns them off in any game.
 Press F8 during play or use Inspect geometry in the editor. Click a model
 or filter the list by instance number or hexadecimal mesh address. H toggles
 one placement and R restores all. Ctrl+click clears the selection. Shift+F8
@@ -125,12 +127,13 @@ to a Mod.
 
 - In scene means the game submitted a model. It may be occluded. Retained
   means only the placement remains in the catalogue.
-- With `NICO_R3D_RESIDENT=1`, GPU compares the last observed triangle links
-  with the uploaded prefix of that exact mesh bank. A full match is Resident.
+- With resident meshes (`NICO_R3D_RESIDENT`, below), GPU compares the last
+  observed triangle links with the uploaded prefix of that exact mesh bank. A full match is Resident.
   Unobserved meshes have no GPU status. The GPU filter lists fully linked
   current instances only.
 - With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
-  retained triangles qualify. Value `1` also submits them. The panel names the
+  retained triangles qualify. Value `1` also submits them. No game asks for
+  it: a retained caster can outlive the model it came from. The panel names the
   last recorded frame and the passes that consumed history. The picture may
   already be on the next frame. The counts describe eligibility for that
   pass and cannot tell whether a particular pixel was shaded.
@@ -148,11 +151,19 @@ frame. Poses and triangle references belong to a single frame. Original
 vertices and material indices remain available for tools, ray tracing and
 fallback. The reader owns its copy after the module returns the next view.
 
-The experimental Model 3 path uses NICO_R3D_RESIDENT=1 with the engine's
-scene kit and mesh replay. The check setting reads back the expanded buffer
-after the existing presentation fence. A mismatch disables the path.
-Neither setting enables a game's own mesh decoder. Games with an independent
-builder continue to send the original vertex stream.
+The Model 3 path uses the engine's scene kit and mesh replay. A game asks
+for it with `b.prefer_resident_meshes()` in `game::setup_builder`, and the
+renderer uses the meshes of any frame that brings them.
+`NICO_R3D_RESIDENT=1` turns it on in a game that does not ask, `0` turns it
+off on both sides, and `check` reads back the expanded buffer after the
+existing presentation fence. A mismatch disables the path. None of them
+enables a game's own mesh decoder. Games with an independent builder
+continue to send the original vertex stream.
+
+During play, a player's program builds the renderer's scene straight from
+the frame when nothing moved its camera or changed the frame. It draws the
+same triangles as the usual path. `NICO_R3D_DIRECT_SCENE=0` always takes
+the usual path, and `check` compares both.
 
 ## What version 21 adds: the size of a world, and a sun for a painted one
 

@@ -5,8 +5,6 @@
 #include "../frame/frame_instances.h"
 #include "../frame/profile_csv.h"
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
 
 namespace model3_world {
 
@@ -99,10 +97,6 @@ class InstanceStream {
     }
 
 public:
-    static bool requested() {
-        const auto* value = std::getenv("NICO_R3D_INSTANCES");
-        return value && !std::strcmp(value, "1");
-    }
     explicit InstanceStream(float units_per_metre) : index_(0.05f * units_per_metre) {}
     void attach(const R3DSceneBuilder& b, const R3DScene& s, nico::Frame& frame, bool rebuild) {
         if (rebuild) {

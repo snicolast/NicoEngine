@@ -11,9 +11,12 @@ class BuilderOption {
     State state_ = State::GameDefault;
 
 public:
-    explicit BuilderOption(const char* name) {
+    // checked: a second value that turns it on, for what can also be verified
+    explicit BuilderOption(const char* name, const char* checked = nullptr) {
         const char* value = std::getenv(name);
-        if (value && *value) state_ = std::strcmp(value, "1") == 0 ? State::On : State::Off;
+        if (!value || !*value) return;
+        const bool on = !std::strcmp(value, "1") || (checked && !std::strcmp(value, checked));
+        state_ = on ? State::On : State::Off;
     }
 
     void prefer_enabled() {

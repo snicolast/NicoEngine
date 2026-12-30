@@ -4,8 +4,6 @@
 #include "nico_frame.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
 #include <span>
 
 namespace model3_mesh {
@@ -127,10 +125,6 @@ class MeshStream {
     }
 
   public:
-    static bool requested() {
-        const auto* value = std::getenv("NICO_R3D_RESIDENT");
-        return value && (!std::strcmp(value, "1") || !std::strcmp(value, "check"));
-    }
     void attach(const R3DSceneBuilder& b, const R3DScene& s, nico::Frame& out, bool rebuild,
                 std::span<const uint8_t> changed = {}) {
         if (rebuild) {

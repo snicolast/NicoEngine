@@ -153,8 +153,10 @@ void Renderer::show(const Frame& frame) {
 
 bool Renderer::show_game(const Frame& base, const Options& options, const Layout& layout) {
     static const int mode = [] {
+        // (on unless told otherwise: only a player's program comes here)
         const char* value = std::getenv("NICO_R3D_DIRECT_SCENE");
-        return value && !std::strcmp(value, "check") ? 2 : value && !std::strcmp(value, "1") ? 1 : 0;
+        if (!value || !*value) return 1;
+        return !std::strcmp(value, "check") ? 2 : !std::strcmp(value, "1") ? 1 : 0;
     }();
     if (!mode || play_failed_) return false;
     const bool drawn = !traces_shadows(extras_, ray_queries()), daylight = look_.shadow_daylight > 0;

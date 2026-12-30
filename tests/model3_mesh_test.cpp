@@ -367,6 +367,28 @@ static int motion_policy(const char* value, bool plain, bool opted_in) {
     return 0;
 }
 
+// What the live adapter sends beside the vertices. A launch value wins over
+// the game, and only the meshes can also be checked.
+static bool live_options() {
+    auto set = [](const char* name, const char* value) {
+#ifdef _WIN32
+        return _putenv_s(name, value) == 0;
+#else
+        return (*value ? setenv(name, value, 1) : unsetenv(name)) == 0;
+#endif
+    };
+    bool ok = true;
+    for (const char* value : {"", "0", "1", "check", "unknown"}) {
+        ok &= set("NICO_R3D_RESIDENT", value) && set("NICO_R3D_INSTANCES", value);
+        R3DSceneBuilder plain, game;
+        for (int i = 0; i < 2; ++i) game.prefer_resident_meshes(), game.prefer_placements();
+        const bool one = !std::strcmp(value, "1"), check = !std::strcmp(value, "check"), unset = !*value;
+        ok &= plain.resident_meshes() == (one || check) && plain.placements() == one;
+        ok &= game.resident_meshes() == (unset || one || check) && game.placements() == (unset || one);
+    }
+    return set("NICO_R3D_RESIDENT", "") && set("NICO_R3D_INSTANCES", "") && ok;
+}
+
 // Compare both trackers on the same draw lists. Include repeated models,
 // display-list key changes, missing frames, a cut and an empty title screen.
 static int world_history() {
@@ -387,6 +409,7 @@ static int world_history() {
     CHECK(mode("1") == 0 && policy(true, true));
     CHECK(mode("unknown") == 0 && policy(false, false));
     CHECK(mode("") == 0 && policy(false, true));
+    CHECK(live_options());
 
     R3DWorldTracker reference, compact;
     CHECK(mode("0") == 0);  // Changing the environment after construction has no effect.

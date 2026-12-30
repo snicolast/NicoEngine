@@ -54,6 +54,12 @@ public:
     void prefer_scenery_links() { recover_.prefer_enabled(); }
     void prefer_compact_world() { world_.prefer_compact_history(); }
     bool compact_world() const { return world_.compact_history(); }
+    // The live adapter sends each mesh once and then only where it stands
+    // (MeshStream), and the list of what the game placed (InstanceStream)
+    void prefer_resident_meshes() { resident_.prefer_enabled(); }
+    void prefer_placements() { placements_.prefer_enabled(); }
+    bool resident_meshes() const { return resident_.enabled(); }
+    bool placements() const { return placements_.enabled(); }
     const model3_mesh::Cache& meshes() const { return meshes_; }
     const model3_mesh::DrawList& draw_list() const { return draws_; }
     void capture_mesh_links(bool on) { motion_.keep_links = on; }
@@ -161,4 +167,6 @@ private:
     SceneryLinks scenery_links_;
     model3_motion::VertexMotion motion_;
     model3::BuilderOption direct_emit_{"NICO_R3D_DIRECT_EMIT"};
+    model3::BuilderOption resident_{"NICO_R3D_RESIDENT", "check"};
+    model3::BuilderOption placements_{"NICO_R3D_INSTANCES"};
 };

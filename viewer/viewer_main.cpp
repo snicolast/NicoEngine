@@ -2711,6 +2711,9 @@ int main(int argc, char** argv) {
         report("There is no game this engine knows in " + args.game_dir + ".\n\n" + usage(), true);
         return 1;
     }
+    // What is selected in the editor stays selected when the game draws it in another viewport.
+    // A game's own program shows nothing of it and does not pay for it
+    if (!viewer::PROGRAM.player) nico::PlacementViews::prefer();
     // On the heap: the 3D renderer alone is larger than is comfortable on the stack
     auto viewer = std::make_unique<Viewer>();
     return viewer->run(args);

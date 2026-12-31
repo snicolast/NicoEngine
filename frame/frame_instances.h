@@ -14,9 +14,21 @@ namespace nico {
 struct PlacementViews {
     const Frame& frame;
     uint32_t world = NO_INDEX;
+    static constexpr const char* OPTION = "NICO_R3D_PLACEMENT_VIEWS";
     static bool requested() {
-        const char* option = std::getenv("NICO_R3D_PLACEMENT_VIEWS");
+        const char* option = std::getenv(OPTION);
         return option && !std::strcmp(option, "1");
+    }
+    // The editor asks for them before it loads a game, whose tracker reads
+    // the same variable. What the user set stays.
+    static void prefer() {
+        const char* option = std::getenv(OPTION);
+        if (option && *option) return;
+#ifdef _WIN32
+        _putenv_s(OPTION, "1");
+#else
+        setenv(OPTION, "1", 1);
+#endif
     }
     bool companions;
     explicit PlacementViews(const Frame& f, bool include) : frame(f), companions(include) {

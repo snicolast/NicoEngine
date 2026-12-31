@@ -164,14 +164,16 @@ to a Mod.
   ones that agree. Off when unset. It changes which placements are followed,
   never what is drawn.
 - `NICO_R3D_PLACEMENT_VIEWS=1` lets the placement tracker follow copies
-  between the World view and WithWorld views in the same layer. Set it before
-  starting both the host and the game. The World camera supplies the axes and
+  between the World view and WithWorld views in the same layer. The editor
+  turns it on by itself, and `0` turns it off there. A game's own program
+  leaves it off (0.04 to 0.05 ms of CPU a scene where it was measured). Set it
+  before starting the program. The World camera supplies the axes and
   eye for the whole group. The inspector keeps the actual view and model slot
   for picking. When the placement index is over half full, a confirmed copy
   seen only in WithWorld is retained for up to as many frames as observations,
   capped at the usual 240. As soon as the copy is matched in World, the full
   retention applies even under pressure. This option is independent
-  of turn recovery and defaults to off. Enable placements to use it. An actor
+  of turn recovery. Enable placements to use it. An actor
   that stands still for eight frames counts as a copy too. Shadow history
   (below) still keeps only what it first saw drawn in the World view.
 - With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
@@ -180,6 +182,9 @@ to a Mod.
   last recorded frame and the passes that consumed history. The picture may
   already be on the next frame. The counts describe eligibility for that
   pass and cannot tell whether a particular pixel was shaded.
+
+What a renderer has to give for a click on its picture to find the model, for
+Model 3 and Model 2 alike, is in [VIEWPORT_PICKING.md](VIEWPORT_PICKING.md).
 
 ### Scenery geometry in the host
 

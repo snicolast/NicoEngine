@@ -184,6 +184,22 @@ int main() {
     CHECK(check_sites(1, true, true));
     sites.clear();
     CHECK(!sites.uncertain(7) && sites.world_view() == NO_INDEX);
+    // The editor's choice gives way to the user's
+    auto option = [](const char* value) {
+#ifdef _WIN32
+        _putenv_s(PlacementViews::OPTION, value);
+#else
+        *value ? setenv(PlacementViews::OPTION, value, 1) : unsetenv(PlacementViews::OPTION);
+#endif
+    };
+    option("0");
+    PlacementViews::prefer();
+    CHECK(!PlacementViews::requested());
+    option("");
+    CHECK(!PlacementViews::requested());
+    PlacementViews::prefer();
+    CHECK(PlacementViews::requested());
+    option("");
     // A companion can precede the world. Its own eye and axes do
     // not describe the world, but its slots and draw ranges are real.
     Scenery joint;

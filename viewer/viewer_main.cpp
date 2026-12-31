@@ -969,7 +969,7 @@ void Viewer::open_front(viewer::Frontend::Screen screen) {
 // the game, or its two sticks): the pause menu, or back to the game from it; from the options,
 // back to the menu they were opened from
 void Viewer::toggle_pause() {
-    if (art_.menu_leaves) toggle_menu(front_by_pad_);
+    if (art_.menu_leaves) toggle_menu(pointer_.by_pad());
     if (menu_.is_open()) return toggle_menu();
     if (front_.is_open()) return front_does(front_.key(viewer::Frontend::Key::Back));
     if (editor_.ok() && session_.playing()) open_front(viewer::Frontend::Screen::Pause);
@@ -1005,7 +1005,6 @@ bool Viewer::front_key(WPARAM vk, bool repeat) {
         if (!repeat) shot();
         return true;
     }
-    front_by_pad_ = false;
     if (art_.menu_leaves) {   // (a key meanwhile: the options at once, and it is theirs)
         toggle_menu();
         return menu_key(vk, repeat);
@@ -1689,6 +1688,7 @@ void Viewer::export_textures() {
 // true: the key was the viewer's (Esc otherwise closes the window, F11 goes
 // full screen). Which command a key runs is in viewer/commands.cpp
 bool Viewer::key(WPARAM vk, bool repeat) {
+    pointer_.key();
     if (menu_has_keys()) return menu_key(vk, repeat);
     if (front_.is_open()) return front_key(vk, repeat);
     // (not in a game's own program as the players have it: the catalogue may be on there one day)
@@ -2367,13 +2367,15 @@ int Viewer::run(const Args& args) {
         // The menu: any pad drives it, and both sticks pressed open it
         // (and a game's own devices, read for its pages of the menu: a wheel's hat and buttons)
         const nico::Pad pad = nico::any_pad(devices_);
+        if (POINT at{}; in_front && GetCursorPos(&at)) {
+            const bool button = ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000) != 0;
+            pointer_.look(pad, at.x, at.y, button);
+        }
         const bool in_front_end = front_.is_open() && !menu_.is_open();
         // (read closed too: a stick already held moves nothing)
         viewer::Frontend::Does front_asks = viewer::Frontend::Does::Nothing;
         if (!menu_.is_open() && !art_.menu_leaves) {
-            const int row = front_.row();
             front_asks = front_.pad(pad);
-            if (front_asks != viewer::Frontend::Does::Nothing || row != front_.row()) front_by_pad_ = true;
         }
         front_.step(dt);
         // (the main menu from a game half way: one that does not find its way back begins in a new run)
@@ -2405,6 +2407,7 @@ int Viewer::run(const Args& args) {
             listen_inputs(in_front && listening);
             if (nico::Live* live = session_.live())
                 for (const nico::Menu::Key k : live->in_menu(in_front)) menu_.key(k);
+            menu_.driven(pointer_.by_pad());
             menu_.wait(dt);
             if (!menu_.is_open() || chosen != menu_.chosen() || page != menu_.page() || row != menu_.row() || choice != menu_.choice() ||
                 listening != menu_.listening() || listing != menu_.listing() || note != menu_.note())
@@ -2427,7 +2430,6 @@ int Viewer::run(const Args& args) {
             }
             session_.running()->controls(in_front && !front_let_go_ ? &held : nullptr);
             if (player && session_.running()->pause_asked()) {   // (a pad's START, its player in the game)
-                front_by_pad_ = true;
                 toggle_pause();
             }
         }
@@ -2469,11 +2471,14 @@ int Viewer::run(const Args& args) {
         if (inspect_.active && !in_menus() && editor_.ok()) draw_instances();
         else if (session_.playing() && !in_menus() && show_card_ && editor_.ok()) draw_card();
         if (editor_.ok() && ImGui::GetTime() < note_until_) draw_note();
-        const bool sights = session_.playing() && !in_menus() && editor_.ok() && draw_sights();
-        // (the arrow gone where the sights are: on the picture; over the editor's panels it stays)
-        // (nor where several mice have a mark each, on Gun test: the arrow is all of theirs at once)
-        const bool marks = menu_.own() >= 0 && std::count_if(menu_.rows().begin(), menu_.rows().end(), [](const nico::Row& r) { return r.points; }) > 1;
-        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(front_.screen() != viewer::Frontend::Screen::Splash && !marks && !(sights && (!playing_in_editor() || mouse_on_picture())));
+        viewer::Pointer::Now arrow;
+        arrow.splash = front_.screen() == viewer::Frontend::Screen::Splash;
+        arrow.marks = menu_.own() >= 0 && std::count_if(menu_.rows().begin(), menu_.rows().end(), [](const nico::Row& r) { return r.points; }) > 1;
+        arrow.menus = in_menus(), arrow.plays = session_.playing(), arrow.player = player;
+        arrow.aimed = arrow.plays && !arrow.menus && editor_.ok() && draw_sights();
+        arrow.aimed |= arrow.plays && session_.running() && session_.running()->aimed();   // (its sights Off: the game may have its own)
+        arrow.panels = playing_in_editor() || inspect_.active, arrow.on_picture = mouse_on_picture();
+        if (camera_.drag() == Drag::None) presenter_.set_cursor_visible(pointer_.shown(arrow));
         mark(parts[3]);
         editor_.end();
         mark(parts[4]);

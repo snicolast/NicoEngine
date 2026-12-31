@@ -54,6 +54,7 @@ public:
     int menu(const std::function<bool(int)>* held);
     // As nico::Live's pause_asked(): a pad's START at the last controls(), by a player in the game
     bool pause_asked() const { return pause_asked_; }
+    bool aimed() const { return uses(NICO_MODULE_GUN); }
     bool confine_pointer() const { return uses(NICO_MODULE_GUN) && guns_.confines(); }
     // The pages of a menu the host keeps by itself, as nico::Live's: a game
     // played with the light guns has "Gun test", every mouse and light gun

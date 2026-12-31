@@ -40,6 +40,7 @@
 #include "instance_inspector.h"
 #include "scenery.h"
 #include "frontend.h"
+#include "pointer.h"
 #include "gizmo.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -687,7 +688,7 @@ private:
     viewer::Frontend front_;
     viewer::Experience experience_ = viewer::Experience::Pc;   // (a game's own program: "experience")
     FrontArt art_;
-    bool front_by_pad_ = false;     // a pad moved in it last: its buttons are the help's
+    viewer::Pointer pointer_;       // who moves about the menus, and when the mouse's arrow is seen
     bool asks_restart_ = false;     // the experience was changed in the pause's options
     bool went_ = false;             // a game that begins from the main menu was going (GameSession::in_game)
     bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go

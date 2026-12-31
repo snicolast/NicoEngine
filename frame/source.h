@@ -309,6 +309,9 @@ public:
     // as the pointer is: said before each controls(), and while a menu is
     // shown (its pages may list them). Never said: none
     virtual void mice(const std::vector<Mouse>& all) { (void)all; }
+    // Whether the game is aimed at the picture (a game of light guns, whose
+    // sights may be its own): the mouse's arrow has no place on it
+    virtual bool aimed() const { return false; }
     // Whether the pointer is to be kept inside the window while the game
     // plays (two mice that both move it, for two guns, or a player who asked)
     virtual bool confine_pointer() const { return false; }

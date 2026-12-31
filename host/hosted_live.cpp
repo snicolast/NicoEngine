@@ -42,6 +42,7 @@ public:
     void mice(const std::vector<Mouse>& all) override {
         if (!stopped_) table_.mice(all);
     }
+    bool aimed() const override { return started_ && !stopped_ && table_.aimed(); }
     bool confine_pointer() const override { return started_ && !stopped_ && table_.confine_pointer(); }
     void controls(const std::function<bool(int)>* held) override {
         if (started_) table_.controls(held, pointed_ ? pointer_ : nullptr, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());

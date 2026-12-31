@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "frontend.h"
+#include "pointer.h"
 #include "experience.h"
 #include "idle.h"
 #include "player_pages.h"
@@ -367,7 +368,70 @@ static void test_screen() {
         }
 }
 
+static void test_pointer() {
+    using viewer::Pointer;
+    Pointer p;
+    nico::Pad pad;
+    Pointer::Now menu, game;
+    menu.menus = true;
+    game.plays = true;
+    p.look(pad, 500, 300, false);
+    CHECK(!p.by_pad() && p.shown(menu));
+    // A pad's button, stick or trigger hides it in the menus. The mouse brings it back once it really moves
+    pad.pressed[nico::Pad::Down] = true;
+    p.look(pad, 500, 300, false);
+    CHECK(p.by_pad() && !p.shown(menu));
+    pad.pressed[nico::Pad::Down] = false;
+    p.look(pad, 502, 299, false);
+    CHECK(p.by_pad());
+    p.look(pad, 503, 299, false);
+    CHECK(!p.by_pad() && p.shown(menu));
+    pad.stick[0][1] = 0.9f;
+    p.look(pad, 503, 299, false);
+    CHECK(p.by_pad());
+    p.look(pad, 540, 299, false);   // (held there: the mouse has it)
+    CHECK(!p.by_pad());
+    pad.stick[0][1] = 0;
+    p.look(pad, 540, 299, false);
+    CHECK(!p.by_pad());
+    pad.trigger[1] = 1;
+    p.look(pad, 540, 299, false);
+    CHECK(p.by_pad());
+    p.look(pad, 540, 299, true);    // a click
+    CHECK(!p.by_pad());
+    pad.trigger[1] = 0;
+    p.look(pad, 540, 299, false);
+    pad.pressed[nico::Pad::South] = true;
+    p.look(pad, 540, 299, false);
+    CHECK(p.by_pad());
+    p.key();
+    CHECK(!p.by_pad());
+    // A game's own program: not seen while it plays, with sights or without, unless on the inspector's panel
+    CHECK(p.shown({}) && p.shown(game));
+    game.player = true;
+    CHECK(!p.shown(game));
+    game.panels = true;
+    CHECK(p.shown(game));
+    game.on_picture = true;
+    CHECK(!p.shown(game));
+    // The editor: gone on the picture of a game that is aimed at, and only there
+    game.player = false;
+    CHECK(p.shown(game));
+    game.aimed = true;
+    CHECK(!p.shown(game));
+    game.on_picture = false;
+    CHECK(p.shown(game));
+    game.panels = false;
+    CHECK(!p.shown(game));
+    // The splash, and several mice with a mark each
+    menu.marks = true;
+    CHECK(!p.shown(menu));
+    menu.marks = false, menu.splash = true;
+    CHECK(!p.shown(menu));
+}
+
 int main() {
+    test_pointer();
     test_screen();
     test_idle();
     test_splash_and_play();

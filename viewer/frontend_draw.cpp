@@ -717,10 +717,10 @@ void Viewer::draw_front_menu(const Pen& p, float dt) {
         p.text(a.row, 18, "PC VERSION BY", p.w / 2, p.h - p.U(30) - h - p.U(18), 1, {FOOT, FOOT});
     }
     float x = p.w - p.U(loading ? 230 : pause ? 430 : 240);
-    if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", front_by_pad_);
-    if (pause || loading) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause && !restart ? "RESUME" : "BACK", front_by_pad_);
+    if (!loading) x = front_prompt(p, x, foot, {nico::Pad::South}, "ENTER", "SELECT", pointer_.by_pad());
+    if (pause || loading) front_prompt(p, x, foot, {nico::Pad::East}, "ESC", pause && !restart ? "RESUME" : "BACK", pointer_.by_pad());
     if (constexpr float DARK = 0.8f; a.dark_t >= 0 && a.dark_t < DARK) p.fill(0, 0, p.w, p.h, 0, 1 - a.dark_t / DARK);
-    if (a.menu_leaves && a.menu_t >= OUT_EACH * float(entries.size() - 1) + OUT_LASTS) toggle_menu(front_by_pad_);
+    if (a.menu_leaves && a.menu_t >= OUT_EACH * float(entries.size() - 1) + OUT_LASTS) toggle_menu(pointer_.by_pad());
     else if (taken >= 0) front_does(front_.take(taken));
 }
 

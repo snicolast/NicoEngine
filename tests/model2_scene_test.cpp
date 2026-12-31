@@ -18,6 +18,7 @@
 #include "bus.h"
 #include "display_list.h"
 #include "scene_check.h"
+#include "sky_panorama.h"
 #include "tile_planes.h"
 
 static int g_failures = 0;
@@ -407,6 +408,108 @@ void test_planes() {
     CHECK(pens[0] == 0xFF00FF00u && pens[1] == (0xFF00FF00u | uint32_t((248 - 64) * 255 / 191) << 16) && pens[2] == (0xFF00FF00u | uint32_t((128 - 64) * 255 / 191) << 16));
 }
 
+// What a port adds to the board's picture: wider, some lines alone, better pictures' tags, a sky through the lens
+void test_planes_extras() {
+    constexpr int W = model2::TilePlanes::WIDTH, H = model2::TilePlanes::HEIGHT, SIDE = 60, ACROSS = W + 2 * SIDE + 8;
+    Planes p;
+    p.fill(0, 0), p.fill(2, 2), p.fill(3, 3);
+    p.tile[(5 << 6) | 7] = STRIPES, p.tile[(5 << 6) | 0] = 1;    // tiles at (56, 40) and (0, 40)
+    std::vector<uint32_t> wide(size_t(ACROSS) * H, 7);
+    const auto at = [&](int x, int y) { return wide[size_t(y) * ACROSS + size_t(4 + SIDE + x)]; };
+    p.planes.side = SIDE;
+    p.planes.behind(wide.data() + 4 + SIDE, ACROSS);
+    // Nothing scrolls: the board's picture in the middle, the sides empty (the first colour), past them untouched
+    CHECK(at(-SIDE, 40) == p.pens[0] && at(-1, 40) == p.pens[0] && at(0, 40) == p.pens[1] && at(57, 40) == p.pens[0x31]);
+    CHECK(at(W - 1, 0) == p.pens[2] && at(W, 0) == p.pens[0] && at(W + SIDE - 1, H - 1) == p.pens[0]);
+    CHECK(at(-SIDE - 1, 40) == 7 && at(W + SIDE, 40) == 7);
+    // The back pair scrolls: over all of the picture, with the front one as it was on it
+    p.tile[0x5002] = 1;
+    p.planes.behind(wide.data() + 4 + SIDE, ACROSS);
+    CHECK(at(-SIDE, 40) == p.pens[2] && at(W + SIDE - 1, 40) == p.pens[2] && at(0, 40) == p.pens[1] && at(-1, 40) == p.pens[2] && at(57, 40) == p.pens[0x31]);
+    // Every plane: the front one stretched too, its ends at the picture's
+    p.planes.stretch_all = true;
+    p.planes.behind(wide.data() + 4 + SIDE, ACROSS);
+    CHECK(at(-SIDE, 40) == p.pens[1] && at(-SIDE + 8, 40) == p.pens[1] && at(-SIDE + 10, 40) == p.pens[2]);
+    // Lines alone, in any order: the same picture
+    std::vector<uint32_t> parts(wide.size(), 7);
+    for (const int from : {200, 0, 100}) p.planes.behind(parts.data() + 4 + SIDE, ACROSS, from, from == 200 ? H : from + 100);
+    CHECK(parts == wide);
+    p.planes.side = 0, p.planes.stretch_all = false;
+
+    // Tags: the pixels of a tile that has a better picture, those it lets through too, and the cells
+    p.fill(0, 0x8000), p.fill(1, 0);
+    p.tile[(5 << 6) | 7] = 0x8000 | STRIPES, p.tile[(6 << 6) | 7] = 0x8000 | STRIPES;
+    std::vector<uint32_t> tags(0x2000, 0), tagged(p.front.size(), 7), cells(p.front.size(), 7);
+    tags[(5 << 6) | 7] = 0x1234 | model2::TAG_OWN;
+    p.planes.in_front(p.front.data(), W, 0, H, {tags.data(), tagged.data(), cells.data()});
+    const auto tag_at = [&](int x, int y) { return tagged[Planes::at(x, y)]; };
+    CHECK(tag_at(59, 42) == (model2::tile_tag(0x1234, 3, 2, STRIPES >> 7) | model2::TAG_OWN) && p.over(59, 42) == p.pens[0x33]);
+    CHECK((tag_at(59, 42) & 0xFFFF) == 0x1234 && (tag_at(59, 42) >> 16 & 7) == 3 && (tag_at(59, 42) >> 19 & 7) == 2 && (tag_at(59, 42) >> 22 & 0xFF) == 3);
+    CHECK(tag_at(56, 40) == (model2::tile_tag(0x1234, 0, 0, 3) | model2::TAG_OWN) && p.over(56, 40) == 0); // (nothing under it)
+    CHECK(tag_at(59, 48) == 0 && tag_at(0, 0) == 0);
+    CHECK(cells[Planes::at(56, 40)] == ((5u << 6) | 7) + 1 && cells[Planes::at(8, 0)] == 2);
+    // ... over what plane 1 has, where the mask gives plane 0 nothing to say of it: split, both in one place
+    p.fill(1, 0x8000 | 1);
+    p.tile[0x6000 + 40 * 4] = 0x0100;                            // line 40, x 56 to 63: plane 1's
+    p.planes.in_front(p.front.data(), W, 0, H, {tags.data(), tagged.data(), cells.data()});
+    CHECK(p.over(57, 40) == p.pens[1] && tag_at(57, 40) == 0 && cells[Planes::at(57, 40)] == 0x1000 + ((5u << 6) | 7) + 1 && tag_at(57, 41) != 0);
+    p.tile[0x6000 + 40 * 4] = 0;
+    // UNDER: a tile that lets through over a pixel already there (the back pair's, in front here)
+    p.fill(2, 0x8000 | 2);
+    p.planes.in_front(p.front.data(), W, 0, H, {tags.data(), tagged.data(), nullptr});
+    CHECK(p.over(56, 40) == p.pens[2] && tag_at(56, 40) == (model2::tile_tag(0x1234, 0, 0, 3) | model2::TAG_OWN | model2::TAG_UNDER));
+    CHECK(tag_at(57, 40) == (model2::tile_tag(0x1234, 1, 0, 3) | model2::TAG_OWN));
+    // With nothing asked for, the same picture
+    const std::vector<uint32_t> asked = p.front;
+    p.planes.in_front(p.front.data());
+    CHECK(p.front == asked);
+    CHECK(p.planes.index(0, 59, 42) == 0x33 && p.planes.index(0, 59 + 512, 42 - 512) == 0x33 && p.planes.index(2, 0, 0) == 2);
+
+    // The sky: 1024 pixels of panorama, each tile across a colour of its own, the horizon at its row 256
+    constexpr int ACROSS_T = model2::SkyPanorama::TILES_ACROSS, DOWN_T = model2::SkyPanorama::TILES_DOWN;
+    std::vector<uint16_t> tiles(size_t(ACROSS_T) * DOWN_T);
+    for (int y = 0; y < DOWN_T; y++) for (int x = 0; x < ACROSS_T; x++) tiles[size_t(y * ACROSS_T + x)] = uint16_t(x << 7 | (y < 32 ? 1 : 2));
+    std::vector<uint16_t> chars = p.chars;                       // (a tile's number has bits of its colours: 1 and 2 of each)
+    for (size_t t = 0; t < 0x4000; t++) if ((t & 0x7F) == 1 || (t & 0x7F) == 2) std::fill_n(chars.begin() + t * 16, 16, uint16_t((t & 0x7F) * 0x1111));
+    model2::SkyPanorama sky;
+    std::vector<uint32_t> line(size_t(W) + 2 * SIDE, 7);
+    sky.draw(line.data() + SIDE, 0, p.pens.data());              // (nothing loaded yet: nothing drawn)
+    CHECK(line[SIDE] == 7);
+    sky.load(tiles.data(), chars.data());
+    model2::SkyPanorama::View view;
+    view.middle = 500.0, view.focus = 1000.0, view.scale = 500.0, view.horizon = 192.0, view.panorama_horizon = 256.0, view.side = SIDE;
+    sky.look(view);
+    sky.above = 0xFF123456u;
+    const auto colour = [&](int x, int y) { sky.draw(line.data() + SIDE, y, p.pens.data()); return line[size_t(SIDE + x)]; };
+    for (const int x : {-SIDE, 0, 200, 247, 248, 300, W + SIDE - 1}) {
+        const double bearing = std::atan((x + 0.5 - W / 2) / 1000.0), there = 500.0 + 500.0 * bearing;
+        CHECK(colour(x, 200) == p.pens[size_t(int(there) >> 3) << 4 | 2]);  // under the horizon
+        CHECK(colour(x, 180) == p.pens[size_t(int(there) >> 3) << 4 | 1]);  // over it
+    }
+    view.middle = 500.0 + 3 * 1024.0;                            // whole turns: the same
+    const std::vector<uint32_t> before = line;
+    sky.look(view), colour(0, 180);
+    CHECK(line == before);
+    // A wide lens and a low horizon: above the panorama its colour, and the panorama fading into it
+    view.focus = 250.0, view.horizon = 300.0, view.side = 0;
+    sky.look(view);
+    CHECK(colour(248, 0) == 0xFF123456u && colour(248, 171) == 0xFF123456u && colour(248, 200) == p.pens[size_t(500 >> 3) << 4 | 1]);
+    const uint32_t fading = colour(248, 180);                    // the panorama's row 17
+    CHECK(fading != 0xFF123456u && fading != p.pens[size_t(500 >> 3) << 4 | 1] && fading >> 24 == 0xFF);
+    // Filtered: between two tiles, a colour between theirs
+    view.focus = 4000.0, view.horizon = 192.0, view.middle = 504.0, view.smooth = true;
+    sky.look(view);
+    const uint32_t left = p.pens[62 << 4 | 2], right = p.pens[63 << 4 | 2], mid = colour(248, 200);
+    CHECK(colour(200, 200) == left && colour(296, 200) == right && mid > left && mid < right);
+    // Its tiles change: the picture too. And it takes the back pair's place in the picture
+    std::fill(tiles.begin(), tiles.end(), uint16_t(3));
+    sky.load(tiles.data(), chars.data());
+    p.fill(0, 0), p.fill(1, 0), p.fill(2, 2), p.tile[(5 << 6) | 7] = STRIPES, p.tile[0x5006] = 0x8000;
+    p.planes.sky = &sky;
+    p.planes.behind(p.behind.data());
+    CHECK(p.back(0, 200) == 3 && p.back(57, 40) == 0x31 && p.back(56, 40) == 3);
+}
+
 // ---- A picture, from the board's RAMs ----
 void test_picture() {
     const std::string folder = "model2_scene_test_data/";
@@ -526,6 +629,7 @@ int main() {
     test_noise();
     test_reading();
     test_planes();
+    test_planes_extras();
     test_picture();
     if (g_failures) { fprintf(stderr, "%d failed\n", g_failures); return 1; }
     printf("all passed\n");

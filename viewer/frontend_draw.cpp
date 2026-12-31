@@ -891,11 +891,19 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
     const Style gold{GOLD_TOP, GOLD_BOTTOM, EDGE, 2};
     const bool dragging = a.dragged >= 0 && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     if (!dragging) a.dragged = -1;
+    // (the pointer chooses as it moves, so its arrows come before any click: still, the one the keys chose stays)
+    const ImVec2 moved = ImGui::GetIO().MouseDelta;
+    const bool points = (moved.x != 0 || moved.y != 0) && !dragging && !menu_.listening();
     for (int i = a.scroll; i <= last; i++) {
         const Line& l = list[size_t(i)];
         const float ry = row_y[size_t(i)], mid = ry + row_h / 2, right = rows_x1 - p.U(20);
         const bool is = i == chosen, over = !asks && p.on(rows_x0 - p.U(18), ry, rows_x1 + p.U(12), ry + row_h);
         if (over && !is && l.live) p.across(rows_x0 - p.U(18), ry, rows_x1, ry + row_h, 0xFFFFFF, 0.06f, 0.02f);
+        if (over && points && !is && l.live) {
+            if (own) menu_.choose_row(l.index);
+            else menu_.choose(l.index);
+            a.seen = i;
+        }
         const bool acts = l.live && l.idle.empty();   // (greyed: it cannot be changed, or changes nothing now)
         const uint32_t tone = acts ? PAGE_TEXT : is ? ABOUT : l.live ? PAGE_DIM : PAGE_FAINT;
         p.text(a.row, 30, l.label, rows_x0, mid, 0, is && acts ? Style{WHITE_TOP, WHITE_BOTTOM, 0, 0, 2} : Style{tone, tone, 0, 0, acts ? 2.0f : 0.0f});
@@ -912,6 +920,7 @@ void Viewer::draw_front_options(const Pen& p, float dt) {
                 float px = 26;
                 while (px > 14 && p.width(a.row, px, cell.value) > x1 - x0 - p.U(12)) px -= 1;
                 p.text(a.row, px, cell.value, (x0 + x1) / 2, mid, 1, at && !listens ? gold : Style{ink_of, ink_of});
+                if (under && points && !at) menu_.choose(cell.index), a.seen = i;
                 if (under && click) menu_.choose(cell.index), menu_.key(Key::Accept), a.seen = i, changed = true;
             }
             if (over && click && l.live && !changed) menu_.choose(l.index), a.seen = i, changed = true;

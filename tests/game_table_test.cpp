@@ -721,6 +721,21 @@ void test_begin() {
     CHECK(!GameTable(&now).in_game());
 }
 
+// ... and one that goes back to where it was before it began (version 24), and the same of version 23
+int homes = 0, goes_home = 1;
+int made_home() { return homes++, goes_home; }
+const NicoGameInfo TWENTY_THREE_INFO = {23, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+
+void test_go_home() {
+    NicoGame now = begun_game(&INFO), before = begun_game(&TWENTY_THREE_INFO);
+    CHECK(!GameTable(&now).go_home());   // (it gives none)
+    now.go_home = before.go_home = made_home;
+    CHECK(!GameTable(&before).go_home() && homes == 0);   // (its table ends before it)
+    CHECK(GameTable(&now).go_home() && homes == 1);
+    goes_home = 0;
+    CHECK(!GameTable(&now).go_home() && homes == 2);   // (it cannot just now)
+}
+
 void test_experience() {
     GameTable(&PLAYED_GAME).experience(NICO_EXPERIENCE_ARCADE);
     CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
@@ -745,6 +760,7 @@ int main() {
     test_menu();
     test_experience();
     test_begin();
+    test_go_home();
     if (g_failed) return 1;
     printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback, MENU: all as expected\n");
     return 0;

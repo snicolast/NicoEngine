@@ -12,6 +12,7 @@ set(NICO_KIT_BOARD_SOURCES
     ${nico_kit_dir}/board/board.cpp
     ${nico_kit_dir}/board/eeprom.cpp
     ${nico_kit_dir}/board/disk_writer.cpp
+    ${nico_kit_dir}/board/game_state.cpp
     ${nico_kit_dir}/board/jtag.cpp
     ${nico_kit_dir}/board/scsi53c810.cpp
     ${nico_kit_dir}/board/r3d_memory.cpp)

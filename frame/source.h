@@ -271,6 +271,10 @@ public:
     // Whether a game goes, for one that begins them with begin_game(): from
     // the player's first choice until its game over has been seen
     virtual bool in_game() const { return false; }
+    // The main menu was chosen over a game half way: it goes back, unseen and
+    // held or not, to what it shows between games, where in_game() is false.
+    // false: it cannot, and only a new run of the program is at its beginning
+    virtual bool go_home() { return false; }
     // The game stands still, its sound too, until it is let go
     virtual void hold(bool on) = 0;
     // The gamepads and the other devices the game is played with besides the

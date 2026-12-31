@@ -985,7 +985,8 @@ void Viewer::front_does(viewer::Frontend::Does does) {
         break;
     case Does::Resume: session_.under_menu(false), front_let_go_ = true; break;
     case Does::Options: art_.menu_leaves = true, art_.menu_t = 0; break;   // (they open once the entries are out: draw_front_menu)
-    case Does::MainMenu: case Does::Restart: start_again(); break;
+    case Does::MainMenu: main_menu(); break;
+    case Does::Restart: start_again(); break;
     case Does::Restore:   // (its picture's settings alone: the sound, the controls and the guns are both experiences')
         for (const nico::Setting& s : own_settings())
             if (!s.fixed && viewer::of_the_look(s.id) && s.value != s.initial) set_own(s.id, s.initial), keep(s.id, s.initial);
@@ -1017,9 +1018,17 @@ bool Viewer::front_key(WPARAM vk, bool repeat) {
     return true;
 }
 
-// The main menu from a game that goes: a game is started once in a run of
-// the program (game_session.h), so the program ends, what the game keeps
-// written, and starts again at its main menu, its window as the options have it
+// The main menu from a game that goes: at once, the game going back to where
+// it was before it began behind it. One that cannot: the program again
+void Viewer::main_menu() {
+    if (!session_.go_home()) return start_again();
+    home_for_ = 0, went_ = false;
+    open_front(viewer::Frontend::Screen::Main);
+}
+
+// The program from its beginning, at its main menu: a game is started once in
+// a run of the program (game_session.h), so the program ends, what the game
+// keeps written, and starts again, its window as the options have it
 void Viewer::start_again() {
     again_ = true;
     args_.again.push_back("--menu");
@@ -2367,6 +2376,10 @@ int Viewer::run(const Args& args) {
             if (front_asks != viewer::Frontend::Does::Nothing || row != front_.row()) front_by_pad_ = true;
         }
         front_.step(dt);
+        // (the main menu from a game half way: one that does not find its way back begins in a new run)
+        session_.step();
+        home_for_ = session_.going_home() ? home_for_ + dt : 0;
+        if (home_for_ > 5 && !again_) start_again();
         if (front_.loaded(session_.seen())) session_.under_menu(false), front_let_go_ = true;
         // (the PC edition: a game over, seen to its end, goes back to the main
         // menu; the arcade original to what its cabinet shows between games)

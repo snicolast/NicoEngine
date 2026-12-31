@@ -64,6 +64,7 @@ public:
     }
     bool shown() const override { return started_ && !stopped_ && table_.shown(); }
     bool in_game() const override { return started_ && !stopped_ && table_.in_game(); }
+    bool go_home() override { return started_ && !stopped_ && table_.go_home(); }
     int weather() const override { return started_ && !stopped_ ? table_.weather() : -1; }
     void weather_heard(float rain, int strikes, int last_strike) override {
         if (started_ && !stopped_) table_.weather_heard(rain, strikes, last_strike);

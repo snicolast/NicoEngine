@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 23: what a game gives, which game gives it today, and how each piece
+version 24: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,22 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 24 adds: the main menu from a game half way
+
+- **Back to where the game was before it began** (`NicoGame::go_home`): MAIN
+  MENU was chosen in the pause menu of the game's own program. The main menu
+  is up at once, and behind it the game goes back, unseen and unheard, to
+  what its cabinet shows between games, as if the one that went had never
+  begun; `in_game` is 0 once it is there, and the next PLAY (`begin_game`)
+  waits for that. A Model 3 game has it from the kit: `HomeState`
+  (`model3/board/game_state.h`) keeps the whole program as it is when PLAY is
+  chosen, and puts it back at its main loop's next wait for the vblank.
+
+A game of an older version, one that gives none, one that answers 0, and one
+that is not there after five seconds: the program ends and starts again at its
+main menu, as before. The change between the PC edition and the arcade
+original always does.
 
 ## Version 23 adds an optional scenery catalogue
 
@@ -791,8 +807,10 @@ The fire, the flow, the glow and the haze never touch what is in front, which
 `background_front.png` tells. A line that is not understood is named in the
 program's output and ignored.
 
-A game is started once in a run of the program, so MAIN MENU in the pause menu
-ends the program and starts it again at its main menu. What it keeps is in the game's
+MAIN MENU in the pause menu is the main menu at once, for a game that can go
+back to where it was before it began (`go_home`). A game is started once in a
+run of the program, so for one that cannot the program ends and starts again
+at its main menu. What it keeps is in the game's
 `save/`: `settings.ini`, `controls.ini`, the cabinet's memory and
 `pipeline_cache.bin`. The same game opened in NicoEngine.exe keeps its own in
 `save/nico_engine/`, so neither changes the other's.

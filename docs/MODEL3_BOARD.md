@@ -48,7 +48,11 @@ it asks (`board_call_idle`, then `idle`: where it takes or puts back the
 program's whole state) and the functions the program called that are not
 recompiled (`missing`: to note them for its next build).
 
-A game's saved states: the CPU's state (`g_ctx`) and RAM are the game's to
+A game's saved states: `game_state.h` takes and puts back the whole program
+within a run, at one of its waits for the vblank (`GameState`), and keeps the
+one a main menu goes back to (`HomeState`: the game's `idle` hands it the
+wait, and keeps the sound board's memory beside it). Underneath, or for a
+state of a game's own: the CPU's state (`g_ctx`) and RAM are the game's to
 copy; `board_save_memory` and `board_load_memory` take and put back the
 devices' memory and texture RAM (the Real3D's pages the last frame holds are
 shared with it, not copied), `board_midi_control` the sound board's

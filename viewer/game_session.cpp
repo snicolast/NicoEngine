@@ -68,8 +68,23 @@ void GameSession::under_menu(bool open) {
     if (open) live_->controls(nullptr);
 }
 
+bool GameSession::go_home() {
+    if (!live_ || !live_->go_home()) return false;
+    going_home_ = true, begins_there_ = false;
+    seen_ = false;
+    return true;
+}
+
+void GameSession::step() {
+    if (!going_home_ || !live_ || live_->in_game()) return;
+    going_home_ = false;
+    if (begins_there_) begin();
+}
+
 void GameSession::begin() {
     if (!live_) return;
+    begins_there_ = going_home_;
+    if (going_home_) return;
     live_->begin_game();
     if (!live_->shown()) seen_ = false;
 }
@@ -83,7 +98,7 @@ bool GameSession::frame(nico::PackUse pack, nico::Lighting lit, int whole, bool 
     live_->lighting(lit);
     live_->whole(whole > 0 && !playing_, whole > 1);   // (going, the game as it draws it)
     if (!live_->frame(pack, out)) return false;
-    if (live_->shown()) seen_ = true;   // (not one made just before begin(), given after it)
+    if (live_->shown() && !going_home_) seen_ = true;   // (not one made just before begin(), given after it)
     images = live_->take_images();
     return true;
 }
@@ -103,7 +118,7 @@ void GameSession::end() {
     live_->stop();
     ended_ids_.push_back(id_);
     ended_.push_back(std::move(live_));
-    playing_ = on_frame_ = seen_ = false;
+    playing_ = on_frame_ = seen_ = going_home_ = begins_there_ = false;
     dir_.clear();
 }
 

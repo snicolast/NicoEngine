@@ -1,7 +1,8 @@
 // The Model 3 board kit (model3/board) with a stand-in program in place of a
 // game's build/gen: the frame's timeline and its interrupts, the devices the
 // board decodes, the inputs, the security chip, the Real3D's memory as it is
-// published, the 2D layers' copy and a game's hooks.
+// published, the 2D layers' copy, a game's hooks and the state its main menu
+// goes back to (game_state.h).
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -9,6 +10,7 @@
 
 #include "board.h"
 #include "fns.h"
+#include "game_state.h"
 
 using namespace model3;
 
@@ -21,6 +23,10 @@ namespace {
 uint32_t g_vblank_irqs = 0;
 bool g_done = false;
 
+// The state a main menu goes back to, as a game keeps it
+HomeState g_home;
+int g_kept = 0, g_homes = 0;
+
 // The interrupt handler at 0xFFF00500 (MSR IP set): counts the VBlank
 // interrupts and acknowledges everything pending
 void fn_FFF00500(Ctx& c) {
@@ -28,6 +34,58 @@ void fn_FFF00500(Ctx& c) {
     uint8_t pending = rd8(0xF0100018);
     if (pending & 0x02) g_vblank_irqs++;
     wr8(0xF0100018, pending);
+}
+
+// The program waits for its next vblank, in the function of this stack
+void wait_vblank(Ctx& c, uint32_t stack) {
+    c.r[1] = stack;
+    const uint64_t frame = board_frame();
+    while (board_frame() == frame) {
+        c.cycles += 5000;
+        IDLE(0xFFF00108);
+    }
+}
+
+// Kept in the main loop (called from 0x50, 0x109D8), changed all over, and put
+// back at the main loop's wait: not at a wait one call deeper, nor at another function's
+void home_state(Ctx& c) {
+    constexpr uint32_t MAIN = 0x7FDF00, DEEPER = 0x7FDE00, TOP = 0x7FDFF0;
+    auto frame_of = [](uint32_t at, uint32_t caller, uint32_t back) { wr32(at, caller), wr32(caller + 4, back); };
+    wr32(TOP, 0);
+    frame_of(MAIN, 0x7FDF80, 0x000109D8), frame_of(0x7FDF80, TOP, 0x00000050);
+    frame_of(DEEPER, MAIN, 0x00011D80);
+    c.r[1] = MAIN;
+    CHECK((calls_now(c) == std::vector<uint32_t>{0x000109D8, 0x00000050}));
+    CHECK(!g_home.go() && !g_home.kept() && !g_home.going());   // (nothing to go back to yet)
+    wait_vblank(c, MAIN);
+    CHECK(g_kept == 0);   // (nothing asked)
+
+    c.r[14] = 77, c.f[14].d = 1.5;
+    wr32(0x2000, 0x01020304), wr32(0xF1000100, 0xAAAA5555), wr32(0x8E000040, 0x55667788);
+    g_home.keep();
+    CHECK(g_home.keeping());
+    wait_vblank(c, MAIN);
+    CHECK(g_kept == 1 && g_home.kept() && !g_home.keeping() && g_homes == 0);
+
+    c.r[14] = 78, c.f[14].d = 2.5;
+    wr32(0x2000, 0), wr32(0xF1000100, 0), wr32(0xF1700000, 9), wr32(0x8E000040, 0);
+    CHECK(g_home.go());
+    wait_vblank(c, DEEPER);
+    CHECK(g_homes == 0 && g_home.going() && c.r[14] == 78 && rd32(0x2000) == 0);
+    wr32(0x7FDF84, 0x000109DC);   // (the same stack under another function)
+    wait_vblank(c, MAIN);
+    CHECK(g_homes == 0 && g_home.going());
+    wr32(0x7FDF84, 0x000109D8);
+    const uint64_t cycles = c.cycles;
+    wait_vblank(c, MAIN);
+    CHECK(g_homes == 1 && !g_home.going() && g_home.kept());
+    CHECK(c.r[14] == 77 && c.f[14].d == 1.5 && c.r[1] == MAIN && c.cycles > cycles);
+    CHECK(rd32(0x2000) == 0x01020304 && rd32(0xF1000100) == 0xAAAA5555 && rd32(0xF1700000) == 0 && rd32(0x8E000040) == 0x55667788);
+    CHECK(rd32(0xF1000000) == 0xCAFEF00D);   // (as it was before it was kept, too)
+    wr32(0x2000, 5);
+    CHECK(g_home.go());   // (and as often as it is asked)
+    wait_vblank(c, MAIN);
+    CHECK(g_homes == 2 && rd32(0x2000) == 0x01020304);
 }
 
 // The program: the board's devices, then frames with interrupts on
@@ -64,6 +122,7 @@ void fn_FFF00100(Ctx& c) {
         c.cycles += 5000;
         POLL(0xFFF00104);
     }
+    home_state(c);
     g_done = true;
 }
 
@@ -99,6 +158,13 @@ struct TestGame : BoardGame {
         board_resync();
     }
     void closing_frame(R3DFrameState&) override { closed++; }
+    void idle(Ctx& c) override {
+        switch (g_home.at_wait(c)) {
+        case HomeState::Did::Nothing: break;
+        case HomeState::Did::Kept: g_kept++; break;
+        case HomeState::Did::Home: g_homes++; break;
+        }
+    }
 };
 
 }  // namespace

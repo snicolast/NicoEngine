@@ -257,15 +257,15 @@ private:
         return {};
     }
 
-    template<class Instances>
-    void check_turns(const Instances& instances) {
+    template<class Instances, class History>
+    void check_turns(const Instances& instances, const History& history) {
         axes_.clear();
         spinning_.clear();
         for (const auto& list : instances)
             for (const auto& in : list) {
                 auto& a = axes_[in.key];
                 std::memcpy(a.data(), in.axes, 9 * sizeof(float));
-                const auto it = previous_axes_.find(in.key);
+                const auto it = previous_axes_.find(history(in.key));
                 if (it == previous_axes_.end()) continue;
                 // Blending corners across a turn over 30 degrees folds faces.
                 float trace = 0;
@@ -292,7 +292,7 @@ private:
     template<bool fast, bool collect = false, class Scene, class Instances, class Scenery, class History>
     Movement link_triangles(Scene& scene, const Instances& instances, const std::vector<uint64_t>& keys,
                             const std::vector<uint64_t>& backs, Scenery scenery, const History& history = {}) {
-        check_turns(instances);
+        check_turns(instances, history);
         const size_t drawn = keys.size();
         next_positions_.resize(drawn + backs.size());
         if constexpr (collect) links.assign((drawn + backs.size()) / 3, ~0u);
@@ -377,7 +377,7 @@ private:
 
     template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery, class History = SameInstance>
     Movement link(Scene& scene, const Instances& instances, KeyAt key_at, Scenery scenery, const History& history = {}) {
-        check_turns(instances);
+        check_turns(instances, history);
         const size_t drawn = scene.vertices.size(), total = drawn + scene.backs.size();
         constexpr bool polygons = layout == Layout::Polygons;
         if (polygons_ != polygons) {

@@ -1,4 +1,6 @@
 #include "r3d_raytrace.h"
+#include "../frame/profile_csv.h"
+#include "rt_widen.h"
 #include "shadow_history.h"
 
 #include <algorithm>
@@ -251,35 +253,6 @@ float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + 
 
 }   // namespace
 
-// The scenery's solid polygons, a little wider for the rays: its pieces meet
-// at edges that are not quite closed (corners of separate models a hair
-// apart, more so while the camera turns and each moves between frames on its
-// own), and the sun shone through the cracks, white lines flickering between
-// the chunks of a cliff's shadow. Each edge moves out by a few centimetres, a
-// little more far off; less than the rays' own lift off the surface (r3d.frag
-// sun_rays), so nothing shades itself. NICO_RT_SEAL=0: as before
-void R3DRayTracer::widen(float* p, float seal) {
-    float q[9];
-    for (int k = 0; k < 3; k++) {
-        const float *a = p + k * 3, *b = p + ((k + 1) % 3) * 3, *c = p + ((k + 2) % 3) * 3;
-        float u[3], w[3];
-        for (int i = 0; i < 3; i++) u[i] = b[i] - a[i], w[i] = c[i] - a[i];
-        float lu = std::sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-        float lw = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
-        if (lu < 1e-5f || lw < 1e-5f) return;
-        float in[3], half[3];
-        for (int i = 0; i < 3; i++) u[i] /= lu, w[i] /= lw, in[i] = u[i] + w[i], half[i] = u[i] - w[i];
-        float li = std::sqrt(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
-        if (li < 1e-5f) return;
-        // sin of half the corner's angle: the corner moves e / that for each edge to move e
-        float s = 0.5f * std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
-        float dist = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        float e = seal * (0.03f + 0.001f * dist) / std::max(s, 0.25f);
-        for (int i = 0; i < 3; i++) q[k * 3 + i] = a[i] - in[i] / li * e;
-    }
-    memcpy(p, q, sizeof(q));
-}
-
 // The spectators (and the other flat figures that turn to face the camera:
 // self-lit, alpha tested pictures on an upright card) cast the shadow of the
 // card they are drawn on, a solid rectangle, and the card is edge-on to the
@@ -326,7 +299,68 @@ void R3DRayTracer::place(const R3DScene& scene, const R3DViewport& world, const 
     for (int k = 0; k < 3; k++)
         for (int c = 0; c < 3; c++) p[k * 3 + c] = moves ? v[k].prev[c] + (v[k].pos[c] - v[k].prev[c]) * interp : v[k].pos[c];
     if (s.how & CARD) turn_card(p, world.sun, up);
-    if (s.how & WIDEN) widen(p, rt_seal());
+    if (s.how & WIDEN) nico::rt_widen::one(p, rt_seal());
+}
+
+// The positions of every triangle of the levels, the scenery's widened four at
+// a time (rt_widen.h). They are placed in ordinary memory and copied whole
+// afterwards: the upload buffer is written fast and read back very slowly.
+// `check`: every triangle placed again one by one, the two compared byte by
+// byte (.widen.csv), and those of one by one are the ones drawn
+void R3DRayTracer::seal_batches(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
+                                std::span<const R3DVertex> history, bool refit, bool check) {
+    const float seal = rt_seal();
+    size_t packed = 0, alone = 0;
+    for (Level& l : levels_) {
+        if (refit) {
+            for (size_t i = 0; i < l.solid_src.size(); i++) {
+                Source src = l.solid_src[i];
+                src.how &= ~WIDEN;
+                place(scene, world, src, interp, up, l.solid_pos.data() + i * 9, history);
+            }
+            for (size_t i = 0; i < l.cut_src.size(); i++)
+                place(scene, world, l.cut_src[i], interp, up, l.cut_pos.data() + i * 9, history);
+        }
+        // (what is widened was chosen before, one by one: only runs of them, in their order)
+        for (size_t i = 0; i < l.solid_src.size();) {
+            if (!(l.solid_src[i].how & WIDEN)) {
+                i++;
+                continue;
+            }
+            size_t end = i + 1;
+            while (end < l.solid_src.size() && (l.solid_src[end].how & WIDEN)) end++;
+#if NICO_RT_SSE2
+            for (; i + 4 <= end; i += 4) {
+                float* p = l.solid_pos.data() + i * 9;
+                if (nico::rt_widen::four(p, seal)) {
+                    packed += 4;
+                    continue;
+                }
+                for (int j = 0; j < 4; j++) nico::rt_widen::one(p + j * 9, seal);
+                alone += 4;
+            }
+#endif
+            alone += end - i;
+            for (; i < end; i++) nico::rt_widen::one(l.solid_pos.data() + i * 9, seal);
+        }
+    }
+    if (!check) return;
+    std::vector<float> one, four;
+    for (Level& l : levels_) {
+        auto again = [&](const std::vector<Source>& sources, std::vector<float>& points) {
+            four.insert(four.end(), points.begin(), points.end());
+            for (size_t i = 0; i < sources.size(); i++) place(scene, world, sources[i], interp, up, points.data() + i * 9, history);
+            one.insert(one.end(), points.begin(), points.end());
+        };
+        again(l.solid_src, l.solid_pos);
+        again(l.cut_src, l.cut_pos);
+    }
+    const size_t bytes = one.size() * sizeof(float);
+    const bool different = bytes && std::memcmp(one.data(), four.data(), bytes) != 0;
+    static nico::profile::Csv csv(".widen.csv", "frame,refit,triangles,packed,scalar,bytes,different");
+    csv.row(scene.frame, refit, one.size() / 9, packed, alone, bytes, different);
+    if (different)
+        std::fprintf(stderr, "[widen] different positions in frame %llu (refit %d)\n", static_cast<unsigned long long>(scene.frame), int(refit));
 }
 
 void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DViewport& world, float interp, const float up[3],
@@ -337,6 +371,13 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         double& into;
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
+    // NICO_RT_WIDEN: 1 four at a time (where there is SSE2, as it comes), 0 one by one, check (2) both, compared
+    static const int batch = [] {
+        const char* option = nico::env("NICO_RT_WIDEN");
+        const int mode = !NICO_RT_SSE2 ? 0 : !option ? 1 : !std::strcmp(option, "check") ? 2 : !std::strcmp(option, "0") ? 0 : 1;
+        if (option) std::fprintf(stderr, "[widen] %s\n", mode == 2 ? "check" : mode == 1 ? "1" : "0");
+        return mode;
+    }();
     upload_bytes_ = 0;
     if (level_count_!=4 || history.size()>nico::sun_history::History::max_vertices) history={};
     const Key key{serial, &scene, &world, interp, max_height, high, actors_solid, history.size()};
@@ -358,7 +399,13 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         positions_at_ = moved.address;
         float* pos = static_cast<float*>(moved.mapped);
         float p[9];
+        if (batch) seal_batches(scene, world, interp, up, history, true, batch == 2);
         for (const Level& l : levels_) {
+            if (batch) {
+                if (l.solid) memcpy(pos + size_t(l.first) * 9, l.solid_pos.data(), l.solid_pos.size() * sizeof(float));
+                if (l.cut) memcpy(pos + size_t(l.first + l.solid) * 9, l.cut_pos.data(), l.cut_pos.size() * sizeof(float));
+                continue;
+            }
             for (uint32_t j = 0; j < l.solid; j++) {
                 place(scene, world, l.solid_src[j], interp, up, p, history);
                 memcpy(pos + size_t(l.first + j) * 9, p, sizeof(p));
@@ -452,7 +499,10 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
                 l.cut_data.push_back(c);
                 l.cut_src.push_back(src);
             } else {
-                if (!actor && seal > 0) widen(p, seal), src.how |= WIDEN;
+                if (!actor && seal > 0) {
+                    if (!batch) nico::rt_widen::one(p, seal);
+                    src.how |= WIDEN;
+                }
                 l.solid_pos.insert(l.solid_pos.end(), p, p + 9);
                 l.solid_data.push_back(c);
                 l.solid_src.push_back(src);
@@ -499,6 +549,7 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
             for (size_t i = vp.back_first; i + 2 < end; i += 3) add(i, true, true);
         }
     }
+    if (batch) seal_batches(scene, world, interp, up, history, false, batch == 2);
     uint32_t total = 0;
     for (Level& l : levels_) total += uint32_t((l.solid_pos.size() + l.cut_pos.size()) / 9);
     if (!reserve(total)) {

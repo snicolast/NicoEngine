@@ -145,8 +145,9 @@ private:
     // A triangle placed for this image (the 9 floats of its corners)
     void place(const R3DScene& scene, const R3DViewport& world, const Source& s, float interp, const float up[3], float* p,
                std::span<const R3DVertex> history) const;
+    void seal_batches(const R3DScene& scene, const R3DViewport& world, float interp, const float up[3],
+                      std::span<const R3DVertex> history, bool refit, bool check);
     static bool turn_card(float* p, const float sun[3], const float up[3]);
-    static void widen(float* p, float seal);
     bool create_buffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host);
     void destroy_buffer(Buffer& b);
     bool reserve(uint32_t triangles);   // capacity of each bottom level and of the inputs

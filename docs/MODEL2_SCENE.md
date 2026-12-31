@@ -8,6 +8,9 @@ reads the same list and keeps them: each model once, and where it stands, its
 light and its lens every time it is drawn. That is what a renderer of today
 draws from, and what the engine needs to tell one thing from another.
 
+A stage's scenery as one map, and which of these instances are pieces of it,
+is [`model2/world`](MODEL2_WORLD.md).
+
 It names no game, and nothing in it draws the 3D: the engine's renderer for
 these games comes later. It began as Virtua Cop 2's own scene code, with what
 was that game's own left out.
@@ -84,6 +87,4 @@ With real ROMs, on 2026-12-31, on their owner's PC and with no window:
 ## Not in it yet
 
 - A renderer: the surfaces of these games in the engine's `render/`.
-- The world: a stage's scenery as it lies on the map, whatever the camera
-  sees.
 - The engine's side of a Model 2 game (an adapter as `model3/`'s).

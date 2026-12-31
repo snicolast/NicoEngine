@@ -10,8 +10,9 @@ its own.
 
 They are the first piece of the Model 2 kit. What they make runs on the second,
 the board and its sound ([MODEL2_BOARD.md](MODEL2_BOARD.md)), and the third
-reads what is on screen ([MODEL2_SCENE.md](MODEL2_SCENE.md)), so that a new
-port starts with its recompiled program and its own hooks alone.
+reads what is on screen ([MODEL2_SCENE.md](MODEL2_SCENE.md)) and a stage as
+one map ([MODEL2_WORLD.md](MODEL2_WORLD.md)), so that a new port starts with
+its recompiled program and its own hooks alone.
 
 ## Which boards
 

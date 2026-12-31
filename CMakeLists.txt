@@ -699,6 +699,10 @@ if(NICO_TESTS)
     target_include_directories(model2_scene_test PRIVATE model2/reference)
     list(APPEND model2_targets model2_scene_test)
     add_test(NAME model2_scene COMMAND model2_scene_test)
+    # A stage's scenery as one map (model2/world), and its pieces found in a display list
+    add_executable(model2_world_test tests/model2_world_test.cpp ${NICO_MODEL2_WORLD_SOURCES} model2/scene/mesh.cpp)
+    list(APPEND model2_targets model2_world_test)
+    add_test(NAME model2_world COMMAND model2_world_test)
     if(Python3_Interpreter_FOUND)
         set(made_up ${CMAKE_CURRENT_BINARY_DIR}/model2_made_up)
         set(made_up_code ${made_up}/gen/gen_00000.cpp ${made_up}/gen/gen_02000.cpp ${made_up}/gen/gen_04000.cpp

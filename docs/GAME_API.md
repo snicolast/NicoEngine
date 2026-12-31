@@ -354,7 +354,7 @@ is shown by PLAY as it is.
   `NICO_EXPERIENCE_PC`, `NICO_EXPERIENCE_ARCADE`): the game's own program
   tells it before `start`, and again when the player changes it. A game may
   go past what only a cabinet shows (its maker's logo) in the PC edition. The
-  engine's editor never tells: a game takes the arcade's until told.
+  engine's editor plays the PC edition; a game takes the arcade's until told.
 - **The distance haze as calibrated for the game** (`NicoLook`: `haze_most`,
   `haze_start`, `haze_reach`, `haze_sky`, `haze_backdrop`; `src/video/look.h`):
   how much of it the farthest scenery takes, from where and how soon, how

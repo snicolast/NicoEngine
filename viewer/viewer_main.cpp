@@ -1441,7 +1441,9 @@ void Viewer::play() {
         // game's save folder: the game's own program keeps its settings and records
         CreateDirectoryA("save", nullptr);
         std::string error;
-        if (nico::Live* live = session_.live(); live && viewer::PROGRAM.player) live->experience(front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
+        // (the editor plays the PC edition: a game not told plays as its
+        // cabinet, without what that edition alone draws, HD explosions among it)
+        if (nico::Live* live = session_.live()) live->experience(viewer::PROGRAM.player && front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
         switch (session_.start(game_dir_, textures_dir_, renderer_.image_slots(), full_path(args_.data_dir.empty() ? "data" : args_.data_dir),
                                full_path(viewer::PROGRAM.save), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;

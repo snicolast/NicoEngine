@@ -319,6 +319,7 @@ private:
     void toggle_pause();
     void front_does(viewer::Frontend::Does does);
     bool front_key(WPARAM vk, bool repeat);
+    void main_menu();     // from a game half way
     void start_again();   // the program anew, at its main menu, once this run ended
     struct Pen;
     // What the frontend draws with, and where its motion is
@@ -690,6 +691,7 @@ private:
     bool asks_restart_ = false;     // the experience was changed in the pause's options
     bool went_ = false;             // a game that begins from the main menu was going (GameSession::in_game)
     bool front_let_go_ = false;     // it just closed: what closed it is no press of the game's until let go
+    float home_for_ = 0;            // seconds the game has been on its way back to where it began (GameSession::going_home)
     bool again_ = false;            // start_again asked
     // The options (F1) beside the editor, not over it: with the game held the
     // picture, its camera and the panels go on working while it is open. The

@@ -43,7 +43,8 @@
  * menu's PLAY (NicoGame::begin_game, in_game), version 21 the size of its
  * world and the sun's shadows of a game that painted its own (NicoLook:
  * metre, painted_shadow, shadow_daylight, sun_held). Version 22 adds optional mesh data to a frame.
- * Version 23 adds tracked scenery instances. A game says the version it
+ * Version 23 adds tracked scenery instances, version 24 the way back to the
+ * main menu from a game half way (NicoGame::go_home). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -57,7 +58,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 23
+#define NICO_GAME_API_VERSION 24
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -870,6 +871,15 @@ typedef struct NicoGame {
      * main menu comes back over it, and PLAY begins another */
     void (*begin_game)(void);
     int (*in_game)(void);
+    /* The main menu from a game half way, from version 24 on (read only of a
+     * game whose NicoGameInfo::api_version is 24 or more; NULL, or 0
+     * returned: it cannot, and the program ends and starts again at its main
+     * menu). MAIN MENU was chosen in the pause menu, any thread, the game
+     * held: it goes back, unseen and unheard (shown() is 0 from before this
+     * returns), to what its cabinet shows between games, as if the one that
+     * went had never begun. in_game() is 0 once it is there, and
+     * begin_game() does not come before that */
+    int (*go_home)(void);
 } NicoGame;
 
 /* NicoGame::experience: the PC edition (a main menu; what a cabinet shows

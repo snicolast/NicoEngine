@@ -74,6 +74,8 @@ public:
     // PLAY in the program's main menu, and whether a game goes (false: one that does not say)
     void begin_game() const;
     bool in_game() const;
+    // MAIN MENU over a game half way: it goes back to where it was before it began (false: it cannot)
+    bool go_home() const;
     // The weather the game asks for (NicoWeather; NICO_WEATHER_OWN: a game
     // before version 3, or one that asks for none), and what it hears of it
     int weather() const;

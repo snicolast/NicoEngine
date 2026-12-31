@@ -95,6 +95,9 @@ void GameTable::begin_game() const {
 
 bool GameTable::in_game() const { return version() >= 20 && game_->in_game && game_->in_game() != 0; }
 
+// (a member a game's table has from version 24 on)
+bool GameTable::go_home() const { return version() >= 24 && game_->go_home && game_->go_home() != 0; }
+
 // (members a game's table has from version 3 on: a table of version 2 ends before them)
 int GameTable::weather() const {
     if (!game_ || version() < 3 || !game_->weather) return NICO_WEATHER_OWN;

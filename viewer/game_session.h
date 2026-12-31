@@ -51,6 +51,14 @@ public:
     void begin();
     // Such a game goes on: from that first choice until its game over
     bool in_game() const { return live_ && live_->in_game(); }
+    // The main menu from a game half way: the game goes back to where it was
+    // before that one began (nico::Live's go_home()), unseen, while the menu
+    // is up already. false: it cannot
+    bool go_home();
+    // ... and it is not there yet (a begin() meanwhile waits for it)
+    bool going_home() const { return going_home_; }
+    // Each picture: whether it is there
+    void step();
     // The game's folder, the current one for as long as it runs
     const std::string& dir() const { return dir_; }
 
@@ -96,6 +104,7 @@ private:
     std::string id_;   // of the game started
     bool smooth_delivery_ = false;
     bool playing_ = false, on_frame_ = false, seen_ = false;
+    bool going_home_ = false, begins_there_ = false;
 };
 
 }   // namespace viewer

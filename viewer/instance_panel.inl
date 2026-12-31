@@ -57,7 +57,7 @@ void Viewer::toggle_inspection() {
         inspect_.active = true;
         hold_game();
         pace_.stop();
-        if (viewer::PROGRAM.player) scenery_.update(base_);
+        if (viewer::PROGRAM.player) scenery_.update(base_, look_.metre);
         inspect_.sync(base_);
         if (opt_.selected >= 0) inspect_.pick(base_, opt_.selected);
     }
@@ -114,13 +114,18 @@ void Viewer::draw_instances() {
         }
         ImGui::Separator();
         const auto* e = state.current(base_);
-        const auto* object = e && state.world == scenery_.world() ? scenery_.find(e->id) : nullptr;
+        const bool current = ids && ids->world == scenery_.world();
+        auto uncertain = [&](const NicoSceneryInstance& item) {
+            return item.model_index == nico::NO_INDEX &&
+                   (current ? scenery_.uncertain(item.id) : ids->unresolved(item.model));
+        };
+        const auto* object = e && current ? scenery_.find(e->id) : nullptr;
         const auto* m = state.index >= 0 && size_t(state.index) < base_.models.size() ? &base_.models[state.index] : nullptr;
         if (e || m) {
             if (e) ImGui::TextColored(accent, "#%llu", num(e->id));
             else ImGui::TextDisabled("Frame only");
             ImGui::SameLine();
-            ImGui::Text("%08X   %s", e ? e->model : m->id, state.muted() ? "Hidden" : m ? "In scene" : "Retained");
+            ImGui::Text("%08X   %s", e ? e->model : m->id, state.muted() ? "Hidden" : m ? "In scene" : e && uncertain(*e) ? "Uncertain" : "Retained");
             if (m && !live) ImGui::TextDisabled("Slot %d   Key %08X   %u polys", state.index, m->key, m->polygons);
             if (e && !live) {
                 ImGui::Text("Seen %u times   Last %llu", e->observations, num(e->last));
@@ -172,8 +177,20 @@ void Viewer::draw_instances() {
                 if (ImGui::Checkbox("Highlight", &state.highlight)) scene_dirty_ = true;
                 ImGui::SameLine();
                 if (ImGui::Button("Clear")) state.clear_selection(), scene_dirty_ = true;
+                if (e && uncertain(*e)) ImGui::TextWrapped("An untracked copy may occupy this site. Last observation only.");
                 if (object && state.id) {
-                    if (object->ambiguous) ImGui::TextWrapped("Untracked copy present. Showing the last known mesh.");
+                    if (!viewer::PROGRAM.player && (!edits_.on() || edits_.mod().empty())) {
+                        nico::Bounds target{};
+                        const auto view = scenery_.world_view();
+                        const bool here = m && object->in_scene();
+                        const bool can_go = here || (view < base_.views.size() &&
+                            state.last_site(*object, base_.views[view], target));
+                        if (can_go && ImGui::Button(here ? "Go to object" : "Go to last site")) {
+                            if (here) target = nico::bounds_of(base_, *m);
+                            if (!here || target.vertices) camera_.go_to(target), scene_dirty_ = true;
+                        }
+                        if (!here && can_go) ImGui::TextWrapped("Last known position. No current draw.");
+                    }
                     if (ImGui::TreeNodeEx("##mesh", ImGuiTreeNodeFlags_DefaultOpen, "Mesh   %u unique tris",
                                           object->mesh->triangles)) {
                         draw_mesh_preview(*object, state.yaw, state.pitch, ImGui::GetColorU32(accent));
@@ -185,6 +202,8 @@ void Viewer::draw_instances() {
         else if (!live) ImGui::TextWrapped("Click a model in the picture or choose an instance below. Ctrl+click clears the selection.");
         else ImGui::TextDisabled("No tracked selection");
         if (!live) {
+            if (!viewer::PROGRAM.player && camera_.camera().moved() && ImGui::Button("Game view"))
+                camera_.reset(), scene_dirty_ = true;
             if (!state.hidden.empty() || !state.local_hidden.empty()) {
                 if (ImGui::Button("Restore all  R")) state.reset_hidden(), scene_dirty_ = true;
                 ImGui::SameLine();
@@ -193,12 +212,12 @@ void Viewer::draw_instances() {
             ImGui::Separator();
             if (state.reveal) state.tab = 0, state.search[0] = 0;
             ImGui::SetNextItemWidth(-1);
-            ImGui::Combo("##show", &state.tab, "All instances\0In scene\0Retained\0Sun history candidates\0Hidden\0GPU resident in scene\0Retained with mesh\0");
+            ImGui::Combo("##show", &state.tab, "All instances\0In scene\0Retained\0Sun history candidates\0Hidden\0GPU resident in scene\0Retained with mesh\0Uncertain sites\0");
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint("##filter", "Instance # or mesh (hex)", state.search, sizeof(state.search));
-            auto row = [](const NicoSceneryInstance& item, bool hidden, char (&label)[80]) {
+            auto row = [&](const NicoSceneryInstance& item, bool hidden, char (&label)[80]) {
                 snprintf(label, sizeof(label), "#%-6llu    %08X    %s", (unsigned long long)item.id, item.model,
-                         hidden ? "Hidden" : item.model_index == nico::NO_INDEX ? "Retained" : "In scene");
+                         hidden ? "Hidden" : uncertain(item) ? "Uncertain" : item.model_index == nico::NO_INDEX ? "Retained" : "In scene");
             };
             std::vector<const NicoSceneryInstance*> rows;
             int reveal = -1;
@@ -211,7 +230,8 @@ void Viewer::draw_instances() {
                     if ((state.tab == 1 && retained) || (state.tab == 2 && !retained) ||
                         (state.tab == 3 && (!sun || sun->decision(item.id).reason != Reason::Candidate)) ||
                         (state.tab == 4 && !state.muted(item.id)) ||
-                        (state.tab == 6 && (!retained || !scenery_.find(item.id)))) continue;
+                        (state.tab == 6 && (!retained || !scenery_.find(item.id))) ||
+                        (state.tab == 7 && !uncertain(item))) continue;
                     if (state.tab == 5) {
                         if (retained || !prefix) continue;
                         const auto mesh = state.mesh_of(base_, item.model_index);

@@ -150,8 +150,19 @@ to a Mod.
   current instances only.
 - In a held frame, expand Mesh and drag to rotate the wireframe. Double-click
   to reset it. The Retained with mesh filter lists absent copies that can be
-  inspected. An untracked copy of the same model makes the current location
-  uncertain. The preview always uses the last verified geometry.
+  inspected. The preview always uses the last verified geometry.
+- Uncertain means the placement has no current draw and an untracked copy of
+  the same model stands within 10 cm of where it was last seen, or its place
+  could not be compared. The Uncertain sites filter lists them.
+- In a held frame of the editor, with resident meshes and no Mod on, Go to
+  object takes the free camera to the selected model. Go to last site takes it
+  to where an absent one was last seen, unless that site is uncertain. It does
+  not bring the object back. Game view returns to the game's camera.
+- `NICO_R3D_RECOVER_PLACEMENTS=1` tries again when the camera's turn could not
+  be measured, because the axes the world tracker keeps are only near the exact
+  ones. It needs a strict majority of the models, and at least eight different
+  ones that agree. Off when unset. It changes which placements are followed,
+  never what is drawn.
 - With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
   retained triangles qualify. Value `1` also submits them. No game asks for
   it: a retained caster can outlive the model it came from. The panel names the

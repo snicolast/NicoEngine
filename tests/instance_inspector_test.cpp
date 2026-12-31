@@ -80,5 +80,31 @@ int main() {
     inspector.mute();
     inspector.sync(scene(6, 102, 1));
     CHECK(inspector.lost && !inspector.id && inspector.hidden.empty());
+    // A mirrored, slightly skewed world. Recover the box centre in
+    // original frame space and refuse absent geometry or uncertain sites.
+    Scenery::Object site;
+    View v;
+    v.role = View::Role::World;
+    v.world_axes[0] = -1;
+    v.world_axes[1] = .005f;
+    v.eye[0] = 10;
+    Bounds target{};
+    CHECK(!inspector.last_site(site, v, target));
+    auto shape = std::make_shared<Scenery::Mesh>();
+    shape->hi[0] = 2;
+    site.mesh = shape;
+    site.world[0] = site.world[4] = site.world[8] = 1;
+    site.world[9] = 6;
+    site.world[10] = 200;
+    CHECK(inspector.last_site(site, v, target));
+    CHECK(std::abs(target.centre[0] - 4.f) < 1e-5f && target.centre[1] == 200 && target.radius == 1.f);
+    site.ambiguous = true;
+    CHECK(!inspector.last_site(site, v, target));
+    site.ambiguous = false;
+    site.slot = 0;
+    CHECK(!inspector.last_site(site, v, target));
+    site.slot = NO_INDEX;
+    v.world_axes[0] = 0;
+    CHECK(!inspector.last_site(site, v, target));
     std::puts("Instance inspector OK");
 }

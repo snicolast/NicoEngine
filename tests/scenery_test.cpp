@@ -144,6 +144,46 @@ int main() {
     uncertain.add(7, false);
     uncertain.f.models.emplace_back().id = model;
     CHECK(uncertain.send(s) && s.find(7) && s.find(7)->ambiguous && !s.find(7)->in_scene());
+    // The two retained copies are at (7,7,0) and (7,9,0). One unassigned
+    // instance near only the first. Measure through a rotated view and eye.
+    Scenery sites;
+    CHECK(a.send(sites));
+    Sample two(bank, 11);
+    two.add(7, false);
+    two.add(9, false);
+    two.add(11);
+    auto& view = two.f.views[0];
+    view.eye[0] = 9;
+    view.world_axes[0] = view.world_axes[4] = 0;
+    view.world_axes[1] = -1;
+    view.world_axes[3] = 1;
+    auto& loose = two.f.models.emplace_back();
+    loose.id = model;
+    loose.origin[0] = 7.09f;
+    loose.origin[1] = 2;
+    CHECK(two.send(sites));
+    auto check_sites = [&](float scale, bool first, bool second) {
+        sites.update(two.f, scale);
+        return sites.find(7) && sites.find(9) && sites.uncertain(7) == first && sites.uncertain(9) == second &&
+               sites.find(7)->ambiguous == first && sites.find(9)->ambiguous == second &&
+               !sites.find(11)->ambiguous && two.ids->unresolved(model);
+    };
+    CHECK(check_sites(1, true, false));
+    loose.origin[0] = 8;
+    CHECK(check_sites(1, false, false));
+    CHECK(check_sites(10, true, true));  // on both boundaries
+    CHECK(check_sites(0, true, true));    // unknown scale
+    loose.origin[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(check_sites(1, true, true));
+    loose.origin[0] = 20;
+    two.f.views.emplace_back().role = View::Role::World;
+    loose.view = 1;
+    CHECK(check_sites(1, true, true));
+    loose.view = 0;
+    two.f.views[0].world_axes[1] = 0;
+    CHECK(check_sites(1, true, true));
+    sites.clear();
+    CHECK(!sites.uncertain(7) && sites.world_view() == NO_INDEX);
     Sample gap(bank, 15);
     gap.add(7, false);
     CHECK(gap.send(s) && !s.find(7) && !s.mesh_count());

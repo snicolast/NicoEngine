@@ -395,8 +395,8 @@ world in space, which has the films' look of its own. The new members end
   the panorama's scroll. `NICO_EXTRAS_HAZE` starts the distance haze on, for
   a game that starts with no other extra. `NICO_EXTRAS_RAY_TRACING` (the
   sun's shadows and the occlusion traced, on a card that can),
-  `NICO_EXTRAS_SOFT` (soft particles), `NICO_EXTRAS_RIM` (rim light) and
-  `NICO_EXTRAS_SHARPEN` start each of those on, for a game that wants most of
+  `NICO_EXTRAS_SOFT` (soft particles), `NICO_EXTRAS_RIM` (rim light),
+  `NICO_EXTRAS_SHARPEN` and `NICO_EXTRAS_EXPLOSIONS` start each of those on, for a game that wants most of
   them and not the global illumination, which costs the most. Hosts without
   these flags ignore them.
 
@@ -466,8 +466,18 @@ player has it on:
   while its touch is on, so with the switch off the player sees the game's
   own.
 
-Explosions (`fx_explosions`, `NICO_TOUCH_EXPLOSIONS`) is off by default and
-listed, as version 8's, only for a game that asks for it.
+HD explosions (`fx_explosions`, `NICO_TOUCH_EXPLOSIONS`) is off by default
+and listed, as version 8's, only for a game that asks for it;
+`NICO_EXTRAS_EXPLOSIONS` starts it on.
+
+A Model 3 game on the engine's adapter need not draw any of it: its
+`game_scene.h` may have `blasts(const R3DScene&)`, a `nico::BlastRule`
+(`frame/blasts.h`) that says which of its textures are pages of an explosion's,
+a hit's, a puff of smoke's or an ember's flip-book, and how far on each is. The
+engine takes those pictures out of the frame and puts its own in their place, of
+the same age and size: the fire, sparks, burning pieces and torn metal, smoke
+lit by the world's sun, and the light of the fire on what is near it. The
+texture word's bit 2 marks these particles for the renderer.
 
 ## What version 9 adds: space
 
@@ -666,7 +676,7 @@ engine, and calls
 
 ```cmake
 nico_player(<target> NAME "<its name>" RC <its resources> TITLE "<the game's title>" YEAR <its year> CREDIT "<a line about its makers>"
-            WITHOUT <settings>)
+            WITHOUT <settings> NOT_YET <settings>)
 ```
 
 which makes `<target>.exe` in the game's folder. It opens the game of the
@@ -685,7 +695,9 @@ Graphics, Audio, Controls, Guns: `viewer/player_pages.h`), in the order and by
 the names of The Lost World's. Each player's keys, the cabinet's own and Gun
 test are pages opened from rows of Guns. `WITHOUT`, optional, names the
 settings that do nothing in this game (`fx_car_probes`, where no car is marked
-as bodywork): they are not listed.
+as bodywork): they are not listed. `NOT_YET`, optional, names those the game
+does not have yet but will: they are listed greyed out, and the panel at the
+right says why.
 
 Display has the program's screen, for every game (`viewer/screen_options.h`):
 Mode (a window of a fixed size, borderless, or full screen with the monitor in

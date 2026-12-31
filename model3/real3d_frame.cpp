@@ -1,5 +1,6 @@
 #include "real3d_frame.h"
 
+#include "blasts.h"
 #include "free_view.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
@@ -13,7 +14,7 @@
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
 // The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow,
-// ground_snap, steady_casters) are looked for
+// ground_snap, steady_casters, blasts) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -25,6 +26,7 @@ void open_sky(AdapterNoHook, AdapterNoHook);
 bool model_shadow(AdapterNoHook);
 float ground_snap(AdapterNoHook);
 nico::CasterRule steady_casters(AdapterNoHook);
+nico::BlastRule blasts(AdapterNoHook);
 }   // namespace game
 
 namespace {
@@ -422,6 +424,23 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     static nico::SteadyCasters casters;
     casters.apply(out, steady_casters_of(scene, 0));
 }
+
+// A game's explosions and smoke drawn anew (blasts.h), for one whose
+// game_scene.h tells its own pictures of them and whether they are wanted
+// now (blasts); for one that does not, they stay as the game draws them
+template <class S>
+auto blasts_of(const S& scene, int) -> decltype(nico::BlastRule(game::blasts(scene))) {
+    return game::blasts(scene);
+}
+template <class S>
+nico::BlastRule blasts_of(const S&, long) {
+    return {};
+}
+nico::Blasts g_blasts;   // (one game to a program, its frames made one at a time)
+
+bool blasts_wanted(const R3DScene& scene) { return blasts_of(scene, 0).of != nullptr; }
+void take_blasts(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed) { g_blasts.take(out, blasts_of(scene, 0), changed); }
+void give_blasts(nico::Frame& out) { g_blasts.give(out); }
 
 // The bands of the screen that go out to its sides, for a game whose
 // game_scene.h also says how many rows lower their right ends go

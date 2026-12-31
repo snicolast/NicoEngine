@@ -35,7 +35,7 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     vec4 rt;         // ray traced sun shadows: x 1 = on (2: left half only), y size of the sun (tangent of its radius),
                      // z rays per point, w noise seed (changes every image with DLAA)
     vec4 dust_mv;    // DLAA/DLSS: x 1 = the dust writes its own motion vectors where it is dense (r3d.frag),
-                     // fully from opacity z, none below y
+                     // fully from opacity z, none below y; w 1 = the world's depth can be read by what is see-through
     // Light probes on the cars drawn in viewports of their own (CAR; car_probe.frag, r3d.frag):
     // x how many cars have them (0 = off), y how much of the probes' sun the cars take,
     // z how much of their sky, w the probes' rays turned this image (0..1)

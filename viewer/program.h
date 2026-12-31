@@ -30,6 +30,7 @@ struct Program {
     // recorded while the graphics card still draws the one before
     // (VkPresenter::set_in_flight)
     bool two_in_flight = false;
+    const char* not_yet = "";  // the settings its game does nothing with yet, listed greyed: their ids, a space between each
 };
 
 extern const Program PROGRAM;

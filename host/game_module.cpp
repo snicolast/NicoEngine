@@ -127,7 +127,8 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
                       NICO_EXTRAS_BLOOM == ExtrasBloom && NICO_EXTRAS_SHADOWS == ExtrasShadows &&
                       NICO_EXTRAS_OCCLUSION == ExtrasOcclusion && NICO_EXTRAS_SUN == ExtrasSun &&
                       NICO_EXTRAS_HDR == ExtrasHdr && NICO_EXTRAS_RAY_TRACING == ExtrasRayTracing &&
-                      NICO_EXTRAS_SOFT == ExtrasSoft && NICO_EXTRAS_RIM == ExtrasRim && NICO_EXTRAS_SHARPEN == ExtrasSharpen,
+                      NICO_EXTRAS_SOFT == ExtrasSoft && NICO_EXTRAS_RIM == ExtrasRim && NICO_EXTRAS_SHARPEN == ExtrasSharpen &&
+                      NICO_EXTRAS_EXPLOSIONS == ExtrasExplosions,
                   "the game API's touches are nico::Touch");
     game.touches = info.api_version >= 8 ? table->touches : 0u;
     return module;

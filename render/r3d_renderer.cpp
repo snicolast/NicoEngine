@@ -196,7 +196,7 @@ void R3DRenderer::shutdown() {
     for (GpuTimed& t : gpu_timed_)
         if (t.marks) vkDestroyQueryPool(dev_, t.marks, nullptr);
     destroy_targets(dev_);
-    for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &shadow_map_,
+    for (Image* img : {&texture_ram_, &back_, &front_, &front_low_, &text_cells_, &sky_coords_, &sky_fields_, &shadow_map_,
                        &exposure_, &blank_color_, &blank_depth_, &car_probe_})
         destroy_image(*img);
     for (auto& [slot, img] : overlay_images_) destroy_image(img);

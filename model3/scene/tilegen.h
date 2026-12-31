@@ -40,6 +40,9 @@ public:
         // What `front` shows without the top layer pair (with the fade
         // offsets): the picture a replaced title leaves visible behind it
         uint32_t* front_under = nullptr;
+        // What `front` has of the top layer pair alone: with front_under, the
+        // two planes `front` is made of
+        uint32_t* front_top = nullptr;
         // The same for the layers below the 3D image, inside the 496x384
         // screen (title and tutorial screens); back_under what `back` shows
         // there without the top layer pair, with the fade offsets: what a

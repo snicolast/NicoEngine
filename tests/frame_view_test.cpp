@@ -58,6 +58,9 @@ static nico::Frame test_frame(uint64_t number) {
     auto over = std::make_shared<nico::Picture>();
     over->w = 2, over->h = 1, over->pixels = {0xFF00FF00u, 0};
     f.over = over;
+    auto upper = std::make_shared<nico::Picture>(*over), lower = std::make_shared<nico::Picture>(*over);
+    lower->pixels[1] = 0xFFAAAAAAu;
+    f.over_upper = upper, f.over_lower = lower;
     auto skies = std::make_shared<nico::Skies>();
     nico::DrawnSky sky;
     sky.clear[0] = 0xFF112233u, sky.lit[31] = 0xFF445566u, sky.upper = true, sky.image = 5;
@@ -111,7 +114,8 @@ static bool same_frame(const nico::Frame& a, const nico::Frame& b) {
     auto same_picture = [](const std::shared_ptr<const nico::Picture>& p, const std::shared_ptr<const nico::Picture>& q) {
         return !p == !q && (!p || (p->w == q->w && p->h == q->h && p->pixels == q->pixels));
     };
-    same = same && same_picture(a.behind, b.behind) && same_picture(a.over, b.over);
+    same = same && same_picture(a.behind, b.behind) && same_picture(a.over, b.over) && same_picture(a.over_upper, b.over_upper) &&
+           same_picture(a.over_lower, b.over_lower);
     same = same && !a.skies == !b.skies &&
            (!a.skies || (a.skies->skies == b.skies->skies && a.skies->w == b.skies->w && a.skies->h == b.skies->h &&
                          a.skies->at == b.skies->at && same_bytes(a.skies->fade, b.skies->fade, sizeof(a.skies->fade))));
@@ -142,18 +146,31 @@ static void test_view_and_read() {
     got.number = 1;
     reader.read(view, got);
     CHECK(same_frame(f, got));
+    CHECK(got.over_lower && got.over_lower->pixels[1] == 0xFFAAAAAAu && got.over_lower != f.over_lower);
+    {   // One plane alone is none; a game of an older version gives neither (its view starts at 0)
+        nico::Frame half = test_frame(4242), read;
+        half.over_lower = nullptr;
+        nico::FrameViewer v;
+        NicoFrameView w{};
+        v.view(half, w);
+        CHECK(w.over && !w.over_upper && !w.over_lower);
+        v.view(f, w);
+        w.over_upper = nullptr;
+        nico::FrameReader().read(w, read);
+        CHECK(read.over && !read.over_upper && !read.over_lower);
+    }
     // (a copy of its own: not the game's pictures)
     CHECK(got.behind && got.behind != f.behind && got.texels != f.texels && got.vertices.data() != f.vertices.data());
 
     // The next frame with the same shared parts: the engine's copies of them are kept, shared
     nico::Frame next = test_frame(4243);
-    next.behind = f.behind, next.over = f.over, next.skies = f.skies, next.behind_scroll = f.behind_scroll, next.texels = f.texels;
+    next.behind = f.behind, next.over = f.over, next.over_upper = f.over_upper, next.over_lower = f.over_lower, next.skies = f.skies, next.behind_scroll = f.behind_scroll, next.texels = f.texels;
     next.vertices[0].pos[0] = 99;
     viewer.view(next, view);
     nico::Frame got_next;
     reader.read(view, got_next);
     CHECK(same_frame(next, got_next) && got_next.vertices[0].pos[0] == 99);
-    CHECK(got_next.behind == got.behind && got_next.over == got.over && got_next.skies == got.skies &&
+    CHECK(got_next.behind == got.behind && got_next.over == got.over && got_next.over_lower == got.over_lower && got_next.skies == got.skies &&
           got_next.behind_scroll == got.behind_scroll && got_next.texels == got.texels);
 
     // A new picture behind (the 2D of another vblank): copied anew; the rest still shared

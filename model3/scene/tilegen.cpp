@@ -212,6 +212,7 @@ void TileGen::compose(const uint8_t* vram, const Output& out, const TextHD* text
     uint32_t* front_raw = out.front_raw;
     uint32_t* front_raw_top = out.front_raw_top;
     uint32_t* front_under = out.front_under;
+    uint32_t* front_top = out.front_top;
     uint32_t* back_raw = out.back_raw;
     uint32_t* back_raw_top = out.back_raw_top;
     uint32_t* back_under = out.back_under;
@@ -290,6 +291,7 @@ void TileGen::compose(const uint8_t* vram, const Output& out, const TextHD* text
     if (back_raw_top) memset(back_raw_top, 0, SCREEN_W * SCREEN_H * 4);
     if (back_under) memset(back_under, 0, SCREEN_W * SCREEN_H * 4);
     if (front_under) memset(front_under, 0, SCREEN_W * SCREEN_H * 4);
+    if (front_top) memset(front_top, 0, SCREEN_W * SCREEN_H * 4);
     PaletteCaches& palette = palette_caches();
     if (++palette.generation == 0) {   // wrapped: forget every entry
         for (PaletteCache& pc : palette.sets) memset(pc.stamp, 0, sizeof(pc.stamp));
@@ -361,8 +363,10 @@ void TileGen::compose(const uint8_t* vram, const Output& out, const TextHD* text
                 uint32_t c = pixel_at(layer, x, pair);
                 if (!c) continue;
                 if (above_3d) {
-                    if (!has_text || text_layer[(y / 8) * TextHD::CELLS_X + x / 8] != layer)
+                    if (!has_text || text_layer[(y / 8) * TextHD::CELLS_X + x / 8] != layer) {
                         front[y * SCREEN_W + x] = c;
+                        if (front_top && pair == 0) front_top[y * SCREEN_W + x] = c;
+                    }
                     if (front_under && pair == 1) front_under[y * SCREEN_W + x] = c;
                     if (front_raw || front_raw_top) {
                         uint32_t raw = pixel_at(layer, x, 2);

@@ -678,6 +678,7 @@ void R3DRenderer::update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay
         }
         u.hud_info[0] = float(n);
     }
+    u.hud_info[1] = front_low_shown_ ? 1.0f : 0.0f;
     u.open_sky[1] = fill_gaps_ ? 1.0f : 0.0f;
     // Surface relief: detail only where it can be seen (it costs two more texture reads)
     u.relief[0] = relief_;

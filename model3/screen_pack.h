@@ -38,6 +38,11 @@ struct Layers {
     // of it (nullptr: nothing was): what a game's rules about its own screen
     // look at (game::bands). Only whether a pixel shows is right in it
     std::shared_ptr<const nico::Picture> whole;
+    // The two planes of `over`, the upper pair of layers and the lower one,
+    // while the game wants them apart (its game_scene.h: split_planes) and
+    // the lower one shows something (nico::Frame::over_upper). nullptr
+    // otherwise. The game's rules (game::bands) look at the upper one then
+    std::shared_ptr<const nico::Picture> upper, lower;
     std::vector<nico::Letter> letters;
     std::vector<nico::Placed> placed;
     float fade = 0;   // (Frame::fade)
@@ -83,9 +88,12 @@ private:
     // its Pack2D gave it. A picture has the same number whoever of this game
     // loads it (the snapshots' source and the running game each have a pack)
     std::vector<uint32_t> front_ids_, back_ids_;
-    std::vector<uint32_t> cells_, front_raw_, front_raw_top_, front_under_, back_raw_, back_raw_top_, back_under_;
+    std::vector<uint32_t> before_;   // (the picture over the views before a pack took any of it)
+    std::vector<uint32_t> cells_, front_raw_, front_raw_top_, back_raw_, back_raw_top_, back_under_;
 #endif
     std::vector<nico::Image> pending_;
+    // What the upper pair of layers shows over the 3D image, and the lower
+    std::vector<uint32_t> front_top_, front_under_;
     // The game's own finder of skies (its sky_pack.h), given no folder: it
     // has no pictures of a pack, only the skies it draws anew. And the
     // frame's number for the picture it keeps of each (by its slot, from the first)

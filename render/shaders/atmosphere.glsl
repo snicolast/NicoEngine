@@ -95,7 +95,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // The HUD's bands as they are (R3DScene::hud_bands; compose.frag), where
     // the three of the push constants cannot be them: rows y0, y1, columns
     // left, right; how many rows lower each right end goes (four to a vec4);
-    // x of hud_info: how many (0: the three of the push constants, or none)
+    // x of hud_info: how many (0: the three of the push constants, or none);
+    // y: 1 = a picture is under the front layer, that stays whole as the
+    // HUD's ends go out (compose.frag, layer2d_low)
     vec4 hud_band[8];
     vec4 hud_band_down[2];
     vec4 hud_info;

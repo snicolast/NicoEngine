@@ -110,6 +110,9 @@ public:
         }
     }
     void set_layers(const uint32_t* back, const uint32_t* front);   // 496x384 BGRA each
+    // What shows under `front` and stays whole while a HUD's ends go out to
+    // the sides (Frame::over_lower), as large as it. nullptr: nothing
+    void set_front_low(const uint32_t* low);
     // High-resolution text: the glyph atlas (once) and, with every set_layers,
     // the text cells (TEXT_CELLS_X x TEXT_CELLS_Y x TEXT_CELL_TEXELS BGRA texels)
     void set_text_atlas(int w, int h, const std::vector<uint8_t>& rgba);
@@ -479,7 +482,7 @@ private:
     bool fixed_clouds_ = false;
     bool sky_drawn_ = false;            // some back layer pixel shows a drawn sky (set_sky_coords)
     void record_sky_fields(const Frame& f);
-    Image texture_ram_, back_, front_;
+    Image texture_ram_, back_, front_, front_low_;
     bool alpha_history_valid_ = false;
     bool alpha_dlaa_ = false;
     bool lamp_turns_on_ = false;
@@ -665,9 +668,11 @@ public:
 private:
     bool hud_to_corners() const;   // the race HUD is on screen and goes to the corners
     // The 2D layers as they go to the graphics card: the two layers, the
-    // text's cells, the sky's coordinates and those coordinates' last two rows
-    enum LayerPart : unsigned { PART_LAYERS = 1, PART_TEXT = 2, PART_SKY = 4, PART_SKY_MOTION = 8 };
+    // text's cells, the sky's coordinates and those coordinates' last two
+    // rows, and what is under the front layer
+    enum LayerPart : unsigned { PART_LAYERS = 1, PART_TEXT = 2, PART_SKY = 4, PART_SKY_MOTION = 8, PART_LOW = 16 };
     unsigned layers_dirty_ = 0;   // the parts written since the last picture
+    bool front_low_shown_ = false;   // (set_front_low)
     uint8_t* layer_part(LayerPart part);
     nico::TextureRows texture_rows_;
 

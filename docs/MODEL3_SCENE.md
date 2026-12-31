@@ -39,6 +39,14 @@ bands at the sides of a wide picture, its skies). Files of its own besides
 `src/engine` comes before the kit on the include path, so a game may put a
 `look.h` there.
 
+A game whose HUD goes out to the sides (`bands`) over something of the lower
+pair of tile layers that is not to part with it gives its `game_scene.h` a
+`split_planes(const nico::Picture&)` that says when: the frame then has the
+two planes apart (`nico::Frame::over_upper`, `over_lower`), its `bands` are
+asked of the upper one, and the lower one stays whole and goes on to the
+sides. **LAM** asks for it: static covers a player's half of the screen as
+they are hit, under the HUD.
+
 A game that draws its people and vehicles in viewports of their own, over the
 world and with its camera, says which those are in `setup_builder`
 (`builder.set_beside_world`): what they hold is marked as the world's, so it

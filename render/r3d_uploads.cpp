@@ -26,6 +26,7 @@ uint8_t* R3DRenderer::layer_part(LayerPart part) {
     static constexpr size_t LAYERS = size_t(BACK_W + SCREEN_W) * SCREEN_H * 4;
     uint8_t* to = static_cast<uint8_t*>(layer_staging_.open(dev_, vk_->gpu(), vk_->in_flight()).mapped);
     layers_dirty_ |= part;
+    if (part == PART_LOW) return to + LAYERS + TEXT_CELLS_BYTES + SKY_COORDS_BYTES;
     return part == PART_LAYERS ? to : part == PART_TEXT ? to + LAYERS : to + LAYERS + TEXT_CELLS_BYTES;
 }
 
@@ -69,6 +70,11 @@ void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
                 break;
             }
     back_black_ = black;
+}
+
+void R3DRenderer::set_front_low(const uint32_t* low) {
+    front_low_shown_ = low != nullptr;
+    if (low) memcpy(layer_part(PART_LOW), low, size_t(SCREEN_W) * SCREEN_H * 4);
 }
 
 void R3DRenderer::set_text_cells(const uint32_t* cells) {
@@ -203,6 +209,7 @@ void R3DRenderer::record_uploads(Frame& f) {
         if (layers_dirty_ & PART_TEXT) copy(text_cells_, TEXT, text_cells_.w, text_cells_.h);
         if (layers_dirty_ & PART_SKY) copy(sky_coords_, SKY, sky_coords_.w, sky_coords_.h);
         else if (layers_dirty_ & PART_SKY_MOTION) copy(sky_coords_, SKY, SkyMotion::ROWS, 2, SCREEN_H + 1);
+        if (layers_dirty_ & PART_LOW) copy(front_low_, SKY + SKY_COORDS_BYTES, front_low_.w, front_low_.h);
         layers_dirty_ = 0;
         layer_staging_.taken = true;
     }

@@ -91,7 +91,8 @@ struct AtmosphereUniform {
     // The HUD's bands as they are (R3DScene::hud_bands; compose.frag), where
     // the composition's three cannot be them: rows y0, y1, columns left,
     // right; how many rows lower each right end goes, four to a vec4; x of
-    // hud_info how many (0: the three, or none)
+    // hud_info how many (0: the three, or none), y: 1 = a picture is under
+    // the front layer (set_front_low)
     float hud_band[R3DScene::MAX_HUD_BANDS * 4];
     float hud_band_down[R3DScene::MAX_HUD_BANDS];
     float hud_info[4];

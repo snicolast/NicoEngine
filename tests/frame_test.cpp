@@ -591,6 +591,16 @@ static void test_to_show() {
     CHECK(shown.vertices.size() == VERTICES - 6 && shown.views[WORLD].opaque.count == 12);
     opt.culled = true;
     opt.overlays = false;
+    {   // (the two planes of the picture over the views go with it)
+        Frame planes = base;
+        planes.over = planes.over_upper = planes.over_lower = std::make_shared<Picture>();
+        to_show(planes, opt, lay, shown);
+        CHECK(!shown.over && !shown.over_upper && !shown.over_lower);
+        opt.overlays = true;
+        to_show(planes, opt, lay, shown);
+        CHECK(shown.over_upper == planes.over_upper && shown.over_lower == planes.over_lower);
+        opt.overlays = false;
+    }
     to_show(base, opt, lay, shown);
     CHECK(shown.vertices.size() == VERTICES - 3 && shown.views.size() == 3 && shown.views[HUD].opaque.count == 0);
     opt.overlays = true;

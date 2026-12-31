@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "player_pages.h"
 #include "settings.h"
 
 namespace viewer {
@@ -44,6 +45,12 @@ inline void tell_idle(std::vector<nico::Setting>& settings) {
         idle("resolution", value("display_mode") == 1, "Borderless always uses the desktop's resolution", size->unit.c_str());
     if (const nico::Setting* edges = find("msaa"))
         idle("dlss_model", edges->text().rfind("DL", 0) != 0, "Needs DLAA or DLSS as the antialiasing");
+}
+
+// ...and those that this program's game does not use yet (Program::not_yet)
+inline void tell_not_yet(std::vector<nico::Setting>& settings, const char* not_yet) {
+    for (nico::Setting& s : settings)
+        if (listed_in(not_yet, s.id)) s.idle = "Not in this game yet", s.instead.clear();
 }
 
 }   // namespace viewer

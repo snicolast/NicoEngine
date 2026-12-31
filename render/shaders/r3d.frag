@@ -507,16 +507,18 @@ vec2 spotlight() {
 // wisps; sparks (streaks), puffs of smoke and tumbling pieces of hull lit by
 // the sun. tex: the part in bits 0-1 (0 fireball, 1 spark, 2 smoke, 3 hull),
 // a seed in bits 8-23; params.x: age 0..1; params.z: the fireball's radius, a
-// spark's brightness, a puff's size, a piece's heat
-float expl_fbm(vec3 p) {
+// spark's brightness, a puff's size, a piece's heat. Bit 2: one of the
+// engine's own (frame/blasts.h), whose smoke is a cloud in the world's light
+float expl_fbm(vec3 p, int octaves) {
     float s = 0.0, a = 0.5;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < octaves; i++) {
         s += a * atm_noise(p);
         p = p * 2.07 + vec3(1.7, 9.2, 3.1);
         a *= 0.5;
     }
-    return s / 0.9375;
+    return s / (1.0 - 2.0 * a);
 }
+float expl_fbm(vec3 p) { return expl_fbm(p, 4); }
 
 // Fire by its heat: 0 soot, then deep red, orange, yellow, 1 white hot
 vec3 expl_fire(float h) {
@@ -534,38 +536,70 @@ vec4 explosion(out float glow_k) {
     vec2 q = uv;
     vec4 c = vec4(0.0);
     glow_k = 1.0;
+    bool own = (tex & 4u) != 0u;   // frame/blasts.h's
     if (part == 0u) {   // the fireball; |q| = 1 is the sprite's radius
         float grow = 1.0 - pow(1.0 - clamp(t * 2.8, 0.0, 1.0), 3.0);
         float rad = mix(0.3, 0.95, grow) + 0.12 * t;
         float d = length(q) / rad;
+        if (own && d > 1.45 && t > 0.12) return c;   // (nothing of it reaches so far, but its flash)
         vec3 sp = vec3(q / rad, sqrt(max(1.0 - d * d, 0.0)));   // as if on a ball
+        // (several of the engine's own overlap: a ball's rim, drawn round, showed them as rings)
+        if (own) sp.z = 0.95 - 0.5 * min(d * d, 1.6);
         vec3 off = vec3(37.0, 11.0, 23.0) * seed;
-        float n = expl_fbm(sp * 1.7 - normalize(sp + vec3(0.0, 0.0, 1e-3)) * t * 2.0 + off);   // billows rolling out
+        // (its own, with less of the detail that n2 has too: they are many, and near the eye each is the whole screen)
+        float n = expl_fbm(sp * 1.7 - normalize(sp + vec3(0.0, 0.0, 1e-3)) * t * 2.0 + off, own ? 2 : 4);   // billows rolling out
         float n2 = expl_fbm(sp * 5.5 + off.zxy + vec3(0.0, 0.0, t * 1.5));
-        float shape = 1.0 - d + (n - 0.5) * 1.4 + (n2 - 0.5) * 0.4;
+        float shape = 1.0 - d + (n - 0.5) * (own ? 1.9 : 1.4) + (n2 - 0.5) * (own ? 0.6 : 0.4);
+        if (own) shape -= smoothstep(1.1, 1.4, length(q));
         float density = smoothstep(0.0, 0.3, shape);
         float cool = smoothstep(0.08, 0.8, t);
         float heat = clamp((shape * 1.1 + (n2 - 0.5) * 0.9) * (1.0 - cool) * 1.25 + (1.0 - cool) * 0.1, 0.0, 1.0);
-        vec3 fire = expl_fire(heat) * (0.8 + 4.0 * heat * heat * heat);
+        // (its own, less: many are seen through one another, and all came out white)
+        vec3 fire = expl_fire(own ? heat * 0.93 : heat) * (0.8 + (own ? 2.2 : 4.0) * heat * heat * heat);
         // soot that breaks up into wisps as it thins out (not one round veil)
-        float ns = expl_fbm(sp * vec3(3.0, 3.0, 1.5) + off * 1.3 + vec3(0.0, t * 0.9, t * 0.4));
-        vec3 soot = vec3(0.07, 0.065, 0.06) * (0.4 + 1.4 * ns) + expl_fire(heat) * 0.15;
+        float ns = expl_fbm(sp * vec3(3.0, 3.0, 1.5) + off * 1.3 + vec3(0.0, t * 0.9, t * 0.4), own ? 3 : 4);
+        vec3 soot = (own ? vec3(0.115, 0.105, 0.095) : vec3(0.07, 0.065, 0.06)) * (0.4 + 1.4 * ns) + expl_fire(heat) * 0.15;
         float hot = smoothstep(0.12, 0.4, heat);
         c.rgb = mix(soot, fire, hot);
         float diss = -0.15 + smoothstep(0.2, 0.95, t);
-        float wisp = smoothstep(diss, diss + 0.18, ns * 1.15 - 0.1 + (1.0 - d) * 0.2);
-        float sa = 0.75 * wisp * (1.0 - smoothstep(0.75, 1.0, t));
+        float wisp = smoothstep(diss, diss + (own ? 0.4 : 0.18), ns * 1.15 - 0.1 + (1.0 - d) * 0.2);
+        float sa = 0.75 * wisp * (1.0 - smoothstep(own ? 0.5 : 0.75, own ? 0.9 : 1.0, t));   // (its own: the smoke takes over)
         c.a = density * mix(sa, 1.0, hot);
         // the first flash: a white-hot core, ragged like the rest
         float flash = (1.0 - smoothstep(0.0, 0.12, t)) * exp(-dot(q, q) * 5.0) * (0.7 + 0.6 * n);
-        c.rgb += vec3(1.0, 0.95, 0.85) * flash * 8.0;
+        c.rgb += own ? vec3(1.0, 0.86, 0.6) * flash * 4.5 : vec3(1.0, 0.95, 0.85) * flash * 8.0;
         c.a = max(c.a, clamp(flash * 1.5, 0.0, 1.0));
         c.rgb *= color.rgb;   // its tint (white = none)
+        if (own) c.a *= color.a;
     } else if (part == 1u) {   // a spark: a streak, its head (x = 1) brightest
         float across = 1.0 - q.y * q.y;
         float along = smoothstep(0.0, 1.0, q.x);
         c.rgb = color.rgb * params.z * (0.5 + 0.5 * along) * mix(1.0, 0.6, t);
         c.a = across * across * along * (1.0 - smoothstep(0.5, 1.0, t));
+        if (own) c.a *= 1.0 - smoothstep(0.8, 1.0, q.x + q.y * q.y * 0.1);   // (near the eye: a rounded head)
+    } else if (part == 2u && own) {   // a puff of smoke in daylight: a lit cloud, as dust()'s
+        float r = length(q);
+        if (r >= 1.0) return c;
+        vec3 eye = normalize(normal), up = normalize(atm.axes[1].xyz);
+        vec3 sun_dir = length(vp.sun.xyz) > 0.01 ? normalize(vp.sun.xyz) : up;
+        float sun = vp.sun.w, ambient = vp.params.x;
+        if (atm.sunlight.z > 0.0) sun *= atm.sunlight.x, ambient *= atm.sunlight.y;   // (as the world is lit)
+        float turn = (seed - 0.5) * (6.2831853 + t * 2.0);
+        vec2 qr = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
+        float n = expl_fbm(vec3(qr * 1.5, seed * 40.0 + t * 0.9), 3);
+        float n2 = expl_fbm(vec3(qr * 3.6 + 7.0, seed * 13.0 + t * 0.7), 3);
+        float body = (1.0 - smoothstep(0.3, 1.0, r + (n - 0.5) * 0.9)) * (1.0 - smoothstep(0.75, 1.0, r));
+        float wisp = smoothstep(0.7 * t - 0.2, 0.7 * t + 0.25, n2 + (1.0 - r) * 0.35);
+        vec3 rx = normalize(cross(up, eye) + vec3(1e-5, 0.0, 0.0)), ux = cross(eye, rx);
+        vec2 lump = q + (vec2(n, n2) - 0.5) * 0.9;
+        vec3 N = normalize(rx * lump.x + ux * lump.y + eye * (sqrt(max(1.0 - r * r, 0.0)) * 0.8 + 0.15));
+        float wrap = 0.5 + 0.5 * dot(N, sun_dir);
+        // (its colour is what it looks like in daylight, however strong this
+        // game's sun is: the light gives it its shape, and dims it in the dark)
+        float lit = (ambient * (0.8 + 0.2 * dot(N, up)) + sun * wrap * wrap) / max(ambient * 0.8 + sun * 0.4, 0.05);
+        c.rgb = color.rgb * mix(0.7, 1.2, n2) * lit * clamp(ambient + 0.6 * sun, 0.45, 1.05);
+        c.a = body * wisp * color.a * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.55, 1.0, t));
+        glow_k = 0.0;
     } else if (part == 2u) {   // a puff of smoke: ragged, thinning into wisps
         float n = expl_fbm(vec3(q * 1.6, seed * 40.0 + t * 0.8));
         float n2 = expl_fbm(vec3(q * 3.5 + 7.0, seed * 13.0 + t * 0.5));
@@ -767,10 +801,23 @@ void main() {
             float glow_k;
             vec4 c = explosion(glow_k);
             uint part = tex & 3u;
-            if (atm.soft.x > 0.0) {   // soft where it meets the hulls behind, over its size
+            bool own = (tex & 4u) != 0u;   // (one of the engine's own: soft whenever the depth behind it can be read)
+            if (own ? atm.dust_mv.w > 0.0 && (part == 0u || part == 2u) : atm.soft.x > 0.0) {   // soft where it meets the hulls behind, over its size
                 float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;
-                float soft = part == 0u || part == 2u ? max(atm.soft.y, params.z * 0.4) : atm.soft.y;
-                if (d > 0.0) c.a *= clamp((view_pos.z + 1e-3 / d) / soft, 0.0, 1.0);
+                float soft = own ? params.z * 0.5 : part == 0u || part == 2u ? max(atm.soft.y, params.z * 0.4) : atm.soft.y;
+                float gap = view_pos.z + 1e-3 / d;   // how far behind it lies
+                if (own) {
+                    // The ground runs away from under a cloud so quickly that the gap alone left a
+                    // straight cut along it: the distance to that surface itself (1 / depth is
+                    // linear over a plane, so its slope gives the plane), and never under a
+                    // quarter of the gap, where the slope is an outline's and not a surface's
+                    vec2 ray = view_pos.xy / -view_pos.z;
+                    float w = d * 1e3;
+                    vec2 slope = vec2(dFdx(w) / dFdx(ray.x), dFdy(w) / dFdy(ray.y));
+                    float along = dot(slope, ray) - w;   // the plane's third term
+                    gap = max((1.0 + view_pos.z * w) / max(length(vec3(slope, along)), 1e-6), gap * 0.25);
+                }
+                if (d > 0.0) c.a *= clamp(gap / soft, 0.0, 1.0);
             }
             if (c.a < 1.0 / 255.0) discard;
             c.rgb = min(c.rgb, vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));

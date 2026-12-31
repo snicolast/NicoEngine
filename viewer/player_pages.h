@@ -15,14 +15,16 @@
 
 namespace viewer {
 
-// Whether a game's own program leaves a setting out of its options: `without`
-// is the ids its game has no use for, a space between each (Program::without)
-inline bool left_out(const char* without, const std::string& id) {
+// Whether a setting is one of a list of ids with a space between each
+inline bool listed_in(const char* ids, const std::string& id) {
     const size_t n = id.size();
-    for (const char* at = without; n && (at = std::strstr(at, id.c_str())); at += n)
-        if ((at == without || at[-1] == ' ') && (at[n] == ' ' || !at[n])) return true;
+    for (const char* at = ids; n && (at = std::strstr(at, id.c_str())); at += n)
+        if ((at == ids || at[-1] == ' ') && (at[n] == ' ' || !at[n])) return true;
     return false;
 }
+// Whether a game's own program leaves a setting out of its options: `without`
+// is the ids its game has no use for (Program::without)
+inline bool left_out(const char* without, const std::string& id) { return listed_in(without, id); }
 
 // The rows by which a player picks a picture of their own for each crosshair
 constexpr const char* PICK_CROSSHAIR[2] = {"pick_crosshair_1", "pick_crosshair_2"};
@@ -108,6 +110,7 @@ inline void player_pages(std::vector<nico::Setting>& settings, const std::string
         {"fx_bloom", "Graphics", "Lighting"},
         {"fx_rim", "Graphics", "Lighting"},
         {"fx_torch", "Graphics", "Lighting", "Flashlight"},
+        {"fx_explosions", "Graphics", "Effects"},
         {"fx_ray_tracing", "Graphics", "Ray tracing"},
         {"fx_reflections", "Graphics", "Ray tracing"},
         {"fx_bounced_light", "Graphics", "Ray tracing"},

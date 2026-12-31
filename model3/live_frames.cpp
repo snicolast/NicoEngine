@@ -351,7 +351,8 @@ private:
         // The texture memory, whole, whenever the game wrote to it
         int y0 = 0, y1 = 0;
         const bool new_texels = g_texture_ram.take_dirty(rows_, y0, y1) || !texels_;
-        if (!new_layers && !new_texels && made_ok_ && state == state_ && use == use_ && ask.wide == made_wide_ && ask.lit == made_lit_ &&
+        const bool blasts = blasts_wanted(scene_);   // (a player turns them on or off: the same scene, made again)
+        if (!new_layers && !new_texels && made_ok_ && blasts == made_blasts_ && state == state_ && use == use_ && ask.wide == made_wide_ && ask.lit == made_lit_ &&
             ask.whole == made_whole_ && ask.discarded == made_discarded_)
             return false;
         // (drawn again when the pack goes on or off: its letters and pictures are in them)
@@ -392,7 +393,7 @@ private:
         // say nothing moved since the one before (Vertex::moved), which the
         // pictures between frames go by
         const bool rebuild = !made_ok_ || state != state_ || use != use_ || ask.wide != made_wide_ || ask.lit != made_lit_ ||
-                             ask.whole != made_whole_ || ask.discarded != made_discarded_;
+                             ask.whole != made_whole_ || ask.discarded != made_discarded_ || blasts != made_blasts_;
         if (state && rebuild) {
             TexturePack* pack = game::pack_for(pack_, use.textures, ask.lit.shadows);
             use_pack(builder_, pack, &g_texture_ram);
@@ -416,10 +417,12 @@ private:
             real3d_to_frame(scene_, backs_, builder_.instances(), out, ask.wide,
                             backs_.allow_direct && rebuild ? &changed_ : nullptr);
             frame_game_space(*built_, scene_, out);
+            take_blasts(scene_, out, changed_);
 #ifdef NICO_MODEL3_MESH_LINKS
             if (meshes_) meshes_->attach(builder_, scene_, out, rebuild, changed_);
             if (placements_) placements_->attach(builder_, scene_, out, rebuild);
 #endif
+            give_blasts(out);
         }
         out.number_before = number_before_;
         out.texels = texels_;
@@ -440,6 +443,7 @@ private:
         made_wide_ = ask.wide;
         made_lit_ = ask.lit;
         made_whole_ = ask.whole, made_discarded_ = ask.discarded;
+        made_blasts_ = blasts;
         state_ = std::move(state);
         use_ = use;
         made_ok_ = true;
@@ -470,6 +474,7 @@ private:
     nico::Lighting made_lit_;
     float made_wide_ = 1;
     bool made_whole_ = false, made_discarded_ = false;
+    bool made_blasts_ = false;   // its explosions and smoke drawn anew (blasts_wanted)
     uint64_t built_number_ = 0, number_before_ = 0;   // the number of the 3D built last, and of the one before it
     uint64_t built_vblank_ = 0, built_before_ = 0;    // ... the vblanks they were finished in
     uint64_t layers_vblank_ = 0, layers_before_ = 0;  // the vblanks of the 2D layers composed last, and of the ones before

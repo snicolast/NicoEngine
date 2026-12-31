@@ -33,6 +33,15 @@
 void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::vector<std::vector<R3DInstance>>& instances,
                      nico::Frame& out, float wide = 1, std::vector<uint8_t>* changed = nullptr);
 
+// The game's explosions and smoke drawn anew (frame/blasts.h), for a game
+// that asks for it while its player has it on (blasts_wanted): its own
+// pictures of them taken out of a frame just made (`changed`: as above), and
+// the new ones put at its end, once nothing more goes by the place of its
+// vertices. The live game's frames only, each in its turn
+bool blasts_wanted(const R3DScene& scene);
+void take_blasts(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed);
+void give_blasts(nico::Frame& out);
+
 // The frame's 2D, once it has its triangles: the pictures behind and over
 // them and what the pack draws sharp in their place (screen_pack.h), and
 // what of the screen goes out to its sides in a picture wider than the

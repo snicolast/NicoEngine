@@ -74,6 +74,18 @@ of a roof the player comes to, whose own things cast their shadows on it.
 **LAM** asks for it with the sun's shadows on. `NICO_STEADY_CASTERS=0`, set
 before starting, goes by the height alone, to compare
 
+An arcade board draws a blast as a flip-book, a picture or a ball of polygons
+that shows its next page every frame. A game that defines
+`blasts(const R3DScene&)` in its `game_scene.h` has its explosions, hits and
+smoke drawn anew by the renderer (`frame/blasts.h`): it gives a
+`nico::BlastRule`, a function that says of a texture whether it is one of those
+pages, of what (fire, a hit, smoke, embers) and which (no function: off), the
+world's units in a metre, and its frames a second. The
+game's pictures shrink to points and the new ones go in a view of their own,
+lit as the world. A game asks for the switch with `NICO_TOUCH_EXPLOSIONS` and
+has it start on with `NICO_EXTRAS_EXPLOSIONS`. **LAM** has it in its PC
+edition, never in the arcade's picture
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

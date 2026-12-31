@@ -493,6 +493,8 @@ void R3DRenderer::update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay
         u.dust_mv[0] = 1.0f;
         u.dust_mv[1] = 0.3f;
         u.dust_mv[2] = 0.5f;
+        // (whether the world's depth can be read by what is see-through: record_world's split)
+        u.dust_mv[3] = soft_particles_ || ao_strength_ > 0 || rt_gi_ ? 1.0f : 0.0f;
         // Light in the game's fog, with the distance haze: strength, brighter
         // upwards, drifting banks
         if (w_fog > 0) {

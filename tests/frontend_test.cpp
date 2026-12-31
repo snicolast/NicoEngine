@@ -332,6 +332,14 @@ static void test_screen() {
     m.refresh("display_mode", 1);   // (F11)
     CHECK(!m.settings()[1].idle.empty());
 
+    // What a program's game does not use yet is greyed too, whatever else there is; its value stays
+    std::vector<nico::Setting> yet = {m.settings()[0], m.settings()[1]};
+    yet[0].id = "pad_aim_assist", yet[0].value = 1;
+    viewer::tell_idle(yet), viewer::tell_not_yet(yet, "pad_other pad_aim_assist");
+    CHECK(yet[0].idle == "Not in this game yet" && yet[0].value == 1 && yet[1].idle.empty());
+    viewer::tell_idle(yet), viewer::tell_not_yet(yet, "");
+    CHECK(yet[0].idle.empty());
+
     // An older file's Max FPS was a place in a list; the numbers of now are as they are
     CHECK(viewer::max_fps_from_file(0) == 0 && viewer::max_fps_from_file(1) == 120 && viewer::max_fps_from_file(2) == 90 && viewer::max_fps_from_file(3) == 60);
     for (const int n : viewer::MAX_FPS) CHECK(viewer::max_fps_from_file(n) == n);

@@ -51,7 +51,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_sand", &Extras::sand, "Sand ripples", "Wind ripples and fine grain on the sand, and the dunes' changing colour", false, TouchSand},
     {"fx_fill_gaps", &Extras::fill_gaps, "Fill gaps", "Thin cracks between pieces of scenery are filled instead of flickering", false, TouchFillGaps},
     {"fx_relief", &Extras::relief, "Surface relief", "The grain of stone, bark, metal and skin stands out under the light, near the camera", false, TouchRelief},
-    {"fx_explosions", &Extras::explosions, "Explosions", "Explosions drawn anew: a fireball, flying sparks, rolling smoke and torn hull", false, TouchExplosions},
+    {"fx_explosions", &Extras::explosions, "HD explosions", "Explosions and smoke drawn anew: billowing fire, sparks, lit smoke and torn metal", false, TouchExplosions},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -93,6 +93,7 @@ Extras Extras::started(uint32_t on) {
     if (on & ExtrasSoft) e.soft = true;
     if (on & ExtrasRim) e.rim = true;
     if (on & ExtrasSharpen) e.sharpen = true;
+    if (on & ExtrasExplosions) e.explosions = true;
     return e;
 }
 

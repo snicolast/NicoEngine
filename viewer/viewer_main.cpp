@@ -941,10 +941,17 @@ void Viewer::fill_menu() {
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (const nico::Pad& p = devices_.pad(i); p.connected) pads += (pads.empty() ? "" : ", ") + (p.name.empty() ? std::string("a gamepad") : p.name);
         viewer::player_pages(settings, pads);
+        // (the arcade original has the game's own explosions, and no word of others)
+        if (experience_ == viewer::Experience::Arcade)
+            for (nico::Setting& s : settings)
+                if (s.id == "fx_explosions") s.unlisted = true;
     }
     nico::Live* live = session_.live();
     menu_.pad_resets_pages(front_.is_open());
-    menu_.idle_rule(viewer::tell_idle);
+    menu_.idle_rule([](std::vector<nico::Setting>& s) {
+        viewer::tell_idle(s);
+        viewer::tell_not_yet(s, viewer::PROGRAM.not_yet);
+    });
     menu_.lists(front_.is_open());   // (the engine's own window has lists of its own)
     menu_.open(std::move(settings), std::move(taken), live ? live->pages() : std::vector<std::string>{});
 }
@@ -1552,7 +1559,9 @@ void Viewer::refresh() {
         draw.solo = -1;
     }
     // (wire frame is lines alone: nothing is added to them)
-    const nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
+    nico::Extras extras = opt_.mode == nico::Shading::Wire ? nico::Extras{.smooth_2d = extras_.smooth_2d} : extras_;
+    // (the light of an explosion comes with it, in a game with no switch of its own for what glows)
+    if (extras.explosions && game_ && (game_->touches & (nico::TouchExplosions | nico::TouchGlowLight)) == nico::TouchExplosions) extras.glow_light = true;
     if (!(extras == renderer_.extras()) || !(look_ == renderer_.look())) renderer_.set_extras(extras, look_);
     if (!direct_view_ || inspect_.active || !renderer_.show_game(base_, draw, layout())) {
         nico::to_show(camera_frame(), draw, layout(), shown_);

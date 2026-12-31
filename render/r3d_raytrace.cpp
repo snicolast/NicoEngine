@@ -371,11 +371,10 @@ void R3DRayTracer::prepare(const R3DScene& scene, uint64_t serial, const R3DView
         double& into;
         ~Timed() { into += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
     } timed{t0, work_.cpu_ms};
-    // NICO_RT_WIDEN: 0 one by one, 1 four at a time, 2 (check) both, compared
+    // NICO_RT_WIDEN: 1 four at a time (where there is SSE2, as it comes), 0 one by one, check (2) both, compared
     static const int batch = [] {
         const char* option = nico::env("NICO_RT_WIDEN");
-        int mode = 0;
-        if (NICO_RT_SSE2 && option) mode = !std::strcmp(option, "check") ? 2 : !std::strcmp(option, "1") ? 1 : 0;
+        const int mode = !NICO_RT_SSE2 ? 0 : !option ? 1 : !std::strcmp(option, "check") ? 2 : !std::strcmp(option, "0") ? 0 : 1;
         if (option) std::fprintf(stderr, "[widen] %s\n", mode == 2 ? "check" : mode == 1 ? "1" : "0");
         return mode;
     }();

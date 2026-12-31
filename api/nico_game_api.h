@@ -857,7 +857,8 @@ typedef struct NicoGame {
      * NicoGameInfo::api_version is 17 or more; NULL: it makes no difference
      * to the game): NICO_EXPERIENCE_*. Told by the game's own program before
      * start, and again when the player changes it as the game runs; the
-     * engine's editor never does, and a game takes the arcade's until told */
+     * engine's editor plays the PC edition (before it did, it told nothing:
+     * a game takes the arcade's until told) */
     void (*experience)(int which);
     /* A game played from a menu, from version 20 on (read only of a game
      * whose NicoGameInfo::api_version is 20 or more; NULL: the program's

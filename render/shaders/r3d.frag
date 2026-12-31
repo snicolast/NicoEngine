@@ -958,7 +958,13 @@ void main() {
     // the layers of the player's car (CAR), nor what shines (SPECULAR). Not
     // in the sun shadows' pass (fog_color.w < 0), which keeps its rules
     bool effect = vp.fog_color.w >= 0.0 && whole_effect(flags);
-    if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? c.a < 1.0 || effect : c.a >= 1.0 && !effect)) discard;
+    // (solid to within the card's rounding: a vertex alpha of 1 carried across
+    // the polygon, or four solid texels averaged, is a hair under 1 at one
+    // pixel and not at the next. Those fell to the translucent pass, under the
+    // depth of whatever solid was in front, and smoke of many pictures came
+    // out in stripes of dark dots)
+    bool solid = c.a >= 1.0 - 1.0 / 512.0;
+    if ((flags & TEX_ALPHA) != 0u && (vp.quality.x > 0.0 ? !solid || effect : solid && !effect)) discard;
     if (DEPTH_PREPASS) {
         opaque_coverage(t.a);
         return;
@@ -1402,5 +1408,6 @@ void main() {
         vec3 as_sky = c.rgb * smoothstep(0.55, 1.0, peak) * near_sun * hidden * atm.tone.y;
         glow = mix(glow, as_sky, fog);
     }
+    if ((flags & MARK) != 0u) glow = vec3(0.0);   // (a tool's mark is no light)
     out_glow = vec4(glow, c.a);
 }

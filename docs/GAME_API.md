@@ -134,10 +134,15 @@ A Model 3 game on the kit's live adapter sends its placements when it asks
 for them with `b.prefer_placements()` in `game::setup_builder`. Without that,
 set `NICO_R3D_INSTANCES=1` before starting. `0` turns them off in any game.
 Press F8 in a debug player or use Inspect geometry in the editor. Click a model
-or filter the list by instance number or hexadecimal mesh address. H toggles
-one placement and R restores all. Ctrl+click clears the selection. Shift+F8
+or filter the list by instance number or hexadecimal mesh address. Del hides
+one placement and R restores all. Ctrl+click clears the selection. The keys
+that change only how the picture is looked at are the editor's: H the HUD, K
+the 2D backdrop, 1, 2, 3 and F6 the shading, B the faces left out; and in the
+editor F takes the camera to the selection, Alt+left drag orbits about it, + and
+- change the lens and Home goes back to the game's camera. Shift+F8
 alternates between following the placement while playing and holding the
-current frame. F8 closes the panel and clears the overrides. An untracked
+current frame. F8 closes the panel, clears the overrides and gives back the way
+the picture was looked at. An untracked
 model can only be selected and hidden for the current hold. Nothing is saved
 to a Mod.
 
@@ -354,7 +359,7 @@ is shown by PLAY as it is.
   `NICO_EXPERIENCE_PC`, `NICO_EXPERIENCE_ARCADE`): the game's own program
   tells it before `start`, and again when the player changes it. A game may
   go past what only a cabinet shows (its maker's logo) in the PC edition. The
-  engine's editor never tells: a game takes the arcade's until told.
+  engine's editor plays the PC edition; a game takes the arcade's until told.
 - **The distance haze as calibrated for the game** (`NicoLook`: `haze_most`,
   `haze_start`, `haze_reach`, `haze_sky`, `haze_backdrop`; `src/video/look.h`):
   how much of it the farthest scenery takes, from where and how soon, how

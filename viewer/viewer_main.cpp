@@ -1441,7 +1441,9 @@ void Viewer::play() {
         // game's save folder: the game's own program keeps its settings and records
         CreateDirectoryA("save", nullptr);
         std::string error;
-        if (nico::Live* live = session_.live(); live && viewer::PROGRAM.player) live->experience(front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
+        // (the editor plays the PC edition: a game not told plays as its
+        // cabinet, without what that edition alone draws, HD explosions among it)
+        if (nico::Live* live = session_.live()) live->experience(viewer::PROGRAM.player && front_.arcade ? NICO_EXPERIENCE_ARCADE : NICO_EXPERIENCE_PC);
         switch (session_.start(game_dir_, textures_dir_, renderer_.image_slots(), full_path(args_.data_dir.empty() ? "data" : args_.data_dir),
                                full_path(viewer::PROGRAM.save), wide_, &devices_, error)) {
         case viewer::GameSession::Start::Started: break;
@@ -1657,6 +1659,11 @@ void Viewer::select(const nico::Pick& pick) {
 
 // The camera in front of the selected model, turned as it is
 void Viewer::focus() {
+    if (inspect_.active) {
+        nico::Bounds at{};
+        if (inspected_at(at)) camera_.go_to(at), scene_dirty_ = true;
+        return;
+    }
     const nico::Model* m = selected();
     if (!m) return say("Click a model first", true);
     if (!in_world(*m)) return say("That model is not part of the world: the camera cannot go to it", true);
@@ -1703,9 +1710,12 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     }
     if (inspect_.active) {
         if (!repeat && vk == VK_ESCAPE) toggle_inspection();
-        else if (!repeat && !session_.playing()) {
-            if (vk == 'H') inspect_.mute(), scene_dirty_ = true;
-            if (vk == 'R') inspect_.reset_hidden(), scene_dirty_ = true;
+        else if (!session_.playing()) {
+            // (the editor's own keys: Del hides, and H is the HUD)
+            const viewer::Command* look = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, false);
+            if (look && viewer::looks_only(look->cmd, viewer::PROGRAM.player) && (!repeat || (look->flags & viewer::Repeats))) run(look->cmd);
+            else if (!repeat && vk == VK_DELETE) inspect_.mute(), scene_dirty_ = true;
+            else if (!repeat && vk == 'R') inspect_.reset_hidden(), scene_dirty_ = true;
         }
         return vk != VK_F11;
     }

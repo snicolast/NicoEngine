@@ -118,7 +118,7 @@ static Frame test_frame() {
     f.number = 42;
     f.screen_w = 496, f.screen_h = 384;
     f.polygons = 7;
-    f.materials = {{Material::Textured, 7}, {Material::Textured | Material::SeeThrough, 9}, {Material::OwnShade, 0}, {Material::SelfLit, 0}};
+    f.materials = {{Material::Textured | Material::Bright, 7}, {Material::Textured | Material::SeeThrough, 9}, {Material::OwnShade, 0}, {Material::SelfLit, 0}};
     auto put = [&](float x, float y, float z, uint32_t material, uint32_t color = 0xFF808080u) {
         Vertex v;
         v.pos[0] = x, v.pos[1] = y, v.pos[2] = z;
@@ -613,7 +613,7 @@ static void test_to_show() {
             CHECK(x.color == base.vertices[x.source].color && x.material == base.vertices[x.source].material);
             continue;
         }
-        CHECK(m.is(Material::SelfLit) && !m.is(Material::OwnShade));
+        CHECK(m.is(Material::SelfLit) && !m.is(Material::OwnShade) && !m.is(Material::Bright));
         if (x.source == NO_INDEX) {   // a line: plain colour
             CHECK(!m.is(Material::Textured) && (x.color >> 24) == 0xFF);
             continue;

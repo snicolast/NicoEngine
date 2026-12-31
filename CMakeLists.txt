@@ -693,6 +693,12 @@ if(NICO_TESTS)
     add_executable(model2_board_test tests/model2_board_test.cpp ${NICO_MODEL2_BOARD_SOURCES})
     set(model2_targets model2_board_test)
     add_test(NAME model2_board COMMAND model2_board_test)
+    # What is on screen (model2/scene) against MAME's geometry engine and rasterizer
+    add_executable(model2_scene_test tests/model2_scene_test.cpp ${NICO_MODEL2_SCENE_SOURCES} ${NICO_MODEL2_PICTURE_SOURCES}
+        model2/board/bus.cpp model2/board/mb86233.cpp model2/board/model2_board.cpp model2/board/model2_tgp.cpp)
+    target_include_directories(model2_scene_test PRIVATE model2/reference)
+    list(APPEND model2_targets model2_scene_test)
+    add_test(NAME model2_scene COMMAND model2_scene_test)
     if(Python3_Interpreter_FOUND)
         set(made_up ${CMAKE_CURRENT_BINARY_DIR}/model2_made_up)
         set(made_up_code ${made_up}/gen/gen_00000.cpp ${made_up}/gen/gen_02000.cpp ${made_up}/gen/gen_04000.cpp
@@ -711,8 +717,9 @@ if(NICO_TESTS)
             DEPENDS tests/model2_board/program.py ${model2_tool_files} nico_m68k_dasm nico_m68k_ops ${musashi_gen}/m68kops.c
             COMMENT "Recompiling the made-up Model 2 game")
         add_executable(model2_board_check model2/board/board_check.cpp ${NICO_MODEL2_BOARD_SOURCES} ${made_up_code}
-            ${NICO_MODEL2_SOUND_SOURCES} ${made_up_sound})
-        target_compile_definitions(model2_board_check PRIVATE NICO_MODEL2_SOUND)
+            ${NICO_MODEL2_SOUND_SOURCES} ${made_up_sound} ${NICO_MODEL2_SCENE_SOURCES} ${NICO_MODEL2_PICTURE_SOURCES})
+        target_compile_definitions(model2_board_check PRIVATE NICO_MODEL2_SOUND NICO_MODEL2_PICTURES)
+        target_include_directories(model2_board_check PRIVATE model2/reference)
         add_executable(model2_i960_reference ${NICO_MODEL2_REFERENCE_SOURCES})
         add_executable(model2_sound_test tests/model2_sound_test.cpp model2/board/bus.cpp model2/board/mb86233.cpp
             model2/board/model2_board.cpp model2/board/model2_tgp.cpp ${NICO_MODEL2_SOUND_SOURCES} ${made_up_sound})

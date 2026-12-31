@@ -102,6 +102,8 @@ struct Model2Board
   uint16_t xhout = 0, xvout = 0;
   uint32_t zclip = 0;
   uint32_t render_mode = 0;            /* bit 2: the 3D changes every frame (60 Hz), not every two */
+  /* at a vblank: whether the geometry processor starts on a display list (MAME screen_vblank) */
+  bool list_starts() const { return (videocontrol & 1) == 0 || (frames & 1) == 0; }
 
   /* i8251 UART to the sound board (MIDI, 31,250 baud). TxRDY raises interrupt 10, which is how
    * a game sends its queue of sound commands one byte at a time (MAME sound_ready_w). */

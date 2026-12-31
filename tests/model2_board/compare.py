@@ -10,6 +10,14 @@ import re
 import subprocess
 import sys
 
+try:
+    import resource
+
+    def windows_stack():                                                     # the megabyte a program has there, here too
+        resource.setrlimit(resource.RLIMIT_STACK, (1 << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+except ImportError:
+    windows_stack = None
+
 INPUTS = ["--guns", "100", "600", "30", "430", "--press", "2", "3", "start1", "--press", "4", "3", "trigger2",
           "--aim", "2", "0.25", "0.75", "--aim2", "5", "1.5", "0.5"]
 
@@ -19,7 +27,7 @@ def run(program, folder, board, dump, steps, *more):
     if os.path.exists(path):
         os.remove(path)
     r = subprocess.run([program, "--image", os.path.join(folder, "program.bin"), "--board", board, "--steps", str(steps),
-                        "--dump", path, *INPUTS, *more], capture_output=True, text=True)
+                        "--dump", path, *INPUTS, *more], capture_output=True, text=True, preexec_fn=windows_stack)
     if r.returncode or not os.path.exists(path):
         raise SystemExit("FAIL %s (%d)\n%s%s" % (" ".join(r.args), r.returncode, r.stdout[-2000:], r.stderr[-2000:]))
     with open(path, "rb") as f:
@@ -59,7 +67,11 @@ def main():
     said, _ = run(check, folder, "2a", "recompiled.bin", steps, "--wav", os.path.join(folder, "sound.wav"))
     expect(re.search(r"68000 recompiled .*, 0 instructions handed to the interpreter", said) is not None
            and int(re.search(r"peak level (\d+)", said).group(1)) > 1000, "2a: with its sound board, which sounds")
-    for name in ("recompiled.bin", "reference.bin", "sound.wav"):
+    said, _ = run(check, folder, "2a", "recompiled.bin", steps, "--scene", "--pictures", folder, "5", "0")
+    picture = os.path.join(folder, "frame_000005.bmp")
+    expect("0 objects and 0 lists differ" in said and os.path.getsize(picture) == 54 + 496 * 384 * 3,
+           "2a: its display lists read as the board does, and a picture")
+    for name in ("recompiled.bin", "reference.bin", "sound.wav", "frame_000005.bmp"):
         os.remove(os.path.join(folder, name))
     if failures:
         raise SystemExit(f"{failures} failed")

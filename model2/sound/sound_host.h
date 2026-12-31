@@ -6,7 +6,9 @@
  * sound program hands the SCSP's slots out in turn to both, so they cannot be told apart in
  * one chip. Instead a second sound board (fx) gets the commands that the game says are effects
  * (boards_of) and the first only the music, and their outputs are mixed with a gain each. Every
- * other byte goes to both. Without split (the default) there is one board, as the arcade. */
+ * other byte goes to both. Without split (the default) there is one board, as the arcade.
+ *
+ * Both boards' memories are in it, over a megabyte: static or on the heap, never on a stack. */
 #pragma once
 #include <algorithm>
 #include <cstdio>

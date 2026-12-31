@@ -643,6 +643,7 @@ def main():
             'REGIONS = {"program": dict(stride=4, chunk=2, swap=False, files=[])}\n')
     files = {"program.bin": rom, "data.bin": noise(0x4000, 1), "tgp_tables.bin": noise(0x10000, 2),
              "copro_data.bin": noise(0x100, 3), "model2_game.py": game.encode(),
+             "textures.bin": noise(0x1000, 5), "polygons.bin": noise(0x1000, 6),
              "sound_program.bin": sound_program(), "sound_samples.bin": noise(0x400, 4),
              "seeds.txt": b"%x\n" % labels["start"]}
     for name, data in files.items():

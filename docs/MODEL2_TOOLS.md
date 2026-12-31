@@ -9,9 +9,9 @@ in [`tools/model2/`](../tools/model2/); what is a game's own is in one file of
 its own.
 
 They are the first piece of the Model 2 kit. What they make runs on the second,
-the board and its sound ([MODEL2_BOARD.md](MODEL2_BOARD.md)), and the scene
-comes next, so that a new port starts with its recompiled program and its own
-hooks alone.
+the board and its sound ([MODEL2_BOARD.md](MODEL2_BOARD.md)), and the third
+reads what is on screen ([MODEL2_SCENE.md](MODEL2_SCENE.md)), so that a new
+port starts with its recompiled program and its own hooks alone.
 
 ## Which boards
 

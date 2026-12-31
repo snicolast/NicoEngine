@@ -1,5 +1,6 @@
 #include "bus.h"
 #include <bit>
+#include <cstdio>
 #include <string>
 #include "rom_file.h"
 
@@ -103,6 +104,7 @@ bool bus_load(const char *program)
   const std::string dir = rom_file::folder_of(program);
   rom_file::read(dir + "data.bin", g_data);               /* the data ROM at 0x02000000 */
   rom_file::read(dir + "tgp_tables.bin", g_tgp_tables);   /* TGP lookup tables (opr-14742a/14743a) */
+  if (g_tgp_tables.empty()) std::fprintf(stderr, "no tgp_tables.bin beside %s: every sine and reciprocal of the geometry processor will be 0\n", program);
   if (g_tgp_tables.size() < 0x40000) g_tgp_tables.resize(0x40000, 0);
   if (rom_file::read(dir + "copro_data.bin", g_tgp_data) && !g_tgp_data.empty()) g_tgp_data.resize(std::bit_ceil(g_tgp_data.size()), 0);
   bus_reset_ram();

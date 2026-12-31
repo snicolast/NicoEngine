@@ -567,6 +567,7 @@ vec4 explosion(out float glow_k) {
         c.a = density * mix(sa, 1.0, hot);
         // the first flash: a white-hot core, ragged like the rest
         float flash = (1.0 - smoothstep(0.0, 0.12, t)) * exp(-dot(q, q) * 5.0) * (0.7 + 0.6 * n);
+        if ((tex & 8u) != 0u) flash *= 0.25;   // (the next of a chain: a full one each time made the picture blink)
         c.rgb += own ? vec3(1.0, 0.86, 0.6) * flash * 4.5 : vec3(1.0, 0.95, 0.85) * flash * 8.0;
         c.a = max(c.a, clamp(flash * 1.5, 0.0, 1.0));
         c.rgb *= color.rgb;   // its tint (white = none)

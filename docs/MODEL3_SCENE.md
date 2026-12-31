@@ -79,10 +79,13 @@ that shows its next page every frame. A game that defines
 `blasts(const R3DScene&)` in its `game_scene.h` has its explosions, hits and
 smoke drawn anew by the renderer (`frame/blasts.h`): it gives a
 `nico::BlastRule`, a function that says of a texture whether it is one of those
-pages, of what (fire, a hit, smoke, embers) and which (no function: off), the
+pages, of what (fire, a hit, smoke, embers) and which (no function: off), how
+many frames it stays and whether other things are drawn with it too, the
 world's units in a metre, and its frames a second. The
 game's pictures shrink to points and the new ones go in a view of their own,
-lit as the world. A game asks for the switch with `NICO_TOUCH_EXPLOSIONS` and
+lit as the world. Each then goes on by its own clock to the end of its book,
+although the board leaves a page out or drops it to make room: list every page,
+or the game's picture shows in its place for a frame. A game asks for the switch with `NICO_TOUCH_EXPLOSIONS` and
 has it start on with `NICO_EXTRAS_EXPLOSIONS`. **LAM** has it in its PC
 edition, never in the arcade's picture
 

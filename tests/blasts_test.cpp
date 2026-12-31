@@ -20,7 +20,12 @@ using nico::View;
 
 namespace {
 // A page's texture word: 0x55, its kind, its page, its book's pages
-Blast page_of(uint32_t t) { return t >> 24 == 0x55 ? Blast{Blast::Kind(t >> 16 & 255), uint8_t(t >> 8), uint8_t(t)} : Blast{}; }
+// (a kind and 0x80: a page that follows another; smoke's stay three frames)
+Blast page_of(uint32_t t) {
+    if (t >> 24 != 0x55) return {};
+    const Blast::Kind k = Blast::Kind(t >> 16 & 127);
+    return {k, uint8_t(t >> 8), uint8_t(t), uint8_t(k == Blast::Kind::Smoke ? 3 : 1), (t >> 16 & 128) != 0};
+}
 uint32_t word(Blast::Kind k, int page, int pages) { return 0x55000000u | uint32_t(k) << 16 | uint32_t(page) << 8 | uint32_t(pages); }
 constexpr uint32_t PAGE = Material::Textured | Material::SeeThrough | Material::SelfLit;
 
@@ -182,6 +187,89 @@ static void test_goes_on() {
     CHECK(b.tracks().empty() && later.particles() == 0 && later.f.views.size() == 3);
 }
 
+// A chain: a fire every 8 frames on top of the one before, and a game that
+// leaves a page out, drops a picture early and never shows the last one whole
+static void test_chain() {
+    nico::Blasts b;
+    float light = 0, most = 0, last_smoke = 0;
+    for (int n = 0; n < 215; n++) {
+        Scene s(uint64_t(100 + n));
+        for (int k = 0; k < 6; k++) {
+            const int page = n - k * 8;
+            if (page < 0 || page >= 60 || page == 6) continue;    // (its seventh: another picture, not known to be of the book)
+            if (page >= (k == 5 ? 12 : 30)) continue;             // (dropped, to make room)
+            s.page(Blast::Kind::Fire, page, 60, 0.4f * float(k), 0, -30, 2);
+        }
+        s.run(b);
+        // One picture for each fire from its first frame to its last, whatever the game shows
+        int fires = 0, should = 0;
+        for (size_t i = 0; i < s.f.vertices.size(); i += 6) {
+            const Material& m = s.f.materials[s.f.vertices[i].material];
+            if (!m.is(Material::Particle)) continue;
+            fires += (m.texture & 3) == 0;
+            if ((m.texture & 3) == 2) last_smoke = float(n);
+            // Each is drawn over those before it
+            if ((m.texture & 3) == 0 && !(m.texture & 8)) CHECK(fires == 1);
+        }
+        for (int k = 0; k < 6; k++) should += n >= k * 8 && n < k * 8 + 60;
+        CHECK(fires == should);
+        // One light for all of them, that comes and goes little by little
+        CHECK(s.f.glows.size() <= 1);
+        const float now = s.f.glows.empty() ? 0 : s.f.glows[0].strength;
+        CHECK(std::fabs(now - light) < 0.3f);
+        light = now, most = std::max(most, now);
+        if (n == 50) {
+            CHECK(b.tracks().size() == 6);
+            int whole = 0;
+            for (const auto& t : b.tracks()) {
+                whole += !t.after;
+                CHECK(t.followed == (&t != &b.tracks().back()));
+            }
+            CHECK(whole == 1);
+        }
+    }
+    CHECK(most > 0.8f && light == 0);
+    // The last one's smoke is there after its fire (it burnt out 100 frames in)
+    CHECK(last_smoke > 115 && b.tracks().empty());
+}
+
+// Two fires side by side that began a frame apart stay each itself; smoke that
+// holds its pages is one puff from its first to its last; a page that is of
+// something else too is a fire's only after the page before
+static void test_kept_apart() {
+    nico::Blasts b;
+    uint32_t near = 0, far = 0;
+    for (int n = 0; n < 40; n++) {
+        Scene s(uint64_t(100 + n));
+        // (listed one way and the other)
+        for (int i = 0; i < 2; i++)
+            if (const bool first = i == n % 2; first || n) s.page(Blast::Kind::Fire, n - !first, 60, first ? 0.f : 1.8f, 0, -30, 2, 1, 20);
+        s.page(Blast::Kind::Smoke, n / 3, 40, 9, 0.05f * float(n), -30, 1);
+        s.run(b);
+        if (!n) continue;
+        CHECK(b.tracks().size() == 3);
+        for (const auto& t : b.tracks()) {
+            if (t.kind == Blast::Kind::Smoke) {
+                CHECK(t.began == 100 && std::fabs(t.age - float(n) / 119) < 0.01f);
+                continue;
+            }
+            uint32_t& seed = t.at[0] < 0.9f ? near : far;
+            CHECK(n == 1 || t.seed == seed);
+            seed = t.seed;
+        }
+    }
+    nico::Blasts c;
+    for (int n = 0; n < 4; n++) {
+        Scene s(uint64_t(200 + n));
+        const uint32_t odd = word(Blast::Kind::Fire, 2, 60) | 0x800000, alone = uint32_t(s.f.vertices.size());
+        s.model(1, 0, 0, 12, odd, PAGE, 9, 0, -30, 2);   // (another thing, of the same picture)
+        const uint32_t from = uint32_t(s.f.vertices.size());
+        s.model(1, 0, 0, 12, n == 2 ? odd : word(Blast::Kind::Fire, n, 60), PAGE, 0, 0, -30, 2);
+        s.run(c);
+        CHECK(!point(s.f, alone) && point(s.f, from) && c.tracks().size() == 1);
+    }
+}
+
 static void test_embers() {
     nico::Blasts b;
     Scene s(20);
@@ -208,6 +296,8 @@ int main() {
     test_off();
     test_replaced();
     test_goes_on();
+    test_chain();
+    test_kept_apart();
     test_embers();
     if (failures) std::printf("%d failed\n", failures);
     else std::printf("blasts: ok\n");

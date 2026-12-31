@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <tuple>
 #include <vector>
 
 #include "nico_frame.h"
@@ -40,12 +41,14 @@ struct Blast {
     };
     Kind kind = Kind::None;
     uint8_t page = 0, pages = 1;   // which of its book, and how many that has
+    uint8_t hold = 1;              // the frames each stays
+    bool follows = false;          // other things are drawn with it too: it is this page only where the one before was
 };
 
 struct BlastRule {
     Blast (*of)(uint32_t texture) = nullptr;   // by the material's texture (none: the game's own pictures stay)
     float metre = 1;                           // the world's units in one
-    float rate = 60;                           // the game's frames in a second (a page each)
+    float rate = 60;                           // the game's frames in a second (a page each, or as long as it stays)
 };
 
 class Blasts {
@@ -78,21 +81,29 @@ public:
             }
         }
         for (Track& t : tracks_) t.seen = false;
+        found_.clear();
         for (const Model& m : f.models) {
             if (m.view >= f.views.size() || !m.translucent.count) continue;
             const View& v = f.views[m.view];
             if (v.role != View::Role::WithWorld || v.layer != world->layer) continue;
             if (Found found; find(f, m, found)) {
+                found.began = int64_t(number_) - found.page * found.hold;
+                found.size = found.reach * (found.kind == Blast::Kind::Smoke ? 0.55f : found.kind == Blast::Kind::Hit ? 0.6f : found.flat ? 0.5f : 1.0f);
+                now_.to_world(found.middle, found.at);
+                if (found.follows && std::none_of(tracks_.begin(), tracks_.end(), [&](const Track& t) { return goes_on(t, found); })) continue;
                 hide(f, m, found.kind, changed);
-                follow(found);
+                if (found.kind == Blast::Kind::Embers) specks(f, m.translucent.first, m.translucent.first + m.translucent.count, found);
+                else if (found.reach > 0) found_.push_back(found);
             }
         }
+        follow();
         // (what the game shows no more goes on as it went, slower and slower)
         for (Track& t : tracks_)
             if (!t.seen)
                 for (int k = 0; k < 3; k++) t.at[k] = t.was[k] + t.speed[k] * step_;
+        for (Track& t : tracks_) t.age = std::clamp(float(int64_t(number_) - t.began) / float(std::max(t.frames - 1, 1)), 0.0f, 1.0f);
         settle();
-        std::erase_if(tracks_, [&](const Track& t) { return !t.seen && (t.kind != Blast::Kind::Fire || seconds(t) > life(t) + 1.8f); });
+        std::erase_if(tracks_, [&](const Track& t) { return over(t) && (t.kind != Blast::Kind::Fire || seconds(t) > life(t) + 1.8f); });
     }
 
     void give(Frame& f) {
@@ -109,7 +120,7 @@ public:
         up_[0] = now_.axes[3], up_[1] = now_.axes[4], up_[2] = now_.axes[5];
         for (const Track& t : tracks_) {
             if (t.within) continue;
-            if (t.seen) picture(t);
+            if (!over(t)) picture(t);
             if (t.kind == Blast::Kind::Fire || t.kind == Blast::Kind::Hit) pieces(t);
         }
         for (const Ember& e : embers_) spark(e.at, e.was, e.way, e.size, 0.0f, 2.4f, tint(1, 0.8f, 0.45f), e.seed);
@@ -137,8 +148,9 @@ public:
     struct Track {
         Blast::Kind kind;
         bool flat = false, seen = true;
-        int pages = 1;
-        int64_t began = 0;         // the frame of its first page
+        int pages = 1, hold = 1, frames = 1;   // (`frames` in all)
+        int64_t began = 0;         // the frame of its first page: its own clock, whatever the game shows of it from then on
+        int64_t told = 0;          // the same, by the last of its pages seen
         float at[3], was[3];       // its middle in the world, now and in the frame before
         float speed[3] = {};       // ...and how far it goes in a frame
         float size = 0, size_before = 0;   // how far its fire reaches
@@ -147,7 +159,9 @@ public:
         uint32_t seed = 0;
         bool known = false;    // of a frame before: how it is drawn is settled
         bool within = false;   // part of another fire, which is drawn for both
-        bool smokes = true;    // it throws burning pieces and leaves smoke: one of those on top of one another does
+        bool after = false;    // one of a chain, on top of another a moment older: less of a flash, fewer pieces, less smoke
+        bool followed = false; // and another came on top of it before its smoke rose: that one leaves it
+        float order[3] = {};   // where the first of its chain is: they are drawn in the order they came, whatever way the eye goes
     };
     const std::vector<Track>& tracks() const { return tracks_; }
 
@@ -169,6 +183,10 @@ private:
         int page = 0, pages = 1;
         bool flat = false;
         float middle[3] = {}, was[3] = {}, reach = 0, fog = 0;
+        int hold = 1;
+        bool follows = false;
+        int64_t began = 0;
+        float at[3] = {}, size = 0;
     };
     struct Ember {
         float at[3], was[3], way[3], size;
@@ -179,8 +197,9 @@ private:
         Vertex corner[4];
     };
     // The parts r3d.frag's explosion() draws, in the texture word's low bits;
-    // Ours: smoke lit as a cloud in daylight, and all of it soft by its own size
-    enum Part : uint32_t { Fireball = 0, Spark = 1, Puff = 2, Shard = 3, Ours = 4 };
+    // Ours: smoke lit as a cloud in daylight, and all of it soft by its own
+    // size; Faint: a fireball with little of a flash
+    enum Part : uint32_t { Fireball = 0, Spark = 1, Puff = 2, Shard = 3, Ours = 4, Faint = 8 };
     static constexpr float QUAD = 1.4f;   // the fireball's square over its radius
 
     // A row of numbers of a blast's own, the same every time
@@ -224,7 +243,9 @@ private:
     }
 
     float seconds(const Track& t) const { return float(int64_t(number_) - t.began) / rule_.rate; }
-    float life(const Track& t) const { return float(t.pages) / rule_.rate; }
+    static constexpr float RISES = 0.2f;   // of its life: when its smoke first shows
+    float life(const Track& t) const { return float(t.frames) / rule_.rate; }
+    bool over(const Track& t) const { return int64_t(number_) - t.began >= t.frames; }
 
     static Blast page_of(const Frame& f, const BlastRule& rule, uint32_t vertex) {
         const uint32_t i = f.vertices[vertex].material;
@@ -245,7 +266,8 @@ private:
             if (b.kind == Blast::Kind::None || (out.kind != Blast::Kind::None && b.kind != out.kind)) continue;
             // (a ball of fire may have a page of another moment at its heart: the latest counts)
             if (!count) out.kind = b.kind, out.fog = f.materials[f.vertices[i].material].fog;
-            out.page = std::max<int>(out.page, b.page), out.pages = b.pages;
+            if (!count || b.page > out.page) out.page = b.page, out.follows = b.follows;
+            out.pages = b.pages, out.hold = std::max<int>(b.hold, 1);
             for (uint32_t k = i; k < i + 3; k++)
                 for (int j = 0; j < 3; j++) out.middle[j] += f.vertices[k].pos[j], out.was[j] += f.vertices[k].pos[j] - f.vertices[k].moved[j];
             count += 3;
@@ -259,12 +281,12 @@ private:
             out.reach = std::max(out.reach, size_of(d));
         }
         out.flat = count <= 8 * 3 || out.kind == Blast::Kind::Hit;
-        if (out.kind == Blast::Kind::Embers) specks(f, from, end, out);
         return true;
     }
 
     // Each speck of a model of them: its square's middle, flying from the model's
     void specks(const Frame& f, uint32_t from, uint32_t end, const Found& all) {
+        end = uint32_t(std::min<size_t>(end, f.vertices.size()));
         for (uint32_t i = from; i + 5 < end; i += 6) {
             if (page_of(f, rule_, i).kind != all.kind) continue;
             Ember e{};
@@ -293,61 +315,84 @@ private:
             }
     }
 
-    // A blast of this frame is one of the frame before, or a new one
-    void follow(const Found& a) {
-        if (a.kind == Blast::Kind::Embers || !(a.reach > 0)) return;
-        const int64_t began = int64_t(number_) - a.page;
-        float at[3];
-        now_.to_world(a.middle, at);
-        const float size = a.reach * (a.kind == Blast::Kind::Smoke ? 0.55f : a.kind == Blast::Kind::Hit ? 0.6f : a.flat ? 0.5f : 1.0f);
-        Track* same = nullptr;
-        float nearest = std::max(3 * rule_.metre, size);
-        for (Track& t : tracks_) {
-            if (t.kind != a.kind || t.pages != a.pages || std::abs(t.began - began) > 1) continue;
-            const float d[3] = {t.at[0] - at[0], t.at[1] - at[1], t.at[2] - at[2]};
-            const float apart = size_of(d);
-            if (t.seen) {   // (the same picture drawn over itself: once is enough)
-                if (apart < 0.05f * size && t.flat == a.flat) return;
-                continue;
+    // The blasts of this frame are those of the frame before, or new ones. A
+    // blast goes on by its own clock from the first time it is seen: a board
+    // leaves a page out for a frame, or drops a whole book to make room for
+    // another's, and a fire that is not there for a frame, or never ends, is a
+    // flicker in the middle of a chain of them
+    bool goes_on(const Track& t, const Found& a) const {
+        return t.kind == a.kind && t.pages == a.pages && std::abs(t.told - a.began) <= a.hold && away(t.at, a.at) < std::max(3 * rule_.metre, a.size);
+    }
+    void follow() {
+        // (the nearest first: two that began together are not taken for one another)
+        pairs_.clear();
+        for (uint32_t a = 0; a < found_.size(); a++)
+            for (uint32_t i = 0; i < tracks_.size(); i++) {
+                const Found& n = found_[a];
+                const Track& o = tracks_[i];
+                if (!goes_on(o, n)) continue;
+                const bool other = (int64_t(number_) - o.began) / o.hold != n.page;   // (not the page it should be at)
+                pairs_.push_back({away(o.at, n.at) + ((o.flat != n.flat) + 0.5f * other) * rule_.metre, a, i});
             }
-            if (apart < nearest) nearest = apart, same = &t;
+        std::sort(pairs_.begin(), pairs_.end(), [](const Pair& a, const Pair& b) { return std::tie(a.apart, a.found, a.track) < std::tie(b.apart, b.found, b.track); });
+        for (const Pair& p : pairs_) {
+            Found& a = found_[p.found];
+            if (a.kind == Blast::Kind::None || tracks_[p.track].seen) continue;
+            see(tracks_[p.track], a);
+            a.kind = Blast::Kind::None;
         }
-        if (!same) {
+        for (const Found& a : found_) {
+            if (a.kind == Blast::Kind::None || a.follows) continue;
+            // (the same picture drawn over itself: once is enough)
+            if (std::any_of(tracks_.begin(), tracks_.end(), [&](const Track& o) {
+                    return o.seen && o.kind == a.kind && o.pages == a.pages && o.flat == a.flat && std::abs(o.told - a.began) <= a.hold && away(o.at, a.at) < 0.05f * a.size;
+                }))
+                continue;
             Track t{};
-            t.kind = a.kind, t.flat = a.flat, t.pages = a.pages, t.began = began;
+            t.kind = a.kind, t.flat = a.flat, t.pages = a.pages, t.hold = a.hold, t.frames = a.pages * a.hold, t.began = a.began;
             // Where it was: as its triangles say (it is the first time it is seen)
             before_.to_world(a.was, t.was);
-            const float d[3] = {t.was[0] - at[0], t.was[1] - at[1], t.was[2] - at[2]};
             // (they do not, or by those of another picture: it stood still)
-            if (!memcmp(a.was, a.middle, sizeof(a.was)) || size_of(d) > 2 * rule_.metre) memcpy(t.was, at, sizeof(at));
-            t.seed = hash(uint32_t(began) * 7919u + uint32_t(tracks_.size()) * 104729u + uint32_t(a.kind));
-            t.size_before = size;
+            if (!memcmp(a.was, a.middle, sizeof(a.was)) || away(t.was, a.at) > 2 * rule_.metre) memcpy(t.was, a.at, sizeof(t.was));
+            t.seed = hash(uint32_t(a.began) * 7919u + uint32_t(tracks_.size()) * 104729u + uint32_t(a.kind));
+            t.size_before = a.size;
+            see(t, a);
             tracks_.push_back(t);
-            same = &tracks_.back();
         }
-        Track& t = *same;
+    }
+    static float away(const float* a, const float* b) {
+        const float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+        return size_of(d);
+    }
+    void see(Track& t, const Found& a) const {
         for (int k = 0; k < 3; k++) {
-            t.speed[k] = step_ > 0 ? (at[k] - t.was[k]) / step_ : 0;
-            t.at[k] = at[k];
+            t.speed[k] = step_ > 0 ? (a.at[k] - t.was[k]) / step_ : 0;
+            t.at[k] = a.at[k];
         }
-        t.size = size, t.seen = true, t.fog = a.fog;
-        t.age = a.pages > 1 ? float(a.page) / float(a.pages - 1) : 0;
+        t.size = a.size, t.seen = true, t.fog = a.fog, t.told = a.began;
+        if (std::abs(a.began - t.began) > 3 + t.hold) t.began = a.began;   // (the game held it, or hurried it on)
     }
 
     // A game draws one fire with several pictures: a ball and a flat one of the
     // same moment in the same place are one here, and so are those of several
-    // things that blow up at once. Of the fires of a chain on top of one
-    // another only the first throws burning pieces and leaves its smoke there
+    // things that blow up at once. A fire on top of one that burns already is
+    // the next of a chain
     void settle() {
         for (Track& t : tracks_) {
             if (t.kind != Blast::Kind::Fire || t.known) continue;
             t.known = true;
-            for (const Track& o : tracks_) {
+            memcpy(t.order, t.at, sizeof(t.order));
+            for (Track& o : tracks_) {
                 if (&o == &t) break;   // (those known before it, and so older or as old)
-                if (o.kind != t.kind || o.within) continue;
-                const float d[3] = {t.at[0] - o.at[0], t.at[1] - o.at[1], t.at[2] - o.at[2]}, apart = size_of(d);
+                if (o.kind != t.kind || o.within || over(o)) continue;
+                const float apart = away(t.at, o.at);
                 if (std::abs(o.began - t.began) <= 4 && apart < (o.flat != t.flat ? 0.6f : 0.3f) * std::max(o.size, t.size)) t.within = true;
-                if (o.smokes && apart < 1.3f * std::max(o.size, t.size)) t.smokes = false;
+                if (t.within) break;
+                if (apart > 1.3f * std::max(o.size, t.size)) continue;
+                if (seconds(o) < RISES * life(o)) o.followed = true;
+                // (a chain that runs along a road is many, one behind another)
+                if (!t.after && away(t.at, o.order) < 2.5f * std::max(o.size, t.size)) memcpy(t.order, o.order, sizeof(t.order));
+                t.after = true;
             }
         }
     }
@@ -436,7 +481,11 @@ private:
             facing(at, was, left * QUAD, QUAD, material(Fireball, t.seed, left, t.fog), 0.12f + t.age * 0.4f, tint(1, 0.86f, 0.6f, std::min(1.0f, (1 - t.age) * 4)));
             return;
         }
-        facing(at, was, half * QUAD, QUAD, material(Fireball, t.seed, half, t.fog), t.age, tint(1, 1 - 0.12f * warm, 1 - 0.3f * warm));
+        const size_t made = quads_.size();
+        facing(at, was, half * QUAD, QUAD, material(Fireball | (t.after ? Faint : 0u), t.seed, half, t.fog), t.age, tint(1, 1 - 0.12f * warm, 1 - 0.3f * warm));
+        float first[3];
+        now_.to_view(t.order, first);
+        if (quads_.size() > made) quads_.back().depth = -first[2] - rule_.metre;
     }
 
     // Where a piece thrown from a blast is `s` seconds after: out along `way`
@@ -472,7 +521,7 @@ private:
         }
         if (hit) return;
         // Burning pieces that fall, trailing smoke
-        for (int i = 0, n = t.smokes ? 5 : 0; i < n; i++) {
+        for (int i = 0, n = t.after ? 1 : 5; i < n; i++) {
             row.way(way);
             way[1] = std::fabs(way[1]) * 0.8f + 0.2f;
             const float v = row.r(1.2f, 2.8f), lives = row.r(0.8f, 1.5f), hue = row.f();
@@ -513,9 +562,9 @@ private:
             put(at, was, along, a, normal, -1, 1, 1, material(Shard, seed, std::max(0.0f, 1 - s / 0.8f), t.fog), s / lives, tint(grey, grey * 1.01f, grey * 1.05f));
         }
         // Smoke that rises from where the fire was and stays a moment
-        for (int i = 0, n = t.smokes ? 5 : 0; i < n; i++) {
+        for (int i = 0, n = (t.after ? 3 : 5) - (t.followed ? 3 : 0); i < n; i++) {
             row.way(way);
-            const float late = life(t) * row.r(0.2f, 0.45f), lives = row.r(1.0f, 1.7f), aside = row.r(0.2f, 0.9f), size = row.r(0.55f, 0.9f), grey = row.r(0.28f, 0.46f), rise = row.r(0.8f, 1.8f) * metre;
+            const float late = life(t) * row.r(RISES, 0.45f), lives = row.r(1.0f, 1.7f), aside = row.r(0.2f, 0.9f), size = row.r(0.55f, 0.9f), grey = row.r(0.28f, 0.46f), rise = row.r(0.8f, 1.8f) * metre;
             const uint32_t seed = row.s;
             const float age = (s - late) / lives;
             if (age <= 0 || age >= 1) continue;
@@ -533,35 +582,48 @@ private:
         }
     }
 
-    // The light of the largest young fires on what is near them (Frame::glows)
-    void light(Frame& f) const {
-        struct Lamp { float how; const Track* t; };
-        std::vector<Lamp> lamps;
+    // The light of the young fires on what is near them (Frame::glows). Those
+    // near one another are one light, which each comes into and leaves little by
+    // little: a light for each came and went with every fire of a chain
+    void light(Frame& f) {
+        lamps_.clear();
         for (const Track& t : tracks_) {
-            if (!t.seen || t.within || t.kind != Blast::Kind::Fire || t.age > 0.55f) continue;
-            float at[3];
-            now_.to_view(t.at, at);
-            const float burns = 1 - t.age / 0.55f;
-            lamps.push_back({burns * t.size / std::max(size_of(at), 1.0f), &t});
+            if (t.within || t.kind != Blast::Kind::Fire || t.age > 0.55f) continue;
+            const float burns = std::min(1.0f, float(int64_t(number_) - t.began + 1) / 5) * (1 - t.age / 0.55f);
+            if (burns <= 0) continue;
+            auto l = std::find_if(lamps_.begin(), lamps_.end(), [&](const Lamp& o) { return away(o.first, t.at) < std::max(4.5f * rule_.metre, 1.5f * t.size); });
+            if (l == lamps_.end()) l = lamps_.insert(l, Lamp{}), memcpy(l->first, t.at, sizeof(l->first));
+            for (int k = 0; k < 3; k++) l->at[k] += t.at[k] * burns;
+            l->sum += burns, l->squares += burns * burns, l->size += t.size * burns, l->dark *= 1 - 0.85f * burns;
         }
-        std::sort(lamps.begin(), lamps.end(), [](const Lamp& a, const Lamp& b) { return a.how > b.how; });
-        for (const Lamp& l : lamps) {
-            if (f.glows.size() >= Frame::MAX_GLOWS) break;
+        for (Lamp& l : lamps_) {
+            for (float& x : l.at) x /= l.sum;
+            float at[3];
+            now_.to_view(l.at, at);
+            l.size /= l.sum, l.how = (1 - l.dark) * l.size / std::max(size_of(at), rule_.metre);
+        }
+        std::sort(lamps_.begin(), lamps_.end(), [](const Lamp& a, const Lamp& b) { return a.how > b.how; });
+        const size_t room = Frame::MAX_GLOWS - std::min(f.glows.size(), Frame::MAX_GLOWS);
+        const float least = lamps_.size() > room ? lamps_[room].how : 0;   // (the first with no room for it: those near it are faint)
+        for (size_t i = 0; i < std::min(room, lamps_.size()); i++) {
+            const Lamp& l = lamps_[i];
             Frame::Glow& g = f.glows.emplace_back();
-            now_.to_view(l.t->at, g.a);
+            now_.to_view(l.at, g.a);
             memcpy(g.b, g.a, sizeof(g.b));
-            const float burns = 1 - l.t->age / 0.55f;
+            const float burns = l.squares / l.sum;
             g.color[0] = 1, g.color[1] = 0.42f + 0.3f * burns, g.color[2] = 0.12f + 0.3f * burns * burns;
-            g.radius = std::max(l.t->size, 0.5f * rule_.metre) * 1.6f;
-            // (fires on top of one another light as one that is a little larger)
-            float others = 0;
-            for (const Lamp& o : lamps) {
-                const float d[3] = {o.t->at[0] - l.t->at[0], o.t->at[1] - l.t->at[1], o.t->at[2] - l.t->at[2]};
-                others += 1 / (1 + size_of(d) / g.radius);
-            }
-            g.strength = 1.1f * burns / std::pow(others, 0.8f);
+            g.radius = std::max(l.size, 0.5f * rule_.metre) * 1.6f;
+            g.strength = 1.3f * (1 - l.dark) * std::clamp((l.how - least) / (0.3f * l.how), 0.0f, 1.0f);
         }
     }
+    struct Lamp {
+        float first[3] = {}, at[3] = {};
+        float sum = 0, squares = 0, size = 0, dark = 1, how = 0;
+    };
+    struct Pair {
+        float apart;
+        uint32_t found, track;
+    };
 
     BlastRule rule_;
     bool on_ = false, known_ = false;
@@ -571,6 +633,9 @@ private:
     float up_[3] = {0, 1, 0};
     Camera now_{}, before_{};
     std::vector<Track> tracks_;
+    std::vector<Found> found_;
+    std::vector<Pair> pairs_;
+    std::vector<Lamp> lamps_;
     std::vector<Ember> embers_;
     std::vector<Quad> quads_;
     std::vector<uint32_t> order_;

@@ -66,6 +66,11 @@ std::span<const Command> commands();
 const Command* find(unsigned vk, bool ctrl, bool shift, bool playing, bool player = false, bool debug = false);
 bool kept_by_player(const Command& c, bool debug);
 
+// Only the way the picture is looked at (the HUD, the shading, the camera),
+// nothing of the models: these work while the geometry is inspected (F8) too.
+// The camera's are the editor's, not a game's own program's
+bool looks_only(Cmd cmd, bool player);
+
 // A command's keys as shown ("" when it has none)
 const char* keys(Cmd cmd);
 

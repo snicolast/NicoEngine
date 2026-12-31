@@ -1408,5 +1408,6 @@ void main() {
         vec3 as_sky = c.rgb * smoothstep(0.55, 1.0, peak) * near_sun * hidden * atm.tone.y;
         glow = mix(glow, as_sky, fog);
     }
+    if ((flags & MARK) != 0u) glow = vec3(0.0);   // (a tool's mark is no light)
     out_glow = vec4(glow, c.a);
 }

@@ -271,6 +271,7 @@ private:
     const nico::Model* selected() const;
     nico::Lighting lighting() const { return {extras_.sun > 0, extras_.shadows}; }   // what the frames are made for
     void focus();
+    bool inspected_at(nico::Bounds& at, bool* last = nullptr) const;
     void next_viewport();
     void export_textures();
     void load_mod();
@@ -519,9 +520,11 @@ private:
         const float* up() const override { return v.up_; }
         nico::Options options() const override { return v.opt_; }
         const nico::Bounds* target() const override {
+            if (v.inspect_.active) return v.inspected_at(inspected) ? &inspected : nullptr;
             const nico::Model* m = v.selected();
             return m && v.in_world(*m) ? &v.bounds_ : nullptr;
         }
+        mutable nico::Bounds inspected;
         void say(const std::string& what) override { v.say(what); }
     };
     CameraHost camera_host_{*this};

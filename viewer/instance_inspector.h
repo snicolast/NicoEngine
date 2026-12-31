@@ -22,6 +22,7 @@ struct InstanceInspector {
     int tab = 0;
     bool reveal = false;
     float yaw = -0.55f, pitch = 0.32f;
+    nico::Options looks;   // how the picture was looked at when it opened: given back when it closes
 
     // CameraControl takes a target in the original frame's coordinates.
     // The view axes can be quantised or reflected. Solve A*x = centre-eye

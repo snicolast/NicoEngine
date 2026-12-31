@@ -1659,6 +1659,11 @@ void Viewer::select(const nico::Pick& pick) {
 
 // The camera in front of the selected model, turned as it is
 void Viewer::focus() {
+    if (inspect_.active) {
+        nico::Bounds at{};
+        if (inspected_at(at)) camera_.go_to(at), scene_dirty_ = true;
+        return;
+    }
     const nico::Model* m = selected();
     if (!m) return say("Click a model first", true);
     if (!in_world(*m)) return say("That model is not part of the world: the camera cannot go to it", true);
@@ -1705,9 +1710,12 @@ bool Viewer::key(WPARAM vk, bool repeat) {
     }
     if (inspect_.active) {
         if (!repeat && vk == VK_ESCAPE) toggle_inspection();
-        else if (!repeat && !session_.playing()) {
-            if (vk == 'H') inspect_.mute(), scene_dirty_ = true;
-            if (vk == 'R') inspect_.reset_hidden(), scene_dirty_ = true;
+        else if (!session_.playing()) {
+            // (the editor's own keys: Del hides, and H is the HUD)
+            const viewer::Command* look = viewer::find(unsigned(vk), GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0, false);
+            if (look && viewer::looks_only(look->cmd, viewer::PROGRAM.player) && (!repeat || (look->flags & viewer::Repeats))) run(look->cmd);
+            else if (!repeat && vk == VK_DELETE) inspect_.mute(), scene_dirty_ = true;
+            else if (!repeat && vk == 'R') inspect_.reset_hidden(), scene_dirty_ = true;
         }
         return vk != VK_F11;
     }

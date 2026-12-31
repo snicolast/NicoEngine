@@ -90,6 +90,15 @@ const Command* find(unsigned vk, bool ctrl, bool shift, bool playing, bool playe
     return best;
 }
 
+bool looks_only(Cmd cmd, bool player) {
+    switch (cmd) {
+    case Cmd::ShadeNormal: case Cmd::ShadeFlat: case Cmd::ShadeWire: case Cmd::ShadeNext:
+    case Cmd::Culled: case Cmd::Hud: case Cmd::Backdrop: case Cmd::Shot: return true;
+    case Cmd::Wider: case Cmd::Narrower: case Cmd::GameCamera: case Cmd::Focus: return !player;
+    default: return false;
+    }
+}
+
 const char* keys(Cmd cmd) {
     for (const Command& c : COMMANDS)
         if (c.cmd == cmd) return c.keys;

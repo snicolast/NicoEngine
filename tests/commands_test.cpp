@@ -136,6 +136,24 @@ static void test_player() {
         if (c.flags & viewer::Player) CHECK(c.flags & viewer::Game);
 }
 
+// What F8 leaves of the keys: how the picture is looked at, never an edit;
+// and its own two, Del (hide) and R (restore), are not looks
+static void test_looks() {
+    for (const auto& [vk, cmd] : {std::pair(unsigned('H'), Cmd::Hud), std::pair(unsigned('K'), Cmd::Backdrop), std::pair(unsigned('B'), Cmd::Culled),
+                                  std::pair(unsigned('1'), Cmd::ShadeNormal), std::pair(unsigned(VK_F6), Cmd::ShadeNext)}) {
+        const viewer::Command* c = viewer::find(vk, false, false, false);
+        CHECK(c && c->cmd == cmd && viewer::looks_only(cmd, false) && viewer::looks_only(cmd, true));
+    }
+    const viewer::Command* f = viewer::find('F', false, false, false);
+    CHECK(f && f->cmd == Cmd::Focus && viewer::looks_only(f->cmd, false) && !viewer::looks_only(f->cmd, true));
+    for (const unsigned vk : {unsigned(VK_DELETE), unsigned('R')}) {
+        const viewer::Command* c = viewer::find(vk, false, false, false);
+        CHECK(!c || !viewer::looks_only(c->cmd, false));
+    }
+    for (const viewer::Command& c : viewer::commands())
+        if (std::strcmp(c.group, "Models") == 0) CHECK(!viewer::looks_only(c.cmd, false) || c.cmd == Cmd::Focus);
+}
+
 static void test_keys() {
     CHECK(std::strcmp(viewer::keys(Cmd::Undo), "Ctrl+Z") == 0);
     CHECK(std::strcmp(viewer::keys(Cmd::Whole), "L") == 0);
@@ -146,6 +164,7 @@ int main() {
     test_table();
     test_find();
     test_player();
+    test_looks();
     test_keys();
     if (g_failed) {
         std::printf("%d checks failed\n", g_failed);

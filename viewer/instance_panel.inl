@@ -44,9 +44,31 @@ static void draw_mesh_preview(const nico::Scenery::Object& object, float& yaw, f
     });
 }
 
+// Where what F8 has selected is, in the frame as the game made it. `last`:
+// the game does not draw it now, and that is where it was seen last. false:
+// nothing the camera can go to (nor with a Mod on, which may have moved it)
+bool Viewer::inspected_at(nico::Bounds& at, bool* last) const {
+    if (viewer::PROGRAM.player || (edits_.on() && !edits_.mod().empty())) return false;
+    if (last) *last = false;
+    if (inspect_.index >= 0 && size_t(inspect_.index) < base_.models.size()) {
+        const auto& m = base_.models[size_t(inspect_.index)];
+        at = nico::bounds_of(base_, m);
+        return in_world(m) && at.vertices;
+    }
+    const auto* ids = base_.instances.get();
+    const auto view = scenery_.world_view();
+    if (!inspect_.current(base_) || ids->world != scenery_.world() || view >= base_.views.size()) return false;
+    const auto* object = scenery_.find(inspect_.id);
+    if (last) *last = true;
+    return object && inspect_.last_site(*object, base_.views[view], at);
+}
+
 void Viewer::toggle_inspection() {
     if (inspect_.active) {
         const bool resume = inspect_.resume;
+        // (how the picture was looked at before it: a game's own program has no other key for it)
+        const nico::Options& was = inspect_.looks;
+        opt_.mode = was.mode, opt_.culled = was.culled, opt_.overlays = was.overlays, opt_.behind = was.behind;
         inspect_ = {};
         if (viewer::PROGRAM.player) scenery_.clear();
         renderer_.mute_instances({});
@@ -55,6 +77,7 @@ void Viewer::toggle_inspection() {
     } else {
         inspect_.resume = session_.playing();
         inspect_.active = true;
+        inspect_.looks = opt_;
         hold_game();
         pace_.stop();
         if (viewer::PROGRAM.player) scenery_.update(base_, look_.metre);
@@ -111,6 +134,11 @@ void Viewer::draw_instances() {
             follow = ImGui::Button("Follow  Shift+F8");
             ImGui::SameLine();
             if (ImGui::Button("Close  F8")) open = false;
+        }
+        if (!live) {
+            if (ImGui::Checkbox("HUD  H", &opt_.overlays)) scene_dirty_ = true;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("2D backdrop  K", &opt_.behind)) scene_dirty_ = true;
         }
         ImGui::Separator();
         const auto* e = state.current(base_);
@@ -172,25 +200,19 @@ void Viewer::draw_instances() {
                     ImGui::TextDisabled("History   %zu cached   %zu eligible", d.cached, d.submitted);
             } else ImGui::TextDisabled("Sun history   %s", mode() == Mode::Off ? "Off" : "No record");
             if (!live) {
-                if (ImGui::Button(state.muted() ? "Show  H" : "Hide  H")) state.mute(), scene_dirty_ = true;
+                if (ImGui::Button(state.muted() ? "Show  Del" : "Hide  Del")) state.mute(), scene_dirty_ = true;
                 ImGui::SameLine();
                 if (ImGui::Checkbox("Highlight", &state.highlight)) scene_dirty_ = true;
                 ImGui::SameLine();
                 if (ImGui::Button("Clear")) state.clear_selection(), scene_dirty_ = true;
                 if (e && uncertain(*e)) ImGui::TextWrapped("An untracked copy may occupy this site. Last observation only.");
+                nico::Bounds target{};
+                bool last = false;
+                if (inspected_at(target, &last)) {
+                    if (ImGui::Button(last ? "Go to last site  F" : "Go to object  F")) focus();
+                    if (last) ImGui::TextWrapped("Last known position. No current draw.");
+                }
                 if (object && state.id) {
-                    if (!viewer::PROGRAM.player && (!edits_.on() || edits_.mod().empty())) {
-                        nico::Bounds target{};
-                        const auto view = scenery_.world_view();
-                        const bool here = m && object->in_scene();
-                        const bool can_go = here || (view < base_.views.size() &&
-                            state.last_site(*object, base_.views[view], target));
-                        if (can_go && ImGui::Button(here ? "Go to object" : "Go to last site")) {
-                            if (here) target = nico::bounds_of(base_, *m);
-                            if (!here || target.vertices) camera_.go_to(target), scene_dirty_ = true;
-                        }
-                        if (!here && can_go) ImGui::TextWrapped("Last known position. No current draw.");
-                    }
                     if (ImGui::TreeNodeEx("##mesh", ImGuiTreeNodeFlags_DefaultOpen, "Mesh   %u unique tris",
                                           object->mesh->triangles)) {
                         draw_mesh_preview(*object, state.yaw, state.pitch, ImGui::GetColorU32(accent));

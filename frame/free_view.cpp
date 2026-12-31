@@ -170,7 +170,8 @@ public:
     // The selected model's: its own texture under a colour nothing dims
     uint32_t tinted(uint32_t m) {
         return of(tinted_, m, [](Material x) {
-            x.flags = (x.flags | Material::SelfLit | Material::Mark) & ~uint32_t(Material::OwnShade);
+            // (nor makes brighter: 16 times the tint came out white)
+            x.flags = (x.flags | Material::SelfLit | Material::Mark) & ~uint32_t(Material::OwnShade | Material::Bright);
             return x;
         });
     }

@@ -422,6 +422,13 @@ struct Frame {
     // for a picture wider than the game's. Shared, not copied, by the frames
     // made from this one. Either may be missing
     std::shared_ptr<const Picture> behind, over;
+    // What `over` is made of, where a frame's `bands` are of the upper of its
+    // two planes alone (a HUD) and the lower one shows too (the static over a
+    // player's half of the screen as they are hit): each plane by itself, as
+    // large as `over`, which is the upper one over the lower. The bands' ends
+    // then go out over a lower plane that stays whole, and goes on to the
+    // sides. Both or neither; whoever draws no bands needs only `over`
+    std::shared_ptr<const Picture> over_upper, over_lower;
     std::shared_ptr<const Skies> skies;     // what of `behind` is a sky drawn anew; nullptr: nothing
     // Motion Smooth: the scrolling backdrop, the span of the 3D step in
     // vblanks and the pixels per radian of camera turn (0: unknown).

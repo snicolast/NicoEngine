@@ -243,9 +243,13 @@ void Renderer::submit_scene(const Frame& frame) {
         }
     // (a new frame of the game: the skies' step since the one before is
     // worked out again, if only to be none)
-    if (!layers_sent_ || frame.behind != behind_ || frame.over != over_ || cells_ != text_cells_ || new_skies ||
+    // (the two planes of the picture over the views, where a HUD's ends go out from over one that stays)
+    const bool planes = !frame.bands.empty() && frame.over_upper && frame.over_lower;
+    const std::shared_ptr<const Picture>& over = planes ? frame.over_upper : frame.over;
+    const std::shared_ptr<const Picture> lower = planes ? frame.over_lower : nullptr;
+    if (!layers_sent_ || frame.behind != behind_ || over != over_ || lower != over_lower_ || cells_ != text_cells_ || new_skies ||
         frame.number != layers_number_) {
-        behind_ = frame.behind, over_ = frame.over;
+        behind_ = frame.behind, over_ = over, over_lower_ = lower;
         layers_number_ = frame.number;
         if (new_skies) {
             skies_ = frame.skies;
@@ -257,6 +261,8 @@ void Renderer::submit_scene(const Frame& frame) {
         r3d_.set_text_cells(text_cells_.data());
         r3d_.set_sky_coords(sky_coords_.data());
         r3d_.set_layers(back_.data(), front_.data());
+        if (lower) fit_over(lower.get(), front_low_);
+        r3d_.set_front_low(lower ? front_low_.data() : nullptr);
         layers_sent_ = true;
     }
 }

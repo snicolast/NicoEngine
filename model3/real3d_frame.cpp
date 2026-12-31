@@ -458,6 +458,8 @@ void bands_of(const S& scene, const nico::Picture* over, nico::Frame& out, long)
 void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& out) {
     out.behind = layers.behind;
     out.over = layers.over;
+    out.over_upper = layers.upper;
+    out.over_lower = layers.lower;
     out.letters = layers.letters;
     out.placed = layers.placed;
     out.fade = layers.fade;
@@ -484,6 +486,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.skies = nullptr;
         out.behind_scroll = nullptr;
         out.over = nullptr;
+        out.over_upper = out.over_lower = nullptr;
         out.fade = 0;
         out.dark_far = 0;
         out.in_space = false;
@@ -492,5 +495,7 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
         out.open_sky = nico::Frame::OpenSky{};
         return;
     }
-    bands_of(*scene, layers.whole ? layers.whole.get() : layers.over.get(), out, 0);
+    bands_of(*scene, layers.whole ? layers.whole.get() : layers.upper ? layers.upper.get() : layers.over.get(), out, 0);
+    // (nothing goes out: nothing to keep apart)
+    if (out.bands.empty()) out.over_upper = out.over_lower = nullptr;
 }

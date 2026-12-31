@@ -126,6 +126,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_image(texture_ram_, 2048, 2048, VK_FORMAT_R16_UINT, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
     if (!create_image(back_, BACK_W, SCREEN_H, VK_FORMAT_B8G8R8A8_UNORM, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
     if (!create_image(front_, SCREEN_W, SCREEN_H, VK_FORMAT_B8G8R8A8_UNORM, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
+    if (!create_image(front_low_, SCREEN_W, SCREEN_H, VK_FORMAT_B8G8R8A8_UNORM, sampled, VK_IMAGE_ASPECT_COLOR_BIT)) return false;
     if (!create_buffer(texture_staging_.now(), 2048 * 2048 * 2, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return false;
     if (!create_image(text_cells_, TEXT_ROW_TEXELS, TEXT_ROWS, VK_FORMAT_B8G8R8A8_UNORM,
                       sampled, VK_IMAGE_ASPECT_COLOR_BIT))
@@ -133,7 +134,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     if (!create_image(sky_coords_, SKY_COORDS_W, SKY_COORDS_H, VK_FORMAT_B8G8R8A8_UNORM, sampled,
                       VK_IMAGE_ASPECT_COLOR_BIT))
         return false;
-    if (!create_buffer(layer_staging_.now(), (BACK_W + SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
+    if (!create_buffer(layer_staging_.now(), (BACK_W + 2 * SCREEN_W) * SCREEN_H * 4 + TEXT_CELLS_BYTES + SKY_COORDS_BYTES,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
         return false;
     // A new panorama needs a full draw even when the clouds are fixed.
@@ -191,7 +192,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
         transition(cmd, exposure_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkClearColorValue zero{};
         VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        for (Image* img : {&texture_ram_, &back_, &front_, &text_cells_, &sky_coords_, &sky_fields_, &blank_color_}) {
+        for (Image* img : {&texture_ram_, &back_, &front_, &front_low_, &text_cells_, &sky_coords_, &sky_fields_, &blank_color_}) {
             transition(cmd, *img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdClearColorImage(cmd, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
             transition(cmd, *img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -286,9 +287,9 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     // 5: high-resolution text atlas (only bound when there is one), 6: text cells,
     // 7: alpha of the 3D image (in red), 9: backdrop replacement coordinates,
     // 8: the players' own sight pictures (only bound when there is one),
-    // 10: the drawn skies' clouds (sky_fields_)
+    // 10: the drawn skies' clouds (sky_fields_), 11: what is under the front layer (front_low_)
     // (the bloom, exposure, diffusion, tight bloom and light shafts: set 1, compose_fx_layout_)
-    VkDescriptorSetLayoutBinding cb[11];
+    VkDescriptorSetLayoutBinding cb[12];
     for (uint32_t i = 0; i < 3; i++)
         cb[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PICTURE_SLOTS, VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -299,11 +300,12 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     cb[8] = {9, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[9] = {8, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2, VK_SHADER_STAGE_FRAGMENT_BIT};
     cb[10] = {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
-    VkDescriptorBindingFlags cflags[11] = {0, 0, 0, pending, 0, pending, 0, 0, 0, pending, 0};
-    bfi.bindingCount = 11;
+    cb[11] = {11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
+    VkDescriptorBindingFlags cflags[12] = {0, 0, 0, pending, 0, pending, 0, 0, 0, pending, 0, 0};
+    bfi.bindingCount = 12;
     bfi.pBindingFlags = cflags;
     li.pNext = &bfi;
-    li.bindingCount = 11;
+    li.bindingCount = 12;
     li.pBindings = cb;
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &compose_set_layout_);
     li.pNext = nullptr;
@@ -331,7 +333,7 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     vkCreateDescriptorSetLayout(dev_, &li, nullptr, &alpha_set_layout_);
 
     VkDescriptorPoolSize ps[4] = {
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 85 + texture_slots_ + PICTURE_SLOTS},   // (the occlusion's five sets: 5 each)
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 86 + texture_slots_ + PICTURE_SLOTS},   // (the occlusion's five sets: 5 each)
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
@@ -442,6 +444,10 @@ bool R3DRenderer::init(VkPresenter& vk, float supersample, int msaa, int aniso, 
     VkDescriptorImageInfo fields{sky_sampler_, sky_fields_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     w.dstBinding = 10;
     w.pImageInfo = &fields;
+    vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
+    VkDescriptorImageInfo low{nearest_, front_low_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    w.dstBinding = 11;
+    w.pImageInfo = &low;
     vkUpdateDescriptorSets(dev_, 1, &w, 0, nullptr);
 
     VkPushConstantRange pr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(ViewportPush)};

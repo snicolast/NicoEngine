@@ -129,7 +129,8 @@ private:
     std::shared_ptr<const Texels> texels_;
     bool layers_sent_ = false;
     uint64_t layers_number_ = 0;   // the frame (Frame::number) the 2D layers were last sent for
-    std::vector<uint32_t> back_, front_, text_cells_, sky_coords_, cells_;
+    std::shared_ptr<const Picture> over_lower_;   // the one under front_ on the card; nullptr: none (Frame::over_lower)
+    std::vector<uint32_t> back_, front_, front_low_, text_cells_, sky_coords_, cells_;
     // The pictures a frame can place, by their number, and where the
     // graphics card has them
     std::unordered_map<uint32_t, Image> screen_;

@@ -44,7 +44,9 @@
  * world and the sun's shadows of a game that painted its own (NicoLook:
  * metre, painted_shadow, shadow_daylight, sun_held). Version 22 adds optional mesh data to a frame.
  * Version 23 adds tracked scenery instances, version 24 the way back to the
- * main menu from a game half way (NicoGame::go_home). A game says the version it
+ * main menu from a game half way (NicoGame::go_home), version 25 the two
+ * planes of the picture over the views (NicoFrameView::over_upper,
+ * over_lower). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -58,7 +60,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 24
+#define NICO_GAME_API_VERSION 25
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -639,6 +641,13 @@ typedef struct NicoFrameView {
     float open_sky_colours[9];
     NicoMeshView mesh;  /* From version 22. Zero serial if absent. */
     NicoInstanceView instances; /* From version 23. Zero world if absent. */
+    /* From version 25 (NULL in a frame of an older game): the two planes
+     * `over` is made of, the upper over the lower, both or neither. For a
+     * frame whose bands are the upper plane's alone (a HUD) while the lower
+     * one shows something that is not to part with them: it stays whole and
+     * goes on to the sides of a wide picture */
+    const NicoPicture* over_upper;
+    const NicoPicture* over_lower;
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

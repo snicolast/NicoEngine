@@ -1,5 +1,6 @@
 #include "screen_pack.h"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -14,6 +15,12 @@
 #include "game_scene.h"
 #include "image_io.h"
 #include "tilegen.h"
+
+// (a name for a game whose game_scene.h does not give it)
+namespace game {
+struct ScreenNoHook {};
+bool split_planes(ScreenNoHook);
+}   // namespace game
 
 namespace {
 
@@ -35,6 +42,33 @@ uint32_t picture_id(const RgbaImage& image) {
     for (uint8_t byte : image.rgba) hash = fnv1a_mix(hash, byte);   // (as fnv1a_bytes, which not every game's fnv1a.h has)
     std::lock_guard<std::mutex> lock(mutex);
     return ids.try_emplace(hash, uint32_t(ids.size()) + 1).first->second;
+}
+
+// Whether the game wants the two planes of the picture over the views apart
+// (its game_scene.h: split_planes); one that does not say never does
+template <class P>
+auto split_wanted(const P& over, int) -> decltype(bool(game::split_planes(over))) {
+    return game::split_planes(over);
+}
+template <class P>
+bool split_wanted(const P&, long) {
+    return false;
+}
+// ... for a tile generator that tells them apart (tilegen.h: front_top)
+template <class O>
+auto ask_planes(O& out, uint32_t* top, uint32_t* under, int) -> decltype(void(out.front_top), true) {
+    out.front_top = top, out.front_under = under;
+    return true;
+}
+template <class O>
+bool ask_planes(O&, uint32_t*, uint32_t*, long) {
+    return false;
+}
+std::shared_ptr<const nico::Picture> plane(const std::vector<uint32_t>& pixels) {
+    auto p = std::make_shared<nico::Picture>();
+    p->w = SCREEN_W, p->h = SCREEN_H;
+    p->pixels = pixels;
+    return p;
 }
 
 }   // namespace
@@ -107,6 +141,14 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
     const bool drawn = anew || files;
     if (drawn) sky_coords_.assign(size_t(TileGen::SKY_COORDS_W) * TileGen::SKY_COORDS_H, 0u);
     game::setup_skies(sky, anew);
+    TileGen::Output layers{.back = behind->pixels.data(), .front = over->pixels.data()};
+    bool split = split_wanted(*over, 0);
+    if (split) {
+        front_top_.resize(over->pixels.size()), front_under_.resize(over->pixels.size());
+        split = ask_planes(layers, front_top_.data(), front_under_.data(), 0);
+    }
+    layers.sky_coords = drawn ? sky_coords_.data() : nullptr;
+    layers.back_rows = scroll->rows.data();
 #if NICO_GAME_PACKS
     const bool text = sharp && has_text_, front = sharp && !front_.empty(), back = sharp && !back_.empty();
     const size_t screen = size_t(SCREEN_W) * SCREEN_H;
@@ -114,27 +156,13 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
     if (front) front_raw_.resize(screen), front_raw_top_.resize(screen), front_under_.resize(screen);
     if (back) back_raw_.resize(screen), back_raw_top_.resize(screen), back_under_.resize(screen);
     // (as the game's own program composes them: its app.cpp, compose_2d)
-    TileGen::compose(vram,
-                     {.back = behind->pixels.data(),
-                      .front = over->pixels.data(),
-                      .front_raw = front ? front_raw_.data() : nullptr,
-                      .front_raw_top = front ? front_raw_top_.data() : nullptr,
-                      .front_under = front ? front_under_.data() : nullptr,
-                      .back_raw = back ? back_raw_.data() : nullptr,
-                      .back_raw_top = back ? back_raw_top_.data() : nullptr,
-                      .back_under = back ? back_under_.data() : nullptr,
-                      .text_cells = cells_.data(),
-                      .sky_coords = drawn ? sky_coords_.data() : nullptr,
-                      .back_rows = scroll->rows.data()},
-                     text ? &text_ : nullptr, drawn ? &sky : nullptr);
+    if (front) layers.front_raw = front_raw_.data(), layers.front_raw_top = front_raw_top_.data(), layers.front_under = front_under_.data();
+    if (back) layers.back_raw = back_raw_.data(), layers.back_raw_top = back_raw_top_.data(), layers.back_under = back_under_.data();
+    layers.text_cells = cells_.data();
+    TileGen::compose(vram, layers, text ? &text_ : nullptr, drawn ? &sky : nullptr);
 #else
     (void)sharp;
-    TileGen::compose(vram,
-                     {.back = behind->pixels.data(),
-                      .front = over->pixels.data(),
-                      .sky_coords = drawn ? sky_coords_.data() : nullptr,
-                      .back_rows = scroll->rows.data()},
-                     drawn ? &sky : nullptr);
+    TileGen::compose(vram, layers, drawn ? &sky : nullptr);
 #endif
     // The skies it drew anew and the pack's pictures it put in the place of
     // a backdrop: where, and the picture of each (which the finder hands
@@ -155,11 +183,14 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
         out.skies = coords_to_skies(sky_coords_.data(), sky_ids);
     }
     out.whole = nullptr;
+    // (the lower plane is empty nearly always: then `over` is the upper one)
+    split = split && std::any_of(front_under_.begin(), front_under_.end(), [](uint32_t p) { return p >> 24 != 0; });
 #if NICO_GAME_PACKS
     if (text || front) {
         // What shows over the 3D image before anything leaves the picture: a
         // letter's cell was left out of it already, and shows all of it
         auto whole = std::make_shared<nico::Picture>(*over);
+        if (split) whole->pixels = front_top_;
         for (int cy = 0; cy < CY; cy++)
             for (int cx = 0; cx < CX; cx++) {
                 if (!(cells_[size_t(cy * CX + cx) * TEXELS] >> 24)) continue;
@@ -168,9 +199,14 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
             }
         out.whole = std::move(whole);
     }
+    if (front && split) before_ = over->pixels;
     if (front)
         front_.apply(over->pixels.data(), SCREEN_W, front_raw_.data(), front_raw_top_.data(), cells_.data(), false, front_under_.data(),
                      behind->pixels.data() + BACK_MARGIN, BACK_W);
+    // (what the pack took out of the picture is out of its upper plane too)
+    if (front && split)
+        for (size_t i = 0; i < before_.size(); i++)
+            if (before_[i] != over->pixels[i]) front_top_[i] = 0;
     if (back)
         back_.apply(behind->pixels.data() + BACK_MARGIN, BACK_W, back_raw_.data(), back_raw_top_.data(), cells_.data(), true,
                     back_under_.data());
@@ -196,6 +232,8 @@ void ScreenPack::compose(const uint8_t* vram, bool sharp, Layers& out, bool skie
 #endif
     out.behind = std::move(behind);
     out.over = std::move(over);
+    out.upper = split ? plane(front_top_) : nullptr;
+    out.lower = split ? plane(front_under_) : nullptr;
 }
 
 std::vector<nico::Image> ScreenPack::take_images() {

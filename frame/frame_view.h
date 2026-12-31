@@ -39,9 +39,9 @@ private:
     };
     uint64_t serial_of(Kept& kept, std::shared_ptr<const void> now);
     uint64_t last_serial_ = 0;
-    Kept behind_, over_, skies_, scroll_, texels_;
+    Kept behind_, over_, over_upper_, over_lower_, skies_, scroll_, texels_;
     Kept mesh_;
-    NicoPicture behind_view_{}, over_view_{};
+    NicoPicture behind_view_{}, over_view_{}, over_upper_view_{}, over_lower_view_{};
     NicoSkies skies_view_{};
     NicoScroll scroll_view_{};
     NicoTexels texels_view_{};
@@ -60,7 +60,7 @@ private:
         uint64_t serial = 0;
         std::shared_ptr<const T> it;
     };
-    Kept<Picture> behind_, over_;
+    Kept<Picture> behind_, over_, over_upper_, over_lower_;
     Kept<Skies> skies_;
     Kept<Scroll> scroll_;
     Kept<Texels> texels_;

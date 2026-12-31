@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 24: what a game gives, which game gives it today, and how each piece
+version 25: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,19 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 25 adds: the two planes of the picture over the views
+
+- **A HUD that goes out over a picture that stays**
+  (`NicoFrameView::over_upper`, `over_lower`): `over` is still all of what the
+  board draws over the views. Where that is a HUD whose ends go out to the
+  sides (`bands`) over something that is not of the HUD, as the static that
+  covers a player's half of the screen when they are hit, a game gives the two
+  apart as well. The bands move the upper one; the lower one stays whole under
+  it and goes on, mirrored, to the sides of a wide picture. A Model 3 game has
+  it from the kit: its `game_scene.h` says when it wants them
+  (`split_planes`), and they are the tile generator's upper and lower pairs of
+  layers. NULL, or a game of an older version: `over` alone, as before.
 
 ## What version 24 adds: the main menu from a game half way
 

@@ -119,7 +119,32 @@ static int check_floor(bool keep_backs) {
     return 0;
 }
 
+// The two planes of the picture over the 3D: a tile of the upper pair of
+// layers over the first of two tiles of the lower one
+static int check_planes() {
+    std::vector<uint8_t> vram(TILEGEN_SIZE, 0);
+    auto put = [&](uint32_t at, uint32_t v) { memcpy(&vram[at], &v, 4); };
+    put(0x180020, 0x5500);   // layers A and B over the 3D, 4 bits a pixel
+    put(0x180060, 0x80000000u), put(0x180068, 0x80000000u);
+    for (uint32_t y = 0; y < 384; y++) put(0xF7000 + 4 * y, 0xFFFFFFFFu);
+    for (uint32_t row = 0; row < 8; row++) put(2 * 32 + 4 * row, 0x11111111u), put(34 * 32 + 4 * row, 0x11111111u);
+    put(0xF8000, 0x00010000u);            // A: the first tile, colour 1
+    put(0xF8000 + 0x4000, 0x00110011u);   // B: the first two, colour 17
+    put(0x100000, 0x8000), put(0x100000 + 4, 0x1F), put(0x100000 + 17 * 4, 0x7C00);
+    const size_t n = size_t(SCREEN_W) * SCREEN_H;
+    std::vector<uint32_t> back(size_t(BACK_W) * SCREEN_H), front(n), top(n, 0xDEADBEEF), under(n, 0xDEADBEEF);
+    TileGen::Output out;
+    out.back = back.data(), out.front = front.data(), out.front_top = top.data(), out.front_under = under.data();
+    TileGen::compose(vram.data(), out);
+    CHECK(top[3] == 0xFFFF0000u && top[11] == 0 && under[3] == 0xFF0000FFu && under[11] == 0xFF0000FFu && under[19] == 0);
+    bool same = true;
+    for (size_t i = 0; i < n; i++) same &= front[i] == (top[i] ? top[i] : under[i]);
+    CHECK(same);
+    return 0;
+}
+
 int main() {
+    if (check_planes()) return 1;
     if (check_wall() || check_floor(false) || check_floor(true)) return 1;
     std::vector<uint8_t> vrom(0x10000, 0);
     R3DSceneBuilder builder;

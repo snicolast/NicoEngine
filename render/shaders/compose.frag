@@ -19,6 +19,7 @@ layout(set = 1, binding = 0) uniform sampler2D bloom;   // blurred glow of lumin
 layout(set = 0, binding = 7) uniform sampler2D scene3d_alpha;   // alpha of the 3D image, in red
 layout(set = 0, binding = 9) uniform sampler2D sky_coords;   // backdrop replacements (sky_pack.h, tilegen.h)
 layout(set = 0, binding = 8) uniform sampler2D sight_pictures[2];   // the players' own gun sights (set_sight_picture)
+layout(set = 0, binding = 11) uniform sampler2D layer2d_low;   // what is under the front layer, where the two part (set_front_low)
 layout(set = 0, binding = 10) uniform sampler2D sky_fields_panorama;   // the drawn skies' clouds (sky_fields.frag)
 layout(set = 1, binding = 2) uniform sampler2D diffusion;   // the picture behind the HUD, blurred (bloom.frag)
 layout(set = 1, binding = 1) uniform sampler2D exposure_log;   // 1x1: average log brightness of the 3D image, eased
@@ -920,6 +921,14 @@ void main() {
         // what changed in the 2D layer
         vec4 pictures = replacement_pictures(vec4(c, 1.0), pic_pos, false);
         c = pictures.rgb;
+        // What is under the front layer and stays whole as a HUD's ends go
+        // out over it. It goes on beside the 4:3 area mirrored: it is static,
+        // and its outermost column repeated would be streaks
+        if (atm.hud_info.y > 0.5) {
+            float across = abs((p.x - pc.layer2d.x) / pc.layer2d.y);
+            vec4 low = layer(layer2d_low, vec2(clamp(1.0 - abs(1.0 - across), 0.5 / 496.0, 1.0 - 0.5 / 496.0), q.y), SIZE_2D);
+            c = c * (1.0 - low.a) + low.rgb;
+        }
         c = c * (1.0 - front.a) + front.rgb;
     }
     // Picture settings from the menu: saturation, then gamma

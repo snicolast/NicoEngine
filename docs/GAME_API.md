@@ -477,7 +477,8 @@ a hit's, a puff of smoke's or an ember's flip-book, and how far on each is. The
 engine takes those pictures out of the frame and puts its own in their place, of
 the same age and size: the fire, sparks, burning pieces and torn metal, smoke
 lit by the world's sun, and the light of the fire on what is near it. The
-texture word's bit 2 marks these particles for the renderer.
+texture word's bit 2 marks these particles for the renderer, and bit 3 a
+fireball that follows another in a chain (little of a flash).
 
 ## What version 9 adds: space
 

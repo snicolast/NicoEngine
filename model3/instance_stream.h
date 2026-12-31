@@ -18,6 +18,7 @@ class InstanceStream {
         return s && !std::strcmp(s, "1");
     }
     const bool recover_ = recovery_requested();
+    const bool companions_ = nico::PlacementViews::requested();
     PlacementIndex index_;
     const bool rigid_ = nico::rigid_requested();
     std::vector<PlacementSample> samples_;
@@ -29,44 +30,53 @@ class InstanceStream {
     float display_[12] = {1,0,0,0,1,0,0,0,1,0,0,0};
     bool calibrated_ = false;
 
-    bool collect(const R3DSceneBuilder& b, const R3DScene& s, const nico::Frame& frame) {
+    bool collect(const R3DSceneBuilder& b, const R3DScene& s, const nico::Frame& frame,
+                 const nico::PlacementViews& views) {
         samples_.clear();
         const auto& groups = b.instances();
         const auto& list = b.draw_list();
         if (list.frame != s.frame || s.frame != frame.number || list.mismatches || list.draws.empty()) return false;
+        const auto world = views.world;
+        if (world == nico::NO_INDEX || world >= s.viewports.size() || !s.viewports[world].world) return false;
+        const auto& main = s.viewports[world];
+        if (main.build_index >= groups.size()) return false;
+        const PlacementBasis basis(b, main, recover_);
+        std::copy_n(basis.display,12,display_);
+        calibrated_ = basis.calibrated;
+
         // real3d_to_frame emits each build group once, in display priority
         // order. Extra views may repeat a group. Check the exact destination.
-        std::vector<bool> taken(groups.size());
-        size_t first = 0;
+        struct Group { uint32_t view = nico::NO_INDEX; size_t first = 0; bool use = false; };
+        std::vector<Group> destinations(groups.size());
+        size_t first = 0, count = 0;
         for (size_t i = 0; i < s.viewports.size(); ++i) {
             const auto& v = s.viewports[i];
             const auto group = v.build_index;
-            if (group >= groups.size() || taken[group]) continue;
-            taken[group] = true;
-            const auto& items = groups[group];
-            if (first + items.size() > frame.models.size()) return false;
-            if (!v.world) { first += items.size(); continue; }
-            if (i >= frame.views.size()) return false;
-            const PlacementBasis basis(b, v, recover_);
-            std::copy_n(basis.display,12,display_);
-            calibrated_ = basis.calibrated;
-            samples_.reserve(items.size());
-            for (const auto& draw : list.draws) {
-                if (draw.viewport != group || draw.mesh == model3_mesh::no_mesh ||
-                    draw.mesh >= b.meshes().size() || draw.instance >= items.size()) continue;
-                const auto& item = items[draw.instance];
-                const uint32_t model = uint32_t(first + draw.instance);
-                const auto& output = frame.models[model];
-                if (output.view != i || output.key != item.key || output.id != item.start) return false;
-                auto& p = samples_.emplace_back();
-                p.model = item.start;
-                p.end = item.model_end;
-                p.index = model;
-                basis.measure(draw,item,p);
-            }
-            return true;
+            if (group >= groups.size() || destinations[group].view != nico::NO_INDEX) continue;
+            const bool use = v.priority == main.priority && views.includes(uint32_t(i));
+            destinations[group] = {uint32_t(i), first, use};
+            first += groups[group].size();
+            if (use) count += groups[group].size();
         }
-        return false;
+        if (destinations[main.build_index].view != world || first > frame.models.size()) return false;
+        samples_.reserve(count);
+        for (const auto& draw : list.draws) {
+            if (draw.viewport >= groups.size() || draw.mesh == model3_mesh::no_mesh ||
+                draw.mesh >= b.meshes().size()) continue;
+            const auto& group = destinations[draw.viewport];
+            if (!group.use || draw.instance >= groups[draw.viewport].size()) continue;
+            const auto& item = groups[draw.viewport][draw.instance];
+            const auto model = uint32_t(group.first + draw.instance);
+            const auto& output = frame.models[model];
+            if (output.view != group.view || output.key != item.key || output.id != item.start) return false;
+            auto& p = samples_.emplace_back();
+            p.model = item.start;
+            p.end = item.model_end;
+            p.index = model;
+            p.companion = group.view != world;
+            basis.measure(draw,item,p);
+        }
+        return true;
     }
 
     void build(const R3DSceneBuilder& b, const R3DScene& s, const nico::Frame& frame) {
@@ -76,14 +86,15 @@ class InstanceStream {
         reference_ = b.world_reference();
         last_.reset();
         if (!reference_) return;
-        const bool measured = b.world_measured() && collect(b, s, frame);
+        const nico::PlacementViews views(frame, companions_);
+        const bool measured = b.world_measured() && collect(b, s, frame, views);
         auto out = std::make_shared<nico::FrameInstances>();
         std::copy_n(display_, 12, out->display);
         // A quantised basis is not quite rigid. A match just inside the
         // radius in anchor space must also fit in the rendered world.
         auto fits = [&](const PlacementSample& anchor, const PlacementSample& p, float radius2) {
             const auto& m = frame.models[p.index];
-            const auto& v = frame.views[m.view];
+            const auto& v = frame.views[views.world];
             float error2 = 0;
             for (int k = 0; k < 3; ++k) {
                 float x = 0;

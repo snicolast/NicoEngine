@@ -96,5 +96,37 @@ int main() {
     CHECK(bounded.size() == 1 && bounded.stats.full == 2);
     bounded.update(6,false,true,{},rows);
     CHECK(bounded.size() == 0);
+    // The full history applies until the index is over half full.
+    PlacementSample extra = a;
+    extra.companion = true;
+    PlacementIndex room(.5f,240,2);
+    for (int i=1;i<=8;++i) room.update(i,i==1,true,{&extra,1},rows);
+    room.update(100,false,true,{},rows);
+    CHECK(rows.size()==1);
+    // With pressure, retain as many frames as observations, unless
+    // this copy has ever appeared in the primary world.
+    PlacementIndex mixed(.5f,240,1);
+    for (int i=1;i<=8;++i) mixed.update(i,i==1,true,{&extra,1},rows);
+    CHECK(rows.size()==1);
+    const auto transient = rows.front().id;
+    mixed.update(16,false,true,{},rows);
+    CHECK(rows.size()==1 && rows.front().id==transient);
+    mixed.update(17,false,true,{},rows);
+    CHECK(rows.empty());
+    for (int i=18;i<=25;++i) mixed.update(i,false,true,{&extra,1},rows);
+    CHECK(rows.size()==1 && rows.front().id!=transient);
+    const auto promoted = rows.front().id;
+    mixed.update(26,false,true,{&a,1},rows);
+    CHECK(rows.size()==1 && rows.front().id==promoted && mixed.stats.active==1);
+    mixed.update(27,false,true,{&extra,1},rows);
+    CHECK(rows.front().id==promoted);
+    mixed.update(28,false,true,{},rows);
+    mixed.update(220,false,true,{&extra,1},rows);
+    CHECK(rows.size()==1 && rows.front().id==promoted && mixed.stats.returned==1);
+    // Two indistinguishable copies in separate views must not share an ID.
+    extra.index=1;
+    PlacementSample overlap_views[] = {a,extra};
+    mixed.update(221,false,true,overlap_views,rows);
+    CHECK(mixed.stats.active==0 && mixed.stats.ambiguous==2 && rows.size()==1);
     puts("Placement index OK");
 }

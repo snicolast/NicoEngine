@@ -4,6 +4,7 @@
 #include "../frame/mesh_frame.h"
 #include "../frame/scenery.h"
 #include "../frame/free_view.h"
+#include "../frame/viewport_pick.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -153,13 +154,27 @@ struct InstanceInspector {
         id = handle;
         sync(f);
     }
+    static nico::inspection::Hit hit(const nico::Frame& f, uint64_t session, int model) {
+        const auto* ids = f.instances.get();
+        return nico::inspection::from_slot(nico::inspection::Source::observations, session,
+            ids ? ids->world : 0, model, f.models.size(), [&](size_t i) -> std::optional<uint64_t> {
+                if (!ids || !ids->world) return {};
+                const auto id = ids->at_model(uint32_t(i));
+                const auto* e = id ? ids->find(id) : nullptr;
+                if (!e || e->last != f.number || e->model_index != i || e->model != f.models[i].id) return {};
+                return id;
+            });
+    }
+    // This inspector itself lives for one session. Other clients pass
+    // their own session generation to hit() when keeping keys outside it.
     void pick(const nico::Frame& f, int model) {
         clear_selection();
         sync(f);
-        if (model < 0 || size_t(model) >= f.models.size()) return;
-        id = f.instances ? f.instances->at_model(uint32_t(model)) : 0;
-        if (!id) local = model;
-        index = model;
+        const auto selected = hit(f, 1, model);
+        if (selected.slot < 0) return;
+        if (selected.key) id = selected.key->item;
+        else local = selected.slot;
+        index = selected.slot;
         reveal = id != 0;
         backing = mesh_of(f, uint32_t(index));
     }

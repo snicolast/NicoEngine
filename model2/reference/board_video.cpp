@@ -201,6 +201,7 @@ void BoardVideo::draw_scanline_solid(int32_t scanline, const extent_t& extent, c
 		{
 			p[x] = color;
 			fill[x] = 0xff;
+			if (!m_owner.empty()) m_owner[scanline * 512 + x] = m_drawing;
 		}
 	}
 }
@@ -456,6 +457,7 @@ void BoardVideo::draw_scanline_tex(int32_t scanline, const extent_t &extent, con
 
 		p[x] = rgb_t(tr, tg, tb);
 		fill[x] = 0xff;
+		if (!m_owner.empty()) m_owner[scanline * 512 + x] = m_drawing;
 	}
 }
 
@@ -967,6 +969,11 @@ void BoardVideo::render_frame_start()
 {
 	raster_state *raster = m_raster.get();
 
+	m_owner.clear();
+	m_polygon_object.clear();
+	m_next_object = 0;
+	if (record_objects) m_polygon_object.assign(MAX_POLYGONS, -1);
+
 	/* reset the polygon list index */
 	raster->poly_list_index = 0;
 
@@ -1002,6 +1009,7 @@ void BoardVideo::render_polygons()
 
 	std::fill(m_destmap.begin(), m_destmap.end(), 0);
 	std::fill(m_fillmap.begin(), m_fillmap.end(), 0);
+	if (!m_polygon_object.empty()) m_owner.assign(m_fillmap.size(), -1);
 
 	for (int window = raster->cur_window; window >= 0; window--)
 	{
@@ -1014,6 +1022,7 @@ void BoardVideo::render_polygons()
 				{
 					/* project and render */
 					model2_3d_project(poly);
+					if (!m_polygon_object.empty()) m_drawing = m_polygon_object[poly - raster->poly_list];
 					model2_3d_render(poly, cliprect);
 				}
 			}
@@ -1956,6 +1965,7 @@ const u32 *BoardVideo::geo_object_data(geo_state &geo, u32 opcode, const u32 *in
 
 	u32 const *obp;          /* Object Pointer */
 
+	const auto first_polygon = raster->poly_list_index;
 	if (on_object) m_object_words.clear(), m_words = &m_object_words;   /* NicoEngine */
 
 	/* push the initial set of data to the 3d rasterizer */
@@ -2001,6 +2011,11 @@ const u32 *BoardVideo::geo_object_data(geo_state &geo, u32 opcode, const u32 *in
 	}
 
 	m_words = nullptr;   /* NicoEngine */
+	if (!m_polygon_object.empty())
+	{
+		std::fill(m_polygon_object.begin() + first_polygon, m_polygon_object.begin() + raster->poly_list_index, m_next_object);
+		++m_next_object;
+	}
 	if (on_object) on_object(m_object_words, on_object_ctx);
 
 	/* move by 4 parameters */

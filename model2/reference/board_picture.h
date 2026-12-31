@@ -22,6 +22,11 @@ struct BoardPicture
   bool vblank(const Model2Board &b);
   /* the picture, from the RAMs as they are now and the last list */
   void draw();
+  /* The front tiles cover the 3D object even when their colour matches it. */
+  int object_at(int x, int y) const {
+    if (!video || x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT || front_[size_t(y) * WIDTH + x]) return -1;
+    return video->object_at(x, y);
+  }
   /* `picture` as a file any viewer opens (24-bit BMP) */
   bool save(const std::string &path) const;
 

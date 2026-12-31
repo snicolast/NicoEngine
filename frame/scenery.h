@@ -66,7 +66,7 @@ public:
     uint32_t world_view() const { return world_view_; }
     bool uncertain(uint64_t id) const { return uncertain_.contains(id); }
 
-    void update(const Frame& f, float units_per_metre = 0) {
+    void update(const Frame& f, float units_per_metre = 0, bool companions = PlacementViews::requested()) {
         try {
             const auto* ids = f.instances.get();
             const auto* data = f.mesh.get();
@@ -85,12 +85,13 @@ public:
                 masks_.resize(prefix_ / 4);
             }
 
-            const Sites sites(f, *ids, units_per_metre);
+            const PlacementViews views(f, companions);
+            const Sites sites(views, *ids, units_per_metre);
             world_view_ = sites.comparable;
             uncertain_.clear();
             for (auto& [id, object] : objects_) object.listed = false;
             for (const auto& e : ids->entries) {
-                if (e.model_index == NO_INDEX && ids->unresolved(e.model) && sites.conflicts(*ids, e))
+                if (e.model_index == NO_INDEX && sites.conflicts(*ids, e))
                     uncertain_.insert(e.id);
                 auto it = objects_.find(e.id);
                 if (it == objects_.end()) {
@@ -105,7 +106,7 @@ public:
                 if (e.model_index != NO_INDEX) {
                     if (!data || e.model_index >= f.models.size() || ids->at_model(e.model_index) != e.id) continue;
                     const auto& m = f.models[e.model_index];
-                    if (m.id != e.model || m.view >= f.views.size() || f.views[m.view].role != View::Role::World) continue;
+                    if (m.id != e.model || !views.includes(m.view)) continue;
                     o.mesh = observe(*data, m, o.view);
                     if (!o.mesh) continue;
                     o.submitted = m.opaque.count/3 + m.translucent.count/3 + m.culled.count/3;
@@ -159,32 +160,31 @@ private:
         std::unordered_multimap<uint32_t, Point> loose;
         uint32_t comparable = NO_INDEX;
         float radius2 = 0;
-        Sites(const Frame& f, const FrameInstances& ids, float metre) {
-            if (!(metre > 0) || !std::isfinite(metre)) return;
+        Sites(const PlacementViews& views, const FrameInstances& ids, float metre) {
+            const auto& f = views.frame;
+            if (views.world == NO_INDEX) return;
+            const auto& v = f.views[views.world];
             const float radius = 0.1f * metre;
             radius2 = radius * radius;
-            uint32_t view = NO_INDEX;
+            bool valid = metre > 0 && std::isfinite(radius2), measured = false;
             for (const auto& e : ids.entries) {
                 if (e.model_index == NO_INDEX) continue;
-                if (e.model_index >= f.models.size() || ids.at_model(e.model_index) != e.id) return;
-                const auto i = f.models[e.model_index].view;
-                if (i >= f.views.size() || (view != NO_INDEX && view != i)) return;
-                view = i;
+                measured = true;
+                if (e.model_index >= f.models.size() || ids.at_model(e.model_index) != e.id ||
+                    !views.includes(f.models[e.model_index].view)) valid = false;
             }
-            if (view == NO_INDEX || f.views[view].role != View::Role::World) return;
-            const auto& v = f.views[view];
             for (int k = 0; k < 3; ++k) {
                 const auto* a = v.world_axes + 3*k;
                 const float length2 = a[0]*a[0] + a[1]*a[1] + a[2]*a[2];
-                if (!(std::abs(length2 - 1.f) < .01f)) return;
+                if (!(std::abs(length2 - 1.f) < .01f)) valid = false;
             }
-            comparable = view;
+            if (valid && measured) comparable = views.world;
             for (size_t i = 0; i < f.models.size(); ++i) {
                 const auto& m = f.models[i];
                 if (ids.at_model(uint32_t(i)) || m.id < 0x100000u || m.view >= f.views.size() ||
-                    f.views[m.view].role != View::Role::World) continue;
+                    (!views.includes(m.view) && f.views[m.view].role != View::Role::World)) continue;
                 Point p;
-                p.known = m.view == view;
+                p.known = comparable != NO_INDEX && views.includes(m.view);
                 for (int k = 0; k < 3; ++k) {
                     float x = 0;
                     for (int j = 0; j < 3; ++j) x += m.origin[j] * v.world_axes[3*k+j];
@@ -195,7 +195,7 @@ private:
         }
         bool conflicts(const FrameInstances& ids, const NicoSceneryInstance& e) const {
             auto [it, end] = loose.equal_range(e.model);
-            if (it == end) return true;
+            if (it == end) return ids.unresolved(e.model);
             for (; it != end; ++it) {
                 const auto& p = it->second;
                 if (!p.known) return true;

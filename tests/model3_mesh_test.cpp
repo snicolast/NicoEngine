@@ -527,10 +527,9 @@ static int scene_policy() {
 static int scenery_links() {
     R3DScene s;
     s.viewports.emplace_back();
-    auto& v = s.viewports[0];
-    v.world = true;
-    v.node = 1;
-    v.world_axes[0] = v.world_axes[4] = v.world_axes[8] = 1;
+    s.viewports[0].world = true;
+    s.viewports[0].node = 1;
+    s.viewports[0].world_axes[0] = s.viewports[0].world_axes[4] = s.viewports[0].world_axes[8] = 1;
     std::vector<std::vector<R3DInstance>> lists(1);
     R3DInstance prop{};
     prop.start = model3_mesh::first_vrom;
@@ -538,36 +537,88 @@ static int scenery_links() {
     prop.axes[2] = -1;
     prop.axes[4] = prop.axes[6] = 1;
     SceneryLinks links;
-    auto step = [&](uint32_t key, bool tracked = true, bool twice = false) {
+    auto advance = [&](bool tracked = true) {
         ++s.frame;
-        v.camera[0] += 2;
-        prop.origin[0] -= 2;
+        s.viewports[0].camera[0] += 2;
+        for (auto& list : lists)
+            for (auto& in : list) in.origin[0] -= 2;
+        links.update(s, lists, tracked);
+    };
+    auto step = [&](uint32_t key, bool tracked = true, bool twice = false) {
+        prop.origin[0] = -s.viewports[0].camera[0];
         prop.key = key;
         lists[0] = {prop};
         if (twice) lists[0].push_back(prop);
-        links.update(s, lists, tracked);
+        advance(tracked);
         return links(key);
     };
     CHECK(step(1, false) == 1);
     CHECK(step(2) == 1 && links(400) == 400);
     CHECK(step(3) == 2);
-    prop.origin[1] += 2;
+    prop.origin[1] += 2;   // farther than it may move in a frame
     CHECK(step(4) == 4);
-    prop.axes[2] = 1;
+    prop.axes[2] = 1;      // turned round
     prop.axes[6] = -1;
     CHECK(step(5) == 5);
-    CHECK(step(6, true, true) == 6 && step(7) == 7);
+    CHECK(step(6, true, true) == 5 && step(7) == 6);
     ++s.frame;
     CHECK(step(8) == 8);
     CHECK(step(9, false) == 9);
-    ++v.node;
+    ++s.viewports[0].node;
     CHECK(step(10) == 10);
-    v.world = false;
+    s.viewports[0].world = false;
     CHECK(step(11) == 11);
-    v.world = true;
+    s.viewports[0].world = true;
     CHECK(step(12) == 12 && step(13) == 12);
-    prop.start = 42;
-    CHECK(step(14) == 14 && step(15) == 15);
+    prop.start = 42;       // a model of the board's own memory
+    prop.polygons = 8;
+    CHECK(step(14) == 14 && step(15) == 14);
+    prop.polygons = 9;
+    CHECK(step(16) == 16);
+
+    // Copies that stand still and swap their keys
+    auto at = [&](uint32_t key, float x, float y) {
+        R3DInstance in = prop;
+        in.key = key, in.origin[0] = x - s.viewports[0].camera[0], in.origin[1] = y;
+        return in;
+    };
+    lists[0] = {at(20, 0, 0), at(21, 5, 0), at(22, 9, 0)};
+    advance();
+    lists[0] = {at(21, 0, 0), at(23, 5, 0), at(22, 9, 0)};
+    advance();
+    CHECK(links(21) == 20 && links(23) == 21 && links(22) == 22);
+
+    // In a viewport beside the world, or going to it from the world's own
+    s.viewports.emplace_back();
+    s.viewports[1].build_index = 1;
+    s.viewports[1].priority = s.viewports[0].priority;
+    lists.resize(2);
+    lists[0] = {at(30, 5, 0)};
+    lists[1] = {at(31, 0, 0)};
+    advance();
+    lists[0].clear();
+    lists[1] = {at(32, 0, 0), at(33, 5, 0)};
+    advance();
+    CHECK(links(32) == 31 && links(33) == 30);
+    s.viewports[1].priority = s.viewports[0].priority + 1;   // the HUD's
+    lists[1] = {at(34, 0, 0), at(35, 5, 0)};
+    advance();
+    CHECK(links(34) == 34 && links(35) == 35);
+    lists[1].clear();
+
+    // One that moves: the nearest that nobody else is, if there is no doubt
+    links.set_reach(10);
+    lists[0] = {at(40, 0, 0), at(41, 30, 0), at(42, 50, 0)};
+    advance();
+    lists[0] = {at(43, 3, 0), at(41, 33, 0), at(44, 80, 0)};
+    advance();
+    CHECK(links(43) == 40 && links(41) == 41 && links(44) == 44);
+    lists[0] = {at(45, 7, 0), at(41, 9, 0)};
+    advance();
+    CHECK(links(45) == 43 && links(41) == 41);
+    lists[0] = {at(46, 8, 0)};
+    advance();
+    CHECK(links(46) == 46);   // it can be either
     return 0;
 }
 

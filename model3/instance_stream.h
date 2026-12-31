@@ -5,12 +5,19 @@
 #include "../frame/rigid_mesh.h"
 #include "../frame/profile_csv.h"
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 namespace model3_world {
 
 // One writer, on the live game's build thread. No dependency on the
 // renderer consuming every frame or on GPU mesh expansion being enabled.
 class InstanceStream {
+    static bool recovery_requested() {
+        const char* s = std::getenv("NICO_R3D_RECOVER_PLACEMENTS");
+        return s && !std::strcmp(s, "1");
+    }
+    const bool recover_ = recovery_requested();
     PlacementIndex index_;
     const bool rigid_ = nico::rigid_requested();
     std::vector<PlacementSample> samples_;
@@ -40,7 +47,7 @@ class InstanceStream {
             if (first + items.size() > frame.models.size()) return false;
             if (!v.world) { first += items.size(); continue; }
             if (i >= frame.views.size()) return false;
-            const PlacementBasis basis(b, v);
+            const PlacementBasis basis(b, v, recover_);
             std::copy_n(basis.display,12,display_);
             calibrated_ = basis.calibrated;
             samples_.reserve(items.size());

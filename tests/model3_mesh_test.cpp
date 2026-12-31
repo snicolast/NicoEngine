@@ -655,6 +655,37 @@ static int placement_basis() {
     CHECK(std::abs(m[0]*p.xyz[0] + m[6]*p.xyz[2] + m[9] - 14.5f) < 0.001f);
     draws.draws.insert(draws.draws.end(), 7, other);
     CHECK(!PlacementBasis(draws, camera, view).calibrated);
+
+    // A small tracker rotation can miss a unanimous precise matrix.
+    // Sixteen copies of one model cannot recover the camera by themselves.
+    view.world_axes[2] = -.005f;
+    view.world_axes[6] = .005f;
+    std::vector<R3DInstance> items(16);
+    draws.draws.assign(items.size(), aligned);
+    for (unsigned i=0; i<items.size(); ++i) {
+        draws.draws[i].instance = i;
+        items[i].start = 0x120000;
+        items[i].model_end = 0x130000;
+    }
+    CHECK(!PlacementBasis(draws, camera, view, items).calibrated);
+    for (unsigned i=0; i<8; ++i) items[i].start += i;
+    CHECK(!PlacementBasis(draws, camera, view).calibrated);
+    PlacementBasis recovered(draws,camera,view,items);
+    CHECK(recovered.calibrated);
+    recovered.measure(aligned, item, p);
+    CHECK(std::abs(p.xyz[0] - 7) < .001f && std::abs(p.xyz[2] - 25000) < .01f);
+    // Duplicate votes, a split vote, and a 50:50 tie.
+    draws.draws.back().matrix[8] = -.0001f;
+    CHECK(!PlacementBasis(draws, camera, view, items).calibrated);
+    for (unsigned i=8; i<16; ++i) {
+        items[i].start += i;
+        draws.draws[i].matrix[8] = -.0001f;
+    }
+    CHECK(!PlacementBasis(draws, camera, view, items).calibrated);
+    draws.draws.back().viewport = 1;
+    CHECK(PlacementBasis(draws, camera, view, items).calibrated);
+    view.world_axes[2] = -.02f;
+    CHECK(!PlacementBasis(draws, camera, view, items).calibrated);
     return 0;
 }
 

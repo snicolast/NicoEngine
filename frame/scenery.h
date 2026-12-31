@@ -5,6 +5,7 @@
 #include "mesh_frame.h"
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace nico {
 class Scenery {
@@ -31,7 +32,7 @@ public:
         uint32_t model = 0, slot = NO_INDEX, submitted = 0;
         float world[12]{};  // local to displayed world, even when retained
         float view[12]{};   // exact current draw, only when in_scene()
-        bool ambiguous = false;  // another copy with no placement is present
+        bool ambiguous = false;  // an unassigned copy could occupy this site
         bool in_scene() const { return slot != NO_INDEX; }
 
         // Conservative bounds of the observed geometry, independent of the
@@ -62,7 +63,10 @@ public:
         return it == objects_.end() ? nullptr : &it->second;
     }
 
-    void update(const Frame& f) {
+    uint32_t world_view() const { return world_view_; }
+    bool uncertain(uint64_t id) const { return uncertain_.contains(id); }
+
+    void update(const Frame& f, float units_per_metre = 0) {
         try {
             const auto* ids = f.instances.get();
             const auto* data = f.mesh.get();
@@ -81,8 +85,13 @@ public:
                 masks_.resize(prefix_ / 4);
             }
 
+            const Sites sites(f, *ids, units_per_metre);
+            world_view_ = sites.comparable;
+            uncertain_.clear();
             for (auto& [id, object] : objects_) object.listed = false;
             for (const auto& e : ids->entries) {
+                if (e.model_index == NO_INDEX && ids->unresolved(e.model) && sites.conflicts(*ids, e))
+                    uncertain_.insert(e.id);
                 auto it = objects_.find(e.id);
                 if (it == objects_.end()) {
                     if (e.model_index == NO_INDEX) continue;
@@ -109,7 +118,7 @@ public:
                     std::fill_n(o.view, 12, 0.f);
                 }
                 o.slot = e.model_index;
-                o.ambiguous = !o.in_scene() && ids->unresolved(e.model);
+                o.ambiguous = uncertain(e.id);
                 for (int j = 0; j < 4; ++j) {
                     const float* p = e.transform + 3*j;
                     for (int k = 0; k < 3; ++k)
@@ -131,15 +140,77 @@ public:
 
     void clear() {
         world_ = number_ = 0;
+        world_view_ = NO_INDEX;
         prefix_ = 0;
         bytes_ = 0;
         bank_.reset();
         masks_.clear();
         objects_.clear();
+        uncertain_.clear();
         meshes_.clear();
     }
 
 private:
+    // Inspection only. Shadow history keeps FrameInstances::unresolved.
+    // Compare the measured origins in the displayed world. Allow one 5 cm
+    // placement error on each side. Without a comparable view keep the doubt.
+    struct Sites {
+        struct Point { float xyz[3]{}; bool known = false; };
+        std::unordered_multimap<uint32_t, Point> loose;
+        uint32_t comparable = NO_INDEX;
+        float radius2 = 0;
+        Sites(const Frame& f, const FrameInstances& ids, float metre) {
+            if (!(metre > 0) || !std::isfinite(metre)) return;
+            const float radius = 0.1f * metre;
+            radius2 = radius * radius;
+            uint32_t view = NO_INDEX;
+            for (const auto& e : ids.entries) {
+                if (e.model_index == NO_INDEX) continue;
+                if (e.model_index >= f.models.size() || ids.at_model(e.model_index) != e.id) return;
+                const auto i = f.models[e.model_index].view;
+                if (i >= f.views.size() || (view != NO_INDEX && view != i)) return;
+                view = i;
+            }
+            if (view == NO_INDEX || f.views[view].role != View::Role::World) return;
+            const auto& v = f.views[view];
+            for (int k = 0; k < 3; ++k) {
+                const auto* a = v.world_axes + 3*k;
+                const float length2 = a[0]*a[0] + a[1]*a[1] + a[2]*a[2];
+                if (!(std::abs(length2 - 1.f) < .01f)) return;
+            }
+            comparable = view;
+            for (size_t i = 0; i < f.models.size(); ++i) {
+                const auto& m = f.models[i];
+                if (ids.at_model(uint32_t(i)) || m.id < 0x100000u || m.view >= f.views.size() ||
+                    f.views[m.view].role != View::Role::World) continue;
+                Point p;
+                p.known = m.view == view;
+                for (int k = 0; k < 3; ++k) {
+                    float x = 0;
+                    for (int j = 0; j < 3; ++j) x += m.origin[j] * v.world_axes[3*k+j];
+                    p.xyz[k] = v.eye[k] + x;
+                }
+                loose.emplace(m.id, p);
+            }
+        }
+        bool conflicts(const FrameInstances& ids, const NicoSceneryInstance& e) const {
+            auto [it, end] = loose.equal_range(e.model);
+            if (it == end) return true;
+            for (; it != end; ++it) {
+                const auto& p = it->second;
+                if (!p.known) return true;
+                float d2 = 0;
+                for (int k = 0; k < 3; ++k) {
+                    const float d = p.xyz[k] - ids.position(e, k);
+                    d2 += d*d;
+                }
+                if (!std::isfinite(d2) || d2 <= radius2) return true;
+            }
+            return false;
+        }
+    };
+    uint32_t world_view_ = NO_INDEX;
+    std::unordered_set<uint64_t> uncertain_;
     uint64_t world_ = 0, number_ = 0;
     uint32_t prefix_ = 0;
     size_t bytes_ = 0;

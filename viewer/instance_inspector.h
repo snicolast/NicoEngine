@@ -2,6 +2,8 @@
 #pragma once
 #include "../frame/frame_instances.h"
 #include "../frame/mesh_frame.h"
+#include "../frame/scenery.h"
+#include "../frame/free_view.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -19,6 +21,41 @@ struct InstanceInspector {
     int tab = 0;
     bool reveal = false;
     float yaw = -0.55f, pitch = 0.32f;
+
+    // CameraControl takes a target in the original frame's coordinates.
+    // The view axes can be quantised or reflected. Solve A*x = centre-eye
+    // instead of treating the transpose as the inverse.
+    static bool last_site(const nico::Scenery::Object& o, const nico::View& v, nico::Bounds& target) {
+        if (o.in_scene() || o.ambiguous || !o.mesh || v.role != nico::View::Role::World) return false;
+        const auto box = o.bounds();
+        double inverse[9];
+        for (int j = 0; j < 3; ++j) {
+            const auto* a = v.world_axes + 3*((j+1)%3);
+            const auto* b = v.world_axes + 3*((j+2)%3);
+            for (int k = 0; k < 3; ++k)
+                inverse[3*j+k] = double(a[(k+1)%3])*b[(k+2)%3] - double(a[(k+2)%3])*b[(k+1)%3];
+        }
+        double det = 0;
+        for (int k = 0; k < 3; ++k) det += v.world_axes[k]*inverse[k];
+        if (!(std::abs(std::abs(det)-1.) < .01)) return false;
+        nico::Bounds result{};
+        double radius2 = 0;
+        for (int k = 0; k < 3; ++k) {
+            double x = 0, half = 0;
+            for (int j = 0; j < 3; ++j) {
+                const double c = inverse[3*j+k]/det;
+                x += c * (box.centre[j]-v.eye[j]);
+                half += std::abs(c)*box.half[j];
+            }
+            result.centre[k] = float(x);
+            if (!std::isfinite(result.centre[k])) return false;
+            radius2 += half*half;
+        }
+        result.radius = float(std::sqrt(radius2));
+        if (!std::isfinite(result.radius) || result.radius <= 0) return false;
+        target = result;
+        return true;
+    }
 
     // A weak reference to the last observation. A retained placement is not
     // itself proof that its geometry was uploaded or that its bank is current.

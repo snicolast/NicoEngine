@@ -1302,6 +1302,8 @@ void Viewer::end_game() {
     if (!session_.started()) return;
     edits_.end_move();
     session_.end();
+    inspect_ = {};
+    renderer_.mute_instances({});
     scenery_.clear();
     say(strf("%s ended: what it keeps is written. It runs again once the engine is started again", game_->name));
     set_title();
@@ -1409,7 +1411,7 @@ bool Viewer::take_live_frame() {
     if (!session_.frame(pack_, lighting(), whole_, ordered, base_, images)) return false;
     // Collect original frames before any free camera, Mod or triangle sorting.
     // A standalone game only pays for this while inspecting geometry.
-    if (check || inspect_.active) scenery_.update(base_);
+    if (check || inspect_.active) scenery_.update(base_, look_.metre);
     if (check && base_.number != before) before_.swap(spare_), before_number_ = before;
     if (smoothing() && (!pace_.on || base_.number != before)) {
         // (how long it was ready before it was taken: SmoothPace::lead)

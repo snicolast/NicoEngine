@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "board_picture.h"
+#include "../model2/world/pick.h"
 #include "board_scene.h"
 #include "bus.h"
 #include "display_list.h"
@@ -471,6 +472,49 @@ void test_picture() {
     CHECK(like(at(198, 142), red) && at(198, 142) == at(297, 241) && at(198, 142) != at(0, 0) && at(248, 141) == at(0, 0) && at(248, 242) == at(0, 0));
     CHECK(like(at(248, 192), blue) && at(248, 192) == at(0, 199) && at(248, 191) == at(198, 142) && at(248, 200) == at(198, 142));
     CHECK(picture.save(folder + "picture.bmp") && std::filesystem::file_size(folder + "picture.bmp") == 54 + 496 * 3 * 384);
+    CHECK(picture.object_at(248, 150) == -1); // no ownership requested
+    const auto without = picture.picture;
+    picture.video->record_objects = true;
+    b.frames = 4;
+    CHECK(scene.vblank(b) && picture.vblank(b));
+    CHECK(picture.object_at(248, 150) == -1); // never pick last frame
+    picture.draw();
+    CHECK(without == picture.picture);
+    CHECK(picture.object_at(248, 150) == 0 && picture.object_at(198, 142) == 0);
+    CHECK(picture.object_at(197, 160) == -1 && picture.object_at(248, 192) == -1);
+    CHECK(picture.object_at(-1, 150) == -1 && picture.object_at(496, 384) == -1);
+    // A later window covers the nearer copy, even with the same mesh and colour.
+    w.pop_back();
+    window(w, 0x03, {{8, 90}, {503, 473}, {256, 282}, {256, 282}, {256, 282}, {256, 282}});
+    matrix(w, {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 20});
+    w.insert(w.end(), {0x01u << 23, 0, 0x20, 0x800010, 0, 0x0Fu << 23});
+    for (size_t i = 0; i < w.size(); i++) bus_write(0x00900400 + uint32_t(i) * 4, w[i], 4);
+    b.frames = 6;
+    CHECK(scene.vblank(b) && picture.vblank(b) && scene.list.instances.size() == 2);
+    picture.draw();
+    CHECK(picture.object_at(248, 150) == 0 && picture.object_at(248, 180) == 1);
+    CHECK(picture.object_at(248, 192) == -1);
+    model2::world::World world;
+    world.id = 3;
+    world.pieces.resize(2);
+    std::vector<int> pieces{1, 0};
+    auto click = [&](int y) {
+        return model2::world::pick_piece(world, 7, scene.list, pieces, picture.object_at(248, y));
+    };
+    CHECK(click(150).key && click(150).key->item == 1);
+    const auto h = click(180);
+    CHECK(h.slot == 1 && h.key && h.key->item == 0 && h.key->world == 3 && h.key->session == 7);
+    CHECK(!click(192).key && click(192).slot == -1);
+    pieces[1] = -1;
+    CHECK(!click(180).key && click(180).slot == 1); // actor over scenery
+    pieces.pop_back();
+    CHECK(!click(150).key); // incomplete mapping
+    // Next frame contains no object. No stale pixel may survive.
+    bus_write(0x00900400, 0x0Fu << 23, 4);
+    b.frames = 8;
+    CHECK(picture.vblank(b));
+    picture.draw();
+    CHECK(picture.object_at(248, 150) == -1);
     std::error_code gone;
     std::filesystem::remove_all(folder, gone);
 }

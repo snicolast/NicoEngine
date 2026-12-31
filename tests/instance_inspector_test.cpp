@@ -34,6 +34,14 @@ int main() {
     viewer::InstanceInspector inspector;
     auto a = scene(5, 100, 0);
     CHECK(a.instances);
+    const auto hit = inspector.hit(a, 7, 0);
+    CHECK(hit.key && hit.key->source == nico::inspection::Source::observations);
+    CHECK(hit.key->session == 7 && hit.key->world == 5 && hit.key->item == 27);
+    CHECK(!inspector.hit(a, 0, 0).key && inspector.hit(a, 7, -1).slot == -1);
+    CHECK(!inspector.hit(a, 7, 2).key && inspector.hit(a, 7, 2).slot == 2);
+    auto stale = a;
+    ++stale.number;
+    CHECK(!inspector.hit(stale, 7, 0).key);
     auto mesh = std::make_shared<MeshFrame>();
     mesh->poses.resize(1);
     mesh->store = std::make_shared<MeshStore>();

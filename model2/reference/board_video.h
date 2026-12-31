@@ -153,6 +153,14 @@ struct BoardVideo
   /* what it drew: rows of 512 pixels, 0xAARRGGBB, nothing where filled() is 0 */
   const std::vector<u32> &drawn() const { return m_destmap; }
   const std::vector<u8> &filled() const { return m_fillmap; }
+  /* Optional ownership for the reference viewport. Set before geo_parse().
+   * A filled pixel from a loose polygon has no object. */
+  bool record_objects = false;
+  int object_at(int x, int y) const {
+    if (!record_objects || !m_render_done || m_owner.empty() ||
+        x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) return -1;
+    return m_owner[size_t(y) * 512 + x];
+  }
   const raster_state &raster() const { return *m_raster; }
 
   /* called after each object of the list with the words the geometry engine gave the rasterizer
@@ -172,6 +180,8 @@ private:
   std::unique_ptr<geo_state> m_geo;
   std::vector<u32> m_destmap;            /* 512 x 512 */
   std::vector<u8> m_fillmap;
+  std::vector<int> m_polygon_object, m_owner;
+  int m_next_object = 0, m_drawing = -1;
   m2_poly_extra_data m_extra{};
   std::vector<u32> m_object_words, *m_words = nullptr;
   std::vector<u16> m_texture_rom;

@@ -163,6 +163,17 @@ to a Mod.
   ones. It needs a strict majority of the models, and at least eight different
   ones that agree. Off when unset. It changes which placements are followed,
   never what is drawn.
+- `NICO_R3D_PLACEMENT_VIEWS=1` lets the placement tracker follow copies
+  between the World view and WithWorld views in the same layer. Set it before
+  starting both the host and the game. The World camera supplies the axes and
+  eye for the whole group. The inspector keeps the actual view and model slot
+  for picking. When the placement index is over half full, a confirmed copy
+  seen only in WithWorld is retained for up to as many frames as observations,
+  capped at the usual 240. As soon as the copy is matched in World, the full
+  retention applies even under pressure. This option is independent
+  of turn recovery and defaults to off. Enable placements to use it. An actor
+  that stands still for eight frames counts as a copy too. Shadow history
+  (below) still keeps only what it first saw drawn in the World view.
 - With sun shadows enabled, `NICO_R3D_SHADOW_HISTORY=measure` checks which
   retained triangles qualify. Value `1` also submits them. No game asks for
   it: a retained caster can outlive the model it came from. The panel names the

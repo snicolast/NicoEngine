@@ -14,6 +14,7 @@ namespace model3_world {
 struct PlacementSample {
     uint32_t model = 0, end = 0, index = UINT32_MAX;
     float xyz[3]{}, scale[3]{}, axes[9]{};
+    bool companion = false;
 };
 
 class PlacementIndex {
@@ -23,6 +24,7 @@ class PlacementIndex {
         PlacementSample anchor;
         uint64_t id = 0, first = 0, last = 0, previous = 0;
         uint32_t count = 0, model_index = UINT32_MAX, flags = 0;
+        bool world_seen = false;
     };
     struct Bucket {
         std::vector<Track> tracks;
@@ -103,11 +105,18 @@ public:
             before_ = measured_;
             measured_ = frame;
         }
+        // Reserve headroom for new observations during a burst of actors.
+        // Decide once, before expiration, independently of map iteration order.
+        const bool trim = size_ > limit_ / 2;
         for (auto it = by_model_.begin(); it != by_model_.end();) {
             auto& b = it->second;
             b.candidates.clear();
             const auto dropped = std::erase_if(b.tracks, [&](const Track& t) {
-                return frame - t.last > (t.count >= confirmed ? retain_ : (std::min)(grace, retain_));
+                // An actor can stop briefly at many sites. Under pressure,
+                // shorten only the history of companion-only observations.
+                const uint64_t keep = t.count < confirmed ? grace :
+                                      (trim && !t.world_seen ? t.count : retain_);
+                return frame - t.last > (std::min)(keep, retain_);
             });
             size_ -= dropped;
             stats.expired += dropped;
@@ -142,7 +151,7 @@ public:
                 if (collision) { ++stats.ambiguous; continue; }
                 if (!hit) {
                     if (size_ == limit_) { ++stats.full; continue; }
-                    tracks.push_back({p, next_++, frame, frame, 0, 1, p.index, 0});
+                    tracks.push_back({p, next_++, frame, frame, 0, 1, p.index, 0, !p.companion});
                     ++size_;
                     continue;
                 }
@@ -157,6 +166,7 @@ public:
                     if (hit->count < UINT32_MAX) ++hit->count;
                 }
                 hit->model_index = p.index;
+                if (!p.companion) hit->world_seen = true;
             }
             for (const auto& t : tracks) if (t.count >= confirmed) {
                 if (t.model_index != UINT32_MAX) {

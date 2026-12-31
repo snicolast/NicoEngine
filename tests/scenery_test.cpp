@@ -184,6 +184,53 @@ int main() {
     CHECK(check_sites(1, true, true));
     sites.clear();
     CHECK(!sites.uncertain(7) && sites.world_view() == NO_INDEX);
+    // A companion can precede the world. Its own eye and axes do
+    // not describe the world, but its slots and draw ranges are real.
+    Scenery joint;
+    CHECK(a.send(joint));
+    Sample companion(bank, 11);
+    companion.add(7, false);
+    companion.add(9);
+    companion.f.views.resize(4);
+    auto& side = companion.f.views[0];
+    side.role = View::Role::WithWorld;
+    side.eye[0] = -1000;
+    companion.f.views[1].role = View::Role::World;
+    companion.f.views[1].eye[0] = 2;
+    companion.f.views[2].role = View::Role::Overlay;
+    companion.f.views[3].role = View::Role::Backdrop;
+    auto& unassigned = companion.f.models.emplace_back();
+    unassigned.id = model;
+    unassigned.origin[0] = 5;
+    unassigned.origin[1] = 7;
+    companion.f.mesh = companion.mesh;
+    companion.f.instances = companion.ids;
+    CHECK(companion.ids->bind(companion.f));
+    auto inspect = [&] { joint.update(companion.f, 1, true); };
+    inspect();
+    CHECK(joint.world_view() == 1 && joint.find(9) && joint.find(9)->slot == 0);
+    CHECK(joint.find(7) && joint.find(7)->ambiguous && !companion.ids->unresolved(model));
+    unassigned.origin[0] = 15;
+    inspect();
+    CHECK(!joint.uncertain(7));
+    unassigned.origin[0] = 5;
+    for (uint32_t i : {2u, 3u}) {
+        unassigned.view = i;
+        inspect();
+        CHECK(!joint.uncertain(7));
+    }
+    unassigned.view = 0;
+    companion.f.models.front().view = 1;
+    side.layer = 2;
+    inspect();
+    CHECK(!joint.uncertain(7));
+    side.layer = 0;
+    inspect();
+    CHECK(joint.uncertain(7));
+    CHECK(!PlacementViews(companion.f, false).includes(0));
+    companion.f.views[1].role = View::Role::Overlay;
+    inspect();
+    CHECK(!joint.find(9) && joint.world_view() == NO_INDEX);
     Sample gap(bank, 15);
     gap.add(7, false);
     CHECK(gap.send(s) && !s.find(7) && !s.mesh_count());

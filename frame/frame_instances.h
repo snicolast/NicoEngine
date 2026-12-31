@@ -3,8 +3,32 @@
 #include "../api/nico_game_api.h"
 #include <vector>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 namespace nico {
+
+// The companion views have their own draw ranges, but their camera
+// coordinates are those of the World view. A layer alone is not sufficient
+// (an overlay or backdrop can have the same priority).
+struct PlacementViews {
+    const Frame& frame;
+    uint32_t world = NO_INDEX;
+    static bool requested() {
+        const char* option = std::getenv("NICO_R3D_PLACEMENT_VIEWS");
+        return option && !std::strcmp(option, "1");
+    }
+    bool companions;
+    explicit PlacementViews(const Frame& f, bool include) : frame(f), companions(include) {
+        for (size_t i = 0; i < f.views.size(); ++i)
+            if (f.views[i].role == View::Role::World) { world = uint32_t(i); break; }
+    }
+    bool includes(uint32_t i) const {
+        if (world == NO_INDEX || i >= frame.views.size()) return false;
+        const auto& v = frame.views[i];
+        return i == world || (companions && v.role == View::Role::WithWorld && v.layer == frame.views[world].layer);
+    }
+};
 
 // Immutable after publication. Lookups are for individual picks and
 // diagnostics, never a linear scan per vertex while drawing the scene.

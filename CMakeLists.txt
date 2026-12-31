@@ -773,6 +773,10 @@ if(NICO_TESTS)
     add_executable(blasts_test tests/blasts_test.cpp)
     target_include_directories(blasts_test PRIVATE frame api ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME blasts COMMAND blasts_test)
+
+    add_executable(rt_widen_test tests/rt_widen_test.cpp)
+    target_include_directories(rt_widen_test PRIVATE render)
+    add_test(NAME rt_widen COMMAND rt_widen_test)
     # Real3D local meshes and instance lists, with synthetic memory and no image I/O.
     set(scene_kit ${CMAKE_CURRENT_SOURCE_DIR}/model3/scene)
     add_executable(model3_mesh_test tests/model3_mesh_test.cpp ${scene_kit}/r3d_mesh.cpp

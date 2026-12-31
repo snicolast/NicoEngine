@@ -32,6 +32,7 @@ const std::vector<Switch>& switches() {
         {"NICO_SHADOW_DISC_ALONE", "SR2_SHADOW_DISC_ALONE", "set: the rays inside the disc every pixel's own, not shared by 2x2 pixels"},
         {"NICO_SHADOWMAP_BACKS", "SR2_SHADOWMAP_BACKS", "0: the shadow map without the faces the game culled"},
         {"NICO_RT_SPLIT", "LW_RTSPLIT", "set: the picture traced on the left, shadow-mapped on the right"},
+        {"NICO_RT_WIDEN", "", "1: the traced shadows' triangles widened four at a time (SSE2), check: and compared with one by one, which is drawn"},
         {"NICO_RT_SEAL", "SR2_RT_SEAL", "number: how far the traced shadows' triangles are widened (0: not at all, as before)"},
         {"NICO_RT_BACKS", "SR2_RT_BACKS", "0: the world's culled faces left out of the rays, as before"},
         {"NICO_WITH_WORLD_SHADOWS", "", "0: what a game draws with the world's camera in views of its own (people, ships) casts no sun shadow, as before"},

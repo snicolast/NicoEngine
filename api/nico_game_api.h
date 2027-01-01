@@ -49,7 +49,9 @@
  * over_lower), version 26 a game whose frames go by the screen's refreshes
  * (NicoGame::by_refresh, refreshed), version 27 a lower plane that is a
  * thing by itself, where it belongs in a wide picture
- * (NicoFrameView::over_lower_once, over_lower_across). A game
+ * (NicoFrameView::over_lower_once, over_lower_across), version 28 the
+ * cabinet's own names of its guns' recoil, for the programs that fire a
+ * light gun's (NicoGame::gun_outputs_recoil). A game
  * says the version it keeps in its docs/NICOENGINE.md, in its
  * nico_game.cmake (NICO_GAME_API) and in NicoGameInfo::api_version.
  * docs/GAME_API.md tells what changed.
@@ -64,7 +66,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 27
+#define NICO_GAME_API_VERSION 28
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -913,6 +915,13 @@ typedef struct NicoGame {
      * are board_by_refresh and board_refreshed */
     void (*by_refresh)(double hz);
     void (*refreshed)(void);
+    /* 10. The light guns' recoil under the cabinet's own names, from version
+     * 28 on (read only of a game whose NicoGameInfo::api_version is 28 or
+     * more, that gives gun_outputs_game): each player's, as Supermodel names
+     * the output that drives the gun's motor ("LampView2"; NULL: none), sent
+     * as well as P1_CtmRecoil and P2_CtmRecoil and at the same moments. The
+     * configurations made for the emulator hear those names alone */
+    const char* gun_outputs_recoil[NICO_PLAYERS];
 } NicoGame;
 
 /* NicoGame::experience: the PC edition (a main menu; what a cabinet shows

@@ -124,6 +124,7 @@ inline void player_pages(std::vector<nico::Setting>& settings, const std::string
         {"fx_soft_particles", "Graphics", "Sky and weather"},
         {"volume", "Audio", "Volume", "Volume"},
         {"menu_music", "Audio", "Volume"},
+        {"pad_player", "Controls", "Gamepad"},
         {"pad_stick_speed", "Controls", "Gamepad"},
         {"pad_stick_dead_zone", "Controls", "Gamepad"},
         {"pad_stick_response", "Controls", "Gamepad"},

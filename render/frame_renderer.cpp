@@ -262,7 +262,7 @@ void Renderer::submit_scene(const Frame& frame) {
         r3d_.set_sky_coords(sky_coords_.data());
         r3d_.set_layers(back_.data(), front_.data());
         if (lower) fit_over(lower.get(), front_low_);
-        r3d_.set_front_low(lower ? front_low_.data() : nullptr);
+        r3d_.set_front_low(lower ? front_low_.data() : nullptr, frame.over_lower_once, frame.over_lower_across);
         layers_sent_ = true;
     }
 }

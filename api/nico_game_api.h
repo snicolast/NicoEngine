@@ -47,9 +47,12 @@
  * main menu from a game half way (NicoGame::go_home), version 25 the two
  * planes of the picture over the views (NicoFrameView::over_upper,
  * over_lower), version 26 a game whose frames go by the screen's refreshes
- * (NicoGame::by_refresh, refreshed). A game says the version it
- * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
- * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
+ * (NicoGame::by_refresh, refreshed), version 27 a lower plane that is a
+ * thing by itself, where it belongs in a wide picture
+ * (NicoFrameView::over_lower_once, over_lower_across). A game
+ * says the version it keeps in its docs/NICOENGINE.md, in its
+ * nico_game.cmake (NICO_GAME_API) and in NicoGameInfo::api_version.
+ * docs/GAME_API.md tells what changed.
  */
 #ifndef NICO_GAME_API_H
 #define NICO_GAME_API_H
@@ -61,7 +64,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 26
+#define NICO_GAME_API_VERSION 27
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -649,6 +652,14 @@ typedef struct NicoFrameView {
      * goes on to the sides of a wide picture */
     const NicoPicture* over_upper;
     const NicoPicture* over_lower;
+    /* From version 27 (0 in a frame of an older game): over_lower_once
+     * nonzero, what the lower plane has is a thing by itself (the points of
+     * an enemy just brought down) and nothing of it goes on to the sides;
+     * over_lower_across, how far to the right (below 0: to the left) it then
+     * goes, in the screen's pixels, where the game kept it within its own
+     * screen and it belongs beyond its sides in a wider picture */
+    int32_t over_lower_once;
+    float over_lower_across;
 } NicoFrameView;
 
 /* A picture of a pack, for the renderer to keep: a material's texture

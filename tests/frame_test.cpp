@@ -594,11 +594,12 @@ static void test_to_show() {
     {   // (the two planes of the picture over the views go with it)
         Frame planes = base;
         planes.over = planes.over_upper = planes.over_lower = std::make_shared<Picture>();
+        planes.over_lower_once = true, planes.over_lower_across = 25;
         to_show(planes, opt, lay, shown);
         CHECK(!shown.over && !shown.over_upper && !shown.over_lower);
         opt.overlays = true;
         to_show(planes, opt, lay, shown);
-        CHECK(shown.over_upper == planes.over_upper && shown.over_lower == planes.over_lower);
+        CHECK(shown.over_upper == planes.over_upper && shown.over_lower == planes.over_lower && shown.over_lower_once && shown.over_lower_across == 25);
         opt.overlays = false;
     }
     to_show(base, opt, lay, shown);

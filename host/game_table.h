@@ -73,7 +73,7 @@ public:
     // Which way it is played (NICO_EXPERIENCE_*): nothing for a game before version 17
     void experience(int which) const;
     // PLAY in the program's main menu, and whether a game goes (false: one that does not say)
-    void begin_game() const;
+    void begin_game();
     bool in_game() const;
     // MAIN MENU over a game half way: it goes back to where it was before it began (false: it cannot)
     bool go_home() const;

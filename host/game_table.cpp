@@ -89,7 +89,8 @@ void GameTable::experience(int which) const {
 }
 
 // (members a game's table has from version 20 on)
-void GameTable::begin_game() const {
+void GameTable::begin_game() {
+    guns_.new_game();
     if (version() >= 20 && game_->begin_game) game_->begin_game();
 }
 
@@ -217,6 +218,7 @@ void GameTable::controls(const std::function<bool(int)>* held, const float* poin
             boxes.push_back({needs.target[i][0], needs.target[i][1], needs.target[i][2], needs.target[i][3]});
         gun::Seen seen;
         for (int p = 0; p < 2; p++) seen.playing[p] = needs.playing[p] != 0;
+        seen.going = in_game();
         seen.reach = needs.reach;
         seen.targets = &boxes;
         const gun::Guns& d = guns_.step(held, devices, pointer, mice_given_ ? &mice_ : nullptr, seen, now);

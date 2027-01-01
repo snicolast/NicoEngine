@@ -37,9 +37,15 @@
 //             pressed puts the sight back in the middle. Over a target
 //             the sight slows down and follows it (the aim assist)
 //
-// The first pad plugged in shares player 1's gun with the mouse: whichever
-// of the two moved last aims. Every other pad is player 2's, and shares
-// player 2's gun with a second mouse the same way.
+// The first pad plugged in shares player 1's gun with the mouse, as long as
+// one plays alone: whichever of the two moved last aims. Every other pad is
+// player 2's, and shares player 2's gun with a second mouse the same way.
+// Two who play with one pad and the mouse have one each, as in Virtua Cop 2
+// (its GAMEPAD PLAYER): while player 1 plays with the mouse or the keys,
+// START on the first pad joins as player 2 and the pad is player 2's until
+// the game is over; and once both play, however player 2 joined, the one that
+// is not in player 1's hands is player 2's. Controls::pad_player says so by
+// hand instead.
 //
 // Those are the keys and the buttons until a player gives the controls
 // others (Controls, and the settings a menu lists them as).
@@ -94,6 +100,7 @@ struct Target {
 // What the game says at each step
 struct Seen {
     bool playing[2] = {false, false};   // that player is in a game
+    bool going = false;                 // a game goes, whoever is in it now (at a choice, between stages...); false too: not known
     // How far the guns reach beyond each side of the game's screen, as a
     // fraction of its width (0: the game's own 4:3 picture)
     float reach = 0;
@@ -126,6 +133,7 @@ struct Controls {
     int assist = 2;        // a pad's aim assist: 0 off, 1 low, 2 medium, 3 high
     int gyro = 0;          // 1: turning a pad with a gyroscope moves its sight too (off at first: it surprises stick players)
     int gyro_speed = 5;    // 1..10: how far a turn of the pad moves the sight
+    int pad_player = 0;    // the first pad is 0 whoever's needs it (above), 1 player 1's with the mouse, the others player 2's, 2 player 2's, the others player 1's
     int sight = 1;         // 1: a sight is drawn where each gun points
     int sight_style = 0;   // how: 0 the default ring and cross, 1 a cross, 2 a dot, 3 a ring, 4 the players' own pictures (nico::Sight::Look, but for Off)
     int sight_size = 5;                   // 1..10
@@ -165,6 +173,10 @@ public:
     // what they did meanwhile is not taken as the game's (a click does not
     // make a second mouse player 2's gun)
     void seen(const std::vector<nico::Mouse>& mice);
+    // A game begins from the menu (PLAY): the mouse and the first pad are
+    // both player 1's again, until somebody joins. (It is so too once nobody
+    // has played for a while)
+    void new_game();
     // Whose gun a mouse is now: 0, 1; -1 nobody's (not a second mouse yet,
     // all of them player 1's pointer)
     int player_of(const std::string& id) const;
@@ -201,6 +213,7 @@ public:
 private:
     struct PadState {
         bool was = false;                  // plugged in at the last step
+        int player = -1;                   // whose gun it had then
         float aim[2] = {0.5f, 0.5f};       // its sight
         float full_tilt = 0;               // seconds a stick has been held all the way
         bool locked = false;               // the aim assist: on a target at the last step,
@@ -222,7 +235,19 @@ private:
     double moved_[2] = {-1e9, -1e9};                      // ... and when (or fired, or reloaded)
     float reach_ = 0;                     // at the last step
     int first_pad_aims_ = -1;             // the pad that aims for player 1; -1: the mouse
-    int second_pad_aims_ = -1;            // ... for player 2, while a second mouse is theirs; -1: that mouse
+    int second_pad_aims_ = -1;            // ... for player 2, while a second mouse, or the only one, is theirs; -1: that mouse
+    // Whose the first pad and the only pointer are (Controls::pad_player
+    // 0): both player 1's until player 2 takes one
+    int first_pad_ = 0, pointer_gun_ = 0;
+    bool pad_taken_ = false;              // player 2 has used the first pad, or joined with it
+    int pad_player_was_ = 0;              // the setting at the last step
+    double went_ = -1e9;                  // when a game last went
+    // How much player 1's gun was used lately: with the mouse or the keys,
+    // and with the first pad (seconds, the older the less). Which of the two
+    // is in player 1's hands: the one used more
+    float used_[2] = {0, 0};
+    enum class Hand { Unknown, Mouse, Pad };
+    Hand hand() const;
     float pointer_[2] = {-1e9f, -1e9f};   // where the mouse last was
     bool mouse_blocked_ = false;          // its buttons are not read until let go
     // The players' keys: their shoot and reload not read until let go, and

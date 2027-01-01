@@ -768,14 +768,14 @@ void test_settings() {
     const size_t K = ids.size();   // (42: the keys; the rest as before)
     for (const char* id : {"mouse_aim", "edge_reload", "pad_stick_speed", "pad_stick_dead_zone", "pad_stick_response", "pad_aim_assist", "pad_gyro", "pad_gyro_speed", "pad_fire", "pad_fire_2",
                            "pad_fire_3", "pad_reload", "pad_reload_2", "pad_reload_3", "pad_coin", "pad_start", "sight", "sight_style", "sight_size", "sight_hide",
-                           "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2"})
+                           "second_mouse", "mouse_confine", "gun_border", "gun_p1", "gun_p2", "pad_player"})
         ids.push_back(id);
     CHECK(all.size() == ids.size());
     for (size_t i = 0; i < all.size() && i < ids.size(); i++) {
         const nico::Setting& a = all[i];
         CHECK(a.id == ids[i] && !a.label.empty() && a.value == a.initial);
         const size_t j = i < K ? 0 : i - K + 6;   // (as the list was before the players' keys)
-        CHECK(a.group == (i < 6 ? "Keyboard" : i < 24 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 26 ? "Crosshair" : "Mouse"));
+        CHECK(a.group == (i < 6 ? "Keyboard" : i < 24 ? "Player 1 keys" : i < K ? "Player 2 keys" : j < 8 ? "Mouse" : j < 22 ? "Pad" : j < 26 ? "Crosshair" : j < 31 ? "Mouse" : "Pad"));
         CHECK(a.fixed == (i < 6));
         if (i >= 6 && i < K) CHECK(a.kind == nico::Setting::Kind::Key && a.value == 0 && (a.label.find(", also") != std::string::npos) == (i % 2 == 1));
     }
@@ -800,6 +800,7 @@ void test_settings() {
     CHECK(at(27).kind == nico::Setting::Kind::Switch && at(27).value == 0);
     CHECK(at(28).kind == nico::Setting::Kind::Choice && at(28).value == 0 && at(28).choices.size() == 6);
     CHECK(at(29).kind == nico::Setting::Kind::Kept && at(29).value == 0 && at(30).kind == nico::Setting::Kind::Kept && at(30).value == 0);
+    CHECK(at(31).kind == nico::Setting::Kind::Choice && at(31).value == 0 && at(31).choices.size() == 3);
     // (the white border: none at first, then hundredths of the window's height, five at most)
     CHECK(s.border() == 0.0f);
     CHECK(s.set("gun_border", 3) && near(s.border(), 0.03f));
@@ -1134,6 +1135,203 @@ void test_second_mouse_and_pad() {
     CHECK(d.gun[1].x < 0.65f);
 }
 
+// Player 1 with the mouse (or the keys, or the pad), in a game for a few
+// seconds: the pad and the mouse are both theirs until somebody joins
+void plays_with_mouse(Bench& b, int steps = 120) {
+    for (int i = 0; i < steps; i++) b.point(i % 2 ? 0.2f : 0.3f, 0.4f), b.step();
+}
+void plays_with_pad(Bench& b, int steps = 120) {
+    for (int i = 0; i < steps; i++) b.pads.pads[0].stick[0][0] = i % 2 ? 1.0f : -1.0f, b.step();
+    b.pads.pads[0].stick[0][0] = 0;
+}
+Guns press_start(Bench& b) {
+    b.pads.pads[0].pressed[Pad::Start] = true;
+    const Guns d = b.step();
+    b.pads.pads[0].pressed[Pad::Start] = false;
+    return d;
+}
+
+// Two who play with one pad and the mouse
+void test_one_pad_for_two() {
+    const float mouse_x = 0.2f;   // (where plays_with_mouse leaves the pointer)
+    {   // Player 1 has the mouse: the pad's START joins as player 2, and the pad is theirs
+        Bench b;
+        Pad& pad = b.pads.pads[0];
+        pad.connected = true;
+        b.seen.playing[0] = true;
+        plays_with_mouse(b);
+        Guns d = press_start(b);
+        CHECK(d.gun[1].join && !d.gun[0].join && !d.pad[0].pauses && d.pad[0].player == 1);
+        d = b.step();
+        CHECK(!d.gun[1].join && d.gun[1].aims && d.gun[1].x == 0.5f && d.gun[1].y == 0.5f);
+        CHECK(d.gun[0].aims && d.gun[0].x == mouse_x && d.gun[0].y == 0.4f);
+        b.seen.playing[1] = true;
+        pad.stick[0][0] = 1, pad.trigger[1] = 1;
+        d = b.step();
+        CHECK(near(d.gun[1].x, 0.5f + STEP) && d.gun[1].trigger && !d.gun[0].trigger && d.gun[0].x == mouse_x && d.pad[0].fired);
+        pad.stick[0][0] = 0, pad.trigger[1] = 0;
+        b.point(0.8f, 0.7f);
+        b.keys.down = {MOUSE_LEFT};
+        d = b.step();
+        CHECK(d.gun[0].x == 0.8f && d.gun[0].trigger && near(d.gun[1].x, 0.5f + STEP) && !d.gun[1].trigger);
+        b.keys.down.clear();
+        // ... and START pauses, now that its player is in
+        d = press_start(b);
+        CHECK(d.pad[0].pauses && !d.gun[0].join && !d.gun[1].join);
+        // Player 2 is out: still their pad, and START joins again
+        b.seen.playing[1] = false;
+        plays_with_mouse(b);
+        d = press_start(b);
+        CHECK(d.gun[1].join && !d.pad[0].pauses);
+        // The game over, and a new one from the menu: player 1's again, whichever moves
+        b.seen.playing[0] = b.seen.playing[1] = false;
+        b.step();
+        b.shooters.new_game();
+        b.seen.playing[0] = true;
+        pad.stick[0][0] = 1;
+        d = b.step();
+        CHECK(d.pad[0].player == 0 && near(d.gun[0].x, mouse_x + STEP, 1e-4f) && !d.gun[1].aims);
+    }
+    {   // Somebody else's pad, tried a moment before START: player 1 is still the one with the mouse
+        Bench b;
+        b.pads.pads[0].connected = true;
+        b.seen.playing[0] = true;
+        plays_with_mouse(b, 600);
+        plays_with_pad(b, 120);
+        CHECK(press_start(b).gun[1].join);
+    }
+    {   // One who plays alone with the pad: START pauses, whatever the mouse did before or does by accident
+        Bench b;
+        b.pads.pads[0].connected = true;
+        b.seen.playing[0] = true;
+        plays_with_mouse(b, 60);
+        plays_with_pad(b, 600);
+        plays_with_mouse(b, 5);
+        Guns d = press_start(b);
+        CHECK(d.pad[0].pauses && !d.gun[1].join && d.pad[0].player == 0);
+        // (nor is it known who plays with what just after PLAY: as before)
+        b.shooters.new_game();
+        d = press_start(b);
+        CHECK(d.pad[0].pauses && !d.gun[1].join);
+        // (and out of a game it joins as player 1)
+        b.seen.playing[0] = false;
+        d = press_start(b);
+        CHECK(d.gun[0].join && !d.gun[1].join);
+    }
+    {   // Player 2 joins by another way (the key 2): the pad is theirs, the mouse being player 1's
+        Bench b;
+        Pad& pad = b.pads.pads[0];
+        pad.connected = true;
+        b.seen.playing[0] = true;
+        plays_with_mouse(b);
+        b.seen.playing[1] = true;
+        Guns d = b.step();
+        CHECK(d.pad[0].player == 1 && d.gun[1].aims && d.gun[1].x == 0.5f);
+        pad.stick[0][0] = 1;
+        d = b.step();
+        CHECK(near(d.gun[1].x, 0.5f + STEP) && d.gun[0].x == mouse_x);
+        pad.stick[0][0] = 0;
+        // Between two stages nobody plays for a moment: whose each is stays
+        b.seen.playing[0] = b.seen.playing[1] = false;
+        for (int i = 0; i < 60; i++) b.step();
+        CHECK(b.step().pad[0].player == 1);
+        // ... for longer, while the game says that it goes, too; and once it does not, they are player 1's
+        b.seen.going = true;
+        for (int i = 0; i < 40; i++) b.step(1.0);
+        CHECK(b.step().pad[0].player == 1);
+        b.seen.going = false;
+        for (int i = 0; i < 31; i++) b.step(1.0);
+        CHECK(b.step().pad[0].player == 0);
+    }
+    {   // Player 1 has the pad: player 2 joins with the key 2, and the mouse is theirs
+        Bench b;
+        Pad& pad = b.pads.pads[0];
+        pad.connected = true;
+        b.point(0.3f, 0.3f);
+        b.step();
+        b.seen.playing[0] = true;
+        plays_with_pad(b);
+        const float pad_x = b.step().gun[0].x;
+        b.seen.playing[1] = true;
+        b.step();
+        b.point(0.8f, 0.6f);
+        b.keys.down = {MOUSE_LEFT};
+        Guns d = b.step();
+        CHECK(d.gun[1].aims && d.gun[1].x == 0.8f && d.gun[1].y == 0.6f && d.gun[1].trigger && !d.gun[0].trigger);
+        CHECK(d.pad[0].player == 0 && d.gun[0].aims && d.gun[0].x == pad_x);
+        b.keys.down.clear();
+        pad.stick[0][0] = 1;
+        d = b.step();
+        CHECK(near(d.gun[0].x, pad_x + STEP) && d.gun[1].x == 0.8f);
+        pad.stick[0][0] = 0;
+        // (a second pad is player 2's, with that mouse)
+        b.pads.pads[1].connected = true;
+        for (int i = 0; i < 40; i++) d = b.step();
+        CHECK(d.gun[1].x == 0.8f);
+        b.pads.pads[1].stick[0][0] = 1;
+        d = b.step();
+        CHECK(d.pad[1].player == 1 && near(d.gun[1].x, 0.8f + STEP));
+        b.pads.pads[1].stick[0][0] = 0;
+        b.point(0.1f, 0.1f);
+        CHECK(b.step().gun[1].x == 0.1f);
+    }
+    {   // Two light guns and a pad left on the table: the second gun is player 2's all the same...
+        Bench b;
+        b.pads.pads[0].connected = true;
+        b.add_mouse("a", 0.3f, 0.4f, true);
+        b.add_mouse("b", 0.6f, 0.5f, true);
+        b.seen.playing[0] = true;
+        b.point(0.3f, 0.4f);
+        b.step();
+        b.press("a", true), b.keys.down = {MOUSE_LEFT};
+        for (int i = 0; i < 20; i++) b.step();
+        b.press("a", false), b.keys.down.clear();
+        b.step();
+        b.seen.playing[1] = true;   // (the key 2, from that gun's START)
+        CHECK(b.step().pad[0].player == 1);
+        b.press("b", true);
+        Guns d = b.step();
+        CHECK(b.shooters.two_mice() && d.pad[0].player == 0 && near(d.gun[1].x, 0.6f) && d.gun[1].trigger);
+    }
+    {   // ... but not once player 2 plays with the pad: a second mouse is then player 1's too
+        Bench b;
+        b.pads.pads[0].connected = true;
+        b.add_mouse("a", 0.3f, 0.4f);
+        b.add_mouse("b", 0.6f, 0.5f);
+        b.seen.playing[0] = true;
+        plays_with_mouse(b);
+        b.press("a", true);
+        b.step();
+        b.press("a", false);
+        CHECK(press_start(b).gun[1].join);
+        b.seen.playing[1] = true;
+        b.step();
+        b.press("b", true);
+        b.step();
+        CHECK(!b.shooters.two_mice() && b.step().pad[0].player == 1);
+    }
+    {   // Said by hand: player 1's always, or player 2's always
+        Bench b;
+        Pad &one = b.pads.pads[0], &two = b.pads.pads[1];
+        one.connected = two.connected = true;
+        CHECK(b.shooters.set("pad_player", 1) && !b.shooters.set("pad_player", 3));
+        b.seen.playing[0] = true;
+        plays_with_mouse(b);
+        Guns d = press_start(b);
+        CHECK(d.pad[0].pauses && !d.gun[1].join && d.pad[0].player == 0 && d.pad[1].player == 1);
+        CHECK(b.shooters.set("pad_player", 2));
+        plays_with_mouse(b);
+        d = b.step();
+        CHECK(d.pad[0].player == 1 && d.pad[1].player == 0 && d.gun[0].x == mouse_x);
+        two.stick[0][0] = 1;
+        d = b.step();
+        CHECK(near(d.gun[0].x, mouse_x + STEP));
+        two.stick[0][0] = 0;
+        CHECK(press_start(b).gun[1].join);
+        CHECK(b.shooters.set("pad_player", 0) && b.step().pad[0].player == 0);
+    }
+}
+
 // Each player's keys, as Virtua Cop 2's controls.ini has them: a key, a
 // joystick's button, one mouse's right, middle, 4 or 5 button
 void test_player_keys() {
@@ -1447,6 +1645,7 @@ int main() {
     test_second_mouse_joins();
     test_picked_guns();
     test_second_mouse_and_pad();
+    test_one_pad_for_two();
     test_player_keys();
     test_gun_right_button();
     test_one_pointer_right_button();

@@ -65,7 +65,8 @@ struct BoardGame {
     // may keep the board here a while, running a scene of its own
     // (board_step_frame, board_publish), then board_resync
     virtual void before_pace(uint64_t /*frame*/) {}
-    // The sound boards run one frame (seconds = 1 / frame_hz)
+    // The sound boards run one frame (seconds = 1 / frame_hz: the board's own
+    // rate, or the screen's while the game goes by its refreshes)
     virtual void sound_frame(double /*frame_hz*/) {}
     // A 3D frame was closed: the game may add to it before it is published
     virtual void closing_frame(R3DFrameState& /*state*/) {}
@@ -158,6 +159,18 @@ double board_seconds();
 // Runs at full speed with nothing paced (a check, a boot run through). Any
 // thread: a board held by its host (BoardShared::hold) goes on at once
 void board_set_fast(bool fast);
+
+// The game's frames by the refreshes of the screen it is shown on, one for
+// each, instead of by the board's clock (Sync to monitor: whoever shows the
+// game says when, frame/monitor_sync.h). Any thread.
+// `hz`: the refreshes a second, close to BoardConfig::frame_hz (0: the
+// board's own clock again). The sound boards then make as much sound a frame
+// as the frame lasts, so the sound neither runs out nor piles up.
+// board_refreshed: one came; the frame that waits for it begins. With none for
+// a frame's time more than it should take (a window being dragged, a
+// picture that was late) the game goes on by its clock
+void board_by_refresh(double hz);
+void board_refreshed();
 
 // For a game's own scene in BoardGame::before_pace (game thread): the next
 // vblank of the game's count and its 2D layers' copy, as the board makes them

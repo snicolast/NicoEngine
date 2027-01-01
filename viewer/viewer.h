@@ -53,6 +53,7 @@
 #include "media_player.h"
 #include "mod.h"
 #include "mod_editing.h"
+#include "monitor_sync.h"
 #include "model_log.h"
 #include "nico_frame.h"
 #include "nico_games.h"
@@ -601,7 +602,14 @@ private:
     // game, by a clock of their own (smooth_pace.h)
     bool smooth_ = true;
     viewer::SmoothPace pace_;
-    bool smoothing() const { return smooth_ && session_.playing(); }
+    bool smoothing() const { return smooth_ && !syncs() && session_.playing(); }
+    // Sync to monitor (the Picture page), for a game that can: on a screen at
+    // about its own rate each refresh begins one of its frames, and nothing is
+    // drawn between them (frame/monitor_sync.h)
+    bool sync_monitor_ = false;
+    nico::MonitorSync monitor_sync_;
+    bool can_sync() const { return game_ && game_->refreshes; }
+    bool syncs() const { return sync_monitor_ && can_sync(); }
     void step_pace(float dt);   // the clock on by dt, and the next frame taken when it is there
     float between() const { return forced_between_ >= 0 ? forced_between_ : smoothing() ? pace_.between() : 1.0f; }
     // F9, Motion Smooth's check (smooth_check.h): the game held, the pictures

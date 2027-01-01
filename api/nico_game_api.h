@@ -46,7 +46,8 @@
  * Version 23 adds tracked scenery instances, version 24 the way back to the
  * main menu from a game half way (NicoGame::go_home), version 25 the two
  * planes of the picture over the views (NicoFrameView::over_upper,
- * over_lower). A game says the version it
+ * over_lower), version 26 a game whose frames go by the screen's refreshes
+ * (NicoGame::by_refresh, refreshed). A game says the version it
  * keeps in its docs/NICOENGINE.md, in its nico_game.cmake (NICO_GAME_API)
  * and in NicoGameInfo::api_version. docs/GAME_API.md tells what changed.
  */
@@ -60,7 +61,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 25
+#define NICO_GAME_API_VERSION 26
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -890,6 +891,17 @@ typedef struct NicoGame {
      * went had never begun. in_game() is 0 once it is there, and
      * begin_game() does not come before that */
     int (*go_home)(void);
+    /* Sync to monitor, from version 26 on (read only of a game whose
+     * NicoGameInfo::api_version is 26 or more; either NULL: it always goes by
+     * its own clock, and the engine does not offer it). by_refresh: the
+     * game's frames go by the screen's refreshes, `hz` a second as measured
+     * (close to the game's own rate: 57.5 for a Model 3 game), or by its own
+     * clock again (0). Said at every picture. refreshed: one came, a frame of
+     * the game begins. Without them for a while (a window being dragged) it
+     * goes on by its clock. Any thread. On the engine's Model 3 board they
+     * are board_by_refresh and board_refreshed */
+    void (*by_refresh)(double hz);
+    void (*refreshed)(void);
 } NicoGame;
 
 /* NicoGame::experience: the PC edition (a main menu; what a cabinet shows

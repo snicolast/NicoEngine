@@ -10,6 +10,7 @@
 #include "../model3/frame_delivery.h"
 #include "smooth_check.h"
 #include "smooth_pace.h"
+#include "monitor_sync.h"
 #include "refresh_clock.h"
 
 static int g_failed = 0;
@@ -401,7 +402,56 @@ static void test_refresh_clock() {
     CHECK(c.locked);
 }
 
+// Sync to monitor: which screens a game of 57.524 frames a second may go by,
+// and the rate there really is
+static void test_monitor_sync() {
+    const double game = 57.524;
+    // (a screen of `hz` that Windows gives as `said`, woken up to early or late by `off` of a refresh)
+    auto run = [&](nico::MonitorSync& m, double& now, double hz, double said, int pictures, double off = 0, int miss = 0) {
+        double got = 0;
+        for (int i = 1; i <= pictures; i++) {
+            now += (miss && i % miss == 0 ? 2 : 1) / hz;
+            got = m.step(now + (i % 2 ? off : -off) / hz, true, said, game);
+        }
+        return got;
+    };
+    for (auto [hz, said] : {std::pair{57.5, 57.0}, {57.5, 58.0}, {57.0, 57.0}, {58.0, 58.0}, {57.524, 57.524}}) {
+        nico::MonitorSync m;
+        double now = 100;
+        CHECK(run(m, now, hz, said, 20) == 0);   // (not measured yet)
+        CHECK(std::abs(run(m, now, hz, said, 200) - hz) < 0.01 && m.on);
+        CHECK(std::abs(run(m, now, hz, said, 400, 0.3) - hz) < 0.5 && m.on);   // (uneven wake-ups)
+        CHECK(run(m, now, hz, said, 400, 0, 50) > 0);    // a picture late now and then
+        CHECK(run(m, now, hz, said, 400, 0, 2) == 0);    // a graphics card that does not keep up: its own clock
+        CHECK(run(m, now, hz, said, 600) > 0);
+        // A menu opened and closed: on again with the second picture. A stop is not measured
+        CHECK(m.step(now += 1 / hz, false, said, game) == 0 && !m.on);
+        now += 5;
+        CHECK(run(m, now, hz, said, 1) > 0);
+        now += 3;
+        CHECK(std::abs(run(m, now, hz, said, 1) - hz) < 0.5);
+        // Another screen: measured anew, and its own clock on one of another rate
+        CHECK(run(m, now, 60, 60, 300) == 0);
+    }
+    for (double hz : {50., 56., 59.94, 60., 115.05, 120., 144.}) {
+        nico::MonitorSync m;
+        double now = 1;
+        CHECK(run(m, now, hz, hz, 500) == 0);
+    }
+    // Vsync turned off in the driver: thousands of pictures a second, and the game not with them
+    nico::MonitorSync m;
+    double now = 1;
+    CHECK(run(m, now, 57.5, 58, 200) > 0);
+    int given = 0;
+    for (int i = 0; i < 1000; i++) given += m.step(now += 0.0005, true, 58, game) > 0;
+    CHECK(given < 30 && !m.on);
+    CHECK(m.step(now += 0.01, true, 0, game) == 0);   // (no rate known)
+
+    CHECK(nico::MonitorSync::turn(1) == 0 && nico::MonitorSync::turn(2) == 0 && nico::MonitorSync::turn(3) == 1 && nico::MonitorSync::turn(6) == 4);
+}
+
 int main() {
+    test_monitor_sync();
     test_refresh_clock();
     test_tiles();
     test_delivery();

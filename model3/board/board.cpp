@@ -111,6 +111,13 @@ double g_wait = 0;      // seconds waited since the last frame (not the game's o
 double g_last_vblank = 0;   // board_seconds() at the last vblank (the busy time)
 std::atomic<bool> g_fast{false};
 
+// The screen's refreshes the frames go by (board_by_refresh)
+std::atomic<double> g_by_refresh{0};   // a second (0: the board's own clock)
+std::mutex g_refresh_mutex;
+std::condition_variable g_refresh_cv;
+uint64_t g_refreshes = 0;        // those that came (g_refresh_mutex)
+uint64_t g_refresh_used = 0;     // the one the last frame went with
+
 // Checks: the board's timeline stood still, device reads logged
 bool g_events_held = false;
 std::vector<uint32_t>* g_read_log = nullptr;
@@ -492,8 +499,36 @@ void video_snapshot() {
     g_shared.video_ready.notify_all();
 }
 
+// One frame for each refresh of the screen: false when it goes by the clock.
+// Refreshes that went by while the game was busy are not caught up with. With
+// none coming each frame waits a frame's time over its own, and that much
+// late the game goes on at its speed
+bool pace_by_refresh() {
+    std::unique_lock<std::mutex> lock(g_refresh_mutex);
+    if (g_by_refresh <= 0) {
+        g_refresh_used = g_refreshes;
+        return false;
+    }
+    const double from = board_seconds(), frame = 1.0 / g_cfg.frame_hz;
+    double due = g_start + double(g_frame) * frame;
+    if (from > due + 0.25) {   // (far behind: on from now)
+        g_start = from - double(g_frame) * frame;
+        due = from;
+    }
+    const auto end = [] { return g_refreshes != g_refresh_used || g_by_refresh <= 0 || g_fast || g_shared.quit; };
+    const bool came = g_refresh_cv.wait_for(lock, std::chrono::duration<double>(std::max(0.0, due + frame - from)), end) &&
+                      g_refreshes != g_refresh_used;
+    g_refresh_used = g_refreshes;
+    lock.unlock();
+    const double now = board_seconds();
+    g_wait += std::max(0.0, now - from);
+    if (came) g_start = now - double(g_frame) * frame;   // (the clock follows, to go back to it from here)
+    return came || g_by_refresh > 0;
+}
+
 // Keeps the game at the cabinet's speed (a vblank every 1 / frame_hz)
 void pace_frame() {
+    if (pace_by_refresh()) return;
     double due = g_start + double(g_frame) / g_cfg.frame_hz;
     double now = board_seconds();
     if (now > due + 0.25) {   // far behind (a hitch, a debugger): carry on from now
@@ -574,7 +609,8 @@ void vblank_start() {
     g_game->before_pace(g_frame);
     if (g_shared.realtime && !g_fast) pace_frame();
     if (g_shared.quit) park();   // the host is closing: stand still until the process ends
-    g_game->sound_frame(g_cfg.frame_hz);
+    const double by_refresh = g_by_refresh;
+    g_game->sound_frame(by_refresh > 0 && g_shared.realtime && !g_fast ? by_refresh : g_cfg.frame_hz);
     g_midi_pulses = (g_midi_ctrl & 0x20) ? 128 : 0;
 }
 
@@ -643,6 +679,22 @@ void board_set_fast(bool fast) {
     if (g_fast && !fast) g_start = board_seconds() - double(g_frame) / g_cfg.frame_hz;
     g_fast = fast;
     g_fast_idle = fast;
+}
+
+void board_by_refresh(double hz) {
+    {
+        std::lock_guard<std::mutex> lock(g_refresh_mutex);
+        g_by_refresh = hz;
+    }
+    if (hz <= 0) g_refresh_cv.notify_one();   // (a frame that waits for one goes by the clock)
+}
+
+void board_refreshed() {
+    {
+        std::lock_guard<std::mutex> lock(g_refresh_mutex);
+        g_refreshes++;
+    }
+    g_refresh_cv.notify_one();
 }
 
 void board_step_frame() {

@@ -98,6 +98,15 @@ bool GameTable::in_game() const { return version() >= 20 && game_->in_game && ga
 // (a member a game's table has from version 24 on)
 bool GameTable::go_home() const { return version() >= 24 && game_->go_home && game_->go_home() != 0; }
 
+// (members a game's table has from version 26 on)
+bool GameTable::follows_refreshes() const { return version() >= 26 && game_->by_refresh && game_->refreshed; }
+void GameTable::by_refresh(double hz) const {
+    if (follows_refreshes()) game_->by_refresh(hz);
+}
+void GameTable::refreshed() const {
+    if (follows_refreshes()) game_->refreshed();
+}
+
 // (members a game's table has from version 3 on: a table of version 2 ends before them)
 int GameTable::weather() const {
     if (!game_ || version() < 3 || !game_->weather) return NICO_WEATHER_OWN;

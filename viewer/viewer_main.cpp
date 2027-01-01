@@ -457,6 +457,14 @@ std::vector<nico::Setting> Viewer::own_settings() const {
                                               : "Pictures drawn a second at most with Motion Smooth; the screen's other refreshes show the one before again. Less work for the graphics card");
     for (const int m : viewer::MAX_FPS)
         if (m >= 0 || viewer::PROGRAM.player) fps.choices.push_back(max_fps_name(m)), fps.numbers.push_back(m);   // (the editor always waits for the screen)
+    if (can_sync()) {
+        const bool ready = vsync_ && std::abs(screen_hz_ * GAME_FRAME_SECONDS - 1.0) < 0.015;
+        const std::string hint =
+            !sync_monitor_ ? "For a monitor set to about 57.5 Hz: one frame of the game for each refresh, as emulators synced to it do. Nothing is drawn between them"
+            : ready        ? "One frame of the game for each refresh of the monitor"
+                           : strf("Waiting for a monitor at 57 or 58 Hz with Vsync on (now %.0f Hz): the game keeps its own clock", screen_hz_);
+        add("sync_monitor", "Sync to monitor", Setting::Kind::Switch, sync_monitor_, 0, hint.c_str());
+    }
 
     section = "Quality";
     const bool fxaa = viewer::PROGRAM.player && msaa_ == 0 && extras_.fxaa;
@@ -576,7 +584,7 @@ bool Viewer::set_own(const std::string& id, int value) {
         if (value >= 0 && value < int(std::size(WIDTHS))) set_width(WIDTHS[value].aspect);
         return true;
     }
-    if (id == "msaa" || id == "dlss_model" || id == "shadow_map_quality" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps" || id == "vsync" ||
+    if (id == "msaa" || id == "dlss_model" || id == "shadow_map_quality" || id == "texture_filtering" || id == "render_scale" || id == "motion_smooth" || id == "max_fps" || id == "sync_monitor" || id == "vsync" ||
         id == "background_fps") {
         set_quality(id, value);
         return true;
@@ -666,6 +674,8 @@ void Viewer::set_quality(const std::string& id, int value) {
         smooth_ = value != 0;
     } else if (id == "max_fps") {
         max_fps_ = value;
+    } else if (id == "sync_monitor") {
+        sync_monitor_ = value != 0;
     } else if (id == "vsync" && value >= 0 && value <= 2) {
         vsync_ = value;
         presenter_.set_vsync(value);
@@ -868,7 +878,7 @@ void Viewer::set_kept(const nico::Setting& s, int value) {
     else if (s.id == "hd_textures") pack_.textures = value != 0;
     else if (s.id == "msaa") {
         if (!args_.msaa_given) set_quality(s.id, value);
-    } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps" || s.id == "vsync" ||
+    } else if (s.id == "dlss_model" || s.id == "shadow_map_quality" || s.id == "texture_filtering" || s.id == "render_scale" || s.id == "motion_smooth" || s.id == "max_fps" || s.id == "sync_monitor" || s.id == "vsync" ||
                s.id == "background_fps") set_quality(s.id, value);
     else if (s.id == "hd_screen") pack_.screen = value != 0;
     else if (s.id == "menu_music") menu_music_ = value != 0;
@@ -1407,7 +1417,8 @@ bool Viewer::take_live_frame() {
         spare_.resize(base_.vertices.size());
         for (size_t i = 0; i < base_.vertices.size(); i++) memcpy(spare_[i].data(), base_.vertices[i].pos, sizeof(spare_[i]));
     }
-    const bool ordered = viewer::PROGRAM.smooth_delivery && smoothing() && !in_menus();
+    // (Sync to monitor: each in turn too, one a refresh)
+    const bool ordered = viewer::PROGRAM.smooth_delivery && (smoothing() || monitor_sync_.on) && !in_menus();
     if (!session_.frame(pack_, lighting(), whole_, ordered, base_, images)) return false;
     // Collect original frames before any free camera, Mod or triangle sorting.
     // A standalone game only pays for this while inspecting geometry.
@@ -2272,10 +2283,11 @@ int Viewer::run(const Args& args) {
     // Not in the menus, the editor, a limited rate, without Vsync, nor on a card that cannot wait for a present
     const auto wait_for_screen = [&] {
         in_background_ = viewer::PROGRAM.player && background_fps_ && !aside && GetForegroundWindow() != presenter_.hwnd();
-        paced = (queue_depth || refresh_motion) && viewer::PROGRAM.player && smoothing() && !in_menus() && session_.on_frame() &&
+        paced = (queue_depth || refresh_motion || syncs()) && viewer::PROGRAM.player && (smoothing() || syncs()) && !in_menus() && session_.on_frame() &&
                 vsync_ && !in_background_ && rate().refreshes(screen_hz_) == 1 && check_step_ < 0 && presenter_.can_wait_present() && !IsIconic(presenter_.hwnd());
         presenter_.set_in_flight(paced && two_in_flight ? 2 : 1);
-        waited = paced && queue_depth && presenter_.limit_queue(queue_depth, 50'000'000) > 0;
+        const int depth = syncs() ? 2 : queue_depth;   // (two of the game's frames are 35 ms already)
+        waited = paced && depth && presenter_.limit_queue(depth, 50'000'000) > 0;
         timer.wait(rate().interval());
     };
     auto before = std::chrono::steady_clock::now();
@@ -2283,9 +2295,22 @@ int Viewer::run(const Args& args) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::min(std::chrono::duration<float>(now - before).count(), 0.1f);
         before = now;
+        // Sync to monitor: this refresh begins the game's next frame
+        {
+            const bool can = syncs() && session_.playing() && session_.on_frame() && !in_menus() && vsync_ && !in_background_ &&
+                             check_step_ < 0 && !IsIconic(presenter_.hwnd());
+            const double at = std::chrono::duration<double>(now.time_since_epoch()).count();
+            const bool was = monitor_sync_.on;
+            const double hz = monitor_sync_.step(at, can, screen_hz_, 1.0 / GAME_FRAME_SECONDS);
+            if (nico::Live* live = session_.running(); live && (hz > 0 || was)) {
+                live->by_refresh(hz);
+                if (hz > 0) live->refreshed();
+            }
+            if (can && was != monitor_sync_.on) printf("[video] sync to monitor: %s (%.3f Hz)\n", monitor_sync_.on ? "on" : "off", monitor_sync_.rate());
+        }
         // (only Motion Smooth's clock: the timers and the controls keep the real time)
         float motion_dt = dt;
-        if (refresh_motion && paced && (!queue_depth || waited))
+        if (refresh_motion && paced && smoothing() && (!queue_depth || waited))
             motion_dt = float(refresh_clock.step(dt, screen_hz_));
         else
             refresh_clock.reset();

@@ -55,6 +55,10 @@ output neither runs dry nor piles up at 57 or 58 Hz. With no refresh for a
 frame's time more than one takes, the game goes on by its clock. Who shows
 the game decides when, with `frame/monitor_sync.h`.
 
+Two commits have only this on top of an earlier engine, for a game's own
+program that stays there until it is tried with the rest: `b4a2398`
+(81b7d37, The Lost World) and `f151d6f` (2064332, Star Wars Trilogy).
+
 A game's saved states: `game_state.h` takes and puts back the whole program
 within a run, at one of its waits for the vblank (`GameState`), and keeps the
 one a main menu goes back to (`HomeState`: the game's `idle` hands it the

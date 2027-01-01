@@ -923,11 +923,16 @@ void main() {
         c = pictures.rgb;
         // What is under the front layer and stays whole as a HUD's ends go
         // out over it. It goes on beside the 4:3 area mirrored: it is static,
-        // and its outermost column repeated would be streaks
+        // and its outermost column repeated would be streaks. A thing by
+        // itself (the points of an enemy) is there once, where it belongs
         if (atm.hud_info.y > 0.5) {
-            float across = abs((p.x - pc.layer2d.x) / pc.layer2d.y);
-            vec4 low = layer(layer2d_low, vec2(clamp(1.0 - abs(1.0 - across), 0.5 / 496.0, 1.0 - 0.5 / 496.0), q.y), SIZE_2D);
-            c = c * (1.0 - low.a) + low.rgb;
+            bool once = atm.hud_info.y > 1.5;
+            float across = (p.x - pc.layer2d.x) / pc.layer2d.y - (once ? atm.hud_info.z : 0.0);
+            if (!once) across = 1.0 - abs(1.0 - abs(across));
+            if (!once || (across >= 0.0 && across < 1.0)) {
+                vec4 low = layer(layer2d_low, vec2(clamp(across, 0.5 / 496.0, 1.0 - 0.5 / 496.0), q.y), SIZE_2D);
+                c = c * (1.0 - low.a) + low.rgb;
+            }
         }
         c = c * (1.0 - front.a) + front.rgb;
     }

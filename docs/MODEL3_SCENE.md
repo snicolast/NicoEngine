@@ -45,7 +45,11 @@ pair of tile layers that is not to part with it gives its `game_scene.h` a
 two planes apart (`nico::Frame::over_upper`, `over_lower`), its `bands` are
 asked of the upper one, and the lower one stays whole and goes on to the
 sides. **LAM** asks for it: static covers a player's half of the screen as
-they are hit, under the HUD.
+they are hit, under the HUD. Where the lower plane has a thing the game put
+over a place of the world, a `lower_once(const nico::Picture&, float& across)`
+beside it says so, and how many pixels farther to the right it goes than where
+the game's 4:3 screen kept it (`nico::Frame::over_lower_once`): **LAM**'s
+points of an enemy brought down.
 
 A game that draws its people and vehicles in viewports of their own, over the
 world and with its camera, says which those are in `setup_builder`

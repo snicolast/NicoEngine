@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 26: what a game gives, which game gives it today, and how each piece
+version 27: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,20 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 27 adds: a lower plane that is a thing by itself
+
+- **What the game put over a place of the world, where it belongs**
+  (`NicoFrameView::over_lower_once`, `over_lower_across`): the lower plane of
+  version 25 goes on, mirrored, to the sides of a wide picture, which is right
+  for static and wrong for a thing by itself, as the points of an enemy just
+  brought down: near the 4:3 area's side they would be seen twice. With
+  `over_lower_once` nothing of it goes on. And a game keeps such a thing
+  within its own screen, so it stops at the 4:3 area's side while the enemy is
+  farther out: `over_lower_across` is how many pixels to the right (below 0:
+  to the left) the renderer draws it from there. Both 0, or a game of an older
+  version: as in version 25. A Model 3 game says them in its `game_scene.h`
+  (`lower_once`).
 
 ## What version 26 adds: a game by the screen's refreshes
 

@@ -72,8 +72,9 @@ void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
     back_black_ = black;
 }
 
-void R3DRenderer::set_front_low(const uint32_t* low) {
+void R3DRenderer::set_front_low(const uint32_t* low, bool once, float across) {
     front_low_shown_ = low != nullptr;
+    front_low_once_ = once, front_low_across_ = across;
     if (low) memcpy(layer_part(PART_LOW), low, size_t(SCREEN_W) * SCREEN_H * 4);
 }
 

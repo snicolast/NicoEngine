@@ -14,7 +14,7 @@
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
 // The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow,
-// ground_snap, steady_casters, blasts) are looked for
+// ground_snap, steady_casters, blasts, lower_once) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -27,6 +27,7 @@ bool model_shadow(AdapterNoHook);
 float ground_snap(AdapterNoHook);
 nico::CasterRule steady_casters(AdapterNoHook);
 nico::BlastRule blasts(AdapterNoHook);
+bool lower_once(AdapterNoHook, AdapterNoHook);
 }   // namespace game
 
 namespace {
@@ -455,11 +456,24 @@ void bands_of(const S& scene, const nico::Picture* over, nico::Frame& out, long)
     out.band_right_down.clear();
 }
 
+// Whether what the lower of the two planes over the views has is a thing by
+// itself, and how far across it goes (nico::Frame::over_lower_once), for a
+// game whose game_scene.h says it
+template <class P>
+auto lower_once_of(const P& lower, float& across, int) -> decltype(bool(game::lower_once(lower, across))) {
+    return game::lower_once(lower, across);
+}
+template <class P>
+bool lower_once_of(const P&, float&, long) {
+    return false;
+}
+
 void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& out) {
     out.behind = layers.behind;
     out.over = layers.over;
     out.over_upper = layers.upper;
     out.over_lower = layers.lower;
+    out.over_lower_once = false, out.over_lower_across = 0;
     out.letters = layers.letters;
     out.placed = layers.placed;
     out.fade = layers.fade;
@@ -498,4 +512,5 @@ void screen_to_frame(const R3DScene* scene, const Layers& layers, nico::Frame& o
     bands_of(*scene, layers.whole ? layers.whole.get() : layers.upper ? layers.upper.get() : layers.over.get(), out, 0);
     // (nothing goes out: nothing to keep apart)
     if (out.bands.empty()) out.over_upper = out.over_lower = nullptr;
+    if (out.over_lower) out.over_lower_once = lower_once_of(*out.over_lower, out.over_lower_across, 0);
 }

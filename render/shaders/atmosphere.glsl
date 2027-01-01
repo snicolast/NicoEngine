@@ -97,7 +97,9 @@ layout(set = ATMOSPHERE_SET, binding = ATMOSPHERE_BINDING) uniform Atmosphere {
     // left, right; how many rows lower each right end goes (four to a vec4);
     // x of hud_info: how many (0: the three of the push constants, or none);
     // y: 1 = a picture is under the front layer, that stays whole as the
-    // HUD's ends go out (compose.frag, layer2d_low)
+    // HUD's ends go out (compose.frag, layer2d_low) and goes on to the sides,
+    // 2 = one that does not; z: how far to the right that one goes, of the
+    // 4:3 area's width
     vec4 hud_band[8];
     vec4 hud_band_down[2];
     vec4 hud_info;

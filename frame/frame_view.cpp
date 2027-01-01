@@ -206,6 +206,8 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     const bool planes = f.over_upper && f.over_lower;
     out.over_upper = picture(planes ? f.over_upper : nullptr, over_upper_, over_upper_view_);
     out.over_lower = picture(planes ? f.over_lower : nullptr, over_lower_, over_lower_view_);
+    const bool once = planes && f.over_lower_once;
+    out.over_lower_once = once ? 1 : 0, out.over_lower_across = once ? f.over_lower_across : 0;
     if (const uint64_t serial = serial_of(skies_, f.skies); f.skies) {
         const Skies& s = *f.skies;
         skies_view_ = NicoSkies{};
@@ -331,6 +333,8 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     const bool planes = v.over_upper && v.over_lower;
     out.over_upper = picture(planes ? v.over_upper : nullptr, over_upper_);
     out.over_lower = picture(planes ? v.over_lower : nullptr, over_lower_);
+    out.over_lower_once = planes && v.over_lower_once != 0;
+    out.over_lower_across = out.over_lower_once ? v.over_lower_across : 0;
     if (!v.skies) {
         skies_ = {};
         out.skies = nullptr;

@@ -363,7 +363,8 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.views = base.views;
     out.models = base.models;
     out.behind = base.behind, out.over = base.over, out.texels = base.texels;
-    out.over_upper = base.over_upper, out.over_lower = base.over_lower;
+    out.over_upper = base.over_upper, out.over_lower = base.over_lower,
+    out.over_lower_once = base.over_lower_once, out.over_lower_across = base.over_lower_across;
     out.bands = base.bands, out.band_right_down = base.band_right_down;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade, out.dark_far = base.dark_far;
     out.in_space = base.in_space, out.starfield = base.starfield;
@@ -439,6 +440,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
     out.over = opt.overlays ? seen.over : nullptr;
     out.over_upper = opt.overlays ? seen.over_upper : nullptr;
     out.over_lower = opt.overlays ? seen.over_lower : nullptr;
+    out.over_lower_once = seen.over_lower_once, out.over_lower_across = seen.over_lower_across;
     out.texels = seen.texels;
     out.bands = seen.bands, out.band_right_down = seen.band_right_down;
     // (what a pack draws sharp goes with the picture it stands in for)

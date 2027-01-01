@@ -429,6 +429,12 @@ struct Frame {
     // then go out over a lower plane that stays whole, and goes on to the
     // sides. Both or neither; whoever draws no bands needs only `over`
     std::shared_ptr<const Picture> over_upper, over_lower;
+    // What the lower plane has is a thing by itself (the points of an enemy
+    // just brought down): nothing of it goes on to the sides. And how far to
+    // the right (below 0: to the left) it goes, in the screen's pixels, where
+    // the game kept it within its own screen and it belongs beyond its sides
+    bool over_lower_once = false;
+    float over_lower_across = 0;
     std::shared_ptr<const Skies> skies;     // what of `behind` is a sky drawn anew; nullptr: nothing
     // Motion Smooth: the scrolling backdrop, the span of the 3D step in
     // vblanks and the pixels per radian of camera turn (0: unknown).

@@ -39,12 +39,12 @@ static constexpr int SEND_FLAGS = MSG_NOSIGNAL;
 
 namespace nico::gun_outputs {
 
-int Outputs::add(const char* name) {
+int Outputs::add(const std::string& name) {
     out_.push_back({name, 0});
     return int(out_.size()) - 1;
 }
 
-Outputs::Outputs(unsigned has) : has_(has) {
+Outputs::Outputs(unsigned has, const std::string& cabinet1, const std::string& cabinet2) : has_(has) {
     lamp_[0] = add("P1_LmpStart"), lamp_[1] = add("P2_LmpStart");
     if (has & AMMO) {
         ammo_[0] = add("P1_Ammo"), ammo_[1] = add("P2_Ammo");
@@ -54,6 +54,8 @@ Outputs::Outputs(unsigned has) : has_(has) {
     life_[0] = add("P1_Life"), life_[1] = add("P2_Life");
     damaged_[0] = add("P1_Damaged"), damaged_[1] = add("P2_Damaged");
     if (has & CREDITS) credits_ = add("Credits");
+    if (!cabinet1.empty()) cabinet_[0] = add(cabinet1);
+    if (!cabinet2.empty()) cabinet_[1] = add(cabinet2);
     changed_.assign(out_.size(), true);
 }
 
@@ -64,18 +66,21 @@ void Outputs::set(int i, int v) {
     }
 }
 
-// A pulse: on for `on` frames, then off for `off` before the next one waiting
-void Outputs::run(Pulse& p, int output, int on, int off) {
+// A pulse: on for `on` frames, then off for `off` before the next one
+// waiting; `also`, the same under another name (-1: none)
+void Outputs::run(Pulse& p, int output, int also, int on, int off) {
     if (p.left > 0 && --p.left > 0) return;
     if (p.on) {
         p.on = false;
         p.left = off;
         set(output, 0);
+        set(also, 0);
     } else if (p.queued > 0) {
         p.queued--;
         p.on = true;
         p.left = on;
         set(output, 1);
+        set(also, 1);
     }
 }
 
@@ -99,8 +104,8 @@ void Outputs::frame(const Players& g) {
         set(clip_[p], playing && g.ammo[p] > 0 ? 1 : 0);
         set(life_[p], playing ? g.lives[p] : 0);
         set(lamp_[p], g.lamp[p] ? 1 : 0);
-        run(recoil[p], recoil_[p], RECOIL_ON, RECOIL_OFF);
-        run(damaged[p], damaged_[p], DAMAGED_ON, 0);
+        run(recoil[p], recoil_[p], cabinet_[p], RECOIL_ON, RECOIL_OFF);
+        run(damaged[p], damaged_[p], -1, DAMAGED_ON, 0);
     }
     set(credits_, g.credits);
 }
@@ -109,6 +114,7 @@ void Outputs::quiet() {
     for (int p = 0; p < 2; p++) {
         recoil[p] = damaged[p] = Pulse();
         set(recoil_[p], 0);
+        set(cabinet_[p], 0);
         set(damaged_[p], 0);
     }
 }
@@ -127,7 +133,7 @@ std::vector<int> Outputs::take_changed() {
     return v;
 }
 
-static std::string line(const char* name, const std::string& value) { return std::string(name) + " = " + value + "\r"; }
+static std::string line(const std::string& name, const std::string& value) { return name + " = " + value + "\r"; }
 
 bool Server::open(int port, const std::string& game, std::string& error) {
     close();
@@ -214,10 +220,10 @@ void Server::close() {
     listener_ = BAD;
 }
 
-void Live::game(const std::string& name, unsigned has) {
+void Live::game(const std::string& name, unsigned has, const std::string& cabinet1, const std::string& cabinet2) {
     std::lock_guard<std::mutex> lock(mutex_);
     name_ = name;
-    outputs_ = Outputs(has);
+    outputs_ = Outputs(has, cabinet1, cabinet2);
 }
 
 bool Live::open(int port, std::string& error) {
@@ -251,7 +257,7 @@ void Live::frame(const Players& g, uint64_t game_frame) {
     const std::vector<int> changed = outputs_.take_changed();
     if (log_) {
         for (const int i : changed)
-            fprintf(log_, "%llu %s = %d\n", (unsigned long long)game_frame, outputs_.values()[size_t(i)].name, outputs_.values()[size_t(i)].value);
+            fprintf(log_, "%llu %s = %d\n", (unsigned long long)game_frame, outputs_.values()[size_t(i)].name.c_str(), outputs_.values()[size_t(i)].value);
         fflush(log_);
     }
     server_.poll(outputs_, changed);

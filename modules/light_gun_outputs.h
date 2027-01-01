@@ -24,6 +24,10 @@
 //   P1_Life       P2_Life        lives (or shield) left (0 when not playing)
 //   P1_Damaged    P2_Damaged     1 for a moment when the player loses a life (or shield)
 //   Credits                      credits                                           (CREDITS)
+// A game may send the recoil under the cabinet's own names too, those that
+// Supermodel gives its motors' lamps ("LampView2", "LampView3" in L.A.
+// Machineguns): a program's configuration made for the emulator hears those
+// and not DemulShooter's.
 // The recoil follows the bullets the game counts (SHOTS), or else the
 // bullets its guns lose (AMMO): a trigger with the gun empty, a reload, the
 // menus and the attract's demonstration fire nothing.
@@ -66,8 +70,10 @@ public:
     static constexpr int RECOIL_ON = 3, RECOIL_OFF = 2, DAMAGED_ON = 12;
     static constexpr int QUEUE_MAX = 4;   // bullets still to give recoil for, at most
 
-    // `has`: Has, what the game shows (the outputs it has follow from it)
-    explicit Outputs(unsigned has = SHOTS);
+    // `has`: Has, what the game shows (the outputs it has follow from it).
+    // `cabinet`: the cabinet's own names of each player's recoil, sent as
+    // well, after the others ("": none)
+    explicit Outputs(unsigned has = SHOTS, const std::string& cabinet1 = {}, const std::string& cabinet2 = {});
     unsigned has() const { return has_; }
     // A game frame: the values follow the game and the pulses move on
     void frame(const Players& g);
@@ -78,7 +84,7 @@ public:
     void rebase();
     // The outputs, in DemulShooter's order
     struct Value {
-        const char* name;
+        std::string name;
         int value;
     };
     const std::vector<Value>& values() const { return out_; }
@@ -94,12 +100,12 @@ private:
     std::vector<Value> out_;
     std::vector<bool> changed_;
     // Each output's place in out_ (-1: the game has none)
-    int lamp_[2], ammo_[2] = {-1, -1}, clip_[2] = {-1, -1}, recoil_[2], life_[2], damaged_[2], credits_ = -1;
+    int lamp_[2], ammo_[2] = {-1, -1}, clip_[2] = {-1, -1}, recoil_[2], life_[2], damaged_[2], credits_ = -1, cabinet_[2] = {-1, -1};
     Pulse recoil[2], damaged[2];
     int last_shots_[2] = {0, 0}, last_ammo_[2] = {0, 0}, last_lives_[2] = {0, 0}, last_status_[2] = {0, 0};
-    int add(const char* name);
+    int add(const std::string& name);
     void set(int i, int v);
-    void run(Pulse& p, int output, int on, int off);
+    void run(Pulse& p, int output, int also, int on, int off);
 };
 
 // The server: one for the game, polled from its frames (no thread)
@@ -139,8 +145,9 @@ public:
     Live& operator=(const Live&) = delete;
     ~Live() { end(); }
 
-    // The game's name for the programs and what it shows (Has): before the rest
-    void game(const std::string& name, unsigned has);
+    // The game's name for the programs, what it shows (Has) and the cabinet's
+    // own names of each player's recoil ("": none): before the rest
+    void game(const std::string& name, unsigned has, const std::string& cabinet1 = {}, const std::string& cabinet2 = {});
     const std::string& name() const { return name_; }
     // The server opened on 127.0.0.1:port (already open: true; false, and
     // why in `error`, when it cannot be: the port taken), closed ("mame_stop"

@@ -142,9 +142,12 @@ bool GameTable::start(const std::string& data_dir, const std::string& save_dir, 
     host_.touches_on = host_touches_on;
     if (gives_outputs()) {   // (before the game's thread can give a frame)
         const uint32_t have = game_->gun_outputs_have;
+        // (from version 28 on: the cabinet's own names of the guns' motors)
+        const auto cabinet = [&](int p) { return std::string(version() >= 28 && game_->gun_outputs_recoil[p] ? game_->gun_outputs_recoil[p] : ""); };
         outputs_.game(game_->gun_outputs_game, (have & NICO_OUTPUTS_SHOTS ? gun_outputs::SHOTS : 0u) |
                                                    (have & NICO_OUTPUTS_AMMO ? gun_outputs::AMMO : 0u) |
-                                                   (have & NICO_OUTPUTS_CREDITS ? gun_outputs::CREDITS : 0u));
+                                                   (have & NICO_OUTPUTS_CREDITS ? gun_outputs::CREDITS : 0u),
+                      cabinet(0), cabinet(1));
     }
     char why[512] = {};
     if (game_->start(&host_, why, sizeof why)) {

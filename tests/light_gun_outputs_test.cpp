@@ -2,7 +2,6 @@
 // the recoil and the hits from a game's values, and the MAME network outputs
 // a program reads from the server. No game: its values are made up here.
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <thread>
 #ifdef _WIN32
@@ -29,7 +28,7 @@ namespace {
 
 int value(const Outputs& o, const char* name) {
     for (const auto& v : o.values())
-        if (!strcmp(v.name, name)) return v.value;
+        if (v.name == name) return v.value;
     return -99;
 }
 
@@ -51,7 +50,7 @@ void test_shots() {
     Players g;
     o.frame(g);
     CHECK(o.values().size() == 8 && value(o, "P1_Ammo") == -99 && value(o, "Credits") == -99);
-    CHECK(!strcmp(o.values()[0].name, "P1_LmpStart") && !strcmp(o.values()[2].name, "P1_CtmRecoil") && !strcmp(o.values()[7].name, "P2_Damaged"));
+    CHECK(o.values()[0].name == "P1_LmpStart" && o.values()[2].name == "P1_CtmRecoil" && o.values()[7].name == "P2_Damaged");
     CHECK(value(o, "P1_CtmRecoil") == 0 && value(o, "P1_Life") == 0);
     CHECK(o.take_changed().size() == 8);   // every output new the first time
     CHECK(o.take_changed().empty());
@@ -120,7 +119,7 @@ void test_ammo() {
     CHECK(o.values().size() == 13);
     const char* order[] = {"P1_LmpStart", "P2_LmpStart", "P1_Ammo", "P2_Ammo", "P1_Clip", "P2_Clip", "P1_CtmRecoil",
                            "P2_CtmRecoil", "P1_Life", "P2_Life", "P1_Damaged", "P2_Damaged", "Credits"};
-    for (size_t i = 0; i < 13 && i < o.values().size(); i++) CHECK(!strcmp(o.values()[i].name, order[i]));
+    for (size_t i = 0; i < 13 && i < o.values().size(); i++) CHECK(o.values()[i].name == order[i]);
     CHECK(value(o, "P1_CtmRecoil") == 0 && value(o, "P1_Ammo") == 0 && value(o, "Credits") == 0);
     CHECK(o.take_changed().size() == 13);
 
@@ -174,6 +173,34 @@ void test_ammo() {
     CHECK(pulses(both, h, "P1_CtmRecoil", 10) == 0 && value(both, "P1_Ammo") == 5);
     h.shots[0] = 1;
     CHECK(pulses(both, h, "P1_CtmRecoil", 10) == 1);
+}
+
+// A game whose recoil goes under the cabinet's own names too (L.A. Machineguns')
+void test_cabinet_names() {
+    Outputs o(SHOTS | CREDITS, "LampView2", "LampView3");
+    Players g;
+    g.status[0] = g.status[1] = 1;
+    o.frame(g);
+    CHECK(o.values().size() == 11 && o.values()[9].name == "LampView2" && o.values()[10].name == "LampView3");
+    CHECK(o.take_changed().size() == 11);
+    // Each player's goes on and off with their recoil, and theirs alone
+    g.shots[1] = 2;
+    int kicks = 0, was = 0;
+    for (int f = 0; f < 20; f++) {
+        o.frame(g);
+        CHECK(value(o, "LampView3") == value(o, "P2_CtmRecoil") && value(o, "LampView2") == 0);
+        kicks += value(o, "LampView3") == 1 && !was;
+        was = value(o, "LampView3");
+    }
+    CHECK(kicks == 2);
+    g.shots[0] = 1;
+    o.frame(g);
+    CHECK(value(o, "LampView2") == 1 && value(o, "LampView3") == 0);
+    o.quiet();   // the menu: off at once
+    CHECK(value(o, "LampView2") == 0);
+    // One name alone: the other player has none
+    const Outputs one(SHOTS, "", "LampLeader");
+    CHECK(one.values().size() == 9 && one.values()[8].name == "LampLeader");
 }
 
 #ifdef _WIN32
@@ -309,6 +336,7 @@ int main() {
 #endif
     test_shots();
     test_ammo();
+    test_cabinet_names();
     test_server();
     test_live();
     if (g_failed) {

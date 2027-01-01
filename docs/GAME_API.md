@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 27: what a game gives, which game gives it today, and how each piece
+version 28: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,18 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 28 adds: the guns' recoil under the cabinet's names
+
+- **The names a configuration made for the emulator hears**
+  (`NicoGame::gun_outputs_recoil`, each player's): the engine sends a game's
+  recoil with DemulShooter's names (version 4), and for a game that
+  DemulShooter never had, the configurations that Hook Of The Reaper comes
+  with are made for Supermodel, which names the outputs of the cabinet's
+  board. In L.A. Machineguns those are `LampView2` and `LampView3`, the motor
+  in each player's gun: without them its guns did not kick. They go on and
+  off with `P1_CtmRecoil` and `P2_CtmRecoil`, which are sent as before.
+  `NULL`, or a game of an older version: none.
 
 ## What version 27 adds: a lower plane that is a thing by itself
 

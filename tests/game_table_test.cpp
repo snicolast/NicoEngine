@@ -764,6 +764,45 @@ void test_experience() {
     CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
 }
 
+// The recoil under the cabinet's own names (version 28): sent with the others
+// by a game that gives them, and not read of an older game's table
+const NicoGameInfo TWENTY_SEVEN_INFO = {27, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+void test_cabinet_recoil() {
+    for (const bool now_game : {true, false}) {
+        g = Made{};
+        NicoGame game = OUT_GAME;
+        if (!now_game) game.info = &TWENTY_SEVEN_INFO;
+        game.gun_outputs_recoil[1] = "LampView3";   // (player 1's: NULL)
+        GameTable t(&game);
+        int port = 0;
+        for (int p = 18400; p < 18500 && !port; p++) {
+            nico::gun_outputs::Server probe;
+            std::string why;
+            if (probe.open(p, "probe", why)) port = p;
+        }
+        t.outputs_port(port);
+        std::string error;
+        CHECK(port && t.set("gun_outputs", 1) && t.start("data", "save", "", error));
+        const Sock c = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a = {};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(uint16_t(port));
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(connect(c, (const sockaddr*)&a, sizeof a) == 0);
+        NicoGunOutputs now{};
+        now.status[1] = 1;
+        auto frame = [&] { g.host->gun_outputs(g.host->self, &now); };
+        const std::string hello = hear(c, now_game ? "LampView3 = 0\r" : "P2_Damaged = 0\r", frame);
+        CHECK((hello.find("LampView3 = 0\r") != std::string::npos) == now_game);
+        now.shots[1] = 1;
+        const std::string shot = hear(c, "P2_CtmRecoil = 0\r", frame);
+        CHECK(shot.find("P2_CtmRecoil = 1\r") != std::string::npos);
+        CHECK((shot.find("LampView3 = 1\r") != std::string::npos) == now_game);
+        t.stop();
+        close_socket(c);
+    }
+}
+
 int main() {
 #ifdef _WIN32
     WSADATA d;
@@ -777,6 +816,7 @@ int main() {
     test_weather();
     test_gun_test();
     test_gun_outputs();
+    test_cabinet_recoil();
     test_menu();
     test_experience();
     test_begin();

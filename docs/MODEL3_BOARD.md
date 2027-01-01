@@ -48,6 +48,13 @@ it asks (`board_call_idle`, then `idle`: where it takes or puts back the
 program's whole state) and the functions the program called that are not
 recompiled (`missing`: to note them for its next build).
 
+Its frames by the screen's refreshes (Sync to monitor): `board_by_refresh`
+with the rate measured, then `board_refreshed` for each refresh, which begins
+a frame. The sound boards then make as much sound a frame as it lasts, so the
+output neither runs dry nor piles up at 57 or 58 Hz. With no refresh for a
+frame's time more than one takes, the game goes on by its clock. Who shows
+the game decides when, with `frame/monitor_sync.h`.
+
 A game's saved states: `game_state.h` takes and puts back the whole program
 within a run, at one of its waits for the vblank (`GameState`), and keeps the
 one a main menu goes back to (`HomeState`: the game's `idle` hands it the

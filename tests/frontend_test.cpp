@@ -298,12 +298,12 @@ static void test_screen() {
     using nico::Setting;
     std::vector<Setting> all;
     for (const char* id : {"fx_filter_2d", "max_fps", "hd_screen", "msaa", "background_fps", "resolution", "motion_smooth", "fx_sharpen", "render_scale", "texture_filtering",
-                           "fx_gamma", "vsync", "widest_picture", "display_mode", "fx_saturation"})
+                           "fx_gamma", "vsync", "sync_monitor", "widest_picture", "display_mode", "fx_saturation"})
         all.emplace_back().id = id, all.back().group = std::string(id).rfind("fx_", 0) == 0 ? "Effects" : "Picture";
     all.emplace_back().id = "p1_up", all.back().group = "Player 1 keys", all.back().kind = Setting::Kind::Key;
     viewer::player_pages(all);
     const char* const rows[][2] = {{"display_mode", "Screen"}, {"resolution", "Screen"}, {"widest_picture", "Screen"}, {"render_scale", "Screen"}, {"motion_smooth", "Screen"},
-                                   {"vsync", "Frame rate"}, {"max_fps", "Frame rate"}, {"background_fps", "Frame rate"},
+                                   {"vsync", "Frame rate"}, {"max_fps", "Frame rate"}, {"sync_monitor", "Frame rate"}, {"background_fps", "Frame rate"},
                                    {"msaa", "Smoothing"}, {"texture_filtering", "Smoothing"}, {"fx_filter_2d", "Smoothing"}, {"hd_screen", "Smoothing"},
                                    {"fx_saturation", "Picture"}, {"fx_gamma", "Picture"}, {"fx_sharpen", "Picture"}};
     for (size_t i = 0; i < std::size(rows); i++) CHECK(all[i].group == "Display" && all[i].id == rows[i][0] && all[i].section == rows[i][1]);
@@ -332,6 +332,19 @@ static void test_screen() {
     CHECK(m.settings()[1].idle.empty() && m.settings()[1].text() == "1280 x 720");
     m.refresh("display_mode", 1);   // (F11)
     CHECK(!m.settings()[1].idle.empty());
+
+    // Sync to monitor shows the game's frames as they are: Motion Smooth and Max FPS wait, as they were
+    {
+        std::vector<Setting> rate(3);
+        rate[0].id = "motion_smooth", rate[1].id = "max_fps", rate[2].id = "sync_monitor";
+        for (Setting& s : rate) s.kind = Setting::Kind::Switch, s.value = 1;
+        viewer::tell_idle(rate);
+        CHECK(!rate[0].idle.empty() && rate[0].text() == "Original" && !rate[1].idle.empty() && rate[2].idle.empty());
+        CHECK(rate[0].value == 1 && rate[1].value == 1);
+        rate[2].value = 0;
+        viewer::tell_idle(rate);
+        CHECK(rate[0].idle.empty() && rate[1].idle.empty());
+    }
 
     // What a program's game does not use yet is greyed too, whatever else there is; its value stays
     std::vector<nico::Setting> yet = {m.settings()[0], m.settings()[1]};

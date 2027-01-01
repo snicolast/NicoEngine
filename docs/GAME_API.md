@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 25: what a game gives, which game gives it today, and how each piece
+version 26: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,30 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 26 adds: a game by the screen's refreshes
+
+- **Sync to monitor** (`NicoGame::by_refresh`, `refreshed`): a game of about
+  57.5 frames a second on a monitor set to about as many refreshes, one frame
+  for each, as an emulator synced to the screen does. By its own clock a frame
+  is shown twice, or never, every so often, which without Motion Smooth is
+  seen as a small stutter. The engine's Picture page (Display in a game's own
+  program) has the switch, off by default, only for a game that gives both.
+  While it is on Motion Smooth is not drawn, whatever its own switch says.
+
+  `by_refresh` has the rate as measured, and 0 for the game's own clock;
+  `refreshed` begins one frame. The engine says them only while the pictures
+  really are one a refresh and within 1 % of the game's rate
+  (`frame/monitor_sync.h`): on any other screen, with a graphics card that
+  does not keep up, in a menu or in the background, the game goes by its own
+  clock and at its own speed. A Model 3 game has both from the kit, and puts
+  them in its table as they are: `model3::board_by_refresh` and
+  `model3::board_refreshed` (`model3/board/board.h`).
+
+  A game's own program that shows itself uses the same two pieces:
+  `nico::MonitorSync` at each picture, and the board's two calls with what it
+  answers. With Motion Smooth off it also takes its frames in turn
+  (`MonitorSync::turn`), not the newest at once.
 
 ## What version 25 adds: the two planes of the picture over the views
 

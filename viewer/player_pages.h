@@ -90,6 +90,7 @@ inline void player_pages(std::vector<nico::Setting>& settings, const std::string
         {"motion_smooth", "Display", "Screen", "Motion"},
         {"vsync", "Display", "Frame rate"},
         {"max_fps", "Display", "Frame rate"},
+        {"sync_monitor", "Display", "Frame rate"},
         {"background_fps", "Display", "Frame rate"},
         {"msaa", "Display", "Smoothing", "Anti-aliasing"},
         {"fx_fxaa", "Display", "Smoothing"},

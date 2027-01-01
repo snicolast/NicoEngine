@@ -275,6 +275,11 @@ public:
     // held or not, to what it shows between games, where in_game() is false.
     // false: it cannot, and only a new run of the program is at its beginning
     virtual bool go_home() { return false; }
+    // Sync to monitor (monitor_sync.h), for a game that can (Game::refreshes):
+    // its frames go by the screen's refreshes, `hz` a second (0: by its own
+    // clock), and each refreshed() begins one
+    virtual void by_refresh(double hz) { (void)hz; }
+    virtual void refreshed() {}
     // The game stands still, its sound too, until it is let go
     virtual void hold(bool on) = 0;
     // The gamepads and the other devices the game is played with besides the
@@ -433,6 +438,8 @@ struct Game {
     // What it asks of the renderer's own drawing (Touch): the Effects page
     // lists the switch of such a drawing for a game that asks for it alone
     uint32_t touches = 0;
+    // Its frames can go by the screen's refreshes (Live::by_refresh)
+    bool refreshes = false;
 };
 
 }   // namespace nico

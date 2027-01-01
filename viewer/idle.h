@@ -40,6 +40,8 @@ inline void tell_idle(std::vector<nico::Setting>& settings) {
     idle("shadow_map_quality", rays > 0, "Ray tracing draws the sun's shadows, without a map", "ray traced");
     idle("fx_car_probes", shadows == 0, "Needs Sun shadows on");
     idle("fx_car_shadows", shadows == 0, "Needs Sun shadows on");
+    idle("motion_smooth", value("sync_monitor") == 1, "Sync to monitor shows the game's frames as they are", "Original");
+    idle("max_fps", value("sync_monitor") == 1, "Sync to monitor shows one frame a refresh");
     idle("max_fps", value("motion_smooth") == 0, "Needs Motion Smooth on");
     if (const nico::Setting* size = find("resolution"))   // (its unit: the desktop's own)
         idle("resolution", value("display_mode") == 1, "Borderless always uses the desktop's resolution", size->unit.c_str());

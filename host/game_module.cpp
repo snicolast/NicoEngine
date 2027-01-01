@@ -131,6 +131,7 @@ std::unique_ptr<GameModule> GameModule::load(const std::string& path, std::strin
                       NICO_EXTRAS_EXPLOSIONS == ExtrasExplosions,
                   "the game API's touches are nico::Touch");
     game.touches = info.api_version >= 8 ? table->touches : 0u;
+    game.refreshes = info.api_version >= 26 && table->by_refresh && table->refreshed;
     return module;
 }
 

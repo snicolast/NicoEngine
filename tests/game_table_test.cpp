@@ -736,6 +736,26 @@ void test_go_home() {
     CHECK(!GameTable(&now).go_home() && homes == 2);   // (it cannot just now)
 }
 
+// ... and one whose frames go by the screen's refreshes (version 26), and the same of version 25
+double refreshes_hz = -1;
+int refreshes_came = 0;
+void made_by_refresh(double hz) { refreshes_hz = hz; }
+void made_refreshed() { refreshes_came++; }
+const NicoGameInfo TWENTY_FIVE_INFO = {25, "Made Up", "made", "MadeUpNative", "madeup.exe", "model3"};
+
+void test_refreshes() {
+    NicoGame now = begun_game(&INFO), before = begun_game(&TWENTY_FIVE_INFO);
+    CHECK(!GameTable(&now).follows_refreshes());   // (it gives none)
+    now.by_refresh = before.by_refresh = made_by_refresh;
+    CHECK(!GameTable(&now).follows_refreshes());   // (nor half of it)
+    now.refreshed = before.refreshed = made_refreshed;
+    CHECK(GameTable(&now).follows_refreshes() && !GameTable(&before).follows_refreshes());
+    GameTable(&before).by_refresh(57.5), GameTable(&before).refreshed();   // (its table ends before them)
+    CHECK(refreshes_hz == -1 && refreshes_came == 0);
+    GameTable(&now).by_refresh(57.5), GameTable(&now).refreshed();
+    CHECK(refreshes_hz == 57.5 && refreshes_came == 1);
+}
+
 void test_experience() {
     GameTable(&PLAYED_GAME).experience(NICO_EXPERIENCE_ARCADE);
     CHECK(experience_told == NICO_EXPERIENCE_ARCADE);
@@ -761,6 +781,7 @@ int main() {
     test_experience();
     test_begin();
     test_go_home();
+    test_refreshes();
     if (g_failed) return 1;
     printf("game_table: a game's table started, held and stopped, its settings beside the gun module's, the engine's own it starts otherwise, its controls from the keys, the mouse and a pad, the pads of a player who is hit, a game played with the lever, its switches, the weather it asks for and hears, the page Gun test, the light guns' force feedback, MENU: all as expected\n");
     return 0;

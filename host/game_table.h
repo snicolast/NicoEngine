@@ -77,6 +77,11 @@ public:
     bool in_game() const;
     // MAIN MENU over a game half way: it goes back to where it was before it began (false: it cannot)
     bool go_home() const;
+    // Its frames by the screen's refreshes (`hz` a second; 0: by its own
+    // clock), one begun by each refreshed(). follows_refreshes(): whether it can
+    bool follows_refreshes() const;
+    void by_refresh(double hz) const;
+    void refreshed() const;
     // The weather the game asks for (NicoWeather; NICO_WEATHER_OWN: a game
     // before version 3, or one that asks for none), and what it hears of it
     int weather() const;

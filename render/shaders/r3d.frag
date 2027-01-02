@@ -870,7 +870,7 @@ void main() {
     if (surface == SURFACE_WATER) {
         if (vp.fog_color.w < 0.0 || vp.quality.x <= 0.0) discard;   // (solid, and no caster)
         if (DEPTH_PREPASS) return;
-        vec3 c = min(sea(color.rgb, duv_dx, duv_dy), vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));
+        vec3 c = min(sea(color.rgb, duv_dx, duv_dy, dpx, dpy), vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));
         float fog = params.y * clamp(vp.params.z + (-view_pos.z) * vp.params.y, 0.0, 1.0);
         if (fog > 0.0) c = mix(c, vp.fog_color.rgb * vp.fog_color.a * (mist_light(view_pos) + lightning_glow(view_pos)), fog);
         if (atm.haze.a > 0.0) c = distance_haze(c, view_pos, fog);

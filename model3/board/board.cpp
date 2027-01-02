@@ -63,6 +63,7 @@ uint64_t FRAME_CYCLES = 0, LINE_CYCLES = 0;
 constexpr uint32_t MSR_EE = 0x8000, MSR_IP = 0x40;
 
 // Frame timeline (424 lines: 40 of VBlank, then 384 active)
+constexpr uint32_t VBLANK_LINES = 40;
 uint64_t g_frame_start = 0, g_next_phase = 0;
 int g_phase = 0;              // 0 = VBlank start, 1 = end of VBlank, 2 = ping-pong flip, 3 = last line
 uint8_t g_midi_ctrl = 0;      // sound board MIDI control port
@@ -72,6 +73,7 @@ uint64_t g_midi_next = 0;
 // Interrupt controller (0xF0100014 mask, 0xF0100018 status)
 uint8_t g_irq_state = 0, g_irq_enable = 0;   // level-triggered, acknowledged by writing 0xF0100018
 bool g_in_irq = false;
+bool g_in_vblank_irq = false;   // ... and it is the VBlank's (last_frame_goes_on)
 uint64_t g_irq_count[8] = {};
 
 // Decrementer and time base (both tick every 4 cycles)
@@ -565,12 +567,25 @@ uint32_t flip_line() {
     return v ? v : 238;
 }
 
+// The VBlank's interrupt comes in the last line, and what it runs may go on
+// past its end: L.A. Machineguns moves its 2D layers there, and then writes the
+// tiles that go with it. The screen shows neither before the VBlank is over, so
+// the copy of the layers made as it begins waits for the interrupt to be done:
+// in between, they are moved with the tiles of before (its staff roll went back
+// seven lines for a frame each time it scrolled by a tile, 2027-01-02). The
+// whole of what the host does for a new frame waits with it, and nothing of the
+// board's own timeline. No longer than the VBlank itself
+bool last_frame_goes_on(const Ctx& c) {
+    return g_phase == 0 && g_in_vblank_irq && c.cycles < g_next_phase + VBLANK_LINES * LINE_CYCLES;
+}
+
 void schedule(Ctx& c) {
     if (g_events_held) {
         c.next_event = ~0ull;
         return;
     }
     uint64_t n = g_next_phase;
+    if (c.cycles >= n && last_frame_goes_on(c)) n += VBLANK_LINES * LINE_CYCLES;
     if (g_dec_armed) n = std::min(n, g_dec_base + uint64_t(g_dec_value) * 4);
     if (g_midi_pulses > 0) n = std::min(n, std::max(g_midi_next, c.cycles + 1));
     if (((g_irq_state & g_irq_enable) || g_dma_irq) && (c.msr & MSR_EE)) n = c.cycles;
@@ -956,23 +971,23 @@ void rt_sc(Ctx& c, uint32_t addr) {
 }
 
 void rt_event(Ctx& c) {
-    while (c.cycles >= g_next_phase) {
+    while (c.cycles >= g_next_phase && !last_frame_goes_on(c)) {
         switch (g_phase) {
         case 0:   // start of VBlank: a new frame
             vblank_start();
             g_phase = 1;
-            g_next_phase = g_frame_start + 40 * LINE_CYCLES;
+            g_next_phase = g_frame_start + VBLANK_LINES * LINE_CYCLES;
             break;
         case 1:   // end of VBlank
             g_irq_state |= 0x0D;
             g_midi_pulses = 0;
             g_phase = 2;
-            g_next_phase = g_frame_start + (40 + std::min<uint32_t>(383, flip_line())) * LINE_CYCLES;
+            g_next_phase = g_frame_start + (VBLANK_LINES + std::min<uint32_t>(383, flip_line())) * LINE_CYCLES;
             break;
         case 2:   // Real3D ping-pong flip (line set in tilegen register 0x08)
             g_real3d_status ^= 0x00000002;
             g_phase = 3;
-            g_next_phase = g_frame_start + (40 + 383) * LINE_CYCLES;
+            g_next_phase = g_frame_start + (VBLANK_LINES + 383) * LINE_CYCLES;
             break;
         case 3:   // start of the last active line: VBlank interrupt
             g_irq_state |= 0x02;
@@ -997,7 +1012,9 @@ void rt_event(Ctx& c) {
         uint8_t pend = g_irq_state & g_irq_enable;
         if (pend || g_dma_irq) {
             for (int i = 0; i < 8; i++) if (pend & (1 << i)) g_irq_count[i]++;
+            g_in_vblank_irq = pend & 0x02;
             exception(c, 0x500);
+            g_in_vblank_irq = false;
         }
     }
     schedule(c);

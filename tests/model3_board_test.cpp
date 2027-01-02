@@ -28,11 +28,27 @@ HomeState g_home;
 int g_kept = 0, g_homes = 0;
 
 // The interrupt handler at 0xFFF00500 (MSR IP set): counts the VBlank
-// interrupts and acknowledges everything pending
+// interrupts and acknowledges everything pending. In the VBlank's it moves a
+// 2D layer and then writes the tile that goes with it, some lines later (the
+// interrupt comes in the last one): the copy of the layers has both or none.
+// The second takes longer than the whole VBlank: the next frame begins all the same
+constexpr uint32_t SCROLL = 0xF1180068, TILE = 0xF10FC000;
+bool g_begun_in_handler = false;
 void fn_FFF00500(Ctx& c) {
     ENTER(0xFFF00500);
     uint8_t pending = rd8(0xF0100018);
-    if (pending & 0x02) g_vblank_irqs++;
+    if (pending & 0x02) {
+        g_vblank_irqs++;
+        const uint64_t frame = board_frame();
+        wr32(SCROLL, g_vblank_irqs);
+        for (int i = 0; i < (g_vblank_irqs == 2 ? 80 : 4); i++) {
+            c.cycles += 5000;
+            POLL(0xFFF00504);
+        }
+        wr32(TILE, g_vblank_irqs);
+        if (board_frame() != frame) g_begun_in_handler = g_vblank_irqs == 2;
+        else CHECK(g_vblank_irqs != 2);
+    }
     wr8(0xF0100018, pending);
 }
 
@@ -131,6 +147,7 @@ struct TestGame : BoardGame {
     int closed = 0;
     bool order_ok = true;   // screen after vblank, before_pace after screen, for the same frame
     uint64_t last_vblank = 0, last_screen = 0;
+    int layers_split = 0;   // copies of the 2D layers made between what moves one and its tiles
     bool read8(uint32_t a, uint8_t& v) override {
         if (a != 0xF0123456) return false;
         v = 0x5A;
@@ -143,6 +160,8 @@ struct TestGame : BoardGame {
     void screen(uint64_t frame) override {
         screens++;
         order_ok = order_ok && frame == last_vblank && frame == board_shared().video_frame;
+        const auto& v = board_shared().video_vram;
+        layers_split += memcmp(&v[SCROLL - 0xF1000000], &v[TILE - 0xF1000000], 4) != 0;
         last_screen = frame;
     }
     // A scene of the game's own on frame 3: a vblank of its count and a 3D
@@ -193,6 +212,7 @@ int main() {
     CHECK(game.vblanks + game.stepped == board_frame());
     CHECK(game.screens == game.vblanks && game.stepped == 1 && game.order_ok);
     CHECK(g_vblank_irqs >= 4);   // (one of the six frames is the game's own scene's)
+    CHECK(g_begun_in_handler && game.layers_split == 1);   // (that of the second, and no other)
     CHECK(game.closed == 1);
     {
         std::lock_guard<std::mutex> lock(board_shared().r3d_mutex);

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <future>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -296,17 +297,19 @@ private:
         const size_t drawn = keys.size();
         next_positions_.resize(drawn + backs.size());
         if constexpr (collect) links.assign((drawn + backs.size()) / 3, ~0u);
-        auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base) {
+        // (from a triangle's first corner to another's: each corner is told by
+        // what was there before, and no other's answer)
+        auto process = [&](auto& vertices, const std::vector<uint64_t>& ids, size_t base, size_t from, size_t to) {
             Index::Cursor cursor{previous_};
             size_t moved = 0;
             uint32_t last = 0;
             uint64_t remap = 0;
             bool spin = false;
             const Transform* transform = nullptr;
-            for (size_t i = 0; i < ids.size(); i += 3) {
+            for (size_t i = from; i < to; i += 3) {
                 auto key = ids[i];
                 const auto instance = uint32_t(key >> 32);
-                if (!i || instance != last) {
+                if (i == from || instance != last) {
                     last = instance;
                     remap = uint64_t(history(instance) ^ instance) << 32;
                     spin = spinning_.count(instance) != 0;
@@ -368,11 +371,34 @@ private:
             }
             return moved;
         };
-        const size_t visible = process(scene.vertices, keys, 0);
-        const size_t hidden = process(scene.backs, backs, drawn);
+        auto part = [&](size_t from, size_t to) {   // of the two lists, one after the other
+            Movement m{};
+            if (from < drawn) m.visible = process(scene.vertices, keys, 0, from, std::min(to, drawn));
+            m.total = m.visible;
+            if (to > drawn) m.total += process(scene.backs, backs, drawn, std::max(from, drawn) - drawn, to - drawn);
+            return m;
+        };
+        // A heavy scene's are linked in parts beside each other (fast_links
+        // promises that `scenery` only looks at the corner it is given)
+        const size_t total = drawn + backs.size();
+        constexpr size_t PARTS = 3, ENOUGH = 60000;   // (fewer are done sooner than a thread starts)
+        Movement moving{};
+        if (!fast || total < ENOUGH) {
+            moving = part(0, total);
+        } else {
+            const size_t each = total / (3 * PARTS) * 3;
+            std::array<std::future<Movement>, PARTS - 1> others;
+            for (size_t k = 1; k < PARTS; ++k)
+                others[k - 1] = std::async(std::launch::async, part, k * each, k + 1 == PARTS ? total : (k + 1) * each);
+            moving = part(0, each);
+            for (auto& other : others) {
+                const Movement m = other.get();
+                moving.visible += m.visible, moving.total += m.total;
+            }
+        }
         std::swap(previous_, index_);
         positions_.swap(next_positions_);
-        return {visible, visible + hidden};
+        return moving;
     }
 
     template<Layout layout, class Scene, class Instances, class KeyAt, class Scenery, class History = SameInstance>

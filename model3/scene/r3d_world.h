@@ -81,7 +81,7 @@ private:
         // The compact occurrence counter doubles as the membership test on
         // the next frame. The reference path keeps its separate set.
         std::conditional_t<Compact, Table<uint32_t>, std::unordered_set<uint32_t>> models;
-        Table<std::vector<Seen>> seen, next;
+        Table<std::conditional_t<Compact, model3_world::PlaceList, std::vector<Seen>>> seen, next;
     };
     std::variant<History<false>, History<true>> history_;
     template<bool Compact>

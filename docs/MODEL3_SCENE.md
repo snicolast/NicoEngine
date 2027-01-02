@@ -179,6 +179,12 @@ collects squared distances from the same opaque triangles used previously.
 The selected 95th percentile is converted back to distance before the
 existing clamp and smoothing.
 
+The places where each model stood in the last two seconds are kept by
+coordinate (`model3_world::PlaceList`) and gone through four at a time. A tile
+of the ground that a game draws eighty times over, each frame somewhere else,
+leaves ten thousand of them, and they used to be compared with one another:
+70 ms in a frame of LAM. Now only what the newest frame drew is.
+
 Compare `world_track_ns` and `build_ns` on the same frames with a fresh profile
 prefix per run. Keep the triangle index, mesh replay and upload policy fixed.
 Check camera position, world axes, ground, draw distance and fade flags as
@@ -263,6 +269,8 @@ Repeating setup leaves launch overrides and motion history intact.
   `NICO_R3D_FAST_LINKS=0` to force the original linker or clear the
   variable to follow the game's choice. Fast linking has no effect
   without triangle indexing and batch linking.
+  A scene of 60,000 corners or more is linked in three parts beside each
+  other, so the scenery predicate is called from more than one thread.
 * `NICO_R3D_FACE_PAGES=1` looks for the previous faces by groups (phase 6H).
   One search covers 16 consecutive faces of an instance in one pass, and
   the next faces of the group are read from it. The first use of a repeated

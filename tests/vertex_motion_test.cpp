@@ -348,9 +348,61 @@ static int check_face_pages() {
     return 0;
 }
 
+// A heavy scene is linked in parts beside each other: the same corners as one
+// by one, wherever an instance or the two lists are cut
+static int check_heavy() {
+    for (const char* option : {"NICO_R3D_MOTION_TRIANGLES", "NICO_R3D_LINK_TRIPLES", "NICO_R3D_FAST_LINKS", "NICO_R3D_FACE_PAGES"})
+        CHECK(setting("", option));
+    model3_motion::VertexMotion one, parts;
+    parts.prefer_triangle_index(), parts.prefer_batch_triangles(), parts.prefer_fast_links(), parts.prefer_face_pages();
+    parts.keep_links = true;
+    const float camera[3] = {};
+    for (unsigned frame = 1; frame <= 5; ++frame) {
+        Scene a;
+        std::vector<uint64_t> keys, backs;
+        Instances instances(1);
+        for (auto m : {&one, &parts}) m->rigid.begin_frame(frame, true);
+        // (the lists' sizes, so where the parts begin, change with each frame)
+        const unsigned drawn = 24001 + 400 * frame, total = drawn + 9000 - 100 * frame;
+        for (unsigned t = 0; t < total; ++t) {
+            const uint32_t id = t / 700 + 1;
+            auto& list = t < drawn ? a.vertices : a.backs;
+            auto& ids = t < drawn ? keys : backs;
+            for (unsigned c = 0; c < 3; ++c) {
+                const float x = float(t % 97) + float(c) + (t % 5 ? 0.25f * float(frame) : 0.0f) + (t % 501 == 7 ? 900.0f * float(frame) : 0.0f);
+                list.push_back(Vertex{{x, float(c), -300 - float(t % 31)}, {}, t % 3 != 0 || c != 1});
+                ids.push_back(uint64_t(id) << 32 | uint64_t(t % 700) << 3 | c);
+            }
+        }
+        for (uint32_t id = 1; id <= total / 700 + 1; ++id) {
+            Instance in = id % 11 == 3 && frame % 2 ? turned : straight;
+            in.key = id;
+            instances[0].push_back(in);
+            const float origin[3] = {float(id), 0, -300};
+            if (id % 4 == 1)
+                for (auto m : {&one, &parts}) m->rigid.observe(id, 1000 + id, origin, straight.axes, straight.axes, camera);
+        }
+        Scene b = a;
+        const auto u = one.link_vertices(a, instances, keys, backs, world);
+        const auto v = parts.link_vertices(b, instances, keys, backs, world);
+        CHECK(parts.indexed_triangles() && !one.indexed_triangles());
+        CHECK(u.visible == v.visible && u.total == v.total && (frame == 1 || u.total > 1000));
+        CHECK(parts.links.size() == (frame == 1 ? 0 : total));   // (the first has none to go by)
+        for (size_t i = 0; i < 3 * size_t(total); ++i) {
+            const Vertex& p = i < keys.size() ? a.vertices[i] : a.backs[i - keys.size()];
+            const Vertex& q = i < keys.size() ? b.vertices[i] : b.backs[i - keys.size()];
+            CHECK(!std::memcmp(p.prev, q.prev, sizeof(p.prev)));
+            const uint32_t link = frame == 1 ? ~0u : parts.links[i / 3];
+            CHECK(link == ~0u || (link >> i % 3 & 1) == unsigned(std::memcmp(q.prev, q.pos, sizeof(q.pos)) != 0));
+        }
+    }
+    return 0;
+}
+
 int main() {
     CHECK(!check_face_pages());
     CHECK(!check_mesh_links());
+    CHECK(!check_heavy());
     const char* key = "NICO_R3D_FAST_LINKS";
     CHECK(setting("", key));
     model3_motion::VertexMotion plain;

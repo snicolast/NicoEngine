@@ -82,6 +82,7 @@ public:
         }
         for (Track& t : tracks_) t.seen = false;
         found_.clear();
+        told_.assign(f.materials.size(), Told{});
         for (const Model& m : f.models) {
             if (m.view >= f.views.size() || !m.translucent.count) continue;
             const View& v = f.views[m.view];
@@ -248,22 +249,30 @@ private:
     float life(const Track& t) const { return float(t.frames) / rule_.rate; }
     bool over(const Track& t) const { return int64_t(number_) - t.began >= t.frames; }
 
-    static Blast page_of(const Frame& f, const BlastRule& rule, uint32_t vertex) {
+    // What the game's picture on a triangle is, by its first corner. The
+    // game's books are gone through once for each material of the frame
+    // (told_), not for each of the hundreds of triangles that have it
+    Blast page_of(const Frame& f, uint32_t vertex) {
         const uint32_t i = f.vertices[vertex].material;
-        if (i >= f.materials.size()) return {};
-        const Material& m = f.materials[i];
-        constexpr uint32_t IS = Material::Textured | Material::SeeThrough | Material::SelfLit;
-        return (m.flags & (IS | Material::InWorld)) == IS ? rule.of(m.texture) : Blast{};
+        if (i >= told_.size()) return {};
+        Told& told = told_[i];
+        if (!told.known) {
+            const Material& m = f.materials[i];
+            constexpr uint32_t IS = Material::Textured | Material::SeeThrough | Material::SelfLit;
+            told.page = (m.flags & (IS | Material::InWorld)) == IS ? rule_.of(m.texture) : Blast{};
+            told.known = true;
+        }
+        return told.page;
     }
 
     // Whether a model is a page of a blast, and where and how large that is
     bool find(const Frame& f, const Model& m, Found& out) {
         const uint32_t from = m.translucent.first, end = uint32_t(std::min<size_t>(size_t(from) + m.translucent.count, f.vertices.size()));
         // (its first and last triangles say it: few models have any)
-        if (end < from + 3 || (page_of(f, rule_, from).kind == Blast::Kind::None && page_of(f, rule_, end - 3).kind == Blast::Kind::None)) return false;
+        if (end < from + 3 || (page_of(f, from).kind == Blast::Kind::None && page_of(f, end - 3).kind == Blast::Kind::None)) return false;
         uint32_t count = 0;
         for (uint32_t i = from; i + 2 < end; i += 3) {
-            const Blast b = page_of(f, rule_, i);
+            const Blast b = page_of(f, i);
             if (b.kind == Blast::Kind::None || (out.kind != Blast::Kind::None && b.kind != out.kind)) continue;
             // (a ball of fire may have a page of another moment at its heart: the latest counts)
             if (!count) out.kind = b.kind, out.fog = f.materials[f.vertices[i].material].fog;
@@ -276,7 +285,7 @@ private:
         if (!count) return false;
         for (int j = 0; j < 3; j++) out.middle[j] /= float(count), out.was[j] /= float(count);
         for (uint32_t i = from; i < end; i++) {
-            if (page_of(f, rule_, i - (i - from) % 3).kind != out.kind) continue;
+            if (page_of(f, i - (i - from) % 3).kind != out.kind) continue;
             float d[3];
             for (int j = 0; j < 3; j++) d[j] = f.vertices[i].pos[j] - out.middle[j];
             out.reach = std::max(out.reach, size_of(d));
@@ -289,7 +298,7 @@ private:
     void specks(const Frame& f, uint32_t from, uint32_t end, const Found& all) {
         end = uint32_t(std::min<size_t>(end, f.vertices.size()));
         for (uint32_t i = from; i + 5 < end; i += 6) {
-            if (page_of(f, rule_, i).kind != all.kind) continue;
+            if (page_of(f, i).kind != all.kind) continue;
             Ember e{};
             for (uint32_t k = i; k < i + 6; k++)
                 for (int j = 0; j < 3; j++) e.at[j] += f.vertices[k].pos[j] / 6, e.was[j] += (f.vertices[k].pos[j] - f.vertices[k].moved[j]) / 6;
@@ -310,7 +319,7 @@ private:
     void hide(Frame& f, const Model& m, Blast::Kind kind, std::span<uint8_t> changed) {
         for (const Range* r : {&m.opaque, &m.translucent})
             for (uint32_t i = r->first; i + 2 < r->end() && i + 2 < f.vertices.size(); i += 3) {
-                if (page_of(f, rule_, i).kind != kind) continue;
+                if (page_of(f, i).kind != kind) continue;
                 for (uint32_t k = i + 1; k < i + 3; k++) memcpy(f.vertices[k].pos, f.vertices[i].pos, 12), memcpy(f.vertices[k].moved, f.vertices[i].moved, 12);
                 if (i / 3 < changed.size()) changed[i / 3] = 1;
             }
@@ -627,6 +636,11 @@ private:
     };
 
     BlastRule rule_;
+    struct Told {
+        Blast page;
+        bool known = false;
+    };
+    std::vector<Told> told_;   // by the frame's material: page_of()
     bool on_ = false, known_ = false;
     uint64_t number_ = 0;
     float step_ = 0;   // the frames since the one before

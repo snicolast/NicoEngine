@@ -15,6 +15,7 @@
 #include "free_view.h"
 #include "gizmo.h"
 #include "nico_game_api.h"
+#include "room.h"
 
 // The game API's material bits are nico::Material's (api/nico_game_api.h)
 static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) && uint32_t(NICO_MAT_CUTOUT) == uint32_t(nico::Material::Cutout) &&
@@ -2315,7 +2316,26 @@ static void test_gizmo() {
     }
 }
 
+// A long list grows once to where a heavy scene fits, not with each frame
+static void test_room() {
+    std::vector<int> list{1, 2, 3};
+    nico::make_room(list, 3);
+    CHECK(list.size() == 3);   // (there was room: nothing is touched)
+    nico::make_room(list, 1000);
+    CHECK(list.empty() && list.capacity() >= 2000 && list.capacity() < 10000);
+    nico::make_room(list, 40000, 200000);
+    const int* at = list.data();
+    for (size_t need = 40000; need <= 200000; need += 999) {
+        nico::make_room(list, need, 200000);
+        list.resize(need);
+        CHECK(list.data() == at);
+    }
+    nico::make_room(list, list.capacity() + 1, 200000);
+    CHECK(list.empty() && list.capacity() >= 300000);
+}
+
 int main() {
+    test_room();
     test_empty();
     test_camera();
     test_views();

@@ -4,6 +4,7 @@
 #include "free_view.h"
 #include "ground_snap.h"
 #include "model_shadows.h"
+#include "room.h"
 #include "steady_casters.h"
 
 #include <algorithm>
@@ -332,12 +333,8 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
 #else
     const auto& hidden = backs.vertices;
 #endif
-    // (kept from frame to frame: where there is no room for these there is for
-    // a good many more after, blasts.h's too. Growing it costs milliseconds)
-    if (const size_t need = scene.vertices.size() + hidden.size(); out.vertices.capacity() < need) {
-        out.vertices.clear();
-        out.vertices.reserve(need + need / 4);
-    }
+    // (kept from frame to frame; blasts.h adds its own after)
+    nico::make_room(out.vertices, scene.vertices.size() + hidden.size());
     out.vertices.resize(scene.vertices.size() + hidden.size());
     // The initial copy below preserves position and motion. Other back lists
     // and edits by the HUD and ground passes still need the full comparison.

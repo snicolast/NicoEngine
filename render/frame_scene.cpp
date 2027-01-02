@@ -1,6 +1,7 @@
 #include "frame_scene.h"
 #include "free_view.h"
 #include "../frame/frame_instances.h"
+#include "../frame/room.h"
 #include "switches.h"
 
 #include <algorithm>
@@ -221,6 +222,8 @@ void convert(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_wi
     out.mesh_order.clear();
     const size_t count = play ? play->count : frame.vertices.size();
     if (keep_order) out.mesh_order.reserve(count / 3 + count / 9);
+    make_room(out.vertices, count);
+    make_room(out.backs, count / 4, 3u << 16);   // (about what a game's own have)
     out.vertices.resize(count);
     auto source = [&](const Vertex* v) {
         const uint32_t src = v->source;

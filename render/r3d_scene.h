@@ -47,6 +47,7 @@ enum : uint32_t {
     R3D_SURFACE_DRAWN_SHADOW = 6,
     R3D_SURFACE_OVERHEAD = 7,            // casts no sun shadow, as if it stood over their height limit
     R3D_SURFACE_WATER = 8,               // the sea drawn anew (nico::Water): waves, the sky mirrored, the sun's glitter
+    R3D_SURFACE_SKY = 9,                 // the sky as a model around the eye: no sun nor shadow on it, and it casts none
 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {

@@ -119,6 +119,11 @@ A place that has air of its own says so with `clear_air(const nico::Frame&)`:
 where it answers true the engine's distance haze is off, whatever the player
 has on. **LAM** does so over that bay, where the game's own fog is thick already
 
+A game that draws its sky as a model of its world, a dome around the camera,
+says which with `sky_model(const R3DScene&)` (0: none): the engine's sun and
+shadows leave it alone (`frame/sky_model.h`). **LAM** has one over that bay, of
+312 triangles; its other stages' skies are 2D layers
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

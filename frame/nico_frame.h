@@ -135,6 +135,13 @@ struct Material {
         // 5, 6 and 5 bits of red, green and blue, and its `specular` the
         // seconds since the frame before
         Water = 8,
+        // The sky itself, where a game draws it as a model around the eye (a
+        // dome of a few big panels): far air and no thing. No sun and no
+        // shadow falls on it, which would set each panel apart from the next
+        // by the way it faces, and it casts none. With the renderer's sun or
+        // shadows on it is drawn little brighter than it is painted, whatever
+        // light the game gives it; without them as the game's board does
+        Sky = 9,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     // What kind of particle a Particle is, in the same bits (0: dust, as

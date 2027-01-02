@@ -183,7 +183,7 @@ class History {
                 // Transparent and animated texture data can be replaced
                 // while a model is absent. TRANSLATOR affects RGB only.
                 if (flags & (R3D_CASTS_NO_SHADOW | R3D_ALPHA_TEST | R3D_TEX_ALPHA | R3D_LAYERED) ||
-                    v->surface == R3D_SURFACE_DRAWN_SHADOW || v->surface == R3D_SURFACE_OVERHEAD || (v->color >> 24) != 255)
+                    v->surface == R3D_SURFACE_DRAWN_SHADOW || v->surface == R3D_SURFACE_OVERHEAD || v->surface == R3D_SURFACE_SKY || (v->color >> 24) != 255)
                     continue;
                 if (t.p[0] == t.p[1] || t.p[0] == t.p[2] || t.p[1] == t.p[2]) continue;
                 t.surface = v->surface == R3D_SURFACE_UNCLIPPED_CASTER ? uint32_t(R3D_SURFACE_UNCLIPPED_CASTER) : 0u;

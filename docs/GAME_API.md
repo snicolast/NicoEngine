@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 29: what a game gives, which game gives it today, and how each piece
+version 30: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,17 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 30 adds: the sky as a model of the world
+
+- **`NICO_SURFACE_SKY`** (`nico::Material::Surface::Sky`): a surface of the
+  game's sky, where it draws it as a dome around the eye and not as a 2D layer.
+  The renderer's sun and shadows are for things: on a dome of a few big panels
+  they made each one brighter or darker than the next by the way it faces. A
+  surface so marked takes neither, casts no shadow and is no thing for a ray to
+  meet; with them on it is drawn little brighter than it is painted. In
+  `game_scene.h`: `sky_model(const R3DScene&)`, the model it is
+  (`frame/sky_model.h`).
 
 ## What version 29 adds: the sea drawn anew, and a place with air of its own
 

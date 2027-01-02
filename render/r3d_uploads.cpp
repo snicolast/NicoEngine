@@ -224,7 +224,11 @@ void R3DRenderer::record_uploads(Frame& f) {
     }
     Buffer& vertices = vertices_[vk_->slot()];
     R3DVertexUpload& vertex_upload = vertex_upload_[vk_->slot()];
-    if (!vertices.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload)) {
+    // (one that has outgrown the first is a heavy game's, and growing stops the
+    // picture for tens of milliseconds in the middle of its heaviest scene:
+    // once, for half a million vertices)
+    constexpr size_t HEAVY = 40u << 20;
+    if (!vertices.ensure_vertices<R3DVertex>(dev_, vk_->gpu(), total, vertices_in_gpu(), vertex_upload, total * sizeof(R3DVertex) > (8u << 20) ? HEAVY : 0)) {
         backs_uploaded_ = 0;
         // Keep the 2D layers, but never draw this scene from a smaller buffer.
         f.vcount = 0;

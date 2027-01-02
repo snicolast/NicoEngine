@@ -1,6 +1,7 @@
 #include "r3d_scene.h"
 
 #include "r3d_screen.h"
+#include "../../frame/room.h"
 
 #include <algorithm>
 #include <array>
@@ -80,8 +81,8 @@ void R3DSceneBuilder::build(const R3DFrameState& state, R3DScene& out) {
     out.backs.clear();
     // Fresh output scenes can reuse the previous frame's counts as a hint.
     if (direct_emit()) {
-        out.vertices.reserve(keys_.size() + keys_.size() / 8);
-        out.backs.reserve(back_keys_.size() + back_keys_.size() / 8);
+        nico::make_room(out.vertices, keys_.size() + keys_.size() / 8);
+        nico::make_room(out.backs, back_keys_.size() + back_keys_.size() / 8, 3u << 16);
     }
     keys_.clear();
     back_keys_.clear();

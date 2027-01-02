@@ -106,6 +106,11 @@ int main() {
     limit = 1024;
     CHECK(grow(21) && b.size == 168 && history.invalidations == 2 && waits == 3);
     CHECK(grow(42) && history.invalidations == 2 && waits == 3);
+    // (a heavy game's is given more than twice what it asks for, and what it asks for where there is no room)
+    auto grow_to = [&](size_t count, size_t least) { return b.ensure_vertices<uint32_t>(nullptr, nullptr, count, true, history, least); };
+    CHECK(grow_to(43, 800) && b.size == 800 && waits == 4);
+    CHECK(grow_to(150, 900) && b.size == 800 && waits == 4);
+    CHECK(grow_to(201, 2000) && b.size == 804 && waits == 5);
     b.destroy(nullptr);
     b.destroy(nullptr);
     CHECK(empty());

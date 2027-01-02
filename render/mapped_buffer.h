@@ -1,6 +1,7 @@
 // Persistently mapped, coherent buffers. The renderer owns their lifetime,
 // including copies of staging handles handed to its in-flight list.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -31,16 +32,18 @@ struct MappedBuffer {
     }
 
     // Keep the old allocation and its upload history until the replacement
-    // is usable. If there is no room to double, try just this image's size.
+    // is usable. If there is no room to double (or for `least` bytes, where
+    // that is more: a growth stops the picture), try just this image's size.
     template<class Vertex, class Upload>
-    bool ensure_vertices(VkDevice dev, VkPhysicalDevice gpu, std::size_t count, bool prefer_local, Upload& upload) {
+    bool ensure_vertices(VkDevice dev, VkPhysicalDevice gpu, std::size_t count, bool prefer_local, Upload& upload,
+                         std::size_t least = 0) {
         if (count <= size / sizeof(Vertex)) return true;
         if (count > SIZE_MAX / sizeof(Vertex)) return false;
         const auto bytes = count * sizeof(Vertex);
         MappedBuffer next;
         VkResult result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
         if (bytes <= SIZE_MAX / 2)
-            result = next.allocate(dev, gpu, bytes * 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, prefer_local);
+            result = next.allocate(dev, gpu, (std::max)(bytes * 2, least), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, prefer_local);
         if (result != VK_SUCCESS) {
             if (result == VK_ERROR_DEVICE_LOST ||
                 !next.create(dev, gpu, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, prefer_local)) return false;

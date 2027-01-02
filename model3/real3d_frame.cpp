@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <unordered_map>
 
@@ -206,6 +207,55 @@ private:
     uint32_t flags_ = 0, mapped_ = 0;
 };
 
+// The scene's vertices as the frame's: the drawn ones, then the hidden ones.
+// A heavy scene's are made in parts beside each other, each with a list of
+// materials of its own; those go into the frame's in the order of the parts,
+// which is the one they would have come in
+void take_vertices(const std::vector<R3DVertex>& drawn, const std::vector<R3DVertex>& hidden, nico::Frame& out, Materials& materials) {
+    const size_t total = drawn.size() + hidden.size();
+    auto take = [&](size_t from, size_t to, Materials& of) {
+        for (size_t i = from; i < to; i++) {
+            const R3DVertex& x = i < drawn.size() ? drawn[i] : hidden[i - drawn.size()];
+            nico::Vertex& v = out.vertices[i];
+            memcpy(v.pos, x.pos, sizeof(v.pos));
+            for (int k = 0; k < 3; k++) v.moved[k] = x.pos[k] - x.prev[k];
+            memcpy(v.normal, x.nrm, sizeof(v.normal));
+            memcpy(v.uv, x.uv, sizeof(v.uv));
+            v.color = x.color;
+            v.shade = x.shade;
+            v.material = of.of(x);
+            v.source = uint32_t(i);
+        }
+    };
+    constexpr size_t PARTS = 3, ENOUGH = 60000;   // (fewer are made sooner than a thread starts)
+    if (total < ENOUGH) return take(0, total, materials);
+    struct Part {
+        std::vector<Material> list;
+        std::future<void> made;
+        size_t from, to;
+    };
+    Part others[PARTS - 1];
+    const size_t each = total / PARTS;
+    for (size_t k = 0; k + 1 < PARTS; k++) {
+        Part& p = others[k];
+        p.from = (k + 1) * each, p.to = k + 2 == PARTS ? total : p.from + each;
+        p.made = std::async(std::launch::async, [&take, &p] {
+            Materials own(p.list);
+            take(p.from, p.to, own);
+        });
+    }
+    take(0, each, materials);
+    std::vector<uint32_t> index;
+    for (Part& p : others) {
+        p.made.get();
+        index.clear();
+        bool same = true;
+        for (const Material& m : p.list) index.push_back(materials.of(m)), same = same && index.back() == index.size() - 1;
+        if (!same)
+            for (size_t i = p.from; i < p.to; i++) out.vertices[i].material = index[out.vertices[i].material];
+    }
+}
+
 // The shadows a game draws as a part of its models (model_shadows.h), for one
 // whose game_scene.h says which polygons could be one (model_shadow): the
 // same material, marked as the ones drawn_shadow knows by themselves
@@ -282,6 +332,12 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
 #else
     const auto& hidden = backs.vertices;
 #endif
+    // (kept from frame to frame: where there is no room for these there is for
+    // a good many more after, blasts.h's too. Growing it costs milliseconds)
+    if (const size_t need = scene.vertices.size() + hidden.size(); out.vertices.capacity() < need) {
+        out.vertices.clear();
+        out.vertices.reserve(need + need / 4);
+    }
     out.vertices.resize(scene.vertices.size() + hidden.size());
     // The initial copy below preserves position and motion. Other back lists
     // and edits by the HUD and ground passes still need the full comparison.
@@ -290,22 +346,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
         if (!backs.direct) std::fill(changed->begin() + drawn / 3, changed->end(), 1);
     }
     Materials materials(out.materials);
-    auto take = [&](const std::vector<R3DVertex>& list, uint32_t at) {
-        for (size_t i = 0; i < list.size(); i++) {
-            const R3DVertex& x = list[i];
-            nico::Vertex& v = out.vertices[at + i];
-            memcpy(v.pos, x.pos, sizeof(v.pos));
-            for (int k = 0; k < 3; k++) v.moved[k] = x.pos[k] - x.prev[k];
-            memcpy(v.normal, x.nrm, sizeof(v.normal));
-            memcpy(v.uv, x.uv, sizeof(v.uv));
-            v.color = x.color;
-            v.shade = x.shade;
-            v.material = materials.of(x);
-            v.source = at + uint32_t(i);
-        }
-    };
-    take(scene.vertices, 0);
-    take(hidden, drawn);
+    take_vertices(scene.vertices, hidden, out, materials);
     mark_model_shadows(scene, instances, materials, out, 0);
 
     // What goes out with a side of a wider picture, in a view that takes the

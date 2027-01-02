@@ -288,55 +288,132 @@ static void test_delivery() {
     // Original mode: only the newest. A miss leaves the picture in hand alone.
     publish(1, 0);
     publish(2, 0.017);
-    CHECK(delivery.take(out, 0.018) && out.number == 2);
-    CHECK(!delivery.take(out, 0.019) && out.number == 2);
+    CHECK(delivery.take(out) && out.number == 2);
+    CHECK(!delivery.take(out) && out.number == 2);
+
+    // Motion Smooth: each in its turn, however long it waited. The layers made
+    // again replace the scene's own and make it no younger
     delivery.smooth(true);
     CHECK(delivery.ordered());
     publish(3, 0.030);
     publish(3, 0.036, 1);
     publish(4, 0.047);
     publish(4, 0.050, 2);
-    CHECK(delivery.take(out, 0.051) && out.number == 3 && out.fade == 1);
+    CHECK(delivery.pending());
+    CHECK(delivery.take(out) && out.number == 3 && out.fade == 1 && out.ready == 0.030);
     publish(5, 0.064);
-    CHECK(delivery.take(out, 0.066) && out.number == 4 && out.fade == 2);
-    CHECK(delivery.take(out, 0.080) && out.number == 5);
-    CHECK(!delivery.take(out, 0.081));
+    CHECK(delivery.take(out) && out.number == 4 && out.fade == 2 && out.ready == 0.047);
+    CHECK(delivery.take(out) && out.number == 5);
+    CHECK(!delivery.take(out) && !delivery.pending());
 
-    // A later layer cannot extend the time budget. A missing predecessor
-    // or an extra publication must not leave a queue to catch up with.
-    publish(6, 0.090);
-    publish(6, 0.100, 1);
-    publish(7, 0.108);
-    CHECK(delivery.take(out, 0.116) && out.number == 7);
-    publish(9, 0.130);
-    publish(10, 0.145);
-    CHECK(delivery.take(out, 0.149) && out.number == 10);
-    publish(11, 0.160);
-    publish(12, 0.166);
-    publish(13, 0.172);
-    CHECK(delivery.take(out, 0.175) && out.number == 13);
+    // Three wait, no more: the oldest goes. Frames the worker missed are none
+    for (uint64_t k : {6, 7, 9, 10}) publish(k, 0.017 * double(k));
+    CHECK(delivery.take(out) && out.number == 7);
+    CHECK(delivery.take(out) && out.number == 9);
+    CHECK(delivery.take(out) && out.number == 10);
+    CHECK(!delivery.take(out));
+
+    // Another run, or a state loaded: what waits is of before
+    publish(11, 0.2), publish(12, 0.22), publish(4, 0.24);
+    CHECK(delivery.take(out) && out.number == 4 && !delivery.take(out));
 
     // Rebuilding the same 3D frame cancels the old pairing. Settings,
-    // pause and switching Motion Smooth off also discard the older picture.
-    publish(14, 0.190);
-    publish(15, 0.204);
+    // pause and switching Motion Smooth off also discard the older ones.
+    publish(14, 0.190), publish(15, 0.204);
     CHECK(delivery.pending());
     next.number = next.number_before = 15;
     next.ready = 0.205;
     delivery.publish(next);
-    CHECK(delivery.take(out, 0.206) && out.number == 15);
-    publish(16, 0.220);
-    publish(17, 0.235);
-    CHECK(delivery.pending());
+    CHECK(!delivery.pending() && delivery.take(out) && out.number == 15 && out.ready == 0.204);
+    publish(16, 0.220), publish(17, 0.235), publish(18, 0.250);
     delivery.discard_previous();
-    CHECK(delivery.take(out, 0.238) && out.number == 17);
-    publish(18, 0.250);
-    publish(19, 0.266);
+    CHECK(!delivery.pending() && delivery.take(out) && out.number == 18);
+    publish(19, 0.266), publish(20, 0.283);
     CHECK(delivery.pending());
     delivery.smooth(false);
     CHECK(!delivery.ordered());
-    CHECK(delivery.take(out, 0.267) && out.number == 19);
-    CHECK(!delivery.take(out, 0.268));
+    CHECK(delivery.take(out) && out.number == 20);
+    CHECK(!delivery.take(out));
+}
+
+// The whole of it: a worker that takes the newest of the game's frames and
+// `work` seconds over each (and a good deal more over some), the frames waiting
+// their turn, and a card that draws `hz` pictures a second. Each picture is as
+// far on from the one before as the time between them, or nearly
+struct Turns {
+    double off = 0;       // how far from it (root mean square, in the game's frames)
+    double held = 0;      // the part of the pictures that hardly moved
+    double behind = 0;    // how far the pictures are behind the game
+    int back = 0, missed = 0;   // pictures gone back; frames the worker never made
+};
+static Turns run_turns(double work, double spread, double hz) {
+    const double frame = 1.0 / 57.524;
+    uint32_t seed = 4321;
+    auto random = [&] { return double((seed = seed * 1664525u + 1013904223u) >> 8) / double(1u << 24); };
+    Model3FrameDelivery delivery;
+    delivery.smooth(true);
+    SmoothPace p;
+    p.in_turn = true;
+    nico::Frame made, hand;
+    Turns out;
+    double now = 0, busy = 0, last = 0;   // `busy`: when the worker ends the frame it is on
+    uint64_t on_it = 0, done = 0;
+    int pictures = 0;
+    for (int i = 0; i < int(40 * hz); i++) {
+        now += 1.0 / hz;
+        for (;;) {   // (the worker, up to now)
+            if (on_it) {
+                if (busy > now) break;
+                made.number = on_it, made.number_before = done, made.ready = busy;
+                delivery.publish(made);
+                done = on_it, on_it = 0;
+            }
+            uint64_t newest = uint64_t(busy / frame);
+            if (newest <= done) newest = done + 1;
+            const double start = std::max(busy, double(newest) * frame);
+            if (start > now) break;
+            out.missed += done && newest > done + 1;
+            on_it = newest, busy = start + work + spread * (random() - 0.5) + (random() > 0.97 ? 1.5 * spread : 0);
+        }
+        p.step(1.0 / hz, frame);
+        if (p.due()) {
+            bool got = delivery.take(hand);
+            while (got && p.passed(hand.number) && delivery.take(hand)) {}
+            if (got) p.took(hand.number, hand.number_before, now - hand.ready);
+            else p.missed();
+        }
+        const double shown = double(p.from) + p.between() * double(p.to - p.from), step = 57.524 / hz;
+        if (i > int(4 * hz)) {
+            const double d = shown - last;
+            out.off += (d - step) * (d - step), out.held += d < 0.25 * step, out.back += d < -1e-6;
+            out.behind += now / frame - shown, pictures++;
+        }
+        last = shown;
+    }
+    out.off = std::sqrt(out.off / pictures), out.held /= pictures, out.behind /= pictures;
+    return out;
+}
+
+static void test_turns() {
+    // L.A. Machineguns 2027-01-02: its heaviest scenes take the worker about
+    // as long as a frame of the game lasts, and some far longer. Taken as they
+    // came, one picture in fifty was held and others jumped two frames. Also on
+    // a card that draws fewer pictures than the game makes frames
+    for (double hz : {120.0, 60.0, 40.0, 30.0})
+        for (double work : {0.008, 0.0125, 0.0155, 0.018, 0.021})
+            for (double spread : {0.001, 0.008}) {
+                const Turns t = run_turns(work, spread, hz);
+                const bool good = t.off < 0.12 && t.held < 0.01 && !t.back && t.behind < 4.5;
+                CHECK(good);
+                CHECK(work < 0.0175 || t.missed > 10);   // (what there is to be smooth over)
+                if (!good)
+                    printf("  %.1f ms a frame (+-%.1f) at %.0f Hz: %.3f off, %.1f%% held, %d back, %.1f behind, %d missed\n", work * 1e3,
+                           spread * 500, hz, t.off, 100 * t.held, t.back, t.behind, t.missed);
+            }
+    // With frames in time the picture is no farther behind than it has to be:
+    // the work and about a frame and a third (as with the newest taken)
+    const Turns easy = run_turns(0.008, 0.001, 120);
+    CHECK(easy.behind < 2.0);
 }
 
 // Motion Smooth's clock follows the refreshes, not the moments the program
@@ -455,6 +532,7 @@ int main() {
     test_refresh_clock();
     test_tiles();
     test_delivery();
+    test_turns();
     test_basics();
     test_steady();
     test_late();

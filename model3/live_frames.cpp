@@ -209,7 +209,7 @@ public:
             made_.wait_for(lock, std::chrono::seconds(2), [&] { return !again_ && made_ask_ == ask_; });
         }
         if (again_ || !(made_ask_ == ask_)) delivery_.discard_previous();
-        return delivery_.take(out, delivery_.pending() ? now_seconds() : 0);
+        return delivery_.take(out);
     }
 
     std::vector<nico::Image> take_images() override {
@@ -281,13 +281,30 @@ private:
                 std::lock_guard<std::mutex> lock(mutex_);
                 serial = ready_serial_;
             }
+#ifdef NICO_VIDEO_BEFORE
+            std::shared_ptr<const R3DFrameState> before;   // (what the game had as this began)
+            {
+                std::lock_guard<std::mutex> lock(g_r3d_mutex);
+                before = g_r3d_latest;
+            }
+#endif
             {
                 std::lock_guard<std::mutex> making(make_mutex_);
                 make_once();
             }
             std::unique_lock<std::mutex> lock(mutex_);
-            // (nothing new: a look again in a millisecond, or at once when asked)
-            if (ready_serial_ == serial) wake_.wait_for(lock, std::chrono::milliseconds(1), [&] { return quit_ || again_ || !(made_ask_ == ask_); });
+            if (ready_serial_ != serial) continue;
+            // Nothing new: a look again in a millisecond, or sooner:
+#ifdef NICO_VIDEO_BEFORE
+            // as soon as the game closes a frame, for a heavy one needs the whole
+            // of the time there is for it
+            lock.unlock();
+            model3::BoardShared& board = model3::board_shared();
+            std::unique_lock<std::mutex> closed(board.r3d_mutex);
+            board.r3d_cv.wait_for(closed, std::chrono::milliseconds(1), [&] { return board.r3d_latest != before; });
+#else   // (a board that may not say it: at once when asked)
+            wake_.wait_for(lock, std::chrono::milliseconds(1), [&] { return quit_ || again_ || !(made_ask_ == ask_); });
+#endif
         }
     }
 
@@ -301,11 +318,20 @@ private:
         if (worker_.joinable()) worker_.join();
     }
 
-    // With g_video_mutex held. Never compose while holding the board lock.
-    bool read_layers() {
-        if (composed_ && g_video_frame == vblank_) return false;
-        vblank_ = g_video_frame;
-        vram_ = g_video_vram;
+    // The newest layers, or those of the vblank a 3D frame goes with where
+    // that is the one before (it was made late, and the sky behind it would
+    // not move with it). With g_video_mutex held: never compose while holding
+    // the board lock.
+    bool read_layers(uint64_t of = 0) {
+        const std::vector<uint8_t>* vram = &g_video_vram;
+        uint64_t frame = g_video_frame;
+#ifdef NICO_VIDEO_BEFORE
+        if (const model3::BoardShared& board = model3::board_shared(); of && of != frame && of == board.video_before_frame)
+            vram = &board.video_before, frame = of;
+#endif
+        if (composed_ && frame == vblank_) return false;
+        vblank_ = frame;
+        vram_ = *vram;
         return true;
     }
 
@@ -366,7 +392,7 @@ private:
                 bool changed = new_layers;
                 if (next_layers) {
                     auto lock = window.snapshot(g_video_frame, after);
-                    changed = read_layers();
+                    changed = read_layers(after + 1);
                 }
                 return compose_layers(changed, sharp, skies);
             });

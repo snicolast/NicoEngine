@@ -1420,14 +1420,27 @@ bool Viewer::take_live_frame() {
     // (Sync to monitor: each in turn too, one a refresh)
     const bool ordered = viewer::PROGRAM.smooth_delivery && (smoothing() || monitor_sync_.on) && !in_menus();
     if (!session_.frame(pack_, lighting(), whole_, ordered, base_, images)) return false;
+    const auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    // The frames wait their turn. Past the one in hand, made again with the
+    // next vblank's layers, and on to the one Motion Smooth's clock is in,
+    // where it has left this one behind; without it, none that is old
+    pace_.in_turn = ordered;
+    const auto behind = [&] {
+        if (base_.number == before) return true;
+        return smoothing() ? pace_.passed(base_.number) : base_.ready > 0 && now() - base_.ready > 0.025;
+    };
+    while (ordered && behind()) {
+        std::vector<nico::Image> more;
+        if (!session_.frame(pack_, lighting(), whole_, ordered, base_, more)) break;
+        for (nico::Image& image : more) images.push_back(std::move(image));
+    }
     // Collect original frames before any free camera, Mod or triangle sorting.
     // A standalone game only pays for this while inspecting geometry.
     if (check || inspect_.active) scenery_.update(base_, look_.metre);
     if (check && base_.number != before) before_.swap(spare_), before_number_ = before;
     if (smoothing() && (!pace_.on || base_.number != before)) {
         // (how long it was ready before it was taken: SmoothPace::lead)
-        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        pace_.took(base_.number, base_.number_before, base_.ready > 0 ? std::max(0.0, now - base_.ready) : -1.0);
+        pace_.took(base_.number, base_.number_before, base_.ready > 0 ? std::max(0.0, now() - base_.ready) : -1.0);
         took_now_ = true;
     }
     log_models();

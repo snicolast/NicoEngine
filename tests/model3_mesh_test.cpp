@@ -561,7 +561,9 @@ static int scenery_links() {
     prop.axes[6] = -1;
     CHECK(step(5) == 5);
     CHECK(step(6, true, true) == 5 && step(7) == 6);
-    ++s.frame;
+    ++s.frame;             // the worker missed one
+    CHECK(step(80) == 7);
+    s.frame += 4;          // ... or too many
     CHECK(step(8) == 8);
     CHECK(step(9, false) == 9);
     ++s.viewports[0].node;
@@ -619,6 +621,16 @@ static int scenery_links() {
     lists[0] = {at(46, 8, 0)};
     advance();
     CHECK(links(46) == 46);   // it can be either
+    // ... and as much farther as it had frames to do it in
+    lists[0] = {at(50, 0, 0)};
+    advance();
+    lists[0] = {at(51, 8, 0)};
+    advance();
+    CHECK(links(51) == 51);
+    lists[0] = {at(52, 16, 0)};
+    ++s.frame;
+    advance();
+    CHECK(links(52) == 51);
     return 0;
 }
 

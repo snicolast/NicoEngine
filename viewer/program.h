@@ -20,7 +20,7 @@ struct Program {
     bool debug = false;        // with the engine's own options (F1), card (Tab) and keys, for who develops it
     const char* year = "";     // the year of the arcade game, for the line under its logo
     const char* without = "";  // the settings its game has no use for, not among its options: their ids, a space between each
-    bool smooth_delivery = false;   // allow one pending 3D predecessor during Motion Smooth
+    bool smooth_delivery = false;   // the game's last frames wait their turn during Motion Smooth, not the newest alone
     // With Motion Smooth, in a player's program: how many pictures may wait for
     // the screen (2 or 3; 0: as many as the driver keeps), and whether the
     // motion goes on by the screen's refreshes (refresh_clock.h)

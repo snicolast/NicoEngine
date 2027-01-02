@@ -790,6 +790,10 @@ if(NICO_TESTS)
     target_include_directories(blasts_test PRIVATE frame api ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME blasts COMMAND blasts_test)
 
+    add_executable(water_test tests/water_test.cpp)
+    target_include_directories(water_test PRIVATE frame api ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME water COMMAND water_test)
+
     add_executable(rt_widen_test tests/rt_widen_test.cpp)
     target_include_directories(rt_widen_test PRIVATE render)
     add_test(NAME rt_widen COMMAND rt_widen_test)

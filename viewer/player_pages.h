@@ -112,6 +112,7 @@ inline void player_pages(std::vector<nico::Setting>& settings, const std::string
         {"fx_rim", "Graphics", "Lighting"},
         {"fx_torch", "Graphics", "Lighting", "Flashlight"},
         {"fx_explosions", "Graphics", "Effects"},
+        {"fx_water", "Graphics", "Effects"},
         {"fx_ray_tracing", "Graphics", "Ray tracing"},
         {"fx_reflections", "Graphics", "Ray tracing"},
         {"fx_bounced_light", "Graphics", "Ray tracing"},

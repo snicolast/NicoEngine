@@ -51,6 +51,10 @@ struct Extras {
     // of the game's own pictures of them. The game itself swaps them in when
     // a player has it on (touches_on, frame/settings.h)
     bool explosions = false;
+    // A game's sea drawn anew where it asks (Material::Surface::Water): waves,
+    // the sky and the scenery mirrored, the sun's glitter, foam. Put in the
+    // place of the game's own before the renderer, as the explosions are
+    bool water = false;
     // What glows in a game's world lights what is near it (Frame::glows): a
     // blade, a bolt, a fireball, with a glint on what shines
     bool glow_light = false;

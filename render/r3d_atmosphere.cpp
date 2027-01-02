@@ -361,7 +361,7 @@ void R3DRenderer::update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay
         for (int i = 0; i < 3; i++) target[i] += (weather_.sky[i] - target[i]) * overcast;   // a grey sky
         for (int i = 0; i < 3; i++) haze_color_[i] += 0.05f * (target[i] - haze_color_[i]);
         for (int i = 0; i < 3; i++) u.haze[i] = haze_color_[i];
-        u.haze[3] = haze_strength_;
+        u.haze[3] = w->clear_air ? 0.0f : haze_strength_;
         u.range[1] = std::max(w->scenery_far, 50.0f);
         u.range[0] = haze_start_ * u.range[1];   // the tint starts past the near scenery
         u.haze_look[0] = haze_most_, u.haze_look[1] = 1.0f / haze_reach_, u.haze_look[2] = haze_backdrop_, u.haze_look[3] = haze_low_;
@@ -498,7 +498,7 @@ void R3DRenderer::update_atmosphere(VkCommandBuffer cmd, const ScreenLayout& lay
         // Light in the game's fog, with the distance haze: strength, brighter
         // upwards, drifting banks
         if (w_fog > 0) {
-            u.mist[0] = std::min(haze_strength_, 1.0f);
+            u.mist[0] = w->clear_air ? 0.0f : std::min(haze_strength_, 1.0f);
             u.mist[1] = 0.45f;
             u.mist[2] = 0.12f;
             static const char* tune = nico::env("NICO_MIST");   // debugging aid: "upwards,banks"

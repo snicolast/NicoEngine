@@ -779,6 +779,8 @@ float fixed_open(vec3 n) {
 }
 #endif
 
+#include "water.glsl"
+
 void main() {
     // (quality.z: with DLSS upscaling, the size of the 3D image over that of
     // the picture it makes: the textures are filtered for the latter)
@@ -862,6 +864,18 @@ void main() {
         // travel up the screen, and found the car's bumper (a ghost of it in
         // the dust under the car). Blended over what is behind as the cloud is
         out_motion.w = atm.dust_mv.x > 0.0 ? smoothstep(atm.dust_mv.y, atm.dust_mv.z, c.a) : 0.0;
+        return;
+    }
+    // The sea drawn anew (water.glsl)
+    if (surface == SURFACE_WATER) {
+        if (vp.fog_color.w < 0.0 || vp.quality.x <= 0.0) discard;   // (solid, and no caster)
+        if (DEPTH_PREPASS) return;
+        vec3 c = min(sea(color.rgb, duv_dx, duv_dy), vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));
+        float fog = params.y * clamp(vp.params.z + (-view_pos.z) * vp.params.y, 0.0, 1.0);
+        if (fog > 0.0) c = mix(c, vp.fog_color.rgb * vp.fog_color.a * (mist_light(view_pos) + lightning_glow(view_pos)), fog);
+        if (atm.haze.a > 0.0) c = distance_haze(c, view_pos, fog);
+        out_color = vec4(c, 1.0);
+        out_glow = vec4(c * smoothstep(0.9, 2.4, max(c.r, max(c.g, c.b))) * 0.5, 1.0);
         return;
     }
     // The patch a game draws for the shadow of something that casts its own

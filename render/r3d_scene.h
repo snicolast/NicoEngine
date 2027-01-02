@@ -46,6 +46,7 @@ enum : uint32_t {
     // of something that casts its own here: not drawn where the sun's shadows are
     R3D_SURFACE_DRAWN_SHADOW = 6,
     R3D_SURFACE_OVERHEAD = 7,            // casts no sun shadow, as if it stood over their height limit
+    R3D_SURFACE_WATER = 8,               // the sea drawn anew (nico::Water): waves, the sky mirrored, the sun's glitter
 };   // an explosion's parts: r3d.frag's explosion()
 
 enum : uint32_t {
@@ -141,6 +142,11 @@ struct R3DViewport {
     // The world in space (nico::Frame::in_space): no ground, no haze, every
     // thing casts the sun's shadows
     bool space = false;
+    // The world has air of its own (nico::Frame::clear_air): no distance haze
+    bool clear_air = false;
+    // It is the sea drawn anew (R3D_SURFACE_WATER): in after the ambient
+    // occlusion, where the depth of what is under it can be read
+    bool water = false;
     // The game's star field (nico::Frame::starfield): drawn anew, in its
     // place, as the renderer's own space (R3DScene::star_axes) where that is on
     bool stars = false;

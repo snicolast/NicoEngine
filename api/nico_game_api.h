@@ -51,7 +51,9 @@
  * thing by itself, where it belongs in a wide picture
  * (NicoFrameView::over_lower_once, over_lower_across), version 28 the
  * cabinet's own names of its guns' recoil, for the programs that fire a
- * light gun's (NicoGame::gun_outputs_recoil). A game
+ * light gun's (NicoGame::gun_outputs_recoil), version 29 the sea drawn
+ * anew (NICO_SURFACE_WATER, NICO_TOUCH_WATER) and a place with air of its
+ * own (NICO_CLEAR_AIR). A game
  * says the version it keeps in its docs/NICOENGINE.md, in its
  * nico_game.cmake (NICO_GAME_API) and in NicoGameInfo::api_version.
  * docs/GAME_API.md tells what changed.
@@ -66,7 +68,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 28
+#define NICO_GAME_API_VERSION 29
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -142,6 +144,14 @@ typedef enum NicoSurface {
      * texture's space, a slow change of colour over the dunes, less of the
      * glare of a self-lit polygon */
     NICO_SURFACE_SAND = 4,
+    /* From version 29: the sea drawn anew: the sky and the scenery mirrored
+     * in it, the sun's glitter, foam. A mesh of its own, which the engine's
+     * frame/water.h makes: a vertex's uv is its place along the world's x and
+     * z in metres, its shade the seconds its waves are at, its colour the
+     * water's own; the material's texture word the colours of the sky it
+     * mirrors (RGB565, by the horizon and, in the upper half, overhead), its
+     * specular the seconds since the frame before */
+    NICO_SURFACE_WATER = 8,
 } NicoSurface;
 
 /* The renderer's own drawings a game asks for (NicoGame::touches, from
@@ -165,6 +175,9 @@ enum { NICO_TOUCH_FILL_GAPS = 1u << 8 };
 /* From version 14: the textures' light and dark read as relief under the
  * light, near the camera (NicoLook::relief_reach) */
 enum { NICO_TOUCH_RELIEF = 1u << 9 };
+/* From version 29: the sea drawn anew, in the place of the game's own while
+ * the player has it on (NicoHost::touches_on) */
+enum { NICO_TOUCH_WATER = 1u << 10 };
 
 /* NicoGame::extras: the renderer's extras a game starts with where a player
  * never said. NICO_EXTRAS_ALL: those of nico::Extras::all() (any nonzero
@@ -177,7 +190,8 @@ enum { NICO_TOUCH_RELIEF = 1u << 9 };
  * ignores the bit). From version 23, each alone too, and ignored by a host
  * of before them: RAY_TRACING (the shadows and the occlusion, on a card that
  * traces rays), SOFT (soft particles), RIM (rim light), SHARPEN and
- * EXPLOSIONS (NICO_TOUCH_EXPLOSIONS, which the game has to ask for too). */
+ * EXPLOSIONS (NICO_TOUCH_EXPLOSIONS, which the game has to ask for too).
+ * From version 29, as those: WATER (NICO_TOUCH_WATER). */
 enum {
     NICO_EXTRAS_ALL = 1u << 0, NICO_EXTRAS_NIGHT_SKY = 1u << 1,
     NICO_EXTRAS_SHAFTS = 1u << 2, NICO_EXTRAS_FIXED_CLOUDS = 1u << 3,
@@ -186,11 +200,13 @@ enum {
     NICO_EXTRAS_SUN = 1u << 8, NICO_EXTRAS_HDR = 1u << 9,
     NICO_EXTRAS_RAY_TRACING = 1u << 10, NICO_EXTRAS_SOFT = 1u << 11,
     NICO_EXTRAS_RIM = 1u << 12, NICO_EXTRAS_SHARPEN = 1u << 13,
-    NICO_EXTRAS_EXPLOSIONS = 1u << 14
+    NICO_EXTRAS_EXPLOSIONS = 1u << 14, NICO_EXTRAS_WATER = 1u << 15
 };
 
-/* NicoFrameView::space, from version 9 */
-enum { NICO_SPACE_WORLD = 1u << 0 };
+/* NicoFrameView::space, from version 9. CLEAR_AIR, from version 29: the place
+ * has air of its own, and no distance haze is laid over it whatever the
+ * player has on */
+enum { NICO_SPACE_WORLD = 1u << 0, NICO_CLEAR_AIR = 1u << 1 };
 
 /* What kind of particle a NICO_MAT_PARTICLE surface is: the renderer draws
  * each kind its own way. A new kind is added here, for every game. From
@@ -621,7 +637,7 @@ typedef struct NicoFrameView {
     float dark_far;
     /* From version 9 (0 in a frame of an older game). space: the world view
      * is in space (NICO_SPACE_WORLD: no ground, no haze, every thing casts
-     * sun shadows). starfield: the view that is the game's star field (its
+     * sun shadows), or has air of its own (NICO_CLEAR_AIR). starfield: the view that is the game's star field (its
      * index + 1; 0: none), and starfield_axes its x, y, z axes in view space
      * (three unit vectors): a renderer may draw its own sky turning with
      * them in that view's place */

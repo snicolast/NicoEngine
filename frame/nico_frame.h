@@ -127,6 +127,14 @@ struct Material {
         // none, however low it is. Solid for all else: the ambient occlusion
         // and what is reflected (CastsNoShadow: light, which is in neither)
         Overhead = 7,
+        // The sea drawn anew (water.h): the sky and the scenery mirrored in
+        // it, the sun's glitter, foam. Its `uv` is its place along the world's
+        // x and z in metres, its `shade` the seconds its waves are at, its
+        // `color` the water's own; its material's `texture` the colours of
+        // the sky it mirrors, by the horizon and (in the upper half) overhead,
+        // 5, 6 and 5 bits of red, green and blue, and its `specular` the
+        // seconds since the frame before
+        Water = 8,
     };
     static constexpr uint32_t with(Surface s) { return uint32_t(s) << SurfaceShift; }
     // What kind of particle a Particle is, in the same bits (0: dust, as
@@ -470,6 +478,9 @@ struct Frame {
     // The world is in space: no ground under it, no haze, every thing casts
     // the sun's shadows
     bool in_space = false;
+    // No distance haze of the renderer's in this frame: the place has air of
+    // its own (a bay the game already fogs), whatever the player has on
+    bool clear_air = false;
     // The view that is the game's star field (its index + 1; 0: none), and
     // its x, y, z axes in view space: a renderer may draw a sky of its own
     // in its place, turning with them

@@ -39,6 +39,7 @@ static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) 
               uint32_t(NICO_SURFACE_GLOSSY_BLACK) == uint32_t(nico::Material::Surface::GlossyBlack) &&
               uint32_t(NICO_SURFACE_GLOSSY_BLACK_HARD) == uint32_t(nico::Material::Surface::GlossyBlackHard) &&
               uint32_t(NICO_SURFACE_SAND) == uint32_t(nico::Material::Surface::Sand) &&
+              uint32_t(NICO_SURFACE_WATER) == uint32_t(nico::Material::Surface::Water) &&
               NICO_MAX_GLOWS == nico::Frame::MAX_GLOWS && sizeof(NicoGlow) == sizeof(float) * 11,
               "the game API's material bits are nico::Material's");
 #include "mod.h"

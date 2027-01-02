@@ -42,6 +42,12 @@ bool blasts_wanted(const R3DScene& scene);
 void take_blasts(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed);
 void give_blasts(nico::Frame& out);
 
+// The game's sea drawn anew (frame/water.h), in the same two steps. `whole`:
+// for a camera that leaves the game's
+bool water_wanted(const R3DScene& scene);
+void take_water(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed);
+void give_water(nico::Frame& out, float wide, bool whole);
+
 // The frame's 2D, once it has its triangles: the pictures behind and over
 // them and what the pack draws sharp in their place (screen_pack.h), and
 // what of the screen goes out to its sides in a picture wider than the

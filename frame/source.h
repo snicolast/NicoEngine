@@ -391,7 +391,7 @@ public:
 // game API's NICO_TOUCH_*): a planet or station's night side with its
 // lights, the scenery fading into the dark ahead, the renderer's own space
 // behind, the films' look in space, explosions drawn anew, the light of what
-// glows, glossy black, sand
+// glows, glossy black, sand, the sea drawn anew
 enum Touch : uint32_t {
     TouchNightLights = 1u << 0,
     TouchDarkAhead = 1u << 1,
@@ -403,6 +403,7 @@ enum Touch : uint32_t {
     TouchSand = 1u << 7,
     TouchFillGaps = 1u << 8,
     TouchRelief = 1u << 9,
+    TouchWater = 1u << 10,
 };
 // The extras a game starts with (Game::extras, NICO_EXTRAS_*)
 enum ExtrasOn : uint32_t {
@@ -421,6 +422,7 @@ enum ExtrasOn : uint32_t {
     ExtrasRim = 1u << 12,
     ExtrasSharpen = 1u << 13,
     ExtrasExplosions = 1u << 14,
+    ExtrasWater = 1u << 15,
 };
 
 // A game the engine has an adapter for: one compiled into it, or one of a

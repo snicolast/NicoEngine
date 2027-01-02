@@ -101,6 +101,24 @@ or the game's picture shows in its place for a frame. A game asks for the switch
 has it start on with `NICO_EXTRAS_EXPLOSIONS`. **LAM** has it in its PC
 edition, never in the arcade's picture
 
+A board's sea is a flat picture with small see-through tiles of waves over it,
+which cross one another and flicker. A game that defines `water(const
+R3DScene&)` in its `game_scene.h` has it drawn anew (`frame/water.h`,
+`render/shaders/water.glsl`): it gives a `nico::WaterRule`, the picture all of
+its sea has (none: off), the model of the flat part, which says where the sea
+is and how high, the world's units in a metre, its frames a second and its
+colours. The game's sea shrinks to points and one mesh about the camera goes in
+its place, with waves that rise and fall, the sky and, with ray tracing, the
+scenery mirrored in it, the sun's glitter and foam. What the game leaves on its
+sea goes on those waves: list the pictures of its foam in `lies` and those of
+its spray and wakes in `rises`. A game asks for the switch with
+`NICO_TOUCH_WATER` and has it start on with `NICO_EXTRAS_WATER`. **LAM** has it
+in its PC edition, in the one stage over a bay
+
+A place that has air of its own says so with `clear_air(const nico::Frame&)`:
+where it answers true the engine's distance haze is off, whatever the player
+has on. **LAM** does so over that bay, where the game's own fog is thick already
+
 ## Motion Smooth
 
 The scene kit uses `model3/motion/vertex_motion.h` automatically. A game with

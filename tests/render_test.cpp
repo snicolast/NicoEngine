@@ -503,7 +503,7 @@ static void test_extras() {
         CHECK(Extras::started(0) == none && Extras::started(ExtrasAll) == all);
         const Extras traced = Extras::started(ExtrasRayTracing);
         CHECK(traced.ray_tracing == 2 && !traced.shadows && !traced.occlusion && !traced.bounced);
-        CHECK(Extras::started(ExtrasSoft).soft && Extras::started(ExtrasRim).rim && Extras::started(ExtrasSharpen).sharpen && Extras::started(ExtrasExplosions).explosions);
+        CHECK(Extras::started(ExtrasSoft).soft && Extras::started(ExtrasRim).rim && Extras::started(ExtrasSharpen).sharpen && Extras::started(ExtrasExplosions).explosions && Extras::started(ExtrasWater).water);
         const Extras most = Extras::started(ExtrasHaze | ExtrasBloom | ExtrasShadows | ExtrasOcclusion | ExtrasSun | ExtrasShafts | ExtrasHdr |
                                             ExtrasRayTracing | ExtrasSoft | ExtrasRim | ExtrasSharpen);
         CHECK(most.haze && most.bloom == 2 && most.shadows && most.occlusion && most.sun && most.shafts && most.hdr && most.ray_tracing == 2 &&
@@ -659,6 +659,7 @@ static void test_extras() {
             {"fx_space_look", 1, ex([](Extras& x) { x.space_look = true; }), lv([](ExtraLevels& l) { l.space_look = true; })},
             // (the game draws them, while the player has them on: nothing for the renderer to be told)
             {"fx_explosions", 1, ex([](Extras& x) { x.explosions = true; }), lv([](ExtraLevels&) {})},
+            {"fx_water", 1, ex([](Extras& x) { x.water = true; }), lv([](ExtraLevels&) {})},
             {"fx_glow_light", 1, ex([](Extras& x) { x.glow_light = true; }), lv([](ExtraLevels& l) { l.glow_light = true; })},
             {"fx_glossy_black", 1, ex([](Extras& x) { x.glossy_black = true; }), lv([](ExtraLevels& l) { l.glossy_black = true; })},
             {"fx_sand", 1, ex([](Extras& x) { x.sand = true; }), lv([](ExtraLevels& l) { l.sand = true; })},
@@ -711,7 +712,7 @@ static void test_extras() {
     // The page: every setting once, with a name a file can keep, the value
     // it has and the one it had at first
     const std::vector<Setting> page = extras_settings(most, none, true);
-    CHECK(page.size() == 34);
+    CHECK(page.size() == 35);
     // What only a game that asks for it uses: listed for that game alone, at
     // the end under a heading of its own
     {
@@ -720,13 +721,15 @@ static void test_extras() {
         for (const Setting& s : plain) CHECK(s.section.empty() && s.id != "fx_night_lights" && s.id != "fx_dark_ahead");
         const std::vector<Setting> lights = extras_settings(most, none, true, TouchNightLights);
         CHECK(lights.size() == 25 && lights.back().id == "fx_night_lights" && lights.back().section == "For this game");
-        CHECK(page[24].id == "fx_night_lights" && page[25].id == "fx_dark_ahead" && page[27].id == "fx_space_look" && page[28].id == "fx_explosions" && page[31].id == "fx_sand" && page[32].id == "fx_fill_gaps" && page[33].id == "fx_relief" && page[33].section == "For this game");
+        CHECK(page[24].id == "fx_night_lights" && page[25].id == "fx_dark_ahead" && page[27].id == "fx_space_look" && page[28].id == "fx_explosions" && page[29].id == "fx_water" && page[32].id == "fx_sand" && page[33].id == "fx_fill_gaps" && page[34].id == "fx_relief" && page[34].section == "For this game");
         // What the game is told the player has on (NicoHost::touches_on): its touches alone
-        CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions | TouchGlowLight |
+        CHECK(touches_of(none) == 0 && touches_of(most) == (TouchNightLights | TouchDarkAhead | TouchSpaceBackdrop | TouchSpaceLook | TouchExplosions | TouchWater | TouchGlowLight |
                                                          TouchGlossyBlack | TouchSand | TouchFillGaps | TouchRelief));
         Extras blasts = none;
         blasts.explosions = true, blasts.haze = true;
         CHECK(touches_of(blasts) == TouchExplosions);
+        blasts.water = true;
+        CHECK(touches_of(blasts) == (TouchExplosions | TouchWater));
     }
     std::set<std::string> ids;
     for (const Setting& s : page) {

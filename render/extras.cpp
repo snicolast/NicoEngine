@@ -52,6 +52,7 @@ constexpr Switch SWITCHES[] = {
     {"fx_fill_gaps", &Extras::fill_gaps, "Fill gaps", "Thin cracks between pieces of scenery are filled instead of flickering", false, TouchFillGaps},
     {"fx_relief", &Extras::relief, "Surface relief", "The grain of stone, bark, metal and skin stands out under the light, near the camera", false, TouchRelief},
     {"fx_explosions", &Extras::explosions, "HD explosions", "Explosions and smoke drawn anew: billowing fire, sparks, lit smoke and torn metal", false, TouchExplosions},
+    {"fx_water", &Extras::water, "HD water", "The sea drawn anew: waves, sky and scenery mirrored in it, sun glitter and foam", false, TouchWater},
     {"fx_hdr", &Extras::hdr, "HDR lighting", "Bright light keeps its detail instead of clipping to white; exposure adapts gently", false},
     {"fx_reflections", &Extras::reflections, "RT reflections", "The scenery and the other cars mirrored on the cars' paint and glass (ray tracing on)", true},
     {"fx_bounced_light", &Extras::bounced, "Global illumination", "The sun's light bounced off the road and the scenery (ray tracing on)", true},
@@ -62,7 +63,7 @@ constexpr Switch SWITCHES[] = {
 constexpr const char* ORDER[] = {"fx_haze",   "fx_bloom", "fx_occlusion",   "fx_sun",           "fx_shadows", "fx_car_probes", "fx_car_shadows", "fx_ray_tracing", "fx_soft_particles",
                                  "fx_rim",    "fx_torch", "fx_night_sky", "fx_shafts", "fx_weather", "fx_rain", "fx_lightning", "fx_hdr",    "fx_reflections", "fx_bounced_light", "fx_saturation", "fx_gamma", "fx_fxaa", "fx_filter_2d", "fx_sharpen",
                                  // (then what a game asks for, under a heading of their own)
-                                 "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions",
+                                 "fx_night_lights", "fx_dark_ahead", "fx_space_backdrop", "fx_space_look", "fx_explosions", "fx_water",
                                  "fx_glow_light", "fx_glossy_black", "fx_sand", "fx_fill_gaps", "fx_relief"};
 // The heading of the switches a game asks for (Switch::touch)
 constexpr const char* FOR_THIS_GAME = "For this game";
@@ -71,7 +72,7 @@ constexpr const char* FOR_THIS_GAME = "For this game";
 
 Extras Extras::all() {
     Extras e;
-    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.glow_light = e.glossy_black = e.sand = e.fill_gaps = e.relief = true;
+    e.haze = e.occlusion = e.sun = e.shadows = e.car_probes = e.car_shadows = e.reflections = e.bounced = e.soft = e.hdr = e.sharpen = e.night_lights = e.dark_ahead = e.space_backdrop = e.space_look = e.explosions = e.water = e.glow_light = e.glossy_black = e.sand = e.fill_gaps = e.relief = true;
     e.bloom = 2;
     e.ray_tracing = 2;
     return e;
@@ -94,6 +95,7 @@ Extras Extras::started(uint32_t on) {
     if (on & ExtrasRim) e.rim = true;
     if (on & ExtrasSharpen) e.sharpen = true;
     if (on & ExtrasExplosions) e.explosions = true;
+    if (on & ExtrasWater) e.water = true;
     return e;
 }
 

@@ -2,7 +2,7 @@
 
 Nico Engine knows no game. Each game it runs says what it needs through one
 API, and the engine gives the same to every game. This file is that API,
-version 28: what a game gives, which game gives it today, and how each piece
+version 29: what a game gives, which game gives it today, and how each piece
 moves from the engine into the games. The header is
 [`api/nico_game_api.h`](../api/nico_game_api.h).
 
@@ -91,6 +91,23 @@ needs them: the world's objects (`Live::objects`) and the light before a build
   `modules/light_guns.h`), the lever
   (`live_lever`) move into them, for any port that needs them.
 - **The engine is open**: NicoLauncher builds it from source, with the recomp.
+
+## What version 29 adds: the sea drawn anew, and a place with air of its own
+
+- **HD water** (`fx_water`, `NICO_TOUCH_WATER`, `NICO_EXTRAS_WATER` starts it
+  on; `NICO_SURFACE_WATER`): a game's flat sea, and the see-through tiles of
+  waves it lays over it, which overlap and flicker, taken out and one surface
+  in their place: a mesh about the eye that rises and falls with the waves, lit
+  by the renderer (the sky and, with ray tracing, the scenery mirrored in it,
+  the sun's glitter, foam). Listed, as version 10's, only for a game that asks
+  for it. A Model 3 game on the engine's adapter need not draw any of it: its
+  `game_scene.h` may have `water(const R3DScene&)`, a `nico::WaterRule`
+  (`frame/water.h`) that says which of its textures is the sea's, which model
+  its flat part is, and its colours.
+- **A place with air of its own** (`NICO_CLEAR_AIR` in
+  `NicoFrameView::space`; `nico::Frame::clear_air`): no distance haze of the
+  renderer's in that frame, whatever the player has on, for a place the game
+  already fogs. In `game_scene.h`: `clear_air(const nico::Frame&)`.
 
 ## What version 28 adds: the guns' recoil under the cabinet's names
 

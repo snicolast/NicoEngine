@@ -367,7 +367,7 @@ void seen_from(const Frame& base, const Camera& cam, Frame& out) {
     out.over_lower_once = base.over_lower_once, out.over_lower_across = base.over_lower_across;
     out.bands = base.bands, out.band_right_down = base.band_right_down;
     out.letters = base.letters, out.placed = base.placed, out.fade = base.fade, out.dark_far = base.dark_far;
-    out.in_space = base.in_space, out.starfield = base.starfield;
+    out.in_space = base.in_space, out.clear_air = base.clear_air, out.starfield = base.starfield;
     memcpy(out.starfield_axes, base.starfield_axes, sizeof(out.starfield_axes));
     out.glows = base.glows, out.open_sky = base.open_sky;
     out.skies = base.skies;
@@ -451,7 +451,7 @@ void to_show(const Frame& seen, const Options& opt, const Layout& lay, Frame& ou
         if (p.behind ? opt.behind : opt.overlays) out.placed.push_back(p);
     out.fade = seen.fade;
     out.dark_far = seen.dark_far;
-    out.in_space = seen.in_space, out.starfield = seen.starfield;
+    out.in_space = seen.in_space, out.clear_air = seen.clear_air, out.starfield = seen.starfield;
     memcpy(out.starfield_axes, seen.starfield_axes, sizeof(out.starfield_axes));
     out.glows = seen.glows, out.open_sky = seen.open_sky;
     Derived derived(out.materials);

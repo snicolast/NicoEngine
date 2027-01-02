@@ -416,7 +416,7 @@ void R3DRenderer::record_world(const Frame& f) {
             bool in_space = false;
             for (size_t k = i; k < j; k++) in_space |= vps[k].world && vps[k].space;
             auto deferred = [&](const R3DViewport& v) {
-                return !ao_with_world_ && split && world_here && !in_space && v.with_world;
+                return split && world_here && v.with_world && (v.water || (!ao_with_world_ && !in_space));
             };
             // The smoke and the explosions of a view beside the world go in
             // after the occlusion too: it took each of their solid texels for

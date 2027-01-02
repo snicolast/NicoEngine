@@ -50,14 +50,15 @@ uint32_t r3d_flags(const Material& m) {
 // reads Bodywork): Star Wars Trilogy draws its walkers, people
 // and ships so, and they cast none in the engine, where its own program had
 // their shadows. A view with none of the world's materials is left as it is,
-// and so is a car's, which the shadow map and the rays know by itself.
+// and so is a car's, which the shadow map and the rays know by itself, and
+// the sea drawn anew.
 // NICO_WITH_WORLD_SHADOWS=0: none of them casts, as before
 bool cast_beside_world(const Frame& frame, const View& view) {
     static const bool on = !(nico::env("NICO_WITH_WORLD_SHADOWS") && atoi(nico::env("NICO_WITH_WORLD_SHADOWS")) == 0);
     if (!on || view.role != View::Role::WithWorld || frame.vehicle(view)) return false;
     if (!view.opaque.count || view.opaque.first >= frame.vertices.size()) return false;
     const uint32_t m = frame.vertices[view.opaque.first].material;
-    return m < frame.materials.size() && frame.materials[m].is(Material::InWorld);
+    return m < frame.materials.size() && frame.materials[m].is(Material::InWorld) && frame.materials[m].surface() != Material::Surface::Water;
 }
 
 }   // namespace
@@ -333,6 +334,8 @@ void convert(const Frame& frame, R3DScene& out, bool drawn_shadows, bool some_wi
         v.ground = view.ground;
         v.scenery_far = view.reach;
         v.space = v.world && frame.in_space;
+        v.clear_air = v.world && frame.clear_air;
+        v.water = v.with_world && v.opaque_count && out.vertices[v.opaque_first].surface == R3D_SURFACE_WATER && !(out.vertices[v.opaque_first].flags & R3D_DUST);
         v.stars = frame.starfield == i + 1;
     }
 }

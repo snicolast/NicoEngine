@@ -6,6 +6,7 @@
 #include "model_shadows.h"
 #include "room.h"
 #include "steady_casters.h"
+#include "water.h"
 
 #include <algorithm>
 #include <cstring>
@@ -16,7 +17,7 @@
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
 // The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow,
-// ground_snap, steady_casters, blasts, lower_once) are looked for
+// ground_snap, steady_casters, blasts, water, clear_air, lower_once) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -29,6 +30,8 @@ bool model_shadow(AdapterNoHook);
 float ground_snap(AdapterNoHook);
 nico::CasterRule steady_casters(AdapterNoHook);
 nico::BlastRule blasts(AdapterNoHook);
+nico::WaterRule water(AdapterNoHook);
+bool clear_air(AdapterNoHook);
 bool lower_once(AdapterNoHook, AdapterNoHook);
 }   // namespace game
 
@@ -310,6 +313,16 @@ nico::CasterRule steady_casters_of(const S&, long) {
     return {};
 }
 
+// A place that has air of its own (Frame::clear_air), for a game that knows its places
+template <class F>
+auto clear_air_of(const F& frame, int) -> decltype(bool(game::clear_air(frame))) {
+    return game::clear_air(frame);
+}
+template <class F>
+bool clear_air_of(const F&, long) {
+    return false;
+}
+
 // A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
 nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
     uint32_t from = std::min(r[0], count), to = std::min(r[1], count);
@@ -462,6 +475,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
     ground.apply(out, ground_snap_of(scene, 0), changed ? std::span(*changed) : std::span<uint8_t>{});
     static nico::SteadyCasters casters;
     casters.apply(out, steady_casters_of(scene, 0));
+    out.clear_air = clear_air_of(out, 0);
 }
 
 // A game's explosions and smoke drawn anew (blasts.h), for one whose
@@ -480,6 +494,21 @@ nico::Blasts g_blasts;   // (one game to a program, its frames made one at a tim
 bool blasts_wanted(const R3DScene& scene) { return blasts_of(scene, 0).of != nullptr; }
 void take_blasts(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed) { g_blasts.take(out, blasts_of(scene, 0), changed); }
 void give_blasts(nico::Frame& out) { g_blasts.give(out); }
+
+// A game's sea drawn anew (water.h), as its explosions
+template <class S>
+auto water_of(const S& scene, int) -> decltype(nico::WaterRule(game::water(scene))) {
+    return game::water(scene);
+}
+template <class S>
+nico::WaterRule water_of(const S&, long) {
+    return {};
+}
+nico::Water g_water;
+
+bool water_wanted(const R3DScene& scene) { return water_of(scene, 0).texture != 0; }
+void take_water(const R3DScene& scene, nico::Frame& out, std::vector<uint8_t>& changed) { g_water.take(out, water_of(scene, 0), changed); }
+void give_water(nico::Frame& out, float wide, bool whole) { g_water.give(out, wide, whole); }
 
 // The bands of the screen that go out to its sides, for a game whose
 // game_scene.h also says how many rows lower their right ends go

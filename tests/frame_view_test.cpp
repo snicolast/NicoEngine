@@ -86,7 +86,7 @@ static nico::Frame test_frame(uint64_t number) {
     f.placed.push_back({});
     f.fade = -0.25f;
     f.dark_far = 1234.5f;
-    f.in_space = true;
+    f.in_space = true, f.clear_air = true;
     f.starfield = 2;
     const float axes[9] = {0, 1, 0, -1, 0, 0, 0, 0, 1};
     memcpy(f.starfield_axes, axes, sizeof(axes));
@@ -104,7 +104,7 @@ static nico::Frame test_frame(uint64_t number) {
 static bool same_frame(const nico::Frame& a, const nico::Frame& b) {
     bool same = a.number == b.number && a.number_before == b.number_before && a.ready == b.ready && a.screen_w == b.screen_w &&
                 a.screen_h == b.screen_h && a.polygons == b.polygons && a.behind_moves == b.behind_moves && a.behind_turn == b.behind_turn &&
-                a.fade == b.fade && a.dark_far == b.dark_far && a.in_space == b.in_space && a.starfield == b.starfield &&
+                a.fade == b.fade && a.dark_far == b.dark_far && a.in_space == b.in_space && a.clear_air == b.clear_air && a.starfield == b.starfield &&
                 same_bytes(a.starfield_axes, b.starfield_axes, sizeof(a.starfield_axes)) && a.glows == b.glows && a.open_sky == b.open_sky;
     same = same && a.vertices.size() == b.vertices.size() && a.materials == b.materials && a.views.size() == b.views.size() &&
            a.models.size() == b.models.size() && a.bands == b.bands && a.band_right_down == b.band_right_down && a.letters == b.letters && a.placed == b.placed;

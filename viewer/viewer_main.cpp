@@ -951,10 +951,10 @@ void Viewer::fill_menu() {
         for (int i = 0; i < nico::Devices::PADS; i++)
             if (const nico::Pad& p = devices_.pad(i); p.connected) pads += (pads.empty() ? "" : ", ") + (p.name.empty() ? std::string("a gamepad") : p.name);
         viewer::player_pages(settings, pads);
-        // (the arcade original has the game's own explosions, and no word of others)
+        // (the arcade original has the game's own explosions and sea, and no word of others)
         if (experience_ == viewer::Experience::Arcade)
             for (nico::Setting& s : settings)
-                if (s.id == "fx_explosions") s.unlisted = true;
+                if (s.id == "fx_explosions" || s.id == "fx_water") s.unlisted = true;
     }
     nico::Live* live = session_.live();
     menu_.pad_resets_pages(front_.is_open());

@@ -31,6 +31,8 @@ changed:
   translucent pass, out of the ambient occlusion and the depth the soft particles fade against (Star Wars
   Trilogy's explosions came out grainy with them); one carried by a model that moves too (the halo of a
   vehicle's lamp).
+- `shaders/water.glsl`: a sea the engine draws in a game's place (`frame/water.h`). It is drawn in the deferred
+  opaque step, after what stands in it, so the foam round a hull can read the depth there.
 
 Since then the names that were a game's are the engine's: the environment switches below, and the HUD that goes
 to the corners of a wide window (`hud_to_corners`, `set_hud_over_picture`, `hud_between_screens`, where they were

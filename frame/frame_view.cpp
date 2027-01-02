@@ -247,7 +247,7 @@ void FrameViewer::view(const Frame& f, NicoFrameView& out) {
     out.placed_count = placed_.size(), out.placed = placed_.empty() ? nullptr : placed_.data();
     out.fade = f.fade;
     out.dark_far = f.dark_far;
-    out.space = f.in_space ? uint32_t(NICO_SPACE_WORLD) : 0u;
+    out.space = (f.in_space ? uint32_t(NICO_SPACE_WORLD) : 0u) | (f.clear_air ? uint32_t(NICO_CLEAR_AIR) : 0u);
     out.starfield = f.starfield;
     memcpy(out.starfield_axes, f.starfield_axes, sizeof(out.starfield_axes));
     out.open_sky = f.open_sky.on ? 1u : 0u;
@@ -391,6 +391,7 @@ void FrameReader::read(const NicoFrameView& v, Frame& out) {
     out.fade = v.fade;
     out.dark_far = v.dark_far;
     out.in_space = (v.space & NICO_SPACE_WORLD) != 0;
+    out.clear_air = (v.space & NICO_CLEAR_AIR) != 0;
     out.starfield = v.starfield;
     if (out.starfield) memcpy(out.starfield_axes, v.starfield_axes, sizeof(out.starfield_axes));
     else {

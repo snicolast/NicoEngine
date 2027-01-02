@@ -5,6 +5,7 @@
 #include "ground_snap.h"
 #include "model_shadows.h"
 #include "room.h"
+#include "sky_model.h"
 #include "steady_casters.h"
 #include "water.h"
 
@@ -17,7 +18,7 @@
 #include "tilegen.h"   // SCREEN_W, SCREEN_H
 
 // The hooks a game's game_scene.h may leave out (side_rows, open_sky, model_shadow,
-// ground_snap, steady_casters, blasts, water, clear_air, lower_once) are looked for
+// ground_snap, steady_casters, blasts, water, clear_air, sky_model, lower_once) are looked for
 // below as game::name(...). A qualified name is looked up where the template
 // is written, so clang refuses one the namespace does not declare at all:
 // this stand-in, which nothing can call, makes the name exist and lets the
@@ -32,6 +33,7 @@ nico::CasterRule steady_casters(AdapterNoHook);
 nico::BlastRule blasts(AdapterNoHook);
 nico::WaterRule water(AdapterNoHook);
 bool clear_air(AdapterNoHook);
+uint32_t sky_model(AdapterNoHook);
 bool lower_once(AdapterNoHook, AdapterNoHook);
 }   // namespace game
 
@@ -323,6 +325,16 @@ bool clear_air_of(const F&, long) {
     return false;
 }
 
+// The model the sky is (sky_model.h), for a game that draws it in its world
+template <class S>
+auto sky_model_of(const S& scene, int) -> decltype(uint32_t(game::sky_model(scene))) {
+    return game::sky_model(scene);
+}
+template <class S>
+uint32_t sky_model_of(const S&, long) {
+    return 0;
+}
+
 // A model's vertices (first, end in a list of `count` that starts at `first`) as a range of the frame
 nico::Range part(const uint32_t r[2], uint32_t first, uint32_t count) {
     uint32_t from = std::min(r[0], count), to = std::min(r[1], count);
@@ -471,6 +483,7 @@ void real3d_to_frame(const R3DScene& scene, const ViewBacks& backs, const std::v
             out.models.push_back(m);
         }
     }
+    nico::mark_sky(out, sky_model_of(scene, 0));
     static nico::GroundSnap ground;   // (one game to a program, its frames made one at a time)
     ground.apply(out, ground_snap_of(scene, 0), changed ? std::span(*changed) : std::span<uint8_t>{});
     static nico::SteadyCasters casters;

@@ -86,8 +86,42 @@ float sea_foam(vec2 p, float much, float wide, float seconds) {
     return clamp(sharp, 0.0, 1.0) * smoothstep(0.0, 0.25, much);
 }
 
+// The foam where something comes out of the water (0..1), from the depth of the
+// world without the sea: a thin line on what is just under the surface, by how
+// deep it is there, and a ring a metre wide round what stands in it. (By how
+// far behind the surface it is seen, a post was white for metres under the
+// water, its whole outline cut out of the sea.) dx, dy: view_pos to the next
+// pixel; up: how high the eye looks from
+float sea_edge(vec3 dx, vec3 dy, float seconds, float up) {
+    float metre = atm.world_look.x, z = -view_pos.z;
+    vec2 ray = view_pos.xy / max(z, 1e-3);
+    vec2 pixel = vec2(dx.x + ray.x * dx.z, dy.y + ray.y * dy.z) / max(z, 1e-3);   // (ray, to the next pixel)
+    float swash = 1.0 + 0.3 * sin(seconds * 1.2566371 + atm_noise(vec3(uv * 0.35, 1.9)) * 9.0);   // (12 turns in WATER_LOOP)
+    float much = 0.0;
+    float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;
+    if (d > 0.0) {
+        float gap = (1e-3 / d - z) * length(vec3(ray, 1.0)) / metre;
+        much = 0.7 * (1.0 - smoothstep(0.05, 0.45 * swash, max(gap, 0.0) * up));
+    }
+    float seen = 1.0 - smoothstep(90.0, 220.0, z / metre);
+    if (seen <= 0.0 || pixel.x == 0.0 || pixel.y == 0.0) return much * (1.0 - smoothstep(400.0, 900.0, z / metre));
+    float ring = 0.0;
+    ivec2 last = textureSize(scene_depth, 0) - 1;
+    for (int i = 0; i < 8; i++) {
+        float a = (float(i) + 0.5 * float(i & 1)) * 0.7853982;
+        float far = ((i & 1) != 0 ? 1.1 : 0.5) * swash * metre;
+        vec3 at = view_pos + atm.axes[0].xyz * (cos(a) * far) + atm.axes[2].xyz * (sin(a) * far);
+        if (at.z > -1e-3) continue;
+        vec2 there = gl_FragCoord.xy + (at.xy / -at.z - ray) / pixel;
+        float e = texelFetch(scene_depth, clamp(ivec2(there), ivec2(0), last), 0).r;
+        if (e > 0.0) ring += 1.0 - smoothstep(0.35, 1.1, abs(1e-3 / e + at.z) / metre);
+    }
+    return max(much, 0.62 * seen * smoothstep(0.0, 3.0, ring));
+}
+
 // What is seen of it from the eye: its light, before the game's fog
-vec3 sea(vec3 deep, vec2 px, vec2 py) {
+// (px, py: its place to the next pixel; dx, dy: view_pos to it)
+vec3 sea(vec3 deep, vec2 px, vec2 py, vec3 dx, vec3 dy) {
     float metre = atm.world_look.x, away = length(view_pos);
     float seconds = params.x - (1.0 - vp.quality.w) * params.z;   // (between two frames of the game)
     mat3 to_view = mat3(atm.axes[0].xyz, atm.axes[1].xyz, atm.axes[2].xyz);
@@ -153,18 +187,9 @@ vec3 sea(vec3 deep, vec2 px, vec2 py) {
         c += vec3(1.0, 0.90, 0.74) * (min(glitter * 0.34, 3.5) * sun_power * lit);
     }
 
-    // Foam: on the crests that break, and round what comes out of the water
-    // (and under it, by so much: the depth of the world without the sea)
+    // Foam: on the crests that break, and where something comes out of the water
     float much = smoothstep(0.085, 0.20, s.crest) * 0.8 * smoothstep(0.30, 0.70, atm_noise(vec3(uv * 0.045, 9.1)));
-    if (atm.dust_mv.w > 0.0) {
-        float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;
-        if (d > 0.0) {
-            float gap = (view_pos.z + 1e-3 / d) * away / max(-view_pos.z, 1e-3) / metre;
-            float under = max(gap, 0.0) * (0.20 + 0.9 * eye.y);
-            float swash = 0.9 + 0.35 * sin(seconds * 1.2566371 + atm_noise(vec3(uv * 0.35, 1.9)) * 9.0);   // (12 turns in WATER_LOOP)
-            much = max(much, 1.0 - smoothstep(0.1, 2.7 * swash, under));
-        }
-    }
+    if (atm.dust_mv.w > 0.0) much = max(much, sea_edge(dx, dy, seconds, eye.y));
     float foam = sea_foam(uv, much, wide, seconds);
     c = mix(c, vec3(0.80, 0.86, 0.90) * clamp(0.45 * ambient + 0.6 * sun_power * (0.35 + 0.65 * lit), 0.0, 1.2), 0.88 * foam);
     return c;

@@ -62,7 +62,7 @@ layout(constant_id = 0) const bool DEPTH_PREPASS = false;
 // Sun shadows (not in the original): how much of the sun reaches this point
 // of the game world, 0..1, from the shadow map drawn from the sun this frame
 bool sun_shadowed() {
-    return atm.shadow.x > 0.0 && vp.sun.w > 0.0 &&
+    return atm.shadow.x > 0.0 && vp.sun.w > 0.0 && surface != SURFACE_SKY &&
            ((flags & (WORLD | NO_SHADOW)) == WORLD || ((flags & CAR) != 0u && atm.car_shadow.x > 0.0));
 }
 #ifdef RAY_TRACING
@@ -870,7 +870,7 @@ void main() {
     if (surface == SURFACE_WATER) {
         if (vp.fog_color.w < 0.0 || vp.quality.x <= 0.0) discard;   // (solid, and no caster)
         if (DEPTH_PREPASS) return;
-        vec3 c = min(sea(color.rgb, duv_dx, duv_dy), vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));
+        vec3 c = min(sea(color.rgb, duv_dx, duv_dy, dpx, dpy), vec3(atm.soft.z > 0.5 ? 8.0 : 1.0));
         float fog = params.y * clamp(vp.params.z + (-view_pos.z) * vp.params.y, 0.0, 1.0);
         if (fog > 0.0) c = mix(c, vp.fog_color.rgb * vp.fog_color.a * (mist_light(view_pos) + lightning_glow(view_pos)), fog);
         if (atm.haze.a > 0.0) c = distance_haze(c, view_pos, fog);
@@ -885,7 +885,7 @@ void main() {
     // Sun shadow pass (fog_color.w < 0): only what stands near the ground casts
     // shadows; canopies and roofs high above would put whole scenes in the dark
     if (vp.fog_color.w < 0.0 && surface != SURFACE_UNCLIPPED_CASTER &&
-        (surface == SURFACE_OVERHEAD || dot(view_pos, vp.sun.xyz) + vp.fog_color.x > vp.fog_color.y)) discard;
+        (surface == SURFACE_OVERHEAD || surface == SURFACE_SKY || dot(view_pos, vp.sun.xyz) + vp.fog_color.x > vp.fog_color.y)) discard;
     if (vp.fog_color.w < 0.0 && glow_sprite(flags)) discard;   // (a camera flash casts no shadow, nor what gives off light: Material::CastsNoShadow)
 
     vec4 t = vec4(1.0);
@@ -1013,7 +1013,7 @@ void main() {
         // on): its shade says how the world was painted, not what stands
         // between it and the sun. Where the game asks for it (world_look.y)
         // the sun's shadows fall on it too, by the way the polygon faces
-        if ((flags & FIXED_SHADE) != 0u && atm.world_look.y > 0.0 && (sun_shadowed() || atm.sunlight.z > 0.0)) {
+        if ((flags & FIXED_SHADE) != 0u && atm.world_look.y > 0.0 && surface != SURFACE_SKY && (sun_shadowed() || atm.sunlight.z > 0.0)) {
             vec3 across = cross(dpx, dpy);
             float size = length(across);
             if (size > 0.0) {
@@ -1072,9 +1072,17 @@ void main() {
         // does: a share of the sun it lost, car_shadow.w, less under a roof)
         if ((flags & CAR) != 0u) ambient += atm.car_shadow.w * max(vp.sun.w, 0.0) * (1.0 - car_sun) * probe.y;
         vec3 light = vec3(s * vp.sun.w + ambient);
+        // The sky as a model around the eye (SURFACE_SKY): far air, lit by no
+        // rule for things. A game may well light it past white (the sun and
+        // the sky's own light together), where its board clips: most of its
+        // clouds went there, and its blues turned to cyan. Beside a world
+        // with the renderer's sun or shadows it is little more than as painted
+        const float SKY_MOST = 1.2;
+        bool sky = surface == SURFACE_SKY;
+        if (sky && (atm.sunlight.z > 0.0 || (atm.shadow.x > 0.0 && vp.sun.w > 0.0))) light = min(light, vec3(SKY_MOST));
         // Clear outdoor scenes (SUN): a stronger, warmer sun and a softer,
         // slightly bluer ambient (light from the sky) for more contrast
-        if (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u) {
+        if (atm.sunlight.z > 0.0 && (flags & WORLD) != 0u && !sky) {
             float w = atm.sunlight.z;
             // (a surface the game shaded by itself has its light in its shade,
             // sun and sky together, and is often as bright as it gets already:
@@ -1108,7 +1116,7 @@ void main() {
         if (atm.mist.w > 0.0 && (flags & WORLD) != 0u && length(n) > 0.0)
             light += atm.mist.w * (0.12 + 0.75 * max(dot(normalize(n), lightning_dir()), 0.0));
         // Global illumination: the ambient light in the colour of the sky
-        if (atm.gi.y > 0.0 && atm.sunlight.z > 0.0) {
+        if (atm.gi.y > 0.0 && atm.sunlight.z > 0.0 && !sky) {
             bool clear = (flags & WORLD) != 0u;
             float w = atm.sunlight.z;
             float a = ambient * (clear ? atm.sunlight.y : 1.0);

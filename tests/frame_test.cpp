@@ -16,6 +16,7 @@
 #include "gizmo.h"
 #include "nico_game_api.h"
 #include "room.h"
+#include "sky_model.h"
 
 // The game API's material bits are nico::Material's (api/nico_game_api.h)
 static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) && uint32_t(NICO_MAT_CUTOUT) == uint32_t(nico::Material::Cutout) &&
@@ -40,6 +41,7 @@ static_assert(uint32_t(NICO_MAT_TEXTURED) == uint32_t(nico::Material::Textured) 
               uint32_t(NICO_SURFACE_GLOSSY_BLACK_HARD) == uint32_t(nico::Material::Surface::GlossyBlackHard) &&
               uint32_t(NICO_SURFACE_SAND) == uint32_t(nico::Material::Surface::Sand) &&
               uint32_t(NICO_SURFACE_WATER) == uint32_t(nico::Material::Surface::Water) &&
+              uint32_t(NICO_SURFACE_SKY) == uint32_t(nico::Material::Surface::Sky) &&
               NICO_MAX_GLOWS == nico::Frame::MAX_GLOWS && sizeof(NicoGlow) == sizeof(float) * 11,
               "the game API's material bits are nico::Material's");
 #include "mod.h"
@@ -2335,7 +2337,44 @@ static void test_room() {
     CHECK(list.empty() && list.capacity() >= 300000);
 }
 
+// A sky that is a model of the world: its polygons, and nobody else's, get
+// the sky's rule, each of its materials once
+static void test_sky_model() {
+    Frame f;
+    for (uint32_t t : {0x11u, 0x22u, 0x33u}) {
+        Material m;
+        m.flags = Material::Textured | Material::InWorld | Material::OwnShade, m.texture = t, m.fog = 0.5f;
+        f.materials.push_back(m);
+    }
+    f.materials[2].flags |= Material::with(Material::Surface::Water);   // (a rule of its own)
+    const uint32_t of[] = {0, 1, 0, 1, 2, 0, 1};                        // a triangle each: five the sky's, then two that share its materials
+    for (uint32_t m : of)
+        for (int k = 0; k < 3; k++) {
+            Vertex v;
+            v.material = m;
+            f.vertices.push_back(v);
+        }
+    Model sky, house;
+    sky.id = 7, sky.opaque = {0, 12}, sky.culled = {12, 3};
+    house.id = 8, house.opaque = {15, 6};
+    f.models = {house, sky};
+    const Frame was = f;
+    mark_sky(f, 0), mark_sky(f, 9);   // (none, and one that is not there)
+    CHECK(f.materials.size() == 3 && f.vertices[0].material == 0);
+    mark_sky(f, 7);
+    CHECK(f.materials.size() == 5);
+    for (size_t i = 0; i < f.vertices.size(); i++) {
+        const Material &a = f.material(f.vertices[i]), &b = was.material(was.vertices[i]);
+        const bool marked = i < 12;
+        CHECK(a.texture == b.texture && a.fog == b.fog && a.surface() == (marked ? Material::Surface::Sky : b.surface()));
+        CHECK((a.flags & ~Material::SurfaceBits) == (b.flags & ~Material::SurfaceBits));
+    }
+    mark_sky(f, 7);   // (again: as it was)
+    CHECK(f.materials.size() == 5);
+}
+
 int main() {
+    test_sky_model();
     test_room();
     test_empty();
     test_camera();

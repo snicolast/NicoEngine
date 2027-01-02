@@ -53,7 +53,8 @@
  * cabinet's own names of its guns' recoil, for the programs that fire a
  * light gun's (NicoGame::gun_outputs_recoil), version 29 the sea drawn
  * anew (NICO_SURFACE_WATER, NICO_TOUCH_WATER) and a place with air of its
- * own (NICO_CLEAR_AIR). A game
+ * own (NICO_CLEAR_AIR), version 30 the sky as a model of the world
+ * (NICO_SURFACE_SKY). A game
  * says the version it keeps in its docs/NICOENGINE.md, in its
  * nico_game.cmake (NICO_GAME_API) and in NicoGameInfo::api_version.
  * docs/GAME_API.md tells what changed.
@@ -68,7 +69,7 @@
 extern "C" {
 #endif
 
-#define NICO_GAME_API_VERSION 29
+#define NICO_GAME_API_VERSION 30
 
 #if defined(_WIN32) && defined(NICO_GAME_MODULE)
 #define NICO_GAME_EXPORT __declspec(dllexport)
@@ -152,6 +153,10 @@ typedef enum NicoSurface {
      * mirrors (RGB565, by the horizon and, in the upper half, overhead), its
      * specular the seconds since the frame before */
     NICO_SURFACE_WATER = 8,
+    /* From version 30: the sky itself, where the game draws it as a model
+     * around the eye: no sun and no shadow falls on it, and it casts none.
+     * An older host draws it as any other surface */
+    NICO_SURFACE_SKY = 9,
 } NicoSurface;
 
 /* The renderer's own drawings a game asks for (NicoGame::touches, from

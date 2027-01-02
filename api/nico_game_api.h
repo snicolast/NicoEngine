@@ -738,8 +738,8 @@ typedef struct NicoSource {
  * from the engine's own thread; the frames may be made ahead on one of the
  * module's. close lets go of it and the table */
 /* ahead: 0 makes frames on request, 1 prepares the newest on a worker.
- * A player built together with its module may request one pending predecessor
- * for Motion Smooth. Still nonzero for adapters that only know on/off. */
+ * A player built together with its module may have the last few made wait
+ * their turn, for Motion Smooth. Still nonzero for adapters that only know on/off. */
 enum { NICO_AHEAD_SMOOTH = 3 };
 
 typedef struct NicoLiveFrames {

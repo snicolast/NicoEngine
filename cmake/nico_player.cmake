@@ -29,7 +29,7 @@
 # the music are the game's files in its res/menu/ (viewer/frontend_draw.cpp
 # lists them); it may have none of them.
 #
-# SMOOTH_DELIVERY: ask the game's module for one pending 3D predecessor
+# SMOOTH_DELIVERY: the last few frames the game's module made wait their turn
 # during Motion Smooth. Use with a module built with the same engine.
 #
 # PRESENT_QUEUE, REFRESH_CLOCK: with Motion Smooth, how many pictures may wait

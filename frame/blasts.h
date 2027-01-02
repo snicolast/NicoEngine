@@ -135,7 +135,8 @@ public:
         v.opaque = v.culled = Range{};
         v.translucent = {uint32_t(f.vertices.size()), uint32_t(quads_.size() * 6)};
         v.source = NO_INDEX;
-        f.vertices.reserve(f.vertices.size() + quads_.size() * 6);
+        // (the frame's storage goes round: to grow it copies all of it, so never by as much as this needs)
+        if (const size_t need = f.vertices.size() + quads_.size() * 6; f.vertices.capacity() < need) f.vertices.reserve(need + need / 4);
         for (uint32_t i : order_)
             for (int k : {0, 1, 2, 0, 2, 3}) f.vertices.push_back(quads_[i].corner[k]);
         f.views.insert(f.views.begin() + ptrdiff_t(last) + 1, v);

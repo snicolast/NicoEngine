@@ -12,6 +12,7 @@
 //
 // Compiled inside the game's namespace, as the adapter (CMakeLists.txt): the
 // scene's types without `::` are the game's, with it the engine's.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -134,6 +135,44 @@ static void test_roles() {
     float up[3];
     nico::world_up(f, up);
     CHECK(close_to(up[0], 0) && close_to(up[1], 0) && close_to(up[2], 1));
+}
+
+// A heavy scene's vertices are made in parts beside each other: the same
+// frame, to its list of materials in the order they came, as one by one
+static void test_parts() {
+    R3DScene s;
+    std::mt19937 rng(77);
+    auto fill = [&](std::vector<R3DVertex>& list, size_t count) {
+        list.resize(count);
+        for (size_t i = 0; i < count; i++) {
+            R3DVertex& x = list[i];
+            x.pos[0] = float(i), x.prev[0] = float(i) - 2;
+            x.color = uint32_t(rng());
+            // (runs of one material, some new ones farther on, and most seen before)
+            if (i % 300 == 0) x.tex = uint32_t(rng() % (1 + i / 400));
+            else x.tex = list[i - 1].tex;
+        }
+    };
+    fill(s.vertices, 90001);
+    ViewBacks backs;
+    fill(backs.vertices, 30001);
+    nico::Frame f;
+    f.vertices.reserve(10);
+    std::vector<uint8_t> changed;
+    real3d_to_frame(s, backs, {}, f, 1.0f, &changed);
+    CHECK(f.vertices.size() == 120002 && changed.size() == (120002 + 2) / 3);
+    std::vector<uint32_t> order;   // the textures, as they first came
+    size_t wrong = 0;
+    for (size_t i = 0; i < f.vertices.size(); i++) {
+        const R3DVertex& x = i < s.vertices.size() ? s.vertices[i] : backs.vertices[i - s.vertices.size()];
+        auto it = std::find(order.begin(), order.end(), x.tex);
+        if (it == order.end()) it = order.insert(it, x.tex);
+        const nico::Vertex& v = f.vertices[i];
+        wrong += v.material != uint32_t(it - order.begin()) || v.source != i || v.color != x.color || v.pos[0] != x.pos[0] || v.moved[0] != 2;
+    }
+    CHECK(wrong == 0 && f.materials.size() == order.size() && order.size() > 100);
+    for (size_t i = 0; i < order.size() && i < f.materials.size(); i++) wrong += f.materials[i].texture != order[i];
+    CHECK(wrong == 0);
 }
 
 static size_t count_flag(const ::R3DScene& s, uint32_t flag) {
@@ -1816,6 +1855,7 @@ static void test_game_space() {
 int adapter_test_main() {
     test_capture_file();
     test_roles();
+    test_parts();
     test_scene();
     test_drawn_shadow();
     test_shared_models();

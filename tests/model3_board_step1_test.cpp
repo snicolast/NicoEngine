@@ -82,6 +82,23 @@ void fn_FFF00100(Ctx& c) {
         std::lock_guard<std::mutex> lock(board_shared().video_mutex);
         memcpy(g_serial_after, board_shared().video_page_serial, sizeof g_serial_after);
         CHECK(board_shared().video_vram[0x20000] == 0xCA && board_shared().video_vram[0x20003] == 0x0D);
+        // ... and the vblank before's are still there, as they were
+        CHECK(board_shared().video_before_frame + 1 == board_shared().video_frame);
+        CHECK(board_shared().video_before.size() == TILEGEN_SIZE && board_shared().video_before[0x20000] == 0);
+    }
+    // Another page, and nothing: both have what was written in the vblanks between
+    wr32(0xF1030000, 0x0BADF00D);
+    wait_frames(c, 1);
+    {
+        std::lock_guard<std::mutex> lock(board_shared().video_mutex);
+        CHECK(board_shared().video_vram[0x20000] == 0xCA && board_shared().video_vram[0x30000] == 0x0B);
+        CHECK(board_shared().video_before[0x20000] == 0xCA && board_shared().video_before[0x30000] == 0);
+    }
+    wait_frames(c, 1);
+    {
+        std::lock_guard<std::mutex> lock(board_shared().video_mutex);
+        CHECK(board_shared().video_vram[0x20000] == 0xCA && board_shared().video_vram[0x30000] == 0x0B);
+        CHECK(board_shared().video_before[0x20000] == 0xCA && board_shared().video_before[0x30000] == 0x0B);
     }
     // A call the game answers, and one nobody does
     rt_call(c, 0x00001234);

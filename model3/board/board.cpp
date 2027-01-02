@@ -100,6 +100,7 @@ uint32_t g_r3d_last_dirty = 0xFFFFFFFF;     // a page known to be in g_r3d_dirty
 uint64_t g_r3d_frames = 0;
 // The 2D layers' pages written since the last copy (video_snapshot), one bit each
 uint32_t g_tilegen_dirty = (1u << TILEGEN_PAGES) - 1;
+uint32_t g_tilegen_last = (1u << TILEGEN_PAGES) - 1;   // ... and those the last copy took
 static_assert(TILEGEN_PAGES <= 32);
 
 std::map<uint32_t, uint64_t> g_missing;   // called functions that do not exist
@@ -482,17 +483,26 @@ void r3d_flush() {
 }
 
 // The 2D layers' memory, copied on every vblank for whoever draws it (only
-// the pages written since the last copy)
+// the pages written since the last copy). The copy of the vblank before stays
+// beside it: the two change places, and the older one gets what was written
+// in both
 void video_snapshot() {
     std::unique_lock<std::mutex> lock(g_shared.video_mutex);
     g_shared.video_vram.resize(TILEGEN_SIZE);
+    if (g_shared.video_before.size() != TILEGEN_SIZE) g_shared.video_before = g_shared.video_vram;
+    g_shared.video_before.swap(g_shared.video_vram);
+    g_shared.video_before_frame = g_shared.video_frame;
     for (uint32_t p = 0; p < TILEGEN_PAGES; p++) {
-        if (!(g_tilegen_dirty >> p & 1)) continue;
+        if (!(g_tilegen_dirty >> p & 1)) {
+            if (g_tilegen_last >> p & 1) memcpy(&g_shared.video_vram[p << 16], &g_shared.video_before[p << 16], 0x10000);
+            continue;
+        }
         auto it = g_dev.find((0xF1000000u >> 16) + p);
         if (it == g_dev.end()) memset(&g_shared.video_vram[p << 16], 0, 0x10000);
         else memcpy(&g_shared.video_vram[p << 16], it->second.data(), 0x10000);
         g_shared.video_page_serial[p]++;
     }
+    g_tilegen_last = g_tilegen_dirty;
     g_tilegen_dirty = 0;
     g_shared.video_frame = g_frame;
     lock.unlock();
@@ -627,6 +637,7 @@ void board_init(const BoardConfig& config, BoardRoms roms, BoardGame* game, cons
     LINE_CYCLES = FRAME_CYCLES / 424;
     if (!eeprom_path.empty()) g_eeprom.load(eeprom_path);
     g_shared.video_vram.assign(TILEGEN_SIZE, 0);
+    g_shared.video_before.clear();
     g_security5881.reset(g_cfg.security_key, security_ram_word);
 }
 

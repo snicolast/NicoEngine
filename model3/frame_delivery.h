@@ -1,7 +1,10 @@
 // The Model 3 worker publishes complete pictures under the same lock the
 // viewer takes them with. Usually the newest wins. During Motion Smooth the
-// viewer can still be drawing towards N when N+2 replaces N+1. Keep N+1 in
-// that case: N+2's vertices move from it. Never grow a backlog.
+// viewer takes each in its turn: its clock (viewer/smooth_pace.h) is between
+// two frames of the game, and it needs the later of the two, whose vertices
+// move from the other, whatever came after. The last three wait here, no
+// more. Where a card cannot draw as many pictures as the game makes frames,
+// the viewer passes over those its clock has left behind.
 #pragma once
 #include <condition_variable>
 #include <future>
@@ -58,52 +61,51 @@ inline float model3_back_motion(uint64_t before, uint64_t now, uint64_t tiles_be
 
 class Model3FrameDelivery {
 public:
+    static constexpr int MOST = 3;   // frames that wait
+
     void smooth(bool on) {
         smooth_ = on;
         if (!on) discard_previous();
     }
     bool ordered() const { return smooth_; }
-    void discard_previous() { pending_ = false; }
+    // All but the newest: made as nobody asks for any more
+    void discard_previous() {
+        if (waiting_ > 1) std::swap(frames_[0], frames_[waiting_ - 1]), waiting_ = 1;
+    }
+    bool pending() const { return waiting_ > 1; }
 
     void publish(nico::Frame& next) {
-        const bool changed = !ready_ || next.number != newest_.number;
-        if (changed) {
-            pending_ = smooth_ && ready_ && last_ && newest_.number == last_ + 1 && newest_.number_before == last_ &&
-                       next.number == newest_.number + 1 && next.number_before == newest_.number;
-            if (pending_) {
-                std::swap(previous_, newest_);
-                previous_time_ = first_time_;
-            }
-            first_time_ = next.ready;
-        } else if (pending_ && next.number_before != previous_.number) {
-            discard_previous();
+        if (waiting_ && frames_[waiting_ - 1].number == next.number) {
+            // A layer refresh of the same 3D scene replaces it without making
+            // that scene young again or taking another place in the queue
+            // (unless it moves from another frame now: then it is alone)
+            nico::Frame& last = frames_[waiting_ - 1];
+            if (next.number_before != last.number_before) discard_previous();
+            nico::Frame& same = frames_[waiting_ - 1];
+            next.ready = same.ready;
+            std::swap(same, next);
+            return;
         }
-        // A layer refresh of the same 3D scene replaces it without making
-        // that scene young again or taking another place in the queue.
-        std::swap(newest_, next);
-        ready_ = true;
+        // (a state loaded, another run: what waits is of before)
+        if (!smooth_ || (waiting_ && next.number < frames_[waiting_ - 1].number)) waiting_ = 0;
+        if (waiting_ == MOST) {
+            for (int i = 1; i < MOST; i++) std::swap(frames_[i - 1], frames_[i]);
+            waiting_--;
+        }
+        std::swap(frames_[waiting_++], next);
     }
 
-    bool pending() const { return pending_; }
-    bool take(nico::Frame& out, double now) {
-        if (!ready_) return false;
-        // About one game frame plus a 120 Hz refresh. After a stall catch
-        // up immediately, even when both pictures are still consecutive.
-        constexpr double max_age = 0.025;
-        if (pending_ && now - previous_time_ <= max_age) {
-            std::swap(out, previous_);
-        } else {
-            std::swap(out, newest_);
-            ready_ = false;
-        }
-        pending_ = false;
-        last_ = out.number;
+    // The one that has waited longest, or none (`out` stays as it is)
+    bool take(nico::Frame& out) {
+        if (!waiting_) return false;
+        std::swap(out, frames_[0]);
+        for (int i = 1; i < waiting_; i++) std::swap(frames_[i - 1], frames_[i]);
+        waiting_--;
         return true;
     }
 
 private:
-    nico::Frame newest_, previous_;
-    uint64_t last_ = 0;
-    double first_time_ = 0, previous_time_ = 0;
-    bool smooth_ = false, ready_ = false, pending_ = false;
+    nico::Frame frames_[MOST];   // the oldest first; the storage of the rest goes round
+    int waiting_ = 0;
+    bool smooth_ = false;
 };

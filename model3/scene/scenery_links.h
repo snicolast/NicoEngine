@@ -1,6 +1,8 @@
 // Find where a model was a frame ago when a new scene-graph path changes its
 // key. The public instance key and the history written for next frame stay
-// intact.
+// intact. A frame ago is the one built before this: where a heavy scene made
+// the worker miss some of the game's (up to `most_gap`), what moves had that
+// much longer to do it in.
 //
 // The models beside the world are looked at too: a game may draw a crate or a
 // parked car in the viewport of its people, over the world's own and with the
@@ -17,6 +19,7 @@
 class SceneryLinks {
     static constexpr uint32_t none = ~0u;
     static constexpr float still = 0.1f;   // in the game's units, as all of these
+    static constexpr uint64_t most_gap = 4;
     struct Placement {
         uint32_t model, key, polygons;
         uint32_t next;   // the model's previous copy in the list, or none
@@ -94,9 +97,9 @@ class SceneryLinks {
 
     // One that moves and changed its key at once is the nearest copy nobody
     // else is known to be, if no other is about as near
-    void moved(const Placement& now, uint32_t copies) {
+    void moved(const Placement& now, uint32_t copies, float reach) {
         uint32_t nearest = none;
-        float d1 = reach_, d2 = 2 * reach_;
+        float d1 = reach, d2 = 2 * reach;
         for (uint32_t i = copies; i != none; i = previous_.placed[i].next) {
             const Placement& old = previous_.placed[i];
             if (old.taken || old.polygons != now.polygons || !(facing(now, old) >= turned)) continue;
@@ -126,7 +129,8 @@ public:
                     for (const auto& in : instances[v.build_index]) add(in, *world);
             float turn = 0;
             for (int i = 0; i < 9; ++i) turn += world->world_axes[i] * last_axes_[i];
-            if (tracked && frame_ && scene.frame == frame_ + 1 && world->node == node_ && turn >= turned) {
+            const uint64_t gap = frame_ && scene.frame > frame_ ? scene.frame - frame_ : 0;
+            if (tracked && gap && gap <= most_gap && world->node == node_ && turn >= turned) {
                 lost_.clear();
                 auto copies = [&](const Placement& p) {
                     const auto it = previous_.last.find(p.model);
@@ -136,7 +140,7 @@ public:
                     const uint32_t first = copies(current_.placed[i]);
                     if (first != none && !same(current_.placed[i], first)) lost_.push_back(i);
                 }
-                for (uint32_t i : lost_) moved(current_.placed[i], copies(current_.placed[i]));
+                for (uint32_t i : lost_) moved(current_.placed[i], copies(current_.placed[i]), reach_ * float(gap));
             }
             node_ = world->node;
             std::copy_n(world->world_axes, 9, last_axes_);

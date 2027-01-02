@@ -109,6 +109,7 @@ constexpr uint32_t TILEGEN_PAGES = TILEGEN_SIZE >> 16;
 
 // What the board gives whoever hosts it (the renderer's side, the menus):
 // read from other threads
+#define NICO_VIDEO_BEFORE 1   // it keeps the layers of the vblank before the last
 struct BoardShared {
     // The last closed 3D frame, behind its mutex; the condition variable is
     // notified (after the mutex is released) when it changes
@@ -120,6 +121,9 @@ struct BoardShared {
     std::mutex video_mutex;
     std::vector<uint8_t> video_vram;
     uint64_t video_frame = 0;
+    // ... and that of the vblank before, the whole of it too
+    std::vector<uint8_t> video_before;
+    uint64_t video_before_frame = 0;
     // Bumped each time a page of video_vram is copied again (video_mutex):
     // only the pages the game wrote since the last vblank are. A copy of
     // video_vram only needs the pages whose number has changed since

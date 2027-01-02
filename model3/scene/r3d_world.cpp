@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <tuple>
 
 #include "r3d_scene.h"
@@ -243,15 +244,28 @@ bool R3DWorldTracker::track_frame(const std::vector<std::vector<R3DInstance>>& v
         // The camera estimate wobbles by about 1% of the distance
         float d = std::sqrt(in.origin[0] * in.origin[0] + in.origin[1] * in.origin[1] + in.origin[2] * in.origin[2]);
         float tolerance = 2.0f + 0.025f * d;
-        const Seen* match = nullptr;
-        auto it = seen_.find(in.model_end);
-        if (it != seen_.end())
-            for (const Seen& s : it->second)
-                if (frame - s.frame <= memory &&
-                    std::fabs(s.world[0] - now.world[0]) + std::fabs(s.world[1] - now.world[1]) +
-                            std::fabs(s.world[2] - now.world[2]) < tolerance &&
-                    (!match || s.frame > match->frame))
-                    match = &s;
+        struct Match {
+            uint64_t frame;
+            float fade;
+        };
+        std::optional<Match> match;   // the last time it was seen there
+        if (auto it = seen_.find(in.model_end); it != seen_.end()) {
+            if constexpr (Compact) {
+                // (the newest come first)
+                const model3_world::PlaceList& places = it->second;
+                size_t i = places.first_near(now.world, tolerance, 0, places.size());
+                while (i < places.size() && frame - places.frame(i) > memory)
+                    i = places.first_near(now.world, tolerance, i + 1, places.size());
+                if (i < places.size()) match = Match{places.frame(i), places.fade(i)};
+            } else {
+                for (const Seen& s : it->second)
+                    if (frame - s.frame <= memory &&
+                        std::fabs(s.world[0] - now.world[0]) + std::fabs(s.world[1] - now.world[1]) +
+                                std::fabs(s.world[2] - now.world[2]) < tolerance &&
+                        (!match || s.frame > match->frame))
+                        match = Match{s.frame, s.fade};
+            }
+        }
         // Drawn last frame through the same path but somewhere else: a prop
         // that moves a little each frame is not new, while one that jumps
         // is a piece of scenery the game took from behind the camera and put
@@ -274,7 +288,8 @@ bool R3DWorldTracker::track_frame(const std::vector<std::vector<R3DInstance>>& v
         } else if (continuous) {
             if (d > 0.3f * far_) now.fade = 1;
         }
-        seen[in.model_end].push_back(now);
+        if constexpr (Compact) seen[in.model_end].push(now.world, now.frame, now.fade);
+        else seen[in.model_end].push_back(now);
         if (now.fade <= 0) continue;
         appearing++;
         uint32_t code = uint32_t(now.fade * 255.0f + 0.5f) << R3D_FADE_IN_SHIFT;
@@ -283,19 +298,22 @@ bool R3DWorldTracker::track_frame(const std::vector<std::vector<R3DInstance>>& v
         for (uint32_t i = in.back[0]; i < in.back[1] && view.back_first + i < out.backs.size(); i++) out.backs[view.back_first + i].flags |= code;
     }
     // Keep the places not drawn this frame for a while
-    for (auto& [model, list] : seen_)
-        for (const Seen& s : list) {
-            if (frame - s.frame > memory) continue;
-            auto& now = seen[model];
-            bool covered = false;
-            for (const Seen& n : now)
-                if (std::fabs(s.world[0] - n.world[0]) + std::fabs(s.world[1] - n.world[1]) + std::fabs(s.world[2] - n.world[2]) <
-                    4.0f) {
-                    covered = true;
-                    if constexpr (Compact) break;
-                }
-            if (!covered) now.push_back(s);
+    for (auto& [model, list] : seen_) {
+        if constexpr (Compact) {
+            if (list.lately(frame, memory)) seen[model].keep(list, frame, memory);
+        } else {
+            for (const Seen& s : list) {
+                if (frame - s.frame > memory) continue;
+                auto& now = seen[model];
+                bool covered = false;
+                for (const Seen& n : now)
+                    if (std::fabs(s.world[0] - n.world[0]) + std::fabs(s.world[1] - n.world[1]) + std::fabs(s.world[2] - n.world[2]) <
+                        model3_world::PlaceList::SAME)
+                        covered = true;
+                if (!covered) now.push_back(s);
+            }
         }
+    }
     std::swap(seen_, seen);
 
     tracking_ = true;

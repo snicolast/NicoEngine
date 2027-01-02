@@ -486,6 +486,55 @@ static int world_history() {
     return 0;
 }
 
+// A tile drawn eighty times over under a camera that goes on leaves thousands
+// of places behind: both trackers keep the same of them, also as the frames
+// are numbered again from farther back, or skipped
+static int world_places() {
+    R3DWorldTracker reference, compact;
+    compact.prefer_compact_history();
+    CHECK(!reference.compact_history() && compact.compact_history());
+    uint32_t seed = 7;
+    auto some = [&](float most) { return most * float((seed = seed * 1664525u + 1013904223u) >> 16) / 65536.0f; };
+    unsigned faded = 0;
+    for (unsigned f = 0; f < 420; ++f) {
+        std::vector<std::vector<R3DInstance>> lists(1);
+        R3DScene a;
+        a.frame = f < 200 ? 1000 + f : f < 300 ? 1000 + f - 60 : f < 360 ? 1000 + f + 30 : 5000 + 3 * f;
+        a.viewports.resize(1);
+        auto& view = a.viewports[0];
+        const float along = 7.3f * float(f);
+        auto add = [&](uint32_t model, uint32_t key, float x, float y, float z) {
+            R3DInstance in{};
+            in.key = key, in.model_end = model, in.polygons = 10;
+            in.axes[0] = in.axes[4] = in.axes[8] = 1;
+            in.origin[0] = x, in.origin[1] = y, in.origin[2] = z;
+            const uint32_t first = uint32_t(a.vertices.size());
+            in.opaque[0] = first, in.opaque[1] = first + 3;
+            for (unsigned j = 0; j < 3; ++j) {
+                auto& v = a.vertices.emplace_back();
+                v.pos[0] = x + float(j), v.pos[1] = y, v.pos[2] = z;
+                v.nrm[1] = 1;
+            }
+            lists[0].push_back(in);
+        };
+        // (buildings that stand still, seen or not; the tiles go with the camera, and some jump)
+        for (unsigned i = 0; i < 120; ++i)
+            if ((i + f / 9) % 7) add(100 + i % 50, 1000 + i, float(i % 12) * 90 - 500, 0, 25.0f * float(i) + along - 2500);
+        for (unsigned i = 0; i < 81 && (f < 240 || f > 250); ++i)
+            add(9, 5000 + i + (f % 50 == 0 ? 500 : 0), float(i % 9) * 100 - 400 + some(f % 3 ? 1.0f : 9.0f), -20, float(i / 9) * -100 + some(6));
+        view.opaque_count = uint32_t(a.vertices.size());
+        R3DScene b = a;
+        CHECK(reference.track(lists, a) == compact.track(lists, b));
+        CHECK(!std::memcmp(a.viewports[0].camera, b.viewports[0].camera, sizeof(view.camera)));
+        for (size_t i = 0; i < a.vertices.size(); ++i) {
+            CHECK(a.vertices[i].flags == b.vertices[i].flags);
+            faded += (a.vertices[i].flags >> R3D_FADE_IN_SHIFT) != 0;
+        }
+    }
+    CHECK(faded > 100);
+    return 0;
+}
+
 static int scene_policy() {
     const char* links = "NICO_R3D_FAST_LINKS";
     CHECK(!emit_policy("", links));
@@ -714,7 +763,7 @@ int main() {
     if (borrowed_corners() || viewports() || boundaries()) return 1;
     if (motion_policy("0", false, false) || motion_policy("1", true, true) ||
         motion_policy("unknown", false, false) || motion_policy("", false, true)) return 1;
-    if (scenery_links() || world_history()) return 1;
+    if (scenery_links() || world_history() || world_places()) return 1;
     std::puts("model3 meshes: ok");
     return 0;
 }
